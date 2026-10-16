@@ -1,0 +1,24 @@
+{
+  "reviewedAtUTC": "2026-10-15T15:31:11.154448+00:00",
+  "scope": "Three fresh synthetic native renders visually inspected, additional suites check geometry/AX; not every rendered variant manually inspected.",
+  "renders": [
+    {
+      "source": "<local-workspace>/git-restore-2026-10-12/source/docs/qa/capture-detail-fix-2026-10-04/recognized-380-zoom100-light-preview@2x.png",
+      "retained": "<local-workspace>/full-local-qa-2026-10-15/visual-review/multilingual-detail.png",
+      "sha256": "3cedf39f96379674c429a91b1dcae22f1b5c6d0788443308a7980152eb186951",
+      "review": "Readable multilingual text, bounded preview and labeled actions within narrow card."
+    },
+    {
+      "source": "native/build/qa/project-workspace-card/49F9FBD9-545E-400B-996B-2C474A88CFBE/completed-image-task-light@2x.png",
+      "retained": "<local-workspace>/full-local-qa-2026-10-15/visual-review/completed-image-task.png",
+      "sha256": "94c7d966cea6a54f61b9556706d80edc3ec0bd093527a4590c93b80ee21b97a1",
+      "review": "Completed task retains full image preview and original-folder action."
+    },
+    {
+      "source": "native/build/qa/explorer-capture-cards/2166B3F7-777A-4B9E-B023-864E7CF19D26/image-task-320-zoom100-dark@2x.png",
+      "retained": "<local-workspace>/full-local-qa-2026-10-15/visual-review/image-task-dark.png",
+      "sha256": "af91bbc6e91abfd2c96b8f5fbd281c185ab0f27e9f5f22c60db0bf49fce23c74",
+      "review": "Narrow dark converted-image task retains all four image corners and labeled actions."
+    }
+  ]
+}

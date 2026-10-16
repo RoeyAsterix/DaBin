@@ -1,0 +1,18 @@
+2026-10-15 15:58:55.653 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+2026-10-15 15:58:56.730 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+CoreData: debug: WAL checkpoint: Database did checkpoint. Log size: 1000 checkpointed: 1000
+CoreData: debug: WAL checkpoint: Database did checkpoint. Log size: 1000 checkpointed: 1000
+CoreData: debug: WAL checkpoint: Database did checkpoint. Log size: 1000 checkpointed: 1000
+CoreData: debug: WAL checkpoint: Database did checkpoint. Log size: 1000 checkpointed: 1000
+2026-10-15 16:04:28.582 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+2026-10-15 16:04:29.558 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+2026-10-15 16:04:30.528 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+2026-10-15 16:04:31.508 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+2026-10-15 16:04:32.479 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+2026-10-15 16:04:33.453 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+2026-10-15 16:04:34.424 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+2026-10-15 16:04:35.417 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+2026-10-15 16:04:36.394 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+2026-10-15 16:04:37.381 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+2026-10-15 16:04:38.364 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.
+2026-10-15 16:04:39.414 ReleasePerformanceProbe[77509:15747367] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.

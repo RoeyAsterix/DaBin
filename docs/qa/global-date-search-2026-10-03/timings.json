@@ -1,9 +1,9 @@
 {
-  "cached500Seconds" : 0.0012331667821854353,
-  "cachedAverageMicroseconds" : 2.4663335643708706,
+  "cached500Seconds" : 0.001233541639521718,
+  "cachedAverageMicroseconds" : 2.4670832790434361,
   "cachedReadCount" : 500,
-  "coldSearchSeconds" : 0.028777374885976315,
+  "coldSearchSeconds" : 0.036836791667155921,
   "matches" : 295,
   "records" : 5000,
-  "repositoryBatchSeconds" : 0.10700816661119461
+  "repositoryBatchSeconds" : 0.12739662500098348
 }

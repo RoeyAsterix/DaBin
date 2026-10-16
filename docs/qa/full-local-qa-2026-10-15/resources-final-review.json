@@ -1,0 +1,586 @@
+{
+  "reviewedAtUTC": "2026-10-15T16:12:08.871821+00:00",
+  "scope": "Read-only final source-bound resource evidence verification; no native process, source edit, UI or installation by reviewer.",
+  "resourceReport": "<local-workspace>/full-local-qa-2026-10-15/resources/report.json",
+  "resourceReportSHA256": "82ddaba2df2729d20fc0261745d952de8e673d61a908f37124c2752ff09e4b06",
+  "configSHA256": "191a3af7036bf09997bfe34948b252b1cef32a5f986bf3a6a16ae6dcfde087de",
+  "preparedFingerprint": "7458f425c26143fb735ecd13a2eb4279be6bf82bbbf46b8debc51b8f808c1a47",
+  "reportStartedAtUTC": "2026-10-15T15:48:26.376133+00:00",
+  "reportFinishedAtUTC": "2026-10-15T16:09:26.662562+00:00",
+  "currentPreparedAndModuleResourceHashesVerified": true,
+  "all22ReceiptScopeSettingsHashPIDTokenCompletionVerified": true,
+  "evaluationRecomputedExactly": true,
+  "numericFixtureGates": "All 24 gates passed on measured host",
+  "overallEvaluation": "NOT_VERIFIED",
+  "qualification": "diagnostic_uncontrolled_conditions",
+  "referenceHardwareMatched": false,
+  "host": {
+    "architecture": "arm64",
+    "chip": "Apple M5 Pro",
+    "displayCount": 1,
+    "logicalCores": 15,
+    "macOS": "26.6.2",
+    "macOSBuild": "25G83",
+    "memoryBytes": 51539607552,
+    "model": "Mac17,9"
+  },
+  "conditions": {
+    "backgroundWorkload": "Current user session; background applications not controlled",
+    "displayBrightnessPercent": null,
+    "exclusiveBenchmark": true,
+    "fixedDisplaySettings": false,
+    "keyboardBacklightPercent": null,
+    "limitations": [
+      "Current M5Pro48GiB/macOS26.6.2 is not minimum supported M1Air8GiB/macOS14 reference.",
+      "Current user session and background workload are uncontrolled; display settings and room temperature unknown.",
+      "Root serializes all DaBin QA, compiler, UI and benchmark jobs; measurements are diagnostic, not controlled acceptance."
+    ],
+    "networkState": "not measured",
+    "operator": "Codex candidate0.4.75(130) local diagnostic",
+    "otherAppsQuiescent": false,
+    "refreshRateHertz": null,
+    "roomCelsius": null,
+    "unlocked": true
+  },
+  "launchResourceSampleCount": 20,
+  "allLaunchResourceSamplesNominal": true,
+  "fixtures": [
+    {
+      "records": 5000,
+      "metrics": {
+        "privateClipboardIdleCPUPercentOneCore": 0.27388660610990984,
+        "privateClipboardPeakResidentBytes": 301842432,
+        "privateClipboardPeakSampledFootprintBytes": 163365968,
+        "privateClipboardSettledFootprintBytes": 163300432,
+        "fixtureLaunchP95Milliseconds": 878.5592920612544,
+        "searchColdP95Milliseconds": 30.766333336941898,
+        "searchCachedP95Milliseconds": 0.0027329172007739544,
+        "peakResidentBytes": 270024704,
+        "peakSampledFootprintBytes": 158122968,
+        "settledFootprintBytes": 121455672,
+        "memoryGrowthBytes": 22380568,
+        "idleCPUPercentOneCore": 0.2862138460145774
+      },
+      "initialIdle": {
+        "durationSeconds": 121.94693054165691,
+        "cpuPercentOneCore": 0.2862138460145774,
+        "medianFootprintBytes": 99075104,
+        "maximumSampleGapSeconds": 1.0648225416662171
+      },
+      "finalIdle": {
+        "durationSeconds": 122.49871087493375,
+        "cpuPercentOneCore": 0.2710926487537038,
+        "medianFootprintBytes": 121455672,
+        "maximumSampleGapSeconds": 1.0667365832487121
+      },
+      "privateClipboardIdle": {
+        "durationSeconds": 122.09103787492495,
+        "cpuPercentOneCore": 0.27388660610990984,
+        "medianFootprintBytes": 163300432,
+        "maximumSampleGapSeconds": 1.0667519583366811
+      },
+      "thermalStates": [
+        0
+      ],
+      "lowPowerValues": [
+        false
+      ],
+      "mainSampleCount": 396,
+      "privateSampleCount": 121,
+      "coldQueryCount": 60,
+      "coldQueryMaximumMilliseconds": 115.85554166231304,
+      "coldQueriesAbove100Milliseconds": [
+        {
+          "query": "cohort000",
+          "milliseconds": 115.85554166231304
+        }
+      ],
+      "postReadyStartupDrainEstimateSeconds": 83.93509649997577,
+      "postReadyThroughInitialIdleCPUSecondsIncludingCooldown": 48.876126,
+      "seedManifestFileCount": 4003,
+      "seedManifestTopLevelCounts": {
+        "Originals": 2000,
+        "Previews": 2000,
+        "metadata.store": 1,
+        "metadata.store-shm": 1,
+        "metadata.store-wal": 1
+      },
+      "seedManifestSHA256": "b68eb0ac2b7b3ce3fb3f6c58324fd9039a5f4fe0067a3de1ad2de67bfbda66d3",
+      "privateClipboardPollCount": 349,
+      "privateClipboardPreferencesAndMetadataUnchanged": true,
+      "privateClipboardUnexpectedMutationsOrFailures": {
+        "preferenceMutations": 0,
+        "metadataSaveCount": 0,
+        "captureCallbacks": 0,
+        "serviceErrors": 0
+      }
+    },
+    {
+      "records": 10000,
+      "metrics": {
+        "privateClipboardIdleCPUPercentOneCore": 0.36059551704283693,
+        "privateClipboardPeakResidentBytes": 399507456,
+        "privateClipboardPeakSampledFootprintBytes": 185992344,
+        "privateClipboardSettledFootprintBytes": 185926808,
+        "fixtureLaunchP95Milliseconds": 1105.2034170133993,
+        "searchColdP95Milliseconds": 61.30591675173491,
+        "searchCachedP95Milliseconds": 0.0027433328796178102,
+        "peakResidentBytes": 330645504,
+        "peakSampledFootprintBytes": 213009416,
+        "settledFootprintBytes": 171558016,
+        "memoryGrowthBytes": 18153496,
+        "idleCPUPercentOneCore": 0.2776033492184233
+      },
+      "initialIdle": {
+        "durationSeconds": 122.20163904165383,
+        "cpuPercentOneCore": 0.27022468977477515,
+        "medianFootprintBytes": 153404520,
+        "maximumSampleGapSeconds": 1.066480958252214
+      },
+      "finalIdle": {
+        "durationSeconds": 122.46105854166672,
+        "cpuPercentOneCore": 0.2776033492184233,
+        "medianFootprintBytes": 171558016,
+        "maximumSampleGapSeconds": 1.0667440833058208
+      },
+      "privateClipboardIdle": {
+        "durationSeconds": 122.44605912489351,
+        "cpuPercentOneCore": 0.36059551704283693,
+        "medianFootprintBytes": 185926808,
+        "maximumSampleGapSeconds": 1.0661827083677053
+      },
+      "thermalStates": [
+        0
+      ],
+      "lowPowerValues": [
+        false
+      ],
+      "mainSampleCount": 494,
+      "privateSampleCount": 121,
+      "coldQueryCount": 60,
+      "coldQueryMaximumMilliseconds": 228.29250001814216,
+      "coldQueriesAbove100Milliseconds": [
+        {
+          "query": "cohort000",
+          "milliseconds": 228.29250001814216
+        }
+      ],
+      "postReadyStartupDrainEstimateSeconds": 186.40701004164293,
+      "postReadyThroughInitialIdleCPUSecondsIncludingCooldown": 115.225387,
+      "seedManifestFileCount": 8003,
+      "seedManifestTopLevelCounts": {
+        "Originals": 4000,
+        "Previews": 4000,
+        "metadata.store": 1,
+        "metadata.store-shm": 1,
+        "metadata.store-wal": 1
+      },
+      "seedManifestSHA256": "40d8ec03ae31c358cf89e143f32fc30415027807296c6ea7a5a2c6bda5860971",
+      "privateClipboardPollCount": 350,
+      "privateClipboardPreferencesAndMetadataUnchanged": true,
+      "privateClipboardUnexpectedMutationsOrFailures": {
+        "preferenceMutations": 0,
+        "metadataSaveCount": 0,
+        "captureCallbacks": 0,
+        "serviceErrors": 0
+      }
+    }
+  ],
+  "nativeReceipts": [
+    {
+      "kind": "launch",
+      "records": 5000,
+      "index": 0,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-00/receipt.json",
+      "sha256": "bba5c99d0545e84fb7071a868a6820dae66bb3b0d9cda59ec001ebe69273a7c0",
+      "pid": 76374,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 5000,
+      "index": 1,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-01/receipt.json",
+      "sha256": "e13ad7679b095fbe0321574ccea8cc88845b385b71c3e7da0f427d08435d9482",
+      "pid": 76379,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 5000,
+      "index": 2,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-02/receipt.json",
+      "sha256": "70d3c678602f30d730a8eba0f0ed8f0a2eca4ff1a138356e5638201c4654eaf7",
+      "pid": 76387,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 5000,
+      "index": 3,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-03/receipt.json",
+      "sha256": "ba4f3dc0b35798615bba89c17b2fb6070d515cb1e932a3bb12ffe400b207f05b",
+      "pid": 76393,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 5000,
+      "index": 4,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-04/receipt.json",
+      "sha256": "047f54ce93e8b7db2aa7093cee37ba956b2413d3027c662251f9e25e08e894e8",
+      "pid": 76398,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 5000,
+      "index": 5,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-05/receipt.json",
+      "sha256": "a5d73cf1bece848bc5036230893da090cd270bbffa5ceaa7123b0eab08a7a3fc",
+      "pid": 76402,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 5000,
+      "index": 6,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-06/receipt.json",
+      "sha256": "7bea32478382ba748798881bfec9ff5f9a86a5f67840ae90cde7a4d8fee1b050",
+      "pid": 76408,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 5000,
+      "index": 7,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-07/receipt.json",
+      "sha256": "37010d27b21aa2680de2250661ba8f2a63cc17758c3ff1b21645d09b915678c5",
+      "pid": 76413,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 5000,
+      "index": 8,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-08/receipt.json",
+      "sha256": "9b15b16f76c2556451a49145c8d2b570d88537dec2137a02b92a32d6726724e8",
+      "pid": 76416,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 5000,
+      "index": 9,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-09/receipt.json",
+      "sha256": "34f5152bc8ef3b04aaa7dd4228152d18f1b5a11d364b7b6629a9f4eb2aafebd7",
+      "pid": 76421,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "measure",
+      "records": 5000,
+      "index": null,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/measure-5000/receipt.json",
+      "sha256": "8b72c7f4b2937af72f1205bdde92fd84086946c209afbe0a6542b54081784309",
+      "pid": 76429,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 10000,
+      "index": 0,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-00/receipt.json",
+      "sha256": "b23c19cbc500507f1ceff501c9aab32204eb37dc978649140674b73c5a632570",
+      "pid": 77312,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 10000,
+      "index": 1,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-01/receipt.json",
+      "sha256": "f6e3bf821b28bc7f8f267f1141f7ae53aa23bc9e77418b7dc8876b9e97e79e78",
+      "pid": 77323,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 10000,
+      "index": 2,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-02/receipt.json",
+      "sha256": "640ce280451120394ab19b04a0bec80e4fb53a52075ade7bfbbe64b2e0357052",
+      "pid": 77372,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 10000,
+      "index": 3,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-03/receipt.json",
+      "sha256": "81cdabe9453f1c95e1218e489eb80b612443cf061e10c30374314287f9b1c76e",
+      "pid": 77400,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 10000,
+      "index": 4,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-04/receipt.json",
+      "sha256": "4b4d296a15864037c2d233c581bc42a57a355e5ae003c6a120d1309ac9f87701",
+      "pid": 77411,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 10000,
+      "index": 5,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-05/receipt.json",
+      "sha256": "f14c60856f98707ba02a67bc25da875da492845ae3b11e6f31d91ed6c2300ddd",
+      "pid": 77435,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 10000,
+      "index": 6,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-06/receipt.json",
+      "sha256": "8ed14c45d9c46f21533e07043ad20ffc9e59ec6f97ee5d66ae4ce32f3563b916",
+      "pid": 77453,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 10000,
+      "index": 7,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-07/receipt.json",
+      "sha256": "95c363fc745c616bf28fe2e664d493192d1cc799fc652fc420daf9448c4061bd",
+      "pid": 77484,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 10000,
+      "index": 8,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-08/receipt.json",
+      "sha256": "565c22abb335677915a78f8a26603596e4927419371debfc20b17b9a2f7b7c80",
+      "pid": 77486,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "launch",
+      "records": 10000,
+      "index": 9,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-09/receipt.json",
+      "sha256": "b16fe740a65f7e55807ae9112d7d5bdc1cf4756a884b5c1442be452cf10932b6",
+      "pid": 77496,
+      "returnCode": 0,
+      "eventCount": 2
+    },
+    {
+      "kind": "measure",
+      "records": 10000,
+      "index": null,
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/measure-10000/receipt.json",
+      "sha256": "bc6385bbd4488a4d872a4cc49cd07a79ffcf8ae0f70677f3d30d1f8fc7a9bbc3",
+      "pid": 77509,
+      "returnCode": 0,
+      "eventCount": 2
+    }
+  ],
+  "warningLogs": [
+    {
+      "scope": "launch-5000-00",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-00/stderr.log",
+      "sha256": "00c59745d3e77e5a90a35d63a0d7d2fd9c57afdbf77669db83fb5a8cc3e00a8f",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-5000-01",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-01/stderr.log",
+      "sha256": "1cd18c4ad6cbe095d8a2bce4508b4a01427428c2ee9270adf2a5ba426dba8bbf",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-5000-02",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-02/stderr.log",
+      "sha256": "e0aa293ac778afa2f2a3fa7d315f8973bd4e9a260c60053aa881cf2880608ce2",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-5000-03",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-03/stderr.log",
+      "sha256": "b35cd4c554c0f6c12d58aeb515781804cd8836e6d4315bac7798d0703732c90b",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-5000-04",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-04/stderr.log",
+      "sha256": "29a74275dc070f5e6362f79736d0f9a310b158fb6bcdc2f4e7d4120e02bea13a",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-5000-05",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-05/stderr.log",
+      "sha256": "bf6ac67282ffc39c11652e9501a3718bdaadee535079af4f7aff6a5c324e3f59",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-5000-06",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-06/stderr.log",
+      "sha256": "f9585bb7172ba02c313f63306a8f3f9cf2ddc933b41a8ec5bf58f053e19ef041",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-5000-07",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-07/stderr.log",
+      "sha256": "55a944662c107b19774a7484b3d254ce722917ddd0c3ecbd090d2306f3f05f20",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-5000-08",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-08/stderr.log",
+      "sha256": "6ed84d03d8e350748527a18f4bea3d379e9c8f2c30883ccc2d6381134a3c810f",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-5000-09",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-5000-09/stderr.log",
+      "sha256": "18bdceb7338980319f76358da29c2b771f4e223a5437b6fa5f7edf5815ba1330",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "measure-5000",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/measure-5000/stderr.log",
+      "sha256": "00cf4ad1f96bcb402bfd9ef46a04c54bfc901ab9983da72d8a6fd117768132fa",
+      "reentrantNSTableViewWarningCount": 14,
+      "otherNonemptyLines": [
+        "CoreData: debug: WAL checkpoint: Database did checkpoint. Log size: 1000 checkpointed: 1000",
+        "CoreData: debug: WAL checkpoint: Database did checkpoint. Log size: 1000 checkpointed: 1000"
+      ]
+    },
+    {
+      "scope": "launch-10000-00",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-00/stderr.log",
+      "sha256": "3cebf2f5276f04d650af77c5151cceb6fa8dada14d2006935035cf4991628291",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-10000-01",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-01/stderr.log",
+      "sha256": "a7a2892ec110ab5ac3e69b2538e6d43b744e9145b9c81a492e78912874bf8012",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-10000-02",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-02/stderr.log",
+      "sha256": "576646d345231334dd8fe23d4bd676014b723397358f450c940e8cfc08aca7c7",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-10000-03",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-03/stderr.log",
+      "sha256": "4b88d0013725d42e62529d50cbfcd93dd0bc15b158065497f9d3aff1db49074f",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-10000-04",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-04/stderr.log",
+      "sha256": "8fb26937ec2beec5f2421a3438e85a757f86b87e2d6c373202631b41c3306437",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-10000-05",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-05/stderr.log",
+      "sha256": "5a181921bf69b8822bcd8b913c92ad2c6cd3facaac9c7b581029c9dfe38ccdfd",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-10000-06",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-06/stderr.log",
+      "sha256": "081db8d6e81985f80c6cd64f11d739f70003c9c10db8d1d75e4eb212a6f47770",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-10000-07",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-07/stderr.log",
+      "sha256": "df885d22b3d88d0c898f0c8d4f743d84574185e83116e3785f7255d2c612e40c",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-10000-08",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-08/stderr.log",
+      "sha256": "1d7d770e4577ec0e69ff616ab093c14433832ec427fa66dc50ddb6dbf0950b68",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "launch-10000-09",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/launch-10000-09/stderr.log",
+      "sha256": "9736f0f2cbcee99516a5fa496f610ab736f00d6935900ee5dac3f6b14e8d8fdf",
+      "reentrantNSTableViewWarningCount": 1,
+      "otherNonemptyLines": []
+    },
+    {
+      "scope": "measure-10000",
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/measure-10000/stderr.log",
+      "sha256": "568db653d75499338bd6f379f94db4f2016bfcdef26b4849e193b3ac66a093d0",
+      "reentrantNSTableViewWarningCount": 14,
+      "otherNonemptyLines": [
+        "CoreData: debug: WAL checkpoint: Database did checkpoint. Log size: 1000 checkpointed: 1000",
+        "CoreData: debug: WAL checkpoint: Database did checkpoint. Log size: 1000 checkpointed: 1000",
+        "CoreData: debug: WAL checkpoint: Database did checkpoint. Log size: 1000 checkpointed: 1000",
+        "CoreData: debug: WAL checkpoint: Database did checkpoint. Log size: 1000 checkpointed: 1000"
+      ]
+    }
+  ],
+  "totalReentrantNSTableViewWarnings": 48,
+  "startupScope": "Seed only writes metadata, legacy managed originals and precomputed previews/indexed content; readable daily/project archive exports are absent. Post-ready drain estimates include background archive repair/derivative scheduling before idle, less the configured20-second cooldown, not actual shipped warm launch or a precise isolated repair stopwatch. CPU delta includes cooldown.",
+  "comparisonLimit": "No causal growth/performance improvement attributed to the four correctness fixes. Historical125 results had invalid thermal/uncontrolled conditions; current campaign is also uncontrolled/different-session.",
+  "remainingGates": [
+    "Genuine shipped-bundle launch in an isolated macOS account or an audited product fixture launch path",
+    "Physical input-to-presentation and multi-display behavior",
+    "Full enabled Auto Capture coordinator/presenter and screenshot-watcher idle CPU/energy; private clipboard component phase is separate",
+    "Minimum reference hardware run",
+    "Controlled paired battery run"
+  ],
+  "independentZoomGate": "Current source matched the600-second run reported by root: input40.104ms <=50ms; steady53.361ms >33ms;399arrivals retained. This resource pass does not clear the zoom failure."
+}

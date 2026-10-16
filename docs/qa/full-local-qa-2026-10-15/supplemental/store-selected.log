@@ -1,0 +1,5 @@
+Compiling app-store Release test module (159 production sources)…
+PASSED PrivacyInformationTests: PASS: 40 privacy information checks
+PASSED SoftwareUpdateTests: PASS: 17 Store update checks; disabled direct actions, stable Store-managed state, zero HTTP(S) requests; no signing, installed app, or user archive used.
+PASSED UpdateConfigurationTests: PASS: 42 update-channel configuration checks
+QA app-store passed: 3/3 requested suites passed. Report: native/build/qa/runs/20261015T160937836313Z-app-store/report.json

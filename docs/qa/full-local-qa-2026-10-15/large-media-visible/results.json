@@ -1,0 +1,87 @@
+{
+  "scope": "Visibility-only diagnostic, not replacement of original failed run",
+  "binarySHA256": "8310f9c50899180284d5aad2040c784d1043ea541ca1dbf61d16afa3886fcdc6",
+  "fixtureSHA256": "1b414b4f13c178e35dc29d29855ef8b3252b640242eb00b736091a353f057463",
+  "cases": [
+    {
+      "width": 380,
+      "exitCode": 1,
+      "passed": false,
+      "checks": [
+        {
+          "message": "PDF starts with complete media box in Fit",
+          "passed": true
+        },
+        {
+          "message": "PDF retains vector text",
+          "passed": true
+        },
+        {
+          "message": "pdf-fit: all four source corner colors are visible",
+          "passed": false
+        },
+        {
+          "message": "pdf-fit: equal corner markers retain comparable area",
+          "passed": false
+        },
+        {
+          "message": "PDF page navigation reaches page two",
+          "passed": true
+        },
+        {
+          "message": "PDF zoom increases its native rendering scale",
+          "passed": true
+        },
+        {
+          "message": "PDF native scale matches durable zoom state",
+          "passed": true
+        },
+        {
+          "message": "Memory counters are valid",
+          "passed": true
+        }
+      ],
+      "report": "<local-workspace>/full-local-qa-2026-10-15/large-media-visible/pdf-380/report.json"
+    },
+    {
+      "width": 1200,
+      "exitCode": 1,
+      "passed": false,
+      "checks": [
+        {
+          "message": "PDF starts with complete media box in Fit",
+          "passed": true
+        },
+        {
+          "message": "PDF retains vector text",
+          "passed": true
+        },
+        {
+          "message": "pdf-fit: all four source corner colors are visible",
+          "passed": false
+        },
+        {
+          "message": "pdf-fit: equal corner markers retain comparable area",
+          "passed": false
+        },
+        {
+          "message": "PDF page navigation reaches page two",
+          "passed": true
+        },
+        {
+          "message": "PDF zoom increases its native rendering scale",
+          "passed": true
+        },
+        {
+          "message": "PDF native scale matches durable zoom state",
+          "passed": true
+        },
+        {
+          "message": "Memory counters are valid",
+          "passed": true
+        }
+      ],
+      "report": "<local-workspace>/full-local-qa-2026-10-15/large-media-visible/pdf-1200/report.json"
+    }
+  ]
+}

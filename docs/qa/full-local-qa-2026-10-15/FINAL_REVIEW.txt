@@ -1,0 +1,43 @@
+FINAL EVIDENCE REVIEW — DaBin local QA, 15 October 2026
+Read-only review at 2026-10-15T18:26:45.307804+00:00. No native/compiler/resource workloads, UI actions or product changes by this reviewer.
+
+ALLOWED CLAIMS
+1. “The comprehensive Release/direct campaign and two fixture-only reruns cover all 138 registered suites on identical production sources; 137 pass and the existing zoom timing gate remains failed.”
+   Precisely: one frozen comprehensive run passed 135/138 with two compile-failed fixtures and one real timing failure. ServiceTests and AutoCaptureExplorerResponsivenessTests passed after explicit thumbnailWriter labels corrected three test call sites. Full-run versus final input maps differ only in those two test files; all production and runtime resource hashes match the rerun and current source. Do not describe this as one clean 138-suite pass. The old compile-failed receipts remain retained.
+2. Four correctness issues have dedicated passing candidate regressions: late website previews overwriting converted-task titles; automatic retention overlooking unfinished capture/comment drafts; retention continuing after session shutdown; and missing or overwritten restore-reminder error feedback. The stale robot Pause artwork expectation was corrected separately.
+3. Modularity improved through CaptureDrafts.swift and shared hasRecoverableEdits, plus explicit retention lifetime ownership. Storage, indexing, previews, notifications and native panels already have separate owners. This supports a bounded readability/ownership improvement, not a claim that every module is ideal.
+4. Broad covered flows include all 12 routes; intake/robot; project/card management; task planning/weekly/reminders/drafts; search; media; copy/drag/export; native controls; recovery and restart. Durability stress covers 1,000 records, 320 operations, 25 restart comparisons and four owned SIGKILL boundaries; flow stress covers 6,134 public handler invocations and 72 restart checks. Generated assertions are not independent user scenarios or a code-coverage percentage.
+5. Supplemental reconciliation: 42 Python script tests and 70 Python Tests tests pass (112 total), generated-project check passes, three selected Store suites pass, the isolated ad-hoc sandbox saves/reopens/exports and denies ungranted read/write access, and two Xcode smoke methods pass. The original supplemental/report.json remains passed=false because stale candidate metadata and FinderInfo fixture signing caused initial failures. Cite metadata-sync.json, python-tests-rerun.log and sandbox-rerun/report.json along with original logs; do not rewrite it as an initially clean supplemental run. The sandbox and unsigned Xcode host do not certify release signing or the installed app's entitlement behavior.
+6. All eight actual native picker cases pass: cancel/success for import, task attachment, backup export and backup restore. This uses AppState panel handlers and a synthetic archive. The reported 5,592-second UI-tool launch delay has unknown tool/host attribution and is not a product launch measurement.
+7. Resources: all 22 source-bound receipts and all 24 unchanged numerical fixture gates verify, with nominal thermals and low-power mode false. Measured host is M5 Pro/48 GiB/macOS 26.6.2; overall result correctly remains NOT_VERIFIED under uncontrolled conditions and reference mismatch.
+
+                       5,000 records       10,000 records       Budget
+Launch fixture p95       878.559 ms          1,105.203 ms          <=2,000 ms
+Distinct search p95       30.766 ms             61.306 ms          <=100 ms
+Idle CPU maximum           0.286214%             0.277603%        <=1% of one core
+Settled footprint        115.829 MiB           163.611 MiB         <=256 MiB
+Fixed-archive growth      21.344 MiB            17.313 MiB         <=32 MiB
+Peak RSS before extra    257.516 MiB           315.328 MiB         <=512 MiB
+Private clipboard CPU      0.273887%             0.360596%        <=1% of one core
+
+   Cached 100-read mean p95 is approximately 0.00273/0.00274 ms (<=5 ms). Full peak/footprint/private-phase metrics are in resources-final-review.json. First mixed-archive queries of 115.856/228.293 ms are retained, not removed from p95. Synthetic post-ready startup drain estimates are 83.935/186.407 s: seed contains metadata, legacy originals and precomputed previews/index content but no readable daily/project exports. Those repair/drain estimates are separate from layout-ready launch and do not describe ordinary shipped warm launch. Do not attribute current growth observations to the four correctness fixes; old125 evidence had invalid thermals/uncontrolled conditions.
+8. The frozen long-text diagnostic verifies all 18 expected UUID results over 256 captures and 26,569,156 UTF-8 bytes. First cold query is 1,117.002 ms; the other 17 are 0.981–3.951 ms. First/repeated footprint growth is 3.515625/0.421875 MiB; peak RSS 50.203125 MiB. AppState invokes the same search synchronously on MainActor, so the cold delay is a source-supported responsiveness concern, not an end-to-end measured UI delay. Retained allocator footprint after model release does not prove a leak.
+
+UNRESOLVED GATES AND CAVEATS
+- Final 600-second zoom completes 600.024 s and retains all 399 arrivals (5,399 final models), 160 inputs and five cycles. Input p9540.104 ms passes 50 ms; steady runloop p9553.361 ms fails 33 ms. Resource passes do not clear this failure. Physical input-to-presentation was not measured.
+- The existing reentrant NSTableView warning remains unresolved; 48 occurrences are retained in resource child logs. Do not claim no warnings or that the warning is solely an Apple defect. Intentional SIGKILL recovery children and the stale test assertion trap are distinct from spontaneous app crashes; this review establishes no universal no-crash guarantee.
+- Automated large-media matrix is 15/17 passing, with unchanged inputs. Both PDF cases fail initial Fit cacheDisplay corner-pixel assertions although media-box/text/page-navigation/zoom checks pass. Visibility-only repeats also retain the failed initial pixel assertion. Root reports that the separate private visible PDF fixture subsequently showed the full page, text and all four corners through CUA. Allowed wording: representative visible PDF rendering was observed, while the automated initial snapshot checks remain failed/inconclusive; do not relabel the original matrix 17/17 or claim all PDF checks passed. Retain the manual observation separately. The large PNG view cases peak at approximately405.5–495.1 MiB sampled footprint; this diagnostic excludes GPU/WindowServer/helper processes and is not a universal large-media memory qualification.
+- Three representative native renders were manually inspected; other variants have geometry/AX/render assertions. This is not human pixel inspection of every state.
+- Minimum M1 MacBook Air/8 GiB/macOS14 runtime, actual shipped-bundle warm/cold launch, physical sleep/wake and display hotplug/multiple displays/backing scale/Spaces, physical trackpad behavior, full enabled capture energy and controlled six-hour paired battery qualification remain open.
+- Distribution signing/provisioning/notarization/Gatekeeper/App Store/TestFlight approval are separate. Scoped locality/security review is not a penetration test or proof of no security bugs. Optional previews/updates may use the network; saved archives/backups are not separately encrypted.
+- At review time no installed-receipt-130.json exists. Do not claim local 130 installed/reopened or preferences/data preserved by installation until root records the actual build, verified backup, atomic install, native reopen, executable/signature and preference comparison. Append that verified delivery receipt later.
+
+EVIDENCE TO CITE
+final-comprehensive-run/report.json; fixture-rerun/report.json; final-inputs.json;
+zoom-release/performance.json; resources/report.json and resources-final-review.json/txt;
+long-text/report.json and longtext-review.json/txt; supplemental/report.json plus reconciled logs;
+sandbox-rerun/report.json; picker-smoke/evidence/result.json;
+large-media/report.json; large-media-visible/results.json; pdf-visible-manual/runtime/report.json and root's separate CUA observation;
+visual-review/review.json; architecture-review.txt; security-review.txt; warning-review.txt.
+
+Core headline must preserve the unresolved 53.361 ms timing gate and 1.117-second cold long-document search. The supported outcome is broad scoped QA plus four concrete fixes, not complete production certification or perfect behavior.

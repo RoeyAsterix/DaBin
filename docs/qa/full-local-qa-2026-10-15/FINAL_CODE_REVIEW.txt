@@ -1,0 +1,23 @@
+Final focused code review — 0.4.75 (130), 2026-10-15
+
+Result: No remaining actionable bug established in the reviewed fixes or draft-model extraction.
+
+Scope: Compared the final sources against full-local-qa-2026-10-15/preimages and inspected their callers and focused regression assertions. No production/test edits, compiler invocation, native execution, UI interaction or installation occurred during this review. The five reviewed production files match final-inputs.json.
+
+1. Draft extraction and recovery
+CaptureDrafts.swift is identical to the prior AppState model block except for the added hasRecoverableEdits predicate. That predicate includes ordinary changes, an unsubmitted comment, and an active comment-edit identity. AppState uses the same predicate for draft persistence, the unsaved-work indicator and retention protection, avoiding disagreement between recovery and cleanup. Existing recovery fields and baseline/revision reconciliation are retained. The Xcode source list, source inventory and architecture document include the extracted file.
+
+2. Retention and live draft ownership
+AppState.swift:290 supplies current protected draft identities through a weak closure before restoring drafts and before scheduling startup cleanup. ClipboardRetentionService.swift:118 unions them with existing workspace protection. Its move path re-reads protection after awaited derivative cancellation and checks current object identity, workspace validity, eligibility and inactivity immediately before moving content to recoverable trash. ClipboardRetentionTests covers detail edits, comment-only drafts, empty active comment edits, unchanged open details, explicit clearing, a draft begun during cancellation, and exact recovery after reopening.
+
+3. Retention shutdown
+ClipboardRetentionService.swift:127 stops new cleanup/settings work and invalidates work suspended in derivative teardown. The resumed path checks shutdown before any trash commit, releases isRunning through defer and suppresses late feedback. ApplicationCoordinator.swift:292 invokes shutdown before later service teardown. The focused suspension regression checks idempotence, zero late mutation, unchanged saved settings, rejected restarts and durable active content after reopening. This review did not find a new retain cycle or an unguarded post-await trash commit.
+
+4. Restore and Undo feedback
+AppState.swift:1611 commits restoration before attempting notification scheduling. Single restore and batch Undo share the outcome helper; the batch publishes once, retaining earlier durable-write errors and reminder warnings despite later successes. Before publishing, it verifies each reminder's live identity, revision, date, future eligibility and incomplete state. Tests cover denial, scheduling failure, ordinary success, family aggregation, past/completed exclusion, partial batch write failure plus retry, exact reopened content/original bytes, and cleared reminders while a single or later batch scheduling operation awaits. Content restoration remains durable when notification scheduling fails.
+
+5. Late preview titles
+PreviewService.swift:254 checks the current capture.isTask after thumbnail writing and existing shutdown/token/generation/consent/object-identity validation. Converted tasks therefore retain both initial and user-edited titles; normal links still receive website title enrichment. The optional test loader is reached only after existing URL/consent guards. PreviewLifecycleTests.swift:106–154 exercises conversion during a suspended request, ordinary enrichment, native tasks and reopened persistence. An independent second reviewer found no concrete issue in this diff.
+
+Validation boundary
+This is a focused static review, not a new execution receipt. Native suite, build, installation and picker results remain owned by the root QA run. Physical display/sleep, battery and distribution-certification gaps recorded elsewhere are not resolved by this code review. No additional source change is recommended from this review.

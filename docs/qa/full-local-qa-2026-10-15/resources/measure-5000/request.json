@@ -1,0 +1,23 @@
+{
+  "archive": "<local-workspace>/full-local-qa-2026-10-15/resources/dabin-release-perf-26b220921cb04e4a96f0da14e2775d98/synthetic-5000-measure",
+  "archiveInputReceipt": {
+    "path": "<local-workspace>/full-local-qa-2026-10-15/resources/synthetic-5000-measure-input-receipt.json",
+    "sha256": "1594ac3b7e5184f454ce4ad8df97a421245b6a83f96df1f40d70e678115814f1"
+  },
+  "operation": "measure",
+  "protocol": 1,
+  "settings": {
+    "cachedReadsPerSample": 100,
+    "cooldownSeconds": 20,
+    "epochSeconds": 1700000000,
+    "idleSeconds": 120,
+    "launchSamples": 10,
+    "memoryCycles": 12,
+    "mix": "20% each text, task, link, image, document; fixed UTC dates; 320x200 generated PNGs; precomputed derivatives; no website contact",
+    "records": 5000,
+    "searchSamples": 60,
+    "seed": 11820261012,
+    "settleTimeoutSeconds": 600
+  },
+  "token": "26b220921cb04e4a96f0da14e2775d98"
+}

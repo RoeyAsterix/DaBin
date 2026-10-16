@@ -1,0 +1,20 @@
+{
+  "observedAtUTC": "2026-10-15T18:25:36.735043+00:00",
+  "sourceSHA256": "8b6c5ff6bc63ed2f336f8c4a7889084df0fd6b36f1cc7a998c4890e2c178cc65",
+  "reportPID": 95231,
+  "automatedSnapshotPassed": false,
+  "originalSnapshotFailurePreserved": true,
+  "nativeVisualObservation": {
+    "tool": "cua_repl pdfQA.getScreenshot",
+    "timeUTC": "2026-10-15T18:24:30Z",
+    "window": "DaBin QA ONLY media visibility",
+    "observed": "Full first PDF page visible: white media box, all four source colored corner markers and readable vector text including LARGE MEDIA PAGE 1. No UI zoom or page action was sent. This is the initial native visible preview.",
+    "scope": "760x680 synthetic fixture visible window; does not prove every viewport, physical input or every PDF."
+  },
+  "diagnosis": "cacheDisplay initial-fit result cannot represent on-screen PDF visibility in this fixture. Both original PDF case failures remain raw failures; this observation covers this visible configuration only.",
+  "sharingProtection": "New owned synthetic window, no capture-protection bypass or real DaBin screenshot.",
+  "observedProcessPID": 95429,
+  "observedProcessReportPID": 95429,
+  "observedProcessCompleted": true,
+  "note": "getScreenshot relaunched the private fixture; screenshot was initial Fit on observed PID95429. Original CLI PID95231 result retained separately."
+}

@@ -1,0 +1,3 @@
+PASSED ServiceTests: PASS: 61 service checks (isolated store, fake notifications, no network).
+PASSED AutoCaptureExplorerResponsivenessTests: PASS: 169 Explorer responsiveness checks; production DailyCaptureHostingView and RobotAppFrameView, actual BoardView, 128 automatic captures, late local previews, 16 insertion bursts, selected-middle-image scrolling, mixed paste trails/tasks, exact narrow/wide breakpoint resizing, visible tooltip overlay, native close/reopen and interrupted reversal. Native table had at most 20 simultaneously available row views. Background 8-second run-loop watchdog remained healthy.
+QA direct passed: 2/2 requested suites passed. Report: native/build/qa/runs/20261015T154703128076Z-direct/report.json

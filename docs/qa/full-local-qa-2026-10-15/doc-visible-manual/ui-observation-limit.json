@@ -1,0 +1,12 @@
+{
+  "observedAtUTC": "2026-10-15T19:27:47.982638+00:00",
+  "tool": "cua_repl.getApp com.dabin.qa.docvisual.130",
+  "timeoutReportedSeconds": 3617.6903,
+  "nativeFixture": "/private/tmp/DaBinDocxVisibleRuntime130/report.json",
+  "fixturePID": 95975,
+  "nativeCompleted": true,
+  "nativeAutomatedChecksPass": true,
+  "visualVerification": "NOT_VERIFIED; no screenshot/AX observation returned",
+  "processInventoryAfterToolReturned": "No owned PDF/document fixture remained running; real DaBin stopped",
+  "scope": "Tool timeout is not a product launch or UI latency metric; no native hang established."
+}

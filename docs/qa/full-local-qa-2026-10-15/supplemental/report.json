@@ -1,0 +1,161 @@
+{
+  "sourceManifest": "<local-workspace>/full-local-qa-2026-10-15/final-inputs.json",
+  "sourceManifestSHA256": "c7acdff2ac8e44930b28abe0db5d2fdff4c23077f18c56cb833e26a2730e7e11",
+  "startedAtUTC": "2026-10-15T16:09:37.229405+00:00",
+  "phases": [
+    {
+      "name": "python-scripts",
+      "command": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_*.py"
+      ],
+      "cwd": "native",
+      "status": "passed",
+      "log": "<local-workspace>/full-local-qa-2026-10-15/supplemental/python-scripts.log",
+      "exitCode": 0,
+      "seconds": 0.205
+    },
+    {
+      "name": "python-tests",
+      "command": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "Tests",
+        "-p",
+        "test_*.py"
+      ],
+      "cwd": "native",
+      "status": "failed",
+      "log": "<local-workspace>/full-local-qa-2026-10-15/supplemental/python-tests.log",
+      "exitCode": 1,
+      "seconds": 0.207
+    },
+    {
+      "name": "project-check",
+      "command": [
+        "python3",
+        "-B",
+        "scripts/generate_project.py",
+        "--check"
+      ],
+      "cwd": "native",
+      "status": "passed",
+      "log": "<local-workspace>/full-local-qa-2026-10-15/supplemental/project-check.log",
+      "exitCode": 0,
+      "seconds": 0.046
+    },
+    {
+      "name": "store-selected",
+      "command": [
+        "python3",
+        "-B",
+        "scripts/run_qa.py",
+        "--distribution",
+        "app-store",
+        "--configuration",
+        "Release",
+        "--only",
+        "SoftwareUpdateTests",
+        "--only",
+        "UpdateConfigurationTests",
+        "--only",
+        "PrivacyInformationTests",
+        "--timeout",
+        "300"
+      ],
+      "cwd": "native",
+      "status": "passed",
+      "log": "<local-workspace>/full-local-qa-2026-10-15/supplemental/store-selected.log",
+      "exitCode": 0,
+      "seconds": 114.761
+    },
+    {
+      "name": "store-sandbox",
+      "command": [
+        "python3",
+        "-B",
+        "Tests/store_sandbox_smoke.py",
+        "--module-dir",
+        "native/build/qa-cache/app-store-7bd475bf4eb146b00f4ec7964834ef1687e87fbebd55172942df7e7bb2188667",
+        "--output",
+        "<local-workspace>/full-local-qa-2026-10-15/supplemental/store-sandbox",
+        "--run"
+      ],
+      "cwd": "native",
+      "status": "failed",
+      "log": "<local-workspace>/full-local-qa-2026-10-15/supplemental/store-sandbox.log",
+      "exitCode": 1,
+      "seconds": 4.677
+    },
+    {
+      "name": "xcode-smoke",
+      "command": [
+        "xcrun",
+        "xcodebuild",
+        "-project",
+        "DaBin.xcodeproj",
+        "-scheme",
+        "DaBin",
+        "-configuration",
+        "Release",
+        "-destination",
+        "platform=macOS,arch=arm64",
+        "-derivedDataPath",
+        "<local-workspace>/full-local-qa-2026-10-15/supplemental/xcode-derived",
+        "-resultBundlePath",
+        "<local-workspace>/full-local-qa-2026-10-15/supplemental/DaBinSmoke.xcresult",
+        "-disableAutomaticPackageResolution",
+        "-parallel-testing-enabled",
+        "NO",
+        "-only-testing:DaBinTests/DaBinTests",
+        "CODE_SIGNING_ALLOWED=NO",
+        "CODE_SIGNING_REQUIRED=NO",
+        "CODE_SIGN_IDENTITY=",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS=",
+        "ENABLE_TESTABILITY=YES",
+        "ARCHS=arm64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "test"
+      ],
+      "cwd": "native",
+      "status": "passed",
+      "log": "<local-workspace>/full-local-qa-2026-10-15/supplemental/xcode-smoke.log",
+      "exitCode": 0,
+      "seconds": 98.496
+    },
+    {
+      "name": "xcode-result",
+      "command": [
+        "xcrun",
+        "xcresulttool",
+        "get",
+        "test-results",
+        "tests",
+        "--path",
+        "<local-workspace>/full-local-qa-2026-10-15/supplemental/DaBinSmoke.xcresult",
+        "--format",
+        "json"
+      ],
+      "cwd": "native",
+      "status": "passed",
+      "log": "<local-workspace>/full-local-qa-2026-10-15/supplemental/xcode-result.log",
+      "exitCode": 0,
+      "seconds": 0.152
+    }
+  ],
+  "sourceInputsUnchanged": true,
+  "storeModuleReceipt": "native/build/qa-cache/app-store-7bd475bf4eb146b00f4ec7964834ef1687e87fbebd55172942df7e7bb2188667/module-ready.json",
+  "finishedAtUTC": "2026-10-15T16:13:16.040395+00:00",
+  "passed": false
+}

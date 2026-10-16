@@ -1,0 +1,1 @@
+2026-10-15 15:58:23.222 ReleasePerformanceProbe[77411:15746116] WARNING: Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.

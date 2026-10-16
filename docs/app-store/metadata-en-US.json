@@ -4,8 +4,8 @@
   "locale": "en-US",
   "candidate": {
     "bundleIdentifier": "com.dabin.mac",
-    "version": "0.4.43",
-    "build": "98",
+    "version": "0.4.75",
+    "build": "130",
     "minimumMacOS": "14.0",
     "architecture": "arm64"
   },

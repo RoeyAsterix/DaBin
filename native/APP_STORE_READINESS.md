@@ -1,8 +1,18 @@
 # DaBin — Mac App Store readiness
 
-## Current internal TestFlight preparation — 6 October 2026
+## Current local candidate — 0.4.75 (130), 15–16 October 2026
 
-**0.4.43 (98): locally validated for the next internal TestFlight archive; NOT uploaded.** The current authorization covers an internal tester update, not public App Store review. The last verified internal build is **0.4.31 (86), Testing** in Personal Testing; the last verified local installation is **0.4.42 (97)**. [Current status](../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/status.json), [historical build 86 status](../docs/qa/testflight-0.4.31-2026-10-04/status.json).
+**Source and verified local installation: 0.4.75 (130), ARM64 Release with local ad-hoc signatures. Not Apple-distribution verified. No build 130 TestFlight upload, App Store submission or Apple approval is claimed.** The main executable and embedded updater match the local build receipt; strict local signature verification passes. This does not establish notarization, Gatekeeper first-install acceptance, signed Store runtime behavior or a same-container TestFlight replacement. The last recorded internal TestFlight checkpoint is build 86, Testing; no fresh Connect status was checked for this documentation update. [Current local QA report](../docs/qa/full-local-qa-2026-10-15/REPORT.txt), [0.4.75 release notes](../docs/RELEASE_NOTES_0.4.75.md).
+
+Current native evidence combines **137/138 suites** on identical production sources: 135/138 in the comprehensive run, then two passing reruns after test-only closure labels were corrected. It is not one clean full-suite pass. Supplemental checks pass **112 Python tests, three selected Store suites, 31 isolated ad-hoc sandbox checks, two Xcode smoke methods and eight actual native picker cancel/success cases**. The original failures remain retained. The steady zoom/runloop gate is still **53.36 ms against 33 ms**, and first cold long-document search takes **1.117 seconds**. Synthetic measurements on M5 Pro/48 GiB/macOS 26.6.2 do not qualify the M1 Air/8 GiB/macOS 14 reference or physical input/energy behavior.
+
+Build 130 keeps manual robot hover, drop, focus and opening available while paused. Command-Shift-V focused the installed robot and a single click opened its board with Auto Capture still paused. Selected capture channels, recording signs, automatic saved-item feedback and timer-alarm presentation remain paused; timer/alarm state is retained for Resume. Project pickers expose **Manage projects…** below **New project**, with draft-preserving archive/restore, content moves, removal to Unfiled and confirmed recoverable deletion. Shared card previews and **Original folder** reach preserved local files. Tasks uses inline Today/Upcoming/Completed choices and optional planning/reminder details. These are current reviewer-guide behaviors; build 98's all-artwork suppression below is historical.
+
+Remaining release gates include exact Apple-signed app/installer provisioning and validation; clean-install and upgrade acceptance; macOS 14/minimum hardware, physical display/sleep/Spaces and accessibility review; controlled battery/energy measurements; current policy/listing/screenshot/PDF parity; and owner/Connect declarations. Visible DOCX/RTF rendering remains unverified. A separate observed PDF configuration does not erase the two original initial-Fit snapshot failures. The local install preserved recorded original data and preferences, but private archive backups are not publication artifacts. Public distribution and upload require their own verified receipts.
+
+## Historical internal TestFlight preparation — 6 October 2026
+
+**0.4.43 (98): locally validated for the next internal TestFlight archive; NOT uploaded.** That campaign authorized an internal tester update, not public App Store review. The last verified internal build is **0.4.31 (86), Testing** in Personal Testing; the verified local installation at that checkpoint was **0.4.42 (97)**. [Historical status](../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/status.json), [historical build 86 status](../docs/qa/testflight-0.4.31-2026-10-04/status.json).
 
 Build 98 hides all robot artwork and project/confirmation/timer signs while Auto Capture is paused. Hover, peeks, queued saves, placement changes and late feedback cannot reveal them; the expanded board stays usable. Timer and unacknowledged alarm state is retained for Resume. It retains the preceding compact toolbar, date picker, search/paste, native drag, selected-item export and security/locality changes. [Release notes](../docs/RELEASE_NOTES_0.4.43.md).
 
@@ -26,7 +36,7 @@ At that preparation checkpoint, signing/export, supported-macOS signed-app accep
 
 The target of that historical attempt was **0.4.23 (78), TestFlight beta review only**. The owner authorized that upload/submission, not a public App Store release. It was **not uploaded or submitted in that attempt**: App Store Connect was at sign-in, the Mac was locked, and read-only Keychain inspection found no Mac Installer Distribution identity. That attempt did not complete distribution signing/export or signed Sandbox runtime QA.
 
-Its fresh native run reported **73/77 suites passed, four failed** while the desktop was locked; those failures remain preserved. Do not replace that result with the earlier 77/77 passing receipt. The archive destination traversal guard was hardened with eight new regressions. See the [historical attempt and evidence](../docs/qa/testflight-0.4.23-2026-10-03/README.md) and [beta handoff draft](../docs/app-store/TESTFLIGHT_0.4.23.md). The audit below is historical 0.4.19 preparation, not evidence for build 98.
+Its fresh native run reported **73/77 suites passed, four failed** while the desktop was locked; those failures remain preserved. Do not replace that result with the earlier 77/77 passing receipt. The archive destination traversal guard was hardened with eight new regressions. See the [historical attempt and evidence](../docs/qa/testflight-0.4.23-2026-10-03/README.md) and [beta handoff draft](../docs/app-store/TESTFLIGHT_0.4.23.md). The audit below is historical 0.4.19 preparation, not evidence for build 130.
 
 ## Historical Store preparation — 2 October 2026
 
@@ -55,7 +65,7 @@ The approved source, guide and preparation documents were pushed to `main` in co
 
 ## Historical review matrix and remaining release gates
 
-This matrix preserves the 2 October audit's findings and Apple references. Current build 98 evidence and its pending signing/update checks are listed above; historical policy publication, screenshot review and packaging passes do not establish parity or acceptance for newer sources.
+This matrix preserves the 2 October audit's findings and Apple references. Current build 130 evidence and its pending distribution checks are listed above; historical policy publication, screenshot review and packaging passes do not establish parity or acceptance for newer sources.
 
 | Area | Local finding | Gate before submission |
 | --- | --- | --- |
@@ -80,11 +90,11 @@ At that checkpoint, read-only inspection found matching team `8QG4967CSU`, Apple
 
 A Mac App Store upload is a distribution-signed installer package, not an unsigned app or a ZIP of an archive. Xcode's normal development-signed archive is an intermediate input, not the final Store distribution product. Two offline distribution-pinned attempts failed before compilation because signing selections conflicted with the Xcode-managed profile/Automatic workflow. A development archive compiled but signing rejected File Provider metadata; the isolated retry compiled and required owner approval to use the existing key. No completed signed archive is claimed. [Exact signing and cleanup status](../docs/qa/app-store-2026-10-02/packaging/packaging-status.json).
 
-The historical attempt left installer signing and successful Xcode Store export/validation unresolved. It created/downloaded no certificate/profile, changed no account/Keychain setting and performed no upload/submission. Current build 98 awaits protected-key authorization and a completed signed archive/export; it does not claim that all historical signing blockers still apply. [Apple certificate types](https://developer.apple.com/help/account/certificates/certificates-overview/), [Packaging Mac software](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution).
+The historical attempt left installer signing and successful Xcode Store export/validation unresolved. It created/downloaded no certificate/profile, changed no account/Keychain setting and performed no upload/submission. The later build 98 attempt awaited protected-key authorization and a completed signed archive/export. That historical state does not describe current Keychain inventory or establish build 130 signing readiness. [Apple certificate types](https://developer.apple.com/help/account/certificates/certificates-overview/), [Packaging Mac software](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution).
 
 ## Privacy and capture boundary
 
-While Auto Capture is unpaused, the project-recording sign can display the selected project name and task-timer alarms can show a task title until acknowledged. These labels can be visible to nearby people or screen-recording software. Build 98 hides all robots and signs while paused, retaining the timer/alarm state for Resume. Quiet mode and Reduce Motion control movement; window-sharing exclusion is a request, not protection against every recorder.
+While Auto Capture is unpaused, the project-recording sign can display the selected project name and task-timer alarms can show a task title until acknowledged. These labels can be visible to nearby people or screen-recording software. Current build 130 keeps manual hover/drop/focus/opening and board artwork available while paused, while recording signs, automatic saved-item feedback and timer-alarm presentation remain suppressed. Timer/alarm state is retained for Resume. Quiet mode and Reduce Motion control movement; window-sharing exclusion is a request, not protection against every recorder.
 
 DaBin does not require Screen Recording, camera, microphone, Accessibility, Contacts, Photos, calendar or location permission. The screenshot channel sees new regular images only in the folder authorized through the system picker, not every system screenshot or a live recording. Clipboard monitoring sees later clipboard changes after opt-in; it does not import the initial clipboard. Both channels stop when paused/disabled or on Quit.
 
@@ -103,7 +113,7 @@ python3 -m unittest discover -s Tests -p test_app_store_metadata.py
 python3 scripts/test_app_store_preflight.py
 ```
 
-Submission completeness, owner decisions and external acceptance are separate from native QA; filling metadata fields does not establish Apple approval. Use the [build 98 validation summary](../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/validation-summary.json) for current scope and the [2 October evidence README](../docs/qa/app-store-2026-10-02/README.md) for historical commands, artifacts and limitations.
+Submission completeness, owner decisions and external acceptance are separate from native QA; filling metadata fields does not establish Apple approval. Use the [build 130 local QA report](../docs/qa/full-local-qa-2026-10-15/REPORT.txt) for current scope, the [historical build 98 validation summary](../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/validation-summary.json) for that campaign, and the [2 October evidence README](../docs/qa/app-store-2026-10-02/README.md) for historical commands, artifacts and limitations.
 
 ## Apple references retained from the historical audit
 

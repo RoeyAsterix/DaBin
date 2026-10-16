@@ -1,0 +1,42 @@
+{
+  "reviewedAtUTC": "2026-10-15T17:55:46.474976+00:00",
+  "scope": "Read-only long-text evidence and source-path review; no native work or source changes by reviewer.",
+  "report": "<local-workspace>/full-local-qa-2026-10-15/long-text/report.json",
+  "reportSHA256": "6f5cdcbc2f509ee0972058547d39e77ee572f9c35d9c0bd72c1ba22038bd513b",
+  "currentProductionModuleInputsVerified": true,
+  "sameInputsAsFinalResourceCampaign": true,
+  "probeRunnerBinaryHashesVerified": true,
+  "completeEventMatchesReport": true,
+  "exactFrozenCorpusAndAll18QueryChecksVerified": true,
+  "summaryRecomputedExactly": true,
+  "allSamplesThermal0LowPowerFalse": true,
+  "firstQuery": {
+    "query": "roadmapzeta",
+    "milliseconds": 1117.0022083679214,
+    "cpuSeconds": 1.111323,
+    "cpuPercentOneCore": 99.491566952565,
+    "matchCount": 0
+  },
+  "other17QueriesMillisecondsRange": [
+    0.9807082824409008,
+    3.950958256609738
+  ],
+  "medianFootprintMiB": {
+    "constructed": 31.953720092773438,
+    "firstSearchSettled": 35.46934509277344,
+    "repeatedSearchSettled": 35.89122009277344,
+    "released": 35.89122009277344
+  },
+  "firstGrowthMiB": 3.515625,
+  "repeatedGrowthMiB": 0.421875,
+  "peakResidentMiB": 50.203125,
+  "peakSampledFootprintMiB": 35.89122009277344,
+  "remainingConcern": "The first no-match query took1.117 seconds of synchronous production model search and about1.111 CPU seconds. Subsequent warm queries are fast, but must not average away that first cold latency. AppState invokes the same search path synchronously from its MainActor searchGroups property; this is a plausible visible responsiveness concern for long-document archives, inferred from source and component timing, not measured end-to-end UI latency.",
+  "limits": [
+    "Only256 model objects and26.57MB corpus; no archive, UI, NSApplication, actual document opening or OCR during this probe.",
+    "First call includes lazy search-index/model preparation; no substep profiler isolates its exact cost.",
+    "Retained footprint after models release does not establish a leak; allocator retention remains possible.",
+    "Mixed-archive100ms p95 budget is a separate workload. Do not apply its pass to this long-text cold query, invent a new pass threshold or hide the max.",
+    "No causal speed/memory improvement attributed to the four correctness fixes or compared to prior thermally invalid/uncontrolled campaigns."
+  ]
+}

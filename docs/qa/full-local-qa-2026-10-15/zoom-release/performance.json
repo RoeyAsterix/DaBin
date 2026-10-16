@@ -1,0 +1,229 @@
+{
+  "architecture" : "arm64",
+  "arrivalCadenceSeconds" : 2,
+  "automaticArrivals" : 399,
+  "backingScale" : 2,
+  "baselineTimerP95Milliseconds" : 20.89233323931694,
+  "burstSize" : 100,
+  "cycles" : [
+    {
+      "anchorAfter" : "capture:03E9934A-183D-44B6-9BDC-795F11D47A95",
+      "anchorBefore" : "capture:03E9934A-183D-44B6-9BDC-795F11D47A95",
+      "captures" : 5101,
+      "cycle" : 1,
+      "durationSeconds" : 3.9348725833697245,
+      "rssBytes" : 256081920
+    },
+    {
+      "anchorAfter" : "capture:03E9934A-183D-44B6-9BDC-795F11D47A95",
+      "anchorBefore" : "capture:03E9934A-183D-44B6-9BDC-795F11D47A95",
+      "captures" : 5160,
+      "cycle" : 2,
+      "durationSeconds" : 1.8122273749904707,
+      "rssBytes" : 257458176
+    },
+    {
+      "anchorAfter" : "capture:03E9934A-183D-44B6-9BDC-795F11D47A95",
+      "anchorBefore" : "capture:03E9934A-183D-44B6-9BDC-795F11D47A95",
+      "captures" : 5220,
+      "cycle" : 3,
+      "durationSeconds" : 1.7793314167065546,
+      "rssBytes" : 257622016
+    },
+    {
+      "anchorAfter" : "capture:03E9934A-183D-44B6-9BDC-795F11D47A95",
+      "anchorBefore" : "capture:03E9934A-183D-44B6-9BDC-795F11D47A95",
+      "captures" : 5280,
+      "cycle" : 4,
+      "durationSeconds" : 1.8064933749847114,
+      "rssBytes" : 257802240
+    },
+    {
+      "anchorAfter" : "capture:03E9934A-183D-44B6-9BDC-795F11D47A95",
+      "anchorBefore" : "capture:03E9934A-183D-44B6-9BDC-795F11D47A95",
+      "captures" : 5340,
+      "cycle" : 5,
+      "durationSeconds" : 1.7988768749637529,
+      "rssBytes" : 258850816
+    }
+  ],
+  "durableSaveP95Milliseconds" : 27.09045831579715,
+  "durationSeconds" : 600.02415658335667,
+  "fixedData" : false,
+  "fullTenMinuteRun" : true,
+  "initialRecords" : 5000,
+  "inputSamples" : 160,
+  "inputStageMilliseconds" : [
+    {
+      "count" : 160,
+      "maximumMilliseconds" : 25.05208330694586,
+      "medianMilliseconds" : 0.014708377420902252,
+      "p95Milliseconds" : 0.033041578717529774,
+      "stage" : "firstLayout"
+    },
+    {
+      "count" : 160,
+      "maximumMilliseconds" : 24.647500016726553,
+      "medianMilliseconds" : 3.1286666635423899,
+      "p95Milliseconds" : 4.9834583187475801,
+      "stage" : "schedulingWait"
+    },
+    {
+      "count" : 160,
+      "maximumMilliseconds" : 7.2461665840819478,
+      "medianMilliseconds" : 0.31712499912828207,
+      "p95Milliseconds" : 1.1989583726972342,
+      "stage" : "secondLayout"
+    },
+    {
+      "count" : 160,
+      "maximumMilliseconds" : 62.248541624285281,
+      "medianMilliseconds" : 23.662916733883321,
+      "p95Milliseconds" : 35.653666709549725,
+      "stage" : "update.coupledResize"
+    },
+    {
+      "count" : 160,
+      "maximumMilliseconds" : 0.084874918684363365,
+      "medianMilliseconds" : 0.04070834256708622,
+      "p95Milliseconds" : 0.05354173481464386,
+      "stage" : "update.excludingCoupledResize"
+    },
+    {
+      "count" : 160,
+      "maximumMilliseconds" : 62.308333348482847,
+      "medianMilliseconds" : 23.705041734501719,
+      "p95Milliseconds" : 35.690749995410442,
+      "stage" : "update.total"
+    }
+  ],
+  "inputToLayoutP95Milliseconds" : 40.104083367623389,
+  "limitations" : [
+    "No physical trackpad or mouse-driver coverage",
+    "Offscreen native rendering cannot measure presentation timestamps",
+    "RSS includes the growing fixture archive, caches and retained timing arrays"
+  ],
+  "maximumAvailableNativeRows" : 5,
+  "measurement" : "Synthetic native input-to-layout flush and main-runloop timer intervals; not physical input-to-display latency",
+  "memory" : [
+    {
+      "phase" : "baseline",
+      "rssBytes" : 243400704
+    },
+    {
+      "phase" : "cycle 1",
+      "rssBytes" : 256081920
+    },
+    {
+      "phase" : "cycle 2",
+      "rssBytes" : 257458176
+    },
+    {
+      "phase" : "cycle 3",
+      "rssBytes" : 257622016
+    },
+    {
+      "phase" : "cycle 4",
+      "rssBytes" : 257802240
+    },
+    {
+      "phase" : "cycle 5",
+      "rssBytes" : 258850816
+    },
+    {
+      "phase" : "end of measured run",
+      "rssBytes" : 257392640
+    }
+  ],
+  "nativeDisplayStageMilliseconds" : [
+    {
+      "count" : 294,
+      "maximumMilliseconds" : 0.3685833653435111,
+      "medianMilliseconds" : 0.013708369806408882,
+      "p95Milliseconds" : 0.17112505156546831,
+      "stage" : "displayIfNeeded"
+    }
+  ],
+  "observedTimerSamples" : 34816,
+  "os" : "Version 26.6.2 (Build 25G83)",
+  "performanceGates" : {
+    "inputToLayoutP95MaximumMilliseconds" : 50,
+    "passed" : false,
+    "steadyZoomTimerP95MaximumMilliseconds" : 33
+  },
+  "physicalMemoryBytes" : 51539607552,
+  "processors" : 15,
+  "requestedDurationSeconds" : 600,
+  "retainedCaptureModels" : 5399,
+  "retainedInputStageCapacityBytes" : 15168,
+  "retainedNativeDisplayStageCapacityBytes" : 2528,
+  "retainedTimerCapacityBytes" : 794160,
+  "seedSeconds" : 0.15050720830913633,
+  "steadyZoomTimerMaxMilliseconds" : 78.140333411283791,
+  "steadyZoomTimerP95Milliseconds" : 53.360666614025831,
+  "timerIntervalsByPhase" : [
+    {
+      "count" : 20,
+      "intervalsAbove100Milliseconds" : 10,
+      "maximumMilliseconds" : 156.97441669180989,
+      "p95Milliseconds" : 106.42554168589413,
+      "phase" : "100 durable arrivals during zoom"
+    },
+    {
+      "count" : 2,
+      "intervalsAbove100Milliseconds" : 0,
+      "maximumMilliseconds" : 62.992125051096082,
+      "p95Milliseconds" : 4.5225416542962193,
+      "phase" : "durable arrival"
+    },
+    {
+      "count" : 34327,
+      "intervalsAbove100Milliseconds" : 16,
+      "maximumMilliseconds" : 109.50124997179955,
+      "p95Milliseconds" : 18.801458296366036,
+      "phase" : "idle between inputs"
+    },
+    {
+      "count" : 41,
+      "intervalsAbove100Milliseconds" : 0,
+      "maximumMilliseconds" : 82.584083313122392,
+      "p95Milliseconds" : 79.646624973975122,
+      "phase" : "navigation"
+    },
+    {
+      "count" : 50,
+      "intervalsAbove100Milliseconds" : 0,
+      "maximumMilliseconds" : 50.841749995015562,
+      "p95Milliseconds" : 48.663749941624701,
+      "phase" : "settling"
+    },
+    {
+      "count" : 316,
+      "intervalsAbove100Milliseconds" : 0,
+      "maximumMilliseconds" : 78.140333411283791,
+      "p95Milliseconds" : 53.360666614025831,
+      "phase" : "steady zoom"
+    },
+    {
+      "count" : 60,
+      "intervalsAbove100Milliseconds" : 0,
+      "maximumMilliseconds" : 22.919416660442948,
+      "p95Milliseconds" : 20.89233323931694,
+      "phase" : "warm baseline"
+    }
+  ],
+  "timerPhaseAttribution" : "Every interval is retained including burst, navigation, save, settle and idle phases; labels describe phase at callback delivery, so an interval can span an earlier phase boundary",
+  "timerSamples" : 316,
+  "validatedImageThumbnails" : 1000,
+  "validatedManagedOriginals" : 2000,
+  "warnings" : [
+    "Steady zoom main-runloop interval p95 exceeds 33 ms",
+    "Main-runloop interval reached 156.9744166918099 ms in phase '100 durable arrivals during zoom'; delivery-phase labeling can include preceding operation time",
+    "Main-runloop interval reached 109.50124997179955 ms in phase 'idle between inputs'; delivery-phase labeling can include preceding operation time"
+  ],
+  "wholeRunTimerIntervalsAbove100Milliseconds" : 26,
+  "wholeRunTimerMaximumMilliseconds" : 156.97441669180989,
+  "wholeRunTimerP95Milliseconds" : 18.843499943614006,
+  "wholeRunTimerSamples" : 34816,
+  "workload" : "durable arrivals and burst stress"
+}

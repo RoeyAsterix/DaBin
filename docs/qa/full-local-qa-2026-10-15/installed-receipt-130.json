@@ -1,0 +1,78 @@
+{
+  "installedAtUTC": "2026-10-15T19:29:38.457709+00:00",
+  "installedPath": "~/Applications/DaBin.app",
+  "version": "0.4.75",
+  "build": "130",
+  "source": "native",
+  "executableSHA256": "7f0a02e32ad762f0ad7dbeba24fbd5d51627a110b2508d4c7be587b4ee85782a",
+  "buildReceiptSHA256": "bb9650cc0283d84eb4236ff0b1c1001644e39b492776a715cdb85a137a8d9777",
+  "pid": 98437,
+  "launchVerified": true,
+  "strictSignatureVerified": true,
+  "autoCapturePreferencesBefore": {
+    "sandbox": {
+      "DaBin.autoCapture.enabled.v1": true,
+      "DaBin.autoCapture.clipboardEnabled.v2": true,
+      "DaBin.autoCapture.screenshotsEnabled.v2": true,
+      "DaBin.autoCapture.paused.v1": true,
+      "DaBin.robotHome.v1": "cameraIsland",
+      "DaBin.quickAccess.quiet.v1": null
+    },
+    "standalone": {
+      "DaBin.autoCapture.enabled.v1": false,
+      "DaBin.autoCapture.clipboardEnabled.v2": null,
+      "DaBin.autoCapture.screenshotsEnabled.v2": null,
+      "DaBin.autoCapture.paused.v1": false,
+      "DaBin.robotHome.v1": "cameraIsland",
+      "DaBin.quickAccess.quiet.v1": null
+    }
+  },
+  "autoCapturePreferencesAfter": {
+    "sandbox": {
+      "DaBin.autoCapture.enabled.v1": true,
+      "DaBin.autoCapture.clipboardEnabled.v2": true,
+      "DaBin.autoCapture.screenshotsEnabled.v2": true,
+      "DaBin.autoCapture.paused.v1": true,
+      "DaBin.robotHome.v1": "cameraIsland",
+      "DaBin.quickAccess.quiet.v1": null
+    },
+    "standalone": {
+      "DaBin.autoCapture.enabled.v1": false,
+      "DaBin.autoCapture.clipboardEnabled.v2": null,
+      "DaBin.autoCapture.screenshotsEnabled.v2": null,
+      "DaBin.autoCapture.paused.v1": false,
+      "DaBin.robotHome.v1": "cameraIsland",
+      "DaBin.quickAccess.quiet.v1": null
+    }
+  },
+  "preferencesPreserved": true,
+  "backup": "<local-workspace>/full-local-qa-2026-10-15/local-backup-130/manifest.json",
+  "installLog": "<local-workspace>/full-local-qa-2026-10-15/local-install-130.log",
+  "archiveFilesUnchangedDuringInstall": true,
+  "archiveAndPreferenceFilesCompared": 701,
+  "qaBuildInstalledInputsReconciled": true,
+  "updaterExecutableSHA256": "c94a3e733924268cdd5915ede390d58a501e35306313a5728a9fc41fefe8d382",
+  "nativeRobotAccessVerified": true,
+  "robotOpenedBoard": true,
+  "liveAutoCapturePaused": true,
+  "autoCapturePreferencesAfterLaunch": {
+    "sandbox": {
+      "DaBin.autoCapture.enabled.v1": true,
+      "DaBin.autoCapture.clipboardEnabled.v2": true,
+      "DaBin.autoCapture.screenshotsEnabled.v2": true,
+      "DaBin.autoCapture.paused.v1": true,
+      "DaBin.robotHome.v1": "cameraIsland",
+      "DaBin.quickAccess.quiet.v1": null
+    },
+    "standalone": {
+      "DaBin.autoCapture.enabled.v1": false,
+      "DaBin.autoCapture.clipboardEnabled.v2": null,
+      "DaBin.autoCapture.screenshotsEnabled.v2": null,
+      "DaBin.autoCapture.paused.v1": false,
+      "DaBin.robotHome.v1": "cameraIsland",
+      "DaBin.quickAccess.quiet.v1": null
+    }
+  },
+  "launchVerifiedAtUTC": "2026-10-15T19:30:41.830197+00:00",
+  "launchScope": "CUA exact installed path launch; CmdShiftV focuses DaBin purple robot; clicking robot opens board; only AX summary retained, no personal edits."
+}

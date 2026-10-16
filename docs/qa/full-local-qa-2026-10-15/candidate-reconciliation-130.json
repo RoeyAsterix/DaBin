@@ -1,0 +1,31 @@
+{
+  "verifiedAtUTC": "2026-10-15T19:30:09.249989+00:00",
+  "version": "0.4.75 (130)",
+  "qaInputCount": 320,
+  "buildInputCount": 191,
+  "allInputsMatch": true,
+  "buildOnlyHelpersOutsideNativeQASnapshot": [
+    "scripts/build.sh",
+    "scripts/build_drop_qa.sh",
+    "scripts/build_store_candidate.py",
+    "scripts/generate_project.py",
+    "scripts/install_app.py",
+    "scripts/install_desktop.py",
+    "scripts/package_notarized_distribution.py",
+    "scripts/package_standalone.py",
+    "scripts/render_island_playground.sh",
+    "scripts/render_privacy_qa.sh",
+    "scripts/render_qa.sh",
+    "scripts/render_walkthrough.sh",
+    "scripts/test_app_store_preflight.py",
+    "scripts/test_media_integration.sh",
+    "scripts/test_qa_inputs.py",
+    "scripts/validate_app_store_metadata.py"
+  ],
+  "buildOnlyHelpersMatchPrior129Receipt": "<local-workspace>/robot-access-2026-10-15/local-build-receipt-129.json",
+  "sourceFingerprint": "e29d9efc31b83d1aedc780c399deebfe82fceb7c7b45ee389409c1fdbd814fe1",
+  "mainSHA256": "7f0a02e32ad762f0ad7dbeba24fbd5d51627a110b2508d4c7be587b4ee85782a",
+  "updaterSHA256": "c94a3e733924268cdd5915ede390d58a501e35306313a5728a9fc41fefe8d382",
+  "archiveAndPreferenceFilesUnchangedDuringInstall": 701,
+  "scope": "Before launch: exact files that existed at the fresh verified backup. No runtime claim."
+}

@@ -1,0 +1,41 @@
+Architecture/readability review — DaBin 0.4.74 (129), 2026-10-15
+
+Scope: static read-only review of current authoritative source at
+native
+No source edits, build, native tests, UI work, or installation. Findings below are code-path findings; parent owns runtime reproduction and full QA.
+
+PRIORITIZED FINDINGS
+
+1. P1 — Late link metadata can overwrite an authored converted-task title.
+Sources/DaBin/PreviewService.swift:248–264 unconditionally assigns result.title and persists the same live Capture. Guards at 230–242 validate cancellation/token/consent/current object identity, but not ownership of the title. Domain.swift:145,149 defines converted links as tasks while retaining their link kind and manual-origin preview permission; CaptureStore.swift:259–270 preserves this identity. AppState.swift:1423–1438 converts without canceling the existing preview.
+Concrete sequence: enabled manual link preview begins; user converts that link to a task and saves a new task title; pending preview completes and persists the website title over it. A converted task's default adopted title is vulnerable too. Native .task records do not take this link path.
+Minimal fix: gate preview title replacement on !capture.isTask. Preserve thumbnail/description updates and ordinary link-card enrichment. No broad store split is required.
+Regression: inject a no-network link-preview loader after the existing consent/URL guards, await the existing PreviewRequest callback bridge, convert/edit while held, finish the callback, then assert both live and reopened task titles. Cover converted default title, authored replacement, native task, and normal unconverted link enrichment.
+
+2. P1 — Retention's protection boundary omits unfinished detail and comment drafts.
+Sources/DaBin/ClipboardRetentionService.swift:105–115 protects workspace references and committed properties only; 135–140 rechecks these after cancellation, then trashes directly. AppState.swift:508–511 supplies derivative cancellation but no live draft protection. Its draft registry is private and separate. Draft changes do not advance the committed capture.updatedAt. AppState.swift:650 skips recovery drafts whose capture is now trashed.
+Concrete sequence: edit/comment on an old, unfiled automatic clipboard capture without saving; opt-in automatic cleanup (startup or didAutoCapture at AppState.swift:2385) sees it as inactive and trashes it. The mounted editor can no longer commit that stale Capture; reopening omits its unfinished draft, and a later draft save drops that omitted recovery entry. The saved original remains recoverable in trash, but the unfinished edits are at risk.
+Minimal fix: add ClipboardRetentionService.additionalProtectedCaptureIDs: (() -> Set<UUID>)? and union its current values into protectedIDs. AppState supplies a weak-self query of drafts where hasChanges || !commentComposer.isEmpty || editingCommentID != nil. Existing post-await protectedIDs recomputation then checks the live state at commit. Avoid moving AppState into the storage service.
+Regression: protect aggregate draft, composer-only draft with hasChanges=false, and editingCommentID-only draft, including edits introduced while onWillTrash is suspended. Unrelated eligible copies must still clean up. Reopen and verify exact unfinished text/identity.
+
+3. P2 — Retention tasks lack a session shutdown owner.
+AppState.swift:590 and 2385 launch cleanup in untracked Tasks. ClipboardRetentionSettings.swift:19,50 launches the same service operations. ClipboardRetentionService.swift:124–143 cooperates with Task cancellation, but exposes no shutdown/cancel boundary. ApplicationCoordinator.swift:285–315 stops other workers and only calls state.shutdownNotificationPresentation(); AppState.swift:597–601 shuts retention feedback, not its running mutation loop. terminationBlock at ApplicationCoordinator.swift:318–320 also omits retention.isRunning.
+Concrete lifecycle sequence: hold cleanup in onWillTrash, call coordinator.shutdown(), release the await. No stop flag or canceled owner prevents the loop from reaching store.moveToTrash. A retained stopped coordinator can therefore still mutate its archive and be kept alive by cleanup. Normal process exit truncates the window, but explicit session teardown does not satisfy its documented no-background-work contract.
+Minimal fix: service-owned operation generation/shutdown flag checked before and after awaits, with idempotent shutdown called by coordinator; optionally own the startup/automatic task handle as well. Include cleanup in termination admission if teardown is intended to wait instead of cancel. Do not cancel already scheduled system reminders.
+Regression: suspended onWillTrash gate -> shutdown -> release; verify no trash commit, no further candidate processing, no restart through later cleanup requests.
+
+NARROW EXTRACTION CANDIDATES
+
+- A shared CaptureDraft.hasRecoverableEdits predicate, reused by persistDrafts (AppState.swift:615–623), hasUnsavedDrafts (840–842), and retention protection, prevents the composer/editingCommentID distinction from drifting. A full draft-registry extraction is optional; do not move unrelated navigation with it.
+- Keep preview result application behind a small semantic title-ownership rule. If additional derivative writers appear, a typed CaptureStore apply-preview method could centralize rollback/current-identity/title protection; the present bug needs only the task-title guard.
+- Retention should own its operation lifetime. This is a small service boundary correction, not a reason to introduce a global background-task framework.
+
+ACCEPTABLE COORDINATORS / NO FINDING
+
+AppState (~2,839 lines) has broad UI orchestration, but already delegates storage, indexing, previews, notifications, focus timing, and navigation value models. Length alone is not a defect. The draft-to-retention boundary above is the concrete issue.
+CornerController (~1,883 lines) legitimately coordinates two native panels, pointer input, placement, zoom, and transitions. Geometry/lifecycle/choreography models are already separate. Its shutdown (594–642) explicitly invalidates timers, cancels animation work, removes event monitors/observers, and disconnects callbacks. The new native-pointer handler calls pollPointer or sampleCompanionPointer without recursion; polling never calls the handler. No new concrete lifecycle defect found in this owner.
+CaptureStore (~1,641 lines) is a broad transaction facade, but its MainActor mutation boundary and existing pure ProjectManagementPlan/CardManagementPlan, repository, archive, and journal helpers are valuable. Management publication at 595–686 is synchronous with recovery receipts and identity-aware publication; splitting it into asynchronous services would increase reentrancy risk. No cosmetic rewrite recommended.
+ApplicationCoordinator owns service construction/teardown coherently; retention is the specific missing shutdown participant. PreviewService/ContentIndexService already have shutdown flags and identity/token checks around async completions, so extend those established patterns instead of redesigning all services.
+
+LIMITS
+No runtime failure was claimed as reproduced. The recommended tests should establish these static paths before implementation. Source remained frozen during the parent's full native-suite run.

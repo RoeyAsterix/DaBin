@@ -1,0 +1,23 @@
+{
+  "archive": "<local-workspace>/full-local-qa-2026-10-15/resources/dabin-release-perf-26b220921cb04e4a96f0da14e2775d98/synthetic-10000-launch-08",
+  "archiveInputReceipt": {
+    "path": "<local-workspace>/full-local-qa-2026-10-15/resources/synthetic-10000-launch-08-input-receipt.json",
+    "sha256": "421daa472fc26ce294ad24f038d4af3176f368a6826101e37183080775684a97"
+  },
+  "operation": "launch",
+  "protocol": 1,
+  "settings": {
+    "cachedReadsPerSample": 100,
+    "cooldownSeconds": 20,
+    "epochSeconds": 1700000000,
+    "idleSeconds": 120,
+    "launchSamples": 10,
+    "memoryCycles": 12,
+    "mix": "20% each text, task, link, image, document; fixed UTC dates; 320x200 generated PNGs; precomputed derivatives; no website contact",
+    "records": 10000,
+    "searchSamples": 60,
+    "seed": 11820261012,
+    "settleTimeoutSeconds": 600
+  },
+  "token": "26b220921cb04e4a96f0da14e2775d98"
+}

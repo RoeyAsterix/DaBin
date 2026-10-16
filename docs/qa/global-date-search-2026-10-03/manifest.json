@@ -14,7 +14,7 @@
       "pixelWidth" : 640,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-06"
+        "2026-10-15"
       ]
     },
     {
@@ -27,7 +27,7 @@
       "pixelWidth" : 760,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-06"
+        "2026-10-15"
       ]
     },
     {
@@ -40,8 +40,8 @@
       "pixelWidth" : 1472,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-06",
-        "2026-10-05"
+        "2026-10-15",
+        "2026-10-14"
       ]
     },
     {
@@ -54,9 +54,9 @@
       "pixelWidth" : 2120,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-06",
-        "2026-10-05",
-        "2026-10-04"
+        "2026-10-15",
+        "2026-10-14",
+        "2026-10-13"
       ]
     },
     {
@@ -69,7 +69,7 @@
       "pixelWidth" : 760,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-06"
+        "2026-10-15"
       ]
     },
     {
@@ -81,7 +81,7 @@
       "pixelScale" : 2,
       "pixelWidth" : 2120,
       "query" : "saffron atlas",
-      "selectedResult" : "capture:995BA3AD-6BF2-44F2-B346-414FE2C7AEB3"
+      "selectedResult" : "capture:89CAA790-D04A-4BFC-85FF-4FE02EA42BB5"
     },
     {
       "appearance" : "light",
@@ -123,7 +123,7 @@
       "pixelWidth" : 640,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-06"
+        "2026-10-15"
       ]
     },
     {
@@ -136,7 +136,7 @@
       "pixelWidth" : 760,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-06"
+        "2026-10-15"
       ]
     },
     {
@@ -149,8 +149,8 @@
       "pixelWidth" : 1472,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-06",
-        "2026-10-05"
+        "2026-10-15",
+        "2026-10-14"
       ]
     },
     {
@@ -163,9 +163,9 @@
       "pixelWidth" : 2120,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-06",
-        "2026-10-05",
-        "2026-10-04"
+        "2026-10-15",
+        "2026-10-14",
+        "2026-10-13"
       ]
     },
     {
@@ -178,7 +178,7 @@
       "pixelWidth" : 760,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-06"
+        "2026-10-15"
       ]
     },
     {
@@ -190,7 +190,7 @@
       "pixelScale" : 2,
       "pixelWidth" : 2120,
       "query" : "saffron atlas",
-      "selectedResult" : "capture:995BA3AD-6BF2-44F2-B346-414FE2C7AEB3"
+      "selectedResult" : "capture:89CAA790-D04A-4BFC-85FF-4FE02EA42BB5"
     },
     {
       "appearance" : "dark",
@@ -225,12 +225,12 @@
   ],
   "stressResultCount" : 2000,
   "timings" : {
-    "cached500Seconds" : 0.0012331667821854353,
-    "cachedAverageMicroseconds" : 2.4663335643708706,
+    "cached500Seconds" : 0.001233541639521718,
+    "cachedAverageMicroseconds" : 2.4670832790434361,
     "cachedReadCount" : 500,
-    "coldSearchSeconds" : 0.028777374885976315,
+    "coldSearchSeconds" : 0.036836791667155921,
     "matches" : 295,
     "records" : 5000,
-    "repositoryBatchSeconds" : 0.10700816661119461
+    "repositoryBatchSeconds" : 0.12739662500098348
   }
 }

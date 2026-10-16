@@ -1,0 +1,18 @@
+{
+  "beforeCandidate": {
+    "bundleIdentifier": "com.dabin.mac",
+    "version": "0.4.43",
+    "build": "98",
+    "minimumMacOS": "14.0",
+    "architecture": "arm64"
+  },
+  "afterCandidate": {
+    "bundleIdentifier": "com.dabin.mac",
+    "version": "0.4.75",
+    "build": "130",
+    "minimumMacOS": "14.0",
+    "architecture": "arm64"
+  },
+  "otherFieldsUnchanged": true,
+  "sha256": "b5a4ef85d7e18440195423a22b50da4c9c04d93c1a73189fede6f7da7a7253c7"
+}

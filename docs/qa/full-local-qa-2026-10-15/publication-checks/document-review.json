@@ -1,0 +1,11 @@
+{
+  "changedOrNewDocLinksVerified": true,
+  "unavailableHistoricalBuildLinksPreserved": 110,
+  "jsonDocumentsValid": true,
+  "publishedEvidenceHashesVerified": 147,
+  "testedProductionAndResourcesMatch": true,
+  "buildInputsMatch": 191,
+  "originalQADocumentationDifference": [
+    "../README.md"
+  ]
+}

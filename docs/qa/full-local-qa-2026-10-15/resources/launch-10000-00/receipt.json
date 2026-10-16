@@ -1,0 +1,59 @@
+{
+  "completedAtUTC": "2026-10-15T15:58:01.555012+00:00",
+  "events": [
+    {
+      "backingScale": 2,
+      "displayCount": 1,
+      "event": "ready",
+      "monotonicSeconds": 611741.313879125,
+      "parentElapsedMilliseconds": 1047.4730000132695,
+      "pid": 77312,
+      "readiness": "composition-and-layout-only",
+      "records": 10000,
+      "token": "26b220921cb04e4a96f0da14e2775d98"
+    },
+    {
+      "event": "complete",
+      "monotonicSeconds": 611741.313999875,
+      "parentElapsedMilliseconds": 1047.4971670191735,
+      "pid": 77312,
+      "samples": [
+        {
+          "cpuSeconds": 0.982156,
+          "footprintBytes": 213206072,
+          "lowPowerMode": false,
+          "monotonicSeconds": 611741.3137606668,
+          "peakResidentBytes": 273072128,
+          "residentBytes": 273072128,
+          "thermalState": 0
+        }
+      ],
+      "token": "26b220921cb04e4a96f0da14e2775d98"
+    }
+  ],
+  "pid": 77312,
+  "request": {
+    "archive": "<local-workspace>/full-local-qa-2026-10-15/resources/dabin-release-perf-26b220921cb04e4a96f0da14e2775d98/synthetic-10000-launch-00",
+    "archiveInputReceipt": {
+      "path": "<local-workspace>/full-local-qa-2026-10-15/resources/synthetic-10000-launch-00-input-receipt.json",
+      "sha256": "5ae276650e65058ec5ae6480efca9d0c9f513b12a63b427b970f0e5d8e637c85"
+    },
+    "operation": "launch",
+    "protocol": 1,
+    "settings": {
+      "cachedReadsPerSample": 100,
+      "cooldownSeconds": 20,
+      "epochSeconds": 1700000000,
+      "idleSeconds": 120,
+      "launchSamples": 10,
+      "memoryCycles": 12,
+      "mix": "20% each text, task, link, image, document; fixed UTC dates; 320x200 generated PNGs; precomputed derivatives; no website contact",
+      "records": 10000,
+      "searchSamples": 60,
+      "seed": 11820261012,
+      "settleTimeoutSeconds": 600
+    },
+    "token": "26b220921cb04e4a96f0da14e2775d98"
+  },
+  "returnCode": 0
+}

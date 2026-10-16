@@ -1,0 +1,18 @@
+{
+  "operator": "Codex current-123 local diagnostic",
+  "backgroundWorkload": "Current user session; background applications not controlled",
+  "networkState": "not measured",
+  "displayBrightnessPercent": null,
+  "refreshRateHertz": null,
+  "keyboardBacklightPercent": null,
+  "roomCelsius": null,
+  "unlocked": null,
+  "exclusiveBenchmark": true,
+  "fixedDisplaySettings": false,
+  "otherAppsQuiescent": false,
+  "limitations": [
+    "Template only: operator must record current conditions before native measurement.",
+    "Only the coordinator can grant the exclusive native job slot.",
+    "Unknown or uncontrolled settings cannot become acceptance evidence."
+  ]
+}

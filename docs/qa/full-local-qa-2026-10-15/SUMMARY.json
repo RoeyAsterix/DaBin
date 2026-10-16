@@ -1,0 +1,517 @@
+{
+  "schemaVersion": 1,
+  "status": "LOCAL_QA_COMPLETED_WITH_OPEN_GATES",
+  "createdAtUTC": "2026-10-15T19:30:11.113748+00:00",
+  "request": "Complete local QA, stability/stress and readable module/user-flow review",
+  "candidate": {
+    "version": "0.4.75",
+    "build": "130",
+    "nativeSource": "native",
+    "productionAndRuntimeResourceFingerprint": "bc21e6ed6d1b2ddef5c365ebb757ae61fce49886904f8fbbebe01ea643f6b668",
+    "currentProductionAndResourcesMatchComprehensiveAndRerun": true,
+    "buildStatus": "Release arm64 build complete; local ad-hoc signatures",
+    "installationStatus": "installed and running",
+    "installedAtCampaignStart": "0.4.74 (129)",
+    "installedReceipt": "installed-receipt-130.json",
+    "launchVerified": true,
+    "dataPreferencesPreservedByInstallation": true,
+    "nativeRobotAccessVerified": true,
+    "archiveAndPreferenceFilesUnchangedBeforeLaunch": 701,
+    "autoCapturePreferencesPreservedAfterLaunch": true,
+    "processPID": 98437,
+    "sourceFingerprint": "e29d9efc31b83d1aedc780c399deebfe82fceb7c7b45ee389409c1fdbd814fe1",
+    "mainExecutableSHA256": "7f0a02e32ad762f0ad7dbeba24fbd5d51627a110b2508d4c7be587b4ee85782a",
+    "updaterExecutableSHA256": "c94a3e733924268cdd5915ede390d58a501e35306313a5728a9fc41fefe8d382",
+    "reconciliation": "candidate-reconciliation-130.json",
+    "localBuildReceipt": "local-build-receipt-130.json",
+    "backup": "local-backup-130/manifest.json",
+    "buildOnlyHelperScope": [
+      "scripts/build.sh",
+      "scripts/build_drop_qa.sh",
+      "scripts/build_store_candidate.py",
+      "scripts/generate_project.py",
+      "scripts/install_app.py",
+      "scripts/install_desktop.py",
+      "scripts/package_notarized_distribution.py",
+      "scripts/package_standalone.py",
+      "scripts/render_island_playground.sh",
+      "scripts/render_privacy_qa.sh",
+      "scripts/render_qa.sh",
+      "scripts/render_walkthrough.sh",
+      "scripts/test_app_store_preflight.py",
+      "scripts/test_media_integration.sh",
+      "scripts/test_qa_inputs.py",
+      "scripts/validate_app_store_metadata.py"
+    ]
+  },
+  "fixedIssues": [
+    {
+      "issue": "Late website preview could overwrite a converted-task title",
+      "change": "Preserve task-owned titles while allowing ordinary preview enrichment",
+      "files": [
+        "Sources/DaBin/PreviewService.swift"
+      ],
+      "regression": "PreviewLifecycleTests:153 checks"
+    },
+    {
+      "issue": "Automatic retention omitted unfinished capture/comment drafts",
+      "change": "Protect live recoverable draft IDs, including composer-only and comment-edit identity state; recheck after awaits",
+      "files": [
+        "Sources/DaBin/AppState.swift",
+        "Sources/DaBin/CaptureDrafts.swift",
+        "Sources/DaBin/ClipboardRetentionService.swift"
+      ],
+      "regression": "ClipboardRetentionTests:43 checks; CommentDraftArchiveTests:42 checks"
+    },
+    {
+      "issue": "Retention could mutate after session shutdown",
+      "change": "Add idempotent service shutdown and admission checks before and after awaited work; connect coordinator teardown",
+      "files": [
+        "Sources/DaBin/ClipboardRetentionService.swift",
+        "Sources/DaBin/ApplicationCoordinator.swift"
+      ],
+      "regression": "ClipboardRetentionTests:43 checks; ApplicationLifecycleTests:80 checks"
+    },
+    {
+      "issue": "Single/batch restore hid or overwrote reminder failures",
+      "change": "Keep durable content restoration; aggregate current reminder warnings/errors and discard stale outcomes",
+      "files": [
+        "Sources/DaBin/AppState.swift"
+      ],
+      "regression": "TaskStateTests:154 checks"
+    }
+  ],
+  "modularity": {
+    "extraction": "Sources/DaBin/CaptureDrafts.swift",
+    "models": [
+      "ChecklistDraftPolicy",
+      "NewTaskDraft",
+      "CaptureDraft"
+    ],
+    "sharedPolicy": "CaptureDraft.hasRecoverableEdits reused for recovery/admission/retention",
+    "lifetimeBoundary": "ClipboardRetentionService owns shutdown; ApplicationCoordinator invokes it",
+    "documentation": "ARCHITECTURE.md and shared build/test/project inventory updated",
+    "scope": "Focused ownership/readability changes, no wholesale redesign"
+  },
+  "nativeQA": {
+    "baseline": {
+      "passed": 136,
+      "total": 138,
+      "sourceChangedDuringRun": false,
+      "failures": [
+        "stale RobotProjectSignRenderTests Pause expectation",
+        "WorkspaceZoomPerformanceTests steady timing"
+      ]
+    },
+    "comprehensive": {
+      "report": "final-comprehensive-run/report.json",
+      "passed": 135,
+      "total": 138,
+      "sourceChangedDuringRun": false,
+      "sourceFingerprint": "5a402ff2f906a950421aa151a2c9b67c51c3c8d9d97f3420c2829ac4b22c8b44",
+      "compileFailed": [
+        "ServiceTests",
+        "AutoCaptureExplorerResponsivenessTests"
+      ],
+      "runtimeFailed": [
+        "WorkspaceZoomPerformanceTests"
+      ]
+    },
+    "fixtureOnlyRerun": {
+      "report": "fixture-rerun/report.json",
+      "passed": 2,
+      "totalRequested": 2,
+      "sourceChangedDuringRun": false,
+      "testOnlyChangedFiles": [
+        "Tests/AutoCaptureExplorerResponsivenessTests.swift",
+        "Tests/ServiceTests.swift"
+      ],
+      "productionAndRuntimeResourcesIdentical": true,
+      "reason": "Explicit thumbnailWriter labels correct three old trailing-closure test call sites after adding a preview hook"
+    },
+    "combined": {
+      "passed": 137,
+      "total": 138,
+      "scope": "Comprehensive135pass plus2fixture-only reruns on identical production/resources; not a single clean full-suite pass",
+      "remainingFailedSuite": "WorkspaceZoomPerformanceTests"
+    }
+  },
+  "stress": {
+    "durability": {
+      "seedRecords": 1000,
+      "mixedOperations": 320,
+      "restartComparisons": 25,
+      "ownedSIGKILLBoundaries": 4,
+      "checks": 8586
+    },
+    "flow": {
+      "routes": 12,
+      "navigationCycles": 64,
+      "transactionCycles": 32,
+      "publicHandlerInvocations": 6134,
+      "restartChecks": 72,
+      "checks": 11674
+    },
+    "responsiveness": {
+      "automaticCaptures": 128,
+      "insertionBursts": 16,
+      "maximumMaterializedRows": 20,
+      "watchdogSeconds": 8,
+      "checks": 169
+    },
+    "managementRecovery": {
+      "ownedSIGKILLInterruptions": 16,
+      "checks": 103
+    },
+    "backupRestoreRecovery": {
+      "parentChecks": 369
+    },
+    "graphics": {
+      "generatedAssertions": 94913,
+      "scope": "Seeded native graphics/control/disposal checks; not independent manual flows"
+    }
+  },
+  "zoom": {
+    "report": "zoom-release/performance.json",
+    "requestedSeconds": 600,
+    "measuredSeconds": 600.0241565833567,
+    "fixedData": false,
+    "initialRecords": 5000,
+    "arrivals": 399,
+    "finalRetainedModels": 5399,
+    "inputSamples": 160,
+    "cycles": 5,
+    "inputToLayoutP95MS": 40.10408336762339,
+    "steadyRunloopP95MS": 53.36066661402583,
+    "gates": {
+      "inputToLayoutP95MaximumMilliseconds": 50,
+      "passed": false,
+      "steadyZoomTimerP95MaximumMilliseconds": 33
+    },
+    "status": "FAIL",
+    "scope": "Synthetic native input-to-layout and runloop intervals; not physical input-to-display"
+  },
+  "resources": {
+    "report": "resources/report.json",
+    "receiptCount": 22,
+    "inputsUnchanged": true,
+    "all24NumericGatesPassOnMeasuredHost": true,
+    "overallStatus": "NOT_VERIFIED",
+    "qualification": "diagnostic_uncontrolled_conditions",
+    "host": {
+      "architecture": "arm64",
+      "chip": "Apple M5 Pro",
+      "displayCount": 1,
+      "logicalCores": 15,
+      "macOS": "26.6.2",
+      "macOSBuild": "25G83",
+      "memoryBytes": 51539607552,
+      "model": "Mac17,9"
+    },
+    "conditions": {
+      "backgroundWorkload": "Current user session; background applications not controlled",
+      "displayBrightnessPercent": null,
+      "exclusiveBenchmark": true,
+      "fixedDisplaySettings": false,
+      "keyboardBacklightPercent": null,
+      "limitations": [
+        "Current M5Pro48GiB/macOS26.6.2 is not minimum supported M1Air8GiB/macOS14 reference.",
+        "Current user session and background workload are uncontrolled; display settings and room temperature unknown.",
+        "Root serializes all DaBin QA, compiler, UI and benchmark jobs; measurements are diagnostic, not controlled acceptance."
+      ],
+      "networkState": "not measured",
+      "operator": "Codex candidate0.4.75(130) local diagnostic",
+      "otherAppsQuiescent": false,
+      "refreshRateHertz": null,
+      "roomCelsius": null,
+      "unlocked": true
+    },
+    "referenceHardwareMatched": false,
+    "allRecordedThermalStatesNominalAndLowPowerFalse": true,
+    "fixtures": [
+      {
+        "records": 5000,
+        "metricsRaw": {
+          "privateClipboardIdleCPUPercentOneCore": 0.27388660610990984,
+          "privateClipboardPeakResidentBytes": 301842432,
+          "privateClipboardPeakSampledFootprintBytes": 163365968,
+          "privateClipboardSettledFootprintBytes": 163300432,
+          "fixtureLaunchP95Milliseconds": 878.5592920612544,
+          "searchColdP95Milliseconds": 30.766333336941898,
+          "searchCachedP95Milliseconds": 0.0027329172007739544,
+          "peakResidentBytes": 270024704,
+          "peakSampledFootprintBytes": 158122968,
+          "settledFootprintBytes": 121455672,
+          "memoryGrowthBytes": 22380568,
+          "idleCPUPercentOneCore": 0.2862138460145774
+        },
+        "metricsDisplay": {
+          "launchFixtureP95MS": 878.5592920612544,
+          "distinctSearchP95MS": 30.766333336941898,
+          "cached100ReadMeanP95MS": 0.0027329172007739544,
+          "idleCPUPercentOneCore": 0.2862138460145774,
+          "settledFootprintMiB": 115.82915496826172,
+          "fixedArchiveGrowthMiB": 21.343772888183594,
+          "peakRSSMiB": 257.515625,
+          "peakSampledFootprintMiB": 150.79781341552734,
+          "privateClipboardCPUPercentOneCore": 0.27388660610990984,
+          "privateClipboardSettledFootprintMiB": 155.7354278564453,
+          "privateClipboardPeakRSSMiB": 287.859375
+        },
+        "coldMaximumMS": 115.85554166231304,
+        "coldQueriesAbove100MS": [
+          {
+            "query": "cohort000",
+            "milliseconds": 115.85554166231304
+          }
+        ],
+        "postReadyStartupDrainEstimateSeconds": 83.93509649997577
+      },
+      {
+        "records": 10000,
+        "metricsRaw": {
+          "privateClipboardIdleCPUPercentOneCore": 0.36059551704283693,
+          "privateClipboardPeakResidentBytes": 399507456,
+          "privateClipboardPeakSampledFootprintBytes": 185992344,
+          "privateClipboardSettledFootprintBytes": 185926808,
+          "fixtureLaunchP95Milliseconds": 1105.2034170133993,
+          "searchColdP95Milliseconds": 61.30591675173491,
+          "searchCachedP95Milliseconds": 0.0027433328796178102,
+          "peakResidentBytes": 330645504,
+          "peakSampledFootprintBytes": 213009416,
+          "settledFootprintBytes": 171558016,
+          "memoryGrowthBytes": 18153496,
+          "idleCPUPercentOneCore": 0.2776033492184233
+        },
+        "metricsDisplay": {
+          "launchFixtureP95MS": 1105.2034170133993,
+          "distinctSearchP95MS": 61.30591675173491,
+          "cached100ReadMeanP95MS": 0.0027433328796178102,
+          "idleCPUPercentOneCore": 0.2776033492184233,
+          "settledFootprintMiB": 163.6104736328125,
+          "fixedArchiveGrowthMiB": 17.312522888183594,
+          "peakRSSMiB": 315.328125,
+          "peakSampledFootprintMiB": 203.14160919189453,
+          "privateClipboardCPUPercentOneCore": 0.36059551704283693,
+          "privateClipboardSettledFootprintMiB": 177.3136215209961,
+          "privateClipboardPeakRSSMiB": 381.0
+        },
+        "coldMaximumMS": 228.29250001814216,
+        "coldQueriesAbove100MS": [
+          {
+            "query": "cohort000",
+            "milliseconds": 228.29250001814216
+          }
+        ],
+        "postReadyStartupDrainEstimateSeconds": 186.40701004164293
+      }
+    ],
+    "reentrantNSTableViewWarnings": 48,
+    "startupScope": "Seed has metadata, legacy originals and precomputed preview/index data but no readable daily/project exports; post-ready archive repair/drain estimates are not ordinary shipped warm launch.",
+    "limits": [
+      "Genuine shipped-bundle launch in an isolated macOS account or an audited product fixture launch path",
+      "Physical input-to-presentation and multi-display behavior",
+      "Full enabled Auto Capture coordinator/presenter and screenshot-watcher idle CPU/energy; private clipboard component phase is separate",
+      "Minimum reference hardware run",
+      "Controlled paired battery run"
+    ],
+    "comparisonLimit": "No causal improvement claimed versus prior thermally invalid/uncontrolled125 campaign"
+  },
+  "longText": {
+    "report": "long-text/report.json",
+    "scope": "production-domain-only-no-archive-or-UI",
+    "captureCount": 256,
+    "documentCount": 192,
+    "originalNoteCount": 64,
+    "corpusUTF8Bytes": 26569156,
+    "corpusSHA256": "3309156bce3a47c49449d27d07d076615efd651c2b9d2205af2574031dced837",
+    "exactQueryChecks": 18,
+    "currentInputsAndCompletionVerified": true,
+    "firstColdMilliseconds": 1117.0022083679214,
+    "firstColdCPUSeconds": 1.111323,
+    "other17QueryMillisecondsRange": [
+      0.9807082824409008,
+      3.950958256609738
+    ],
+    "firstFootprintGrowthBytes": 3686400,
+    "furtherRepeatedGrowthBytes": 442368,
+    "peakResidentBytes": 52641792,
+    "remainingConcern": "Cold synchronous model search took1.117s; AppState calls same path onMainActor. Possible visible responsiveness impact is source-based inference, not measured end-to-end UI latency.",
+    "allocatorLimit": "Footprint after model release is not proof of a leak"
+  },
+  "supplemental": {
+    "originalReport": "supplemental/report.json",
+    "originalReportPassed": false,
+    "sourceInputsUnchangedDuringDriver": true,
+    "pythonScriptsPassed": 42,
+    "pythonTestsPassedAfterMetadataSync": 70,
+    "pythonTotalPassed": 112,
+    "generatedProjectCheckPassed": true,
+    "storeSelectedSuites": {
+      "passed": 3,
+      "names": [
+        "PrivacyInformationTests",
+        "SoftwareUpdateTests",
+        "UpdateConfigurationTests"
+      ],
+      "counts": [
+        40,
+        17,
+        42
+      ]
+    },
+    "sandboxReconciled": {
+      "report": "sandbox-rerun/report.json",
+      "passed": true,
+      "scope": "isolated ad-hoc sandbox smoke; not distribution-signed application",
+      "saveReopenExportAndDeniedUngrantAccess": true,
+      "containerIdentity": "com.dabin.qa.sandbox.672d7603d6e74da6815734dc0836e216",
+      "checks": 31
+    },
+    "xcode": {
+      "passedMethods": 2,
+      "methods": [
+        "testSearchIncludesOnlySameDayNeighborsAcrossTypeFilter",
+        "testStoredOriginalAndDaySurviveReopen"
+      ],
+      "xcresult": "supplemental/DaBinSmoke.xcresult",
+      "signingDisabled": true
+    },
+    "initialFailuresRetained": [
+      "stale local candidate version/build metadata; corrected metadata and70-test rerun passes",
+      "generated sandbox fixture FinderInfo signing failure; same workload passes in clean private/tmp location"
+    ],
+    "reconciliationScope": "Original supplemental report remainsfalse; use originalplus explicit corrective metadata/log/sandbox receipts, not an initially clean pass"
+  },
+  "picker": {
+    "report": "picker-smoke/evidence/result.json",
+    "passed": true,
+    "completedSteps": 8,
+    "steps": [
+      "1 \u00b7 Cancel import",
+      "2 \u00b7 Import two files",
+      "3 \u00b7 Cancel task attachment",
+      "4 \u00b7 Attach one file",
+      "5 \u00b7 Cancel backup export",
+      "6 \u00b7 Export backup",
+      "7 \u00b7 Cancel backup restore",
+      "8 \u00b7 Restore backup"
+    ],
+    "scope": "Actual AppState modal panels over synthetic archives; cancel and success for import,task attachment,backup export andrestore",
+    "uiToolReportedLaunchSeconds": 5592.8331,
+    "delayAttribution": "Unknown tool/host availability; not a product launch metric"
+  },
+  "media": {
+    "report": "large-media/report.json",
+    "inputUnchanged": true,
+    "automatedPassed": 15,
+    "automatedTotal": 17,
+    "automatedStatus": "FAILED",
+    "failedCases": [
+      "view-pdf-380",
+      "view-pdf-1200"
+    ],
+    "failureDetail": "Initial Fit cacheDisplay snapshot has no corner pixels; PDF media-box/text/page-navigation/zoom assertions pass. Original failures preserved.",
+    "nativePDFVisualObservation": {
+      "report": "pdf-visible-manual/private-visual-observation.json",
+      "observed": true,
+      "viewport": [
+        760,
+        680
+      ],
+      "scope": "760x680 synthetic fixture visible window; does not prove every viewport, physical input or every PDF.",
+      "automatedSnapshotPassed": false,
+      "initialFullPageTextFourCornersObserved": true,
+      "notUniversalPDFPass": true
+    },
+    "visibleDocuments": {
+      "status": "UNVERIFIED",
+      "plannedFormats": [
+        "DOCX",
+        "RTF"
+      ],
+      "uiTool": "cua getApp",
+      "toolTimeoutSeconds": 3617.6903,
+      "fixturePID": 95975,
+      "fixtureCompletedAndExited": true,
+      "recordSource": "doc-visible-manual/ui-observation-limit.json",
+      "attribution": "Tool/host timeout is not established as a product hang; visible document pixel acceptance remains open"
+    },
+    "memoryLimit": "Large PNG cases sampled footprint about405.5\u2013495.1MiB; GPU/WindowServer/QuickLook helpers and unsampled peaks excluded; diagnostic not general large-media budget acceptance"
+  },
+  "visual": {
+    "representativeRendersReviewed": 3,
+    "report": "visual-review/review.json",
+    "scope": "Narrow multilingual detail, completed image task, dark narrow converted-image task; not everyvariant reviewed"
+  },
+  "securityAndLocality": {
+    "report": "security-review.txt",
+    "scope": "Bounded read-only source and regression review; no new high-priority defect confirmed in inspectedpaths",
+    "localProcessing": "Storage/search/OCR/doc extraction local; optional preview and explicit updater networking remain disclosed",
+    "notSeparateArchiveEncryption": true,
+    "notSecurityCertification": true
+  },
+  "openGates": [
+    "Unchanged600-second zoom steady runloop33msgate failed at53.3607ms",
+    "First cold long-document query1.117s remains",
+    "Existing reentrantNSTableView warning unresolved",
+    "Automated initialFit PDF snapshot checks failed; representative native visiblePDF observation only",
+    "Visible DOCX/RTF pixel inspection unverified",
+    "M1MacBookAir8GiB/macOS14 runtime qualification",
+    "Actual shippedbundle warm/cold launch",
+    "Physical sleep/wake,multi-display/hotplug/backingscale/Spaces,input-to-presentation",
+    "Full enabled AutoCapture energy and controlled paired battery test",
+    "Distribution signing/provisioning/notarization/Gatekeeper/AppStore/TestFlight"
+  ],
+  "classification": {
+    "intentionalRecoveryDeaths": "Owned synthetic SIGKILL checkpoints, distinct from spontaneous app crashes",
+    "testTrap": "Baseline staleRobotProjectSign assertion trap, correctedtest expectation; no app crash claim",
+    "noUniversalGuarantee": "No claim that all bugs/errors/crashes are absent or resources/security are perfect"
+  },
+  "git": {
+    "committed": false,
+    "pushed": false,
+    "diffCheckPassed": true,
+    "scope": "At QA close, before this later source/documentation publication"
+  },
+  "evidenceSHA256": {
+    "final-comprehensive-run/report.json": "2f0ad45023f013e1ba801686d2e646044a77ad5aa1943d4c3d41a506e5449c43",
+    "fixture-rerun/report.json": "d6c542bcb90d42839a55e895940ffeae2a3748388ef05b6b036f9b72b594c686",
+    "final-inputs.json": "c7acdff2ac8e44930b28abe0db5d2fdff4c23077f18c56cb833e26a2730e7e11",
+    "zoom-release/performance.json": "524b82f4508cc6fdef9bf1ed1825f589331411823d93d7deeccc5bfdabc4d538",
+    "resources/report.json": "82ddaba2df2729d20fc0261745d952de8e673d61a908f37124c2752ff09e4b06",
+    "resources-final-review.json": "cdd99ff965a12897eeb44a4a94b94cf60450d45036c6627b8a6121313b9bdea6",
+    "long-text/report.json": "6f5cdcbc2f509ee0972058547d39e77ee572f9c35d9c0bd72c1ba22038bd513b",
+    "longtext-review.json": "0c3ce7f922e0a37a9999cdb39cd00f9d43f7fc307d99831788dfa5fc8d144f07",
+    "supplemental/report.json": "33fe5d1408b2bb8a70467677cffc8f44c08fa4e4ef5062f883f4e6aa1df37e7a",
+    "supplemental/python-scripts.log": "48e32ae37076fc291f164d2e5ab964f3f304b403fb469d1c77580e9efe28dd5b",
+    "python-tests-rerun.log": "fc2aa1956b3ae4a2ddc87222fea4d8b7d73a814307f4c356048ec1a70c7a4e79",
+    "metadata-sync.json": "5ce6e28ff2e88a16f8ae15ea234af41f14ee39cffc3093ec22af0aff7d66ea91",
+    "sandbox-rerun/report.json": "695251a780eae690454736ef50fce759fb0deec8c6d92708dc498b63312b0fe9",
+    "supplemental/store-selected.log": "87d8c5b882c6b9882f355ee67c737947ac7fc5eab5af8f600330b6b2aab14b7f",
+    "supplemental/xcode-result.log": "79906b733f94f5ba83d44998f3315500f61c1d6516ff8e15552186851db3fea5",
+    "picker-smoke/evidence/result.json": "59031bc4d6c797aac34f3f9b10a531eca22e616a55b5687b1a5a5e333e7b1f49",
+    "large-media/report.json": "f6240da52e6057b6c7c66398d1d182256eebbb4be73378757ff7c26ca949c82d",
+    "large-media-visible/results.json": "9e58c5bc23f3584ff8f9d1eda10c99cf8e01de3224831f9ab906eb3e4cfc3ab9",
+    "pdf-visible-manual/private-visual-observation.json": "dbbc8fbb81cb9bad896202c727ac4246b51dbee265c9d20ffe3afcd9ef5e8fe1",
+    "visual-review/review.json": "8964bbc040f0461ca7823916c007924e2b27095653d0c640bbeea373b14ea5a5",
+    "architecture-review.txt": "b6b27fb2d662b92c76965c1dd6466facd8f7c9040ee589f50d7825f3b99d311e",
+    "security-review.txt": "b92cfc4d62125b2663068b6839c288267f7882cdecc856545ba7fecb1d2b72f8",
+    "warning-review.txt": "4dccc3f585421f1dde1f92350ef67a204a99421646ff2e413ad550c19230f737",
+    "installed-receipt-130.json": "27582153ec5b8aae49b3b202735acf8de3626f0a71d86ef560fc006f6c88b247",
+    "local-build-receipt-130.json": "bb9650cc0283d84eb4236ff0b1c1001644e39b492776a715cdb85a137a8d9777",
+    "candidate-reconciliation-130.json": "7e76f0b95c53bf60dcadefbb3eb3ad4a6fcc2659c86c765e22180513fb3e0fab",
+    "local-backup-130/manifest.json": "20ead4314c5a83006897a4f52ce63b83037df8923d8d11503d974524239b90b5",
+    "build-130.log": "79e1cd5b253f93f52d36f7bd162339169950cd9ad20c08ca6f2d09807c8e9f63",
+    "local-install-130.log": "01cef137159fac5b6027f849544ce8d852b3aac33606555d945040abf247ea0a",
+    "FINAL_REVIEW.txt": "59e8635c144e44a94769705fafabae9449a5346dd567cf1f05de0bc84ff45fe1",
+    "FINAL_CODE_REVIEW.txt": "5f6b73f2cd6d03885da4aac878cb335ce23d60d828871dce8c0b48b8be085748",
+    "doc-visible-manual/ui-observation-limit.json": "513bc68611d5871285ec929398c2417afc55a761c75d53f941df4bd808fed17f",
+    "doc-visible-manual/runtime-docx/report.json": "fa9af70722bcf949b3bbdfe2cc33fa0866d4dea58e77fbc8770433a26ffe2b87",
+    "pdf-visible-manual/observed-runtime/report.json": "b68e2056113acd49a9d544be87426171fe8afd6be8606aee87756ceb3dfaaa50"
+  },
+  "finalizedAtUTC": "2026-10-15T19:31:43.025867+00:00",
+  "productionQualified": false,
+  "evidenceSHA256Scope": "Original local evidence bytes; EVIDENCE_INDEX.json records hashes of path-normalized published copies.",
+  "evidencePublicationIndex": "EVIDENCE_INDEX.json"
+}

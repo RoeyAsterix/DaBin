@@ -1,0 +1,56 @@
+........F.F....F......................................................
+======================================================================
+FAIL: test_current_copy_constraints (test_app_store_metadata.StoreMetadataTests.test_current_copy_constraints)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "native/Tests/test_app_store_metadata.py", line 30, in test_current_copy_constraints
+    self.assertEqual(result["errors"], [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['candidate version matches source Info.pl[45 chars]ist'] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+'candidate version matches source Info.plist'
+
++ []
+- ['candidate version matches source Info.plist',
+-  'candidate build matches source Info.plist']
+
+======================================================================
+FAIL: test_description_boundary (test_app_store_metadata.StoreMetadataTests.test_description_boundary)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "native/Tests/test_app_store_metadata.py", line 56, in test_description_boundary
+    self.assertEqual(self.validate()["errors"], [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['candidate version matches source Info.pl[45 chars]ist'] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+'candidate version matches source Info.plist'
+
++ []
+- ['candidate version matches source Info.plist',
+-  'candidate build matches source Info.plist']
+
+======================================================================
+FAIL: test_owner_fields_never_imply_apple_approval (test_app_store_metadata.StoreMetadataTests.test_owner_fields_never_imply_apple_approval)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "native/Tests/test_app_store_metadata.py", line 94, in test_owner_fields_never_imply_apple_approval
+    self.assertEqual(result["errors"], [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['candidate version matches source Info.pl[45 chars]ist'] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+'candidate version matches source Info.plist'
+
++ []
+- ['candidate version matches source Info.plist',
+-  'candidate build matches source Info.plist']
+
+----------------------------------------------------------------------
+Ran 70 tests in 0.088s
+
+FAILED (failures=3)

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-10-16",
+  "status": "SOURCE_AND_DOCUMENTATION_UPDATE",
+  "repository": "https://github.com/RoeyAsterix/DaBin",
+  "branch": "main",
+  "baseCommit": "b198243",
+  "appCommit": "dd1d9360a1def537740ca061c5c360d481e99f13",
+  "version": "0.4.75",
+  "build": "130",
+  "scope": [
+    "All accepted native app/resources/tests/build-tool changes since previous source snapshot",
+    "Updated current guides, release notes, architecture and QA documentation",
+    "Selected synthetic QA receipts, repeated-budget harnesses and tracked fixture renders"
+  ],
+  "validatedProductionAndResourcesUnchanged": true,
+  "buildInputsVerified": 191,
+  "frozenQAInputPublicationDifference": [
+    "README.md documentation update"
+  ],
+  "publishedEvidenceFiles": 147,
+  "personalBackupInventoryPublished": false,
+  "sourceCredentialsBuildsAndPersonalArchivesExcluded": true,
+  "publicationChecks": {
+    "pythonTestsPassed": 112,
+    "generatedProjectCheckPassed": true,
+    "logDirectory": "publication-checks"
+  },
+  "qaNativeCombined": {
+    "passed": 137,
+    "total": 138,
+    "scope": "135 comprehensive +2 fixture-only reruns, same production/resources"
+  },
+  "unresolvedGatesRetained": true,
+  "binaryReleaseCreated": false,
+  "appleUploadPerformed": false,
+  "historyPolicy": "Normal fast-forward push; preserve existing history",
+  "note": "QA-close delivery facts and original hashes remain historical. This source publication does not clear production, battery, hardware or distribution gates."
+}

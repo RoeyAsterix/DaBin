@@ -1,0 +1,9 @@
+Compiling direct Release test module (159 production sources)…
+PASSED ApplicationLifecycleTests: PASS: 80 application lifecycle checks; isolated preferences, events, pointer samples and fake notifications, no focus or personal data.
+COMPILE_FAILED PreviewLifecycleTests
+PASSED TaskStateTests: PASS: 154 task workflow checks; isolated store and fake notifications.
+PASSED ClipboardRetentionTests: PASS: 43 clipboard retention, recovery, protected-work, and note-capture checks.
+PASSED RobotProjectSignRenderTests: PASS: 63 native recording-board checks; renders: <local-workspace>/git-restore-2026-10-12/source/docs/qa/project-recording-sign-compact-2026-10-03/renders
+PASSED CommentDraftArchiveTests: PASS: 42 draft recovery checks; legacy compatibility, oversized project-note recovery, malformed-key preservation, composer/edit identity, posting/failure and unrelated task-draft preservation.
+PASSED ProjectManagementInteractionTests: PASS: 181 owned-window project management checks; shared entries, draft-preserving archive/restore and reopen, keyboard rename, relocation/duplicate guards, move/remove/delete confirmation, exact originals and recoverable notes
+QA direct failed: 6/7 requested suites passed. Report: native/build/qa/runs/20261015T150837017789Z-direct/report.json

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.75 (130) — 2026-10-16, source sync of verified local candidate
+
+- Includes accepted preview-card, compact Tasks/Captions, project/card management and Settings changes since the previous source snapshot. Paused Auto Capture preserves manual robot access; project archiving preserves unfinished drafts.
+- Fixes late preview task-title replacement, draft protection during retention, cleanup after shutdown, and Restore/Undo reminder outcome reporting. Extracts shared draft models and adds lifecycle/recovery regressions.
+- Records 137/138 combined native suite passes, 112 Python tests, three Store suites, 31 sandbox checks, two Xcode smoke methods and eight actual picker cases. All 24 numeric resource gates pass on the measured host; minimum-Mac and battery acceptance remain open.
+- Local installation, strict signatures, app/helper hashes, 701-file prelaunch preservation and paused robot access are verified. The zoom timing gate, first long-document query, AppKit warnings and remaining media/physical/distribution qualification stay open.
+- Commits source and documentation only; no binary release or TestFlight upload is implied. See [release notes](docs/RELEASE_NOTES_0.4.75.md) and [current QA evidence](docs/qa/full-local-qa-2026-10-15/REPORT.txt).
+
 ## 0.4.43 (98) - 2026-10-06, tested internal TestFlight candidate
 
 - Hides all companion robots and recording signs immediately when Auto Capture is paused, including active and delayed save gestures, hover peeks, corner/island placement and expanded-board decoration. The board remains usable. Timer reminders retain their state and reappear after Resume.

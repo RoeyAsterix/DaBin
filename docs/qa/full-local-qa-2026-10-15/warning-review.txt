@@ -1,0 +1,8 @@
+AppKit NSTableView reentrancy warning — 15 October 2026
+
+Status: pre-existing, attribution OPEN; no suppression or speculative production patch.
+Baseline zoom log line2, SearchWindowTests(3 occurrences), ProjectWorkspaceViewTests(11) contain the same warning. Current zoom600 log emits it at18:34:35.812, PID75611. AppKit states this may become an assertion in a future OS.
+
+Static review: no production NSTableViewDelegate/DataSource implementation or NSTableView construction. ProjectWorkspaceView uses SwiftUI List. Relevant WorkspaceZoomLayout, ExplorerViewport, SearchColumnViewport, ProjectWorkspaceView, DailyCaptureView and performance-test files match the preimages. WorkspaceZoomLayout and ExplorerViewport defer scroll correction on main.async. SearchColumnViewport queries rows synchronously on bounds notification, but is not mounted in this zoom fixture, so it cannot safely explain the warning. A later isolated reproduction with the emitting call stack is needed before a production change.
+
+No debugger/profiler, native run or production edit was made during the measured zoom test.

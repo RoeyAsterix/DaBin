@@ -1,0 +1,17 @@
+{
+  "completed" : true,
+  "completedStepCount" : 8,
+  "completedSteps" : [
+    "1 · Cancel import",
+    "2 · Import two files",
+    "3 · Cancel task attachment",
+    "4 · Attach one file",
+    "5 · Cancel backup export",
+    "6 · Export backup",
+    "7 · Cancel backup restore",
+    "8 · Restore backup"
+  ],
+  "error" : null,
+  "fixtureRoot" : "\/private\/tmp\/DaBinPickerSmoke-2026-10-15-130",
+  "passed" : true
+}

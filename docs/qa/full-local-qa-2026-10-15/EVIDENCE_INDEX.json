@@ -1,0 +1,1189 @@
+{
+  "createdOn": "2026-10-16",
+  "scope": "Publication of retained 2026-10-15 local QA evidence. Text paths normalized for portability; original-byte and published-byte hashes are distinct. No tests rerun or gates changed by copying.",
+  "entries": [
+    {
+      "sourcePath": "final-comprehensive-run/report.json",
+      "sourceSHA256": "2f0ad45023f013e1ba801686d2e646044a77ad5aa1943d4c3d41a506e5449c43",
+      "publication": "PUBLISHED",
+      "publishedPath": "final-comprehensive-run/report.json",
+      "publishedSHA256": "2cfff0648409ee53a5542bbf95b1763b98cfe808573a875327096bcd2dacf17c",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "fixture-rerun/report.json",
+      "sourceSHA256": "d6c542bcb90d42839a55e895940ffeae2a3748388ef05b6b036f9b72b594c686",
+      "publication": "PUBLISHED",
+      "publishedPath": "fixture-rerun/report.json",
+      "publishedSHA256": "d6c542bcb90d42839a55e895940ffeae2a3748388ef05b6b036f9b72b594c686",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "final-inputs.json",
+      "sourceSHA256": "c7acdff2ac8e44930b28abe0db5d2fdff4c23077f18c56cb833e26a2730e7e11",
+      "publication": "PUBLISHED",
+      "publishedPath": "final-inputs.json",
+      "publishedSHA256": "ccd6b44bfa99c36d24d39834a1e5cf29a70b9e183a4428bca7830de742b1354e",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "zoom-release/performance.json",
+      "sourceSHA256": "524b82f4508cc6fdef9bf1ed1825f589331411823d93d7deeccc5bfdabc4d538",
+      "publication": "PUBLISHED",
+      "publishedPath": "zoom-release/performance.json",
+      "publishedSHA256": "524b82f4508cc6fdef9bf1ed1825f589331411823d93d7deeccc5bfdabc4d538",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/report.json",
+      "sourceSHA256": "82ddaba2df2729d20fc0261745d952de8e673d61a908f37124c2752ff09e4b06",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/report.json",
+      "publishedSHA256": "8910d1312eeda1c8d9b6d28c06b4bebdfafb6a4cf1ffd6323eb76c06e78a1c40",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources-final-review.json",
+      "sourceSHA256": "cdd99ff965a12897eeb44a4a94b94cf60450d45036c6627b8a6121313b9bdea6",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources-final-review.json",
+      "publishedSHA256": "c776b5221dda9be9059a1211bd7fc1224908323dab59f11ce609037c54766407",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "long-text/report.json",
+      "sourceSHA256": "6f5cdcbc2f509ee0972058547d39e77ee572f9c35d9c0bd72c1ba22038bd513b",
+      "publication": "PUBLISHED",
+      "publishedPath": "long-text/report.json",
+      "publishedSHA256": "95e5fcc7388776fae81300d930529cc78fa4b12a6812837799ca57799f879f60",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "longtext-review.json",
+      "sourceSHA256": "0c3ce7f922e0a37a9999cdb39cd00f9d43f7fc307d99831788dfa5fc8d144f07",
+      "publication": "PUBLISHED",
+      "publishedPath": "longtext-review.json",
+      "publishedSHA256": "9e9b86ca0088622f3b5988a78cad2884e623685ded2479d5cc7c2fa160378a5d",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "supplemental/report.json",
+      "sourceSHA256": "33fe5d1408b2bb8a70467677cffc8f44c08fa4e4ef5062f883f4e6aa1df37e7a",
+      "publication": "PUBLISHED",
+      "publishedPath": "supplemental/report.json",
+      "publishedSHA256": "c35b643a9b3c35e12e7046bcd160854c70d586431fbdc1c1eec08d7dcd5393a2",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "supplemental/python-scripts.log",
+      "sourceSHA256": "48e32ae37076fc291f164d2e5ab964f3f304b403fb469d1c77580e9efe28dd5b",
+      "publication": "PUBLISHED",
+      "publishedPath": "supplemental/python-scripts.log",
+      "publishedSHA256": "48e32ae37076fc291f164d2e5ab964f3f304b403fb469d1c77580e9efe28dd5b",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "python-tests-rerun.log",
+      "sourceSHA256": "fc2aa1956b3ae4a2ddc87222fea4d8b7d73a814307f4c356048ec1a70c7a4e79",
+      "publication": "PUBLISHED",
+      "publishedPath": "python-tests-rerun.log",
+      "publishedSHA256": "fc2aa1956b3ae4a2ddc87222fea4d8b7d73a814307f4c356048ec1a70c7a4e79",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "metadata-sync.json",
+      "sourceSHA256": "5ce6e28ff2e88a16f8ae15ea234af41f14ee39cffc3093ec22af0aff7d66ea91",
+      "publication": "PUBLISHED",
+      "publishedPath": "metadata-sync.json",
+      "publishedSHA256": "5ce6e28ff2e88a16f8ae15ea234af41f14ee39cffc3093ec22af0aff7d66ea91",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "sandbox-rerun/report.json",
+      "sourceSHA256": "695251a780eae690454736ef50fce759fb0deec8c6d92708dc498b63312b0fe9",
+      "publication": "PUBLISHED",
+      "publishedPath": "sandbox-rerun/report.json",
+      "publishedSHA256": "09d5994dd60eff12ef92554fcad8083749acb87831e42ebb4515fdb00264805f",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "supplemental/store-selected.log",
+      "sourceSHA256": "87d8c5b882c6b9882f355ee67c737947ac7fc5eab5af8f600330b6b2aab14b7f",
+      "publication": "PUBLISHED",
+      "publishedPath": "supplemental/store-selected.log",
+      "publishedSHA256": "e6083938a58e46d73232778b65142f62db333ce251febbea2fd34839184424d3",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "supplemental/xcode-result.log",
+      "sourceSHA256": "79906b733f94f5ba83d44998f3315500f61c1d6516ff8e15552186851db3fea5",
+      "publication": "PUBLISHED",
+      "publishedPath": "supplemental/xcode-result.log",
+      "publishedSHA256": "79906b733f94f5ba83d44998f3315500f61c1d6516ff8e15552186851db3fea5",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "picker-smoke/evidence/result.json",
+      "sourceSHA256": "59031bc4d6c797aac34f3f9b10a531eca22e616a55b5687b1a5a5e333e7b1f49",
+      "publication": "PUBLISHED",
+      "publishedPath": "picker-smoke/evidence/result.json",
+      "publishedSHA256": "59031bc4d6c797aac34f3f9b10a531eca22e616a55b5687b1a5a5e333e7b1f49",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "large-media/report.json",
+      "sourceSHA256": "f6240da52e6057b6c7c66398d1d182256eebbb4be73378757ff7c26ca949c82d",
+      "publication": "PUBLISHED",
+      "publishedPath": "large-media/report.json",
+      "publishedSHA256": "25f51a2889d92023c8cd1db6fe4abcbe688337a0a93e1e1985cef27ae2bf15c2",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "large-media-visible/results.json",
+      "sourceSHA256": "9e58c5bc23f3584ff8f9d1eda10c99cf8e01de3224831f9ab906eb3e4cfc3ab9",
+      "publication": "PUBLISHED",
+      "publishedPath": "large-media-visible/results.json",
+      "publishedSHA256": "b4b12a969808f67eff63149dd2e30ca33edfabc568a37ef287aaff9004b5157d",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "pdf-visible-manual/private-visual-observation.json",
+      "sourceSHA256": "dbbc8fbb81cb9bad896202c727ac4246b51dbee265c9d20ffe3afcd9ef5e8fe1",
+      "publication": "PUBLISHED",
+      "publishedPath": "pdf-visible-manual/private-visual-observation.json",
+      "publishedSHA256": "dbbc8fbb81cb9bad896202c727ac4246b51dbee265c9d20ffe3afcd9ef5e8fe1",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "visual-review/review.json",
+      "sourceSHA256": "8964bbc040f0461ca7823916c007924e2b27095653d0c640bbeea373b14ea5a5",
+      "publication": "PUBLISHED",
+      "publishedPath": "visual-review/review.json",
+      "publishedSHA256": "acbdf398e8696553e2284dedbe49d614ae0a307473888be4e9d0ea2022f35000",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "architecture-review.txt",
+      "sourceSHA256": "b6b27fb2d662b92c76965c1dd6466facd8f7c9040ee589f50d7825f3b99d311e",
+      "publication": "PUBLISHED",
+      "publishedPath": "architecture-review.txt",
+      "publishedSHA256": "559f56b3bb49e1687e82b6da008bb7cd40c0e8f712d98028f52169040b0afefd",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "security-review.txt",
+      "sourceSHA256": "b92cfc4d62125b2663068b6839c288267f7882cdecc856545ba7fecb1d2b72f8",
+      "publication": "PUBLISHED",
+      "publishedPath": "security-review.txt",
+      "publishedSHA256": "4967ddced590575bf3471fb8894ed487b0ff4c98648d23472503ef609eaff95f",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "warning-review.txt",
+      "sourceSHA256": "4dccc3f585421f1dde1f92350ef67a204a99421646ff2e413ad550c19230f737",
+      "publication": "PUBLISHED",
+      "publishedPath": "warning-review.txt",
+      "publishedSHA256": "4dccc3f585421f1dde1f92350ef67a204a99421646ff2e413ad550c19230f737",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "installed-receipt-130.json",
+      "sourceSHA256": "27582153ec5b8aae49b3b202735acf8de3626f0a71d86ef560fc006f6c88b247",
+      "publication": "PUBLISHED",
+      "publishedPath": "installed-receipt-130.json",
+      "publishedSHA256": "6f1e65e07ac3c9b6822edcb5a9fb502363c907de595d6dac125154e86c4c9bae",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "local-build-receipt-130.json",
+      "sourceSHA256": "bb9650cc0283d84eb4236ff0b1c1001644e39b492776a715cdb85a137a8d9777",
+      "publication": "PUBLISHED",
+      "publishedPath": "local-build-receipt-130.json",
+      "publishedSHA256": "bb9650cc0283d84eb4236ff0b1c1001644e39b492776a715cdb85a137a8d9777",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "candidate-reconciliation-130.json",
+      "sourceSHA256": "7e76f0b95c53bf60dcadefbb3eb3ad4a6fcc2659c86c765e22180513fb3e0fab",
+      "publication": "PUBLISHED",
+      "publishedPath": "candidate-reconciliation-130.json",
+      "publishedSHA256": "c5f4fd307a97f2882b360fbd9a00ef14187c747090d1b3a2e51574b3dcd3db3a",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "local-backup-130/manifest.json",
+      "sourceSHA256": "20ead4314c5a83006897a4f52ce63b83037df8923d8d11503d974524239b90b5",
+      "publication": "LOCAL_ONLY",
+      "reason": "Contains personal archive filenames; aggregate backup/preservation results are published in installed-receipt-130.json.",
+      "fileCount": 701
+    },
+    {
+      "sourcePath": "build-130.log",
+      "sourceSHA256": "79e1cd5b253f93f52d36f7bd162339169950cd9ad20c08ca6f2d09807c8e9f63",
+      "publication": "PUBLISHED",
+      "publishedPath": "build-130.log",
+      "publishedSHA256": "d0c242b1389c6d5f25a939e1e59fc3fdd555c8925095f8e32fdde6cd4eb76057",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "local-install-130.log",
+      "sourceSHA256": "01cef137159fac5b6027f849544ce8d852b3aac33606555d945040abf247ea0a",
+      "publication": "PUBLISHED",
+      "publishedPath": "local-install-130.log",
+      "publishedSHA256": "2aabfc2f28edcde2e887abf12372bde816b23650562504a15bcb39b5bc126b1c",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "FINAL_REVIEW.txt",
+      "sourceSHA256": "59e8635c144e44a94769705fafabae9449a5346dd567cf1f05de0bc84ff45fe1",
+      "publication": "PUBLISHED",
+      "publishedPath": "FINAL_REVIEW.txt",
+      "publishedSHA256": "59e8635c144e44a94769705fafabae9449a5346dd567cf1f05de0bc84ff45fe1",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "FINAL_CODE_REVIEW.txt",
+      "sourceSHA256": "5f6b73f2cd6d03885da4aac878cb335ce23d60d828871dce8c0b48b8be085748",
+      "publication": "PUBLISHED",
+      "publishedPath": "FINAL_CODE_REVIEW.txt",
+      "publishedSHA256": "5f6b73f2cd6d03885da4aac878cb335ce23d60d828871dce8c0b48b8be085748",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "doc-visible-manual/ui-observation-limit.json",
+      "sourceSHA256": "513bc68611d5871285ec929398c2417afc55a761c75d53f941df4bd808fed17f",
+      "publication": "PUBLISHED",
+      "publishedPath": "doc-visible-manual/ui-observation-limit.json",
+      "publishedSHA256": "513bc68611d5871285ec929398c2417afc55a761c75d53f941df4bd808fed17f",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "doc-visible-manual/runtime-docx/report.json",
+      "sourceSHA256": "fa9af70722bcf949b3bbdfe2cc33fa0866d4dea58e77fbc8770433a26ffe2b87",
+      "publication": "PUBLISHED",
+      "publishedPath": "doc-visible-manual/runtime-docx/report.json",
+      "publishedSHA256": "fa9af70722bcf949b3bbdfe2cc33fa0866d4dea58e77fbc8770433a26ffe2b87",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "pdf-visible-manual/observed-runtime/report.json",
+      "sourceSHA256": "b68e2056113acd49a9d544be87426171fe8afd6be8606aee87756ceb3dfaaa50",
+      "publication": "PUBLISHED",
+      "publishedPath": "pdf-visible-manual/observed-runtime/report.json",
+      "publishedSHA256": "b68e2056113acd49a9d544be87426171fe8afd6be8606aee87756ceb3dfaaa50",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-00/receipt.json",
+      "sourceSHA256": "bba5c99d0545e84fb7071a868a6820dae66bb3b0d9cda59ec001ebe69273a7c0",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-00/receipt.json",
+      "publishedSHA256": "a2ffa221f02e3784284d580b749cf546e71570e111c0342f294c0f93e989fc62",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-00/request.json",
+      "sourceSHA256": "5dfa115c83d0c96ce21fdd444b322c00d5ce31a91ed4911dd1f6a7039503435d",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-00/request.json",
+      "publishedSHA256": "65de72ccfb3375363d835d36ebc0cfb4c8d0c58b259fc8b58b4a30a5f33e16aa",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-00/stderr.log",
+      "sourceSHA256": "00c59745d3e77e5a90a35d63a0d7d2fd9c57afdbf77669db83fb5a8cc3e00a8f",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-00/stderr.log",
+      "publishedSHA256": "00c59745d3e77e5a90a35d63a0d7d2fd9c57afdbf77669db83fb5a8cc3e00a8f",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-01/receipt.json",
+      "sourceSHA256": "e13ad7679b095fbe0321574ccea8cc88845b385b71c3e7da0f427d08435d9482",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-01/receipt.json",
+      "publishedSHA256": "d65ebb7554cc3eaa1b81143be131721e681f73872de15691d0ad4309046282b3",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-01/request.json",
+      "sourceSHA256": "457b589687f4fa087f36c93d2472d8f4677fd3f28c677409c2db40a5a3fcde5b",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-01/request.json",
+      "publishedSHA256": "e73942aee67dacedbfca3141ddc42bee3d4a98f514ee6146d8b83f1348bee635",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-01/stderr.log",
+      "sourceSHA256": "1cd18c4ad6cbe095d8a2bce4508b4a01427428c2ee9270adf2a5ba426dba8bbf",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-01/stderr.log",
+      "publishedSHA256": "1cd18c4ad6cbe095d8a2bce4508b4a01427428c2ee9270adf2a5ba426dba8bbf",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-02/receipt.json",
+      "sourceSHA256": "70d3c678602f30d730a8eba0f0ed8f0a2eca4ff1a138356e5638201c4654eaf7",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-02/receipt.json",
+      "publishedSHA256": "5c65bcc9d33066ddfcff44fa2a9b8f8585fe0b83a7fdab995c7392a57a1d20d8",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-02/request.json",
+      "sourceSHA256": "568b4e4e349973a31f7a28c2353b30a23be4bc97a6faaeeaffff1e371a7ea42c",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-02/request.json",
+      "publishedSHA256": "7d3b0a3747e3201c20b450fe55a8041f37d1a42890cdd1368fc54b3002ea81f4",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-02/stderr.log",
+      "sourceSHA256": "e0aa293ac778afa2f2a3fa7d315f8973bd4e9a260c60053aa881cf2880608ce2",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-02/stderr.log",
+      "publishedSHA256": "e0aa293ac778afa2f2a3fa7d315f8973bd4e9a260c60053aa881cf2880608ce2",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-03/receipt.json",
+      "sourceSHA256": "ba4f3dc0b35798615bba89c17b2fb6070d515cb1e932a3bb12ffe400b207f05b",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-03/receipt.json",
+      "publishedSHA256": "e7a78c811ad1c5b76958e79875b2e3be6956044e5f0ec04b8234354ef066da27",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-03/request.json",
+      "sourceSHA256": "af0de1f29753cac7695b8e89216c9a90dfc76be6b0390204afe50c67e2eb5b78",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-03/request.json",
+      "publishedSHA256": "720d295bc6c958613af21c01f10e274f73e9553b49fdf1e74395153400156439",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-03/stderr.log",
+      "sourceSHA256": "b35cd4c554c0f6c12d58aeb515781804cd8836e6d4315bac7798d0703732c90b",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-03/stderr.log",
+      "publishedSHA256": "b35cd4c554c0f6c12d58aeb515781804cd8836e6d4315bac7798d0703732c90b",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-04/receipt.json",
+      "sourceSHA256": "047f54ce93e8b7db2aa7093cee37ba956b2413d3027c662251f9e25e08e894e8",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-04/receipt.json",
+      "publishedSHA256": "a170cf0fd4a49663c3b4006612afb895ecf349b8b0bf522821cb82643927c118",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-04/request.json",
+      "sourceSHA256": "1a0865ddeba3a9f58d7f64847898f0670d8c07ae3a48c581281c36e8aa4b7599",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-04/request.json",
+      "publishedSHA256": "115a98c12a805fecc37a4cca99fe08512dc8b258699c04e7a336bdeaed3ce6f2",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-04/stderr.log",
+      "sourceSHA256": "29a74275dc070f5e6362f79736d0f9a310b158fb6bcdc2f4e7d4120e02bea13a",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-04/stderr.log",
+      "publishedSHA256": "29a74275dc070f5e6362f79736d0f9a310b158fb6bcdc2f4e7d4120e02bea13a",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-05/receipt.json",
+      "sourceSHA256": "a5d73cf1bece848bc5036230893da090cd270bbffa5ceaa7123b0eab08a7a3fc",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-05/receipt.json",
+      "publishedSHA256": "25a6179effde5d491c5fc9bda55f81b58c6c0cd8dc7fbc8b587a5221d655896d",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-05/request.json",
+      "sourceSHA256": "727eba5a31d9879bbe8d8afc15456b82153583173b2b9ae6c20c6eeb04c70290",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-05/request.json",
+      "publishedSHA256": "6328f20d1e2bf69a992f3911d6eb362128f70e1be800e3a690b2f29025f65123",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-05/stderr.log",
+      "sourceSHA256": "bf6ac67282ffc39c11652e9501a3718bdaadee535079af4f7aff6a5c324e3f59",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-05/stderr.log",
+      "publishedSHA256": "bf6ac67282ffc39c11652e9501a3718bdaadee535079af4f7aff6a5c324e3f59",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-06/receipt.json",
+      "sourceSHA256": "7bea32478382ba748798881bfec9ff5f9a86a5f67840ae90cde7a4d8fee1b050",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-06/receipt.json",
+      "publishedSHA256": "300b405dfa75f0ea242fe8b3ddb8809a9004ec5e886aa2fe2aabda44e7078ca2",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-06/request.json",
+      "sourceSHA256": "079dfb60460661353b87a3302583deb82a771a366b5cba0282785d4ba85ce41f",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-06/request.json",
+      "publishedSHA256": "7e0034c87ed8c339a1dc37fd02a96b436d040e4ba1774f41db4af28f702d1747",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-06/stderr.log",
+      "sourceSHA256": "f9585bb7172ba02c313f63306a8f3f9cf2ddc933b41a8ec5bf58f053e19ef041",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-06/stderr.log",
+      "publishedSHA256": "f9585bb7172ba02c313f63306a8f3f9cf2ddc933b41a8ec5bf58f053e19ef041",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-07/receipt.json",
+      "sourceSHA256": "37010d27b21aa2680de2250661ba8f2a63cc17758c3ff1b21645d09b915678c5",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-07/receipt.json",
+      "publishedSHA256": "52ccb11470f16271fe6d8d57abde6a3ca1c1b299a5b1167dd93998b1148e2669",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-07/request.json",
+      "sourceSHA256": "35c36e4af38c399c0dba3f8558815652c0e87b9c2fa35823351f4f8ee240c3f1",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-07/request.json",
+      "publishedSHA256": "96c43dfd756516172c6705dec94406e4073ff0208a01abec5d99f157994b7b54",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-07/stderr.log",
+      "sourceSHA256": "55a944662c107b19774a7484b3d254ce722917ddd0c3ecbd090d2306f3f05f20",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-07/stderr.log",
+      "publishedSHA256": "55a944662c107b19774a7484b3d254ce722917ddd0c3ecbd090d2306f3f05f20",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-08/receipt.json",
+      "sourceSHA256": "9b15b16f76c2556451a49145c8d2b570d88537dec2137a02b92a32d6726724e8",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-08/receipt.json",
+      "publishedSHA256": "cce3f11863222da4070747c7ce054c96c0d00844e399d48060435de89a9994a3",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-08/request.json",
+      "sourceSHA256": "7933bfa76cd0862fa31ad86fbab573ffcef8de7ff7d5743c8b5d9e38bcaacc9d",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-08/request.json",
+      "publishedSHA256": "4a2b89874aaa57be8a6f2b677062aa195ef7688ea45be4e66d89a4d55efcc51e",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-08/stderr.log",
+      "sourceSHA256": "6ed84d03d8e350748527a18f4bea3d379e9c8f2c30883ccc2d6381134a3c810f",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-08/stderr.log",
+      "publishedSHA256": "6ed84d03d8e350748527a18f4bea3d379e9c8f2c30883ccc2d6381134a3c810f",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-09/receipt.json",
+      "sourceSHA256": "34f5152bc8ef3b04aaa7dd4228152d18f1b5a11d364b7b6629a9f4eb2aafebd7",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-09/receipt.json",
+      "publishedSHA256": "37518ca0e7385e7632568776a2a5c0e0f868946e8ad1edeb5bb6ec738e535ba4",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-09/request.json",
+      "sourceSHA256": "d443619526b7ecd59748e3354240f7349e03dfbb1cbe836fff4e0cd65957c23f",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-09/request.json",
+      "publishedSHA256": "68a8c282a424c35a30148dd3b5c29bc4c1b2a9746124f8ff0a1df59c59fe4824",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-5000-09/stderr.log",
+      "sourceSHA256": "18bdceb7338980319f76358da29c2b771f4e223a5437b6fa5f7edf5815ba1330",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-5000-09/stderr.log",
+      "publishedSHA256": "18bdceb7338980319f76358da29c2b771f4e223a5437b6fa5f7edf5815ba1330",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/measure-5000/receipt.json",
+      "sourceSHA256": "8b72c7f4b2937af72f1205bdde92fd84086946c209afbe0a6542b54081784309",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/measure-5000/receipt.json",
+      "publishedSHA256": "055f6ef46eeb72b4edcfe92c94387fc6407aacc8d228473f29071ce8a57e7151",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/measure-5000/request.json",
+      "sourceSHA256": "363c0ad854cf463b519ec8a933f683e4c03aabf134ffbb8a993adb2f00dd889b",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/measure-5000/request.json",
+      "publishedSHA256": "32e0e7407cf2dd0abeab284e603af7e2e2198a38a10dc806357bba6da6099fc6",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/measure-5000/stderr.log",
+      "sourceSHA256": "00cf4ad1f96bcb402bfd9ef46a04c54bfc901ab9983da72d8a6fd117768132fa",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/measure-5000/stderr.log",
+      "publishedSHA256": "00cf4ad1f96bcb402bfd9ef46a04c54bfc901ab9983da72d8a6fd117768132fa",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-00/receipt.json",
+      "sourceSHA256": "b23c19cbc500507f1ceff501c9aab32204eb37dc978649140674b73c5a632570",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-00/receipt.json",
+      "publishedSHA256": "10fc4edad16a99cf3614156fbf7bdbcbfc1fdebea9ce99f4829724541c8541ca",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-00/request.json",
+      "sourceSHA256": "46c95a599c6fbd2157016270501473b67d9bae901891207133a135689158ac74",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-00/request.json",
+      "publishedSHA256": "12fca1a94f458dacdb9ab8fb2a2a1a718d3a81c57d8941aa86eb8163aed3944e",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-00/stderr.log",
+      "sourceSHA256": "3cebf2f5276f04d650af77c5151cceb6fa8dada14d2006935035cf4991628291",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-00/stderr.log",
+      "publishedSHA256": "3cebf2f5276f04d650af77c5151cceb6fa8dada14d2006935035cf4991628291",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-01/receipt.json",
+      "sourceSHA256": "f6e3bf821b28bc7f8f267f1141f7ae53aa23bc9e77418b7dc8876b9e97e79e78",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-01/receipt.json",
+      "publishedSHA256": "b32bc21b12e64785a9235a5ea47bbb1e0444658b59c62f8268c878034506c1a2",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-01/request.json",
+      "sourceSHA256": "dc1b742dce47b71c8d5c79738dafbb8009719d5f0d4a02fe34bdf0009c9ff5ab",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-01/request.json",
+      "publishedSHA256": "325c1e1fa61e6e677850e1fd2a94cc25c9cedbe4bf301edf76b2df62d2075446",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-01/stderr.log",
+      "sourceSHA256": "a7a2892ec110ab5ac3e69b2538e6d43b744e9145b9c81a492e78912874bf8012",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-01/stderr.log",
+      "publishedSHA256": "a7a2892ec110ab5ac3e69b2538e6d43b744e9145b9c81a492e78912874bf8012",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-02/receipt.json",
+      "sourceSHA256": "640ce280451120394ab19b04a0bec80e4fb53a52075ade7bfbbe64b2e0357052",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-02/receipt.json",
+      "publishedSHA256": "2ed00373962e69ab22ac2d06f18d324cbc44ee6141f1004748bb435f298b79c9",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-02/request.json",
+      "sourceSHA256": "f4d504509d23402386097b091bfc1af32a632cf8ed542b35b81b3e14510d8ea8",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-02/request.json",
+      "publishedSHA256": "102d98741e9248f347dbf82b136bd1afce46b1c13b788b220eb7d399c05af9a4",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-02/stderr.log",
+      "sourceSHA256": "576646d345231334dd8fe23d4bd676014b723397358f450c940e8cfc08aca7c7",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-02/stderr.log",
+      "publishedSHA256": "576646d345231334dd8fe23d4bd676014b723397358f450c940e8cfc08aca7c7",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-03/receipt.json",
+      "sourceSHA256": "81cdabe9453f1c95e1218e489eb80b612443cf061e10c30374314287f9b1c76e",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-03/receipt.json",
+      "publishedSHA256": "e9d590af9db278923102f5676aa7bb569630401e31aebae0d82f3be4ca74282e",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-03/request.json",
+      "sourceSHA256": "67bc68f9d0eeccb70b4c32ad2c7bf2f1d52c8a137ac5356c3534050bf5f78e55",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-03/request.json",
+      "publishedSHA256": "e1fe2b64f4e0e80f9a2729a6fb8a6726acb553f47b93878d85d37ffbb80950c2",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-03/stderr.log",
+      "sourceSHA256": "4b88d0013725d42e62529d50cbfcd93dd0bc15b158065497f9d3aff1db49074f",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-03/stderr.log",
+      "publishedSHA256": "4b88d0013725d42e62529d50cbfcd93dd0bc15b158065497f9d3aff1db49074f",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-04/receipt.json",
+      "sourceSHA256": "4b4d296a15864037c2d233c581bc42a57a355e5ae003c6a120d1309ac9f87701",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-04/receipt.json",
+      "publishedSHA256": "9885abb397ed3c13451543f7d1b748bf2417b2cf7cb58d3037ab122d2abf2b9d",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-04/request.json",
+      "sourceSHA256": "1c2ed88b7336af117da25288f3d147866e22ba39650fb992967431b6fd4c7ea4",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-04/request.json",
+      "publishedSHA256": "b585fd767b0d2bcfd1d147515d58504c94261bddb33d02069ee353c013bedad0",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-04/stderr.log",
+      "sourceSHA256": "8fb26937ec2beec5f2421a3438e85a757f86b87e2d6c373202631b41c3306437",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-04/stderr.log",
+      "publishedSHA256": "8fb26937ec2beec5f2421a3438e85a757f86b87e2d6c373202631b41c3306437",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-05/receipt.json",
+      "sourceSHA256": "f14c60856f98707ba02a67bc25da875da492845ae3b11e6f31d91ed6c2300ddd",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-05/receipt.json",
+      "publishedSHA256": "c3d155e50dd32e2be2b72e1eb6f9adb97de76174b3b88a4d3fa56df2e5efc1e5",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-05/request.json",
+      "sourceSHA256": "a76ccc89a6192d5c1fd768f5695cd0d0f7955e565a48db41c7a2f83906c5a749",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-05/request.json",
+      "publishedSHA256": "11d2d3a248904347dcde106a583d266d4a9238a7b4b6ff3ef557db76dfe7ead6",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-05/stderr.log",
+      "sourceSHA256": "5a181921bf69b8822bcd8b913c92ad2c6cd3facaac9c7b581029c9dfe38ccdfd",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-05/stderr.log",
+      "publishedSHA256": "5a181921bf69b8822bcd8b913c92ad2c6cd3facaac9c7b581029c9dfe38ccdfd",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-06/receipt.json",
+      "sourceSHA256": "8ed14c45d9c46f21533e07043ad20ffc9e59ec6f97ee5d66ae4ce32f3563b916",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-06/receipt.json",
+      "publishedSHA256": "608f0241016b066731d9beafe85e54213372cc1ab1d81c375bdffb115e42df66",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-06/request.json",
+      "sourceSHA256": "ecc9b726f1c60ee1b67a39eea29fb385c477772407ccbeae1f894631bc8fd8a2",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-06/request.json",
+      "publishedSHA256": "92ad33fccc5be49d5f567e02ca11309ba1dae7a7b0a06dabeb5a2033d4227307",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-06/stderr.log",
+      "sourceSHA256": "081db8d6e81985f80c6cd64f11d739f70003c9c10db8d1d75e4eb212a6f47770",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-06/stderr.log",
+      "publishedSHA256": "081db8d6e81985f80c6cd64f11d739f70003c9c10db8d1d75e4eb212a6f47770",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-07/receipt.json",
+      "sourceSHA256": "95c363fc745c616bf28fe2e664d493192d1cc799fc652fc420daf9448c4061bd",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-07/receipt.json",
+      "publishedSHA256": "476eea0e6cfd104e32060eed30d08e07af72c7390df00af884276565aa3c1044",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-07/request.json",
+      "sourceSHA256": "844ee5750d0380ae4bc0adb6edd2f822095abecff07f8846345ac72b8f6000a7",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-07/request.json",
+      "publishedSHA256": "99258bdeaa1ff74ec73f835dec8dd462152c542858e4841ddbabd561d5ef1cf4",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-07/stderr.log",
+      "sourceSHA256": "df885d22b3d88d0c898f0c8d4f743d84574185e83116e3785f7255d2c612e40c",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-07/stderr.log",
+      "publishedSHA256": "df885d22b3d88d0c898f0c8d4f743d84574185e83116e3785f7255d2c612e40c",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-08/receipt.json",
+      "sourceSHA256": "565c22abb335677915a78f8a26603596e4927419371debfc20b17b9a2f7b7c80",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-08/receipt.json",
+      "publishedSHA256": "3721525f9c77c284209ca591d734adc0f33e82821c84d661e11a177b195df3d5",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-08/request.json",
+      "sourceSHA256": "ac47ed6784267a887caee85d6b5ebe3844fde78844556cff61f482c94304abdd",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-08/request.json",
+      "publishedSHA256": "defa600ecbdf4748adf3e0a95c0295ee61aeec9848082601725d49b9d9644803",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-08/stderr.log",
+      "sourceSHA256": "1d7d770e4577ec0e69ff616ab093c14433832ec427fa66dc50ddb6dbf0950b68",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-08/stderr.log",
+      "publishedSHA256": "1d7d770e4577ec0e69ff616ab093c14433832ec427fa66dc50ddb6dbf0950b68",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-09/receipt.json",
+      "sourceSHA256": "b16fe740a65f7e55807ae9112d7d5bdc1cf4756a884b5c1442be452cf10932b6",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-09/receipt.json",
+      "publishedSHA256": "5e09679fe219a9d99b9e7a35b32bd048c98ceebf1173eec512c9937e76fdfbcf",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-09/request.json",
+      "sourceSHA256": "eafb506858f0323ea48380de7a1f494cb2ca41d3f87edef102a186d3f65ca26c",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-09/request.json",
+      "publishedSHA256": "a85b2aab75ea62d0e0297570d244c93df2e53d249986dda9785a69b832c142d3",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/launch-10000-09/stderr.log",
+      "sourceSHA256": "9736f0f2cbcee99516a5fa496f610ab736f00d6935900ee5dac3f6b14e8d8fdf",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/launch-10000-09/stderr.log",
+      "publishedSHA256": "9736f0f2cbcee99516a5fa496f610ab736f00d6935900ee5dac3f6b14e8d8fdf",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/measure-10000/receipt.json",
+      "sourceSHA256": "bc6385bbd4488a4d872a4cc49cd07a79ffcf8ae0f70677f3d30d1f8fc7a9bbc3",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/measure-10000/receipt.json",
+      "publishedSHA256": "28addc98f2427130482b5973966394902e72dd8cc28ea810bb3b916d4d4dd601",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/measure-10000/request.json",
+      "sourceSHA256": "c0371296543f22141fde2446df1cdb6a678655c6205bded072abbd0745820ee5",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/measure-10000/request.json",
+      "publishedSHA256": "0a59b1a96b84aaa26ca515c36959051fd9d4dd2799b82c60dbb3fdc2104df5f5",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/measure-10000/stderr.log",
+      "sourceSHA256": "568db653d75499338bd6f379f94db4f2016bfcdef26b4849e193b3ac66a093d0",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/measure-10000/stderr.log",
+      "publishedSHA256": "568db653d75499338bd6f379f94db4f2016bfcdef26b4849e193b3ac66a093d0",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-5000-launch-03-input-receipt.json",
+      "sourceSHA256": "701748cee55f400b3d7f11e0a383b467bc5de3195b5244d7e195d1f8a9ea9f94",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-5000-launch-03-input-receipt.json",
+      "publishedSHA256": "7c25af286e3bdad180b611d6c5369af15efacaf626605dd6f652f18b9328995b",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-10000-launch-02-input-receipt.json",
+      "sourceSHA256": "942dad7e7b5845c7f3361fd719412caa814ec359d6843983ef44f452bba62323",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-10000-launch-02-input-receipt.json",
+      "publishedSHA256": "04bb2f90094e7867a6319dd123f1710863a74a17df8c531209796f8b108886ec",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-10000-launch-01-input-receipt.json",
+      "sourceSHA256": "b0f44c520fee2bf51929b91987d29844de62ac5b094e7523921831f83b30359f",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-10000-launch-01-input-receipt.json",
+      "publishedSHA256": "ff7729aca2e3c47f0585cd50c06424bae43f29c0f140ba12de8d44928bd61e20",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-5000-launch-00-input-receipt.json",
+      "sourceSHA256": "1bc1d7ef9847e3d319d6fd2c39b1eebc724c31917399c8d3fff0a54ac72d6e94",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-5000-launch-00-input-receipt.json",
+      "publishedSHA256": "d5f234136d4e1804bdbf51bc08b64174ad3160c42aa28b995dd62f20dbef248a",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/prepared.json",
+      "sourceSHA256": "7b14f05671ab1a7d0fc99a54498035c31deb239a25c71a4665b4ef5d7f65f33f",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/prepared.json",
+      "publishedSHA256": "1493e13fa8cd0d062bba1dcca98d6b0ba1344b8892b9aa3bccdcda2e54003392",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-5000-launch-06-input-receipt.json",
+      "sourceSHA256": "2da0b1f99ab79170ca7e99186a305a228465a2151e173f782b74ce31841c4e5c",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-5000-launch-06-input-receipt.json",
+      "publishedSHA256": "8b8d0774d492d309b1a0018d7261f92d6d17b8ab5ded15a7fbd3db49e21f7b47",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/compile-command.json",
+      "sourceSHA256": "b5ea8b5ccd294102f8bcd05a663efc6198c354a34f9176e2262266c3f4ea6ca3",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/compile-command.json",
+      "publishedSHA256": "0097f9a6cb131e8adc7d41449634f3d6430f27c1ac76141a443829c62ddc3b74",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-10000-launch-07-input-receipt.json",
+      "sourceSHA256": "588ec8512d13b04fe1b0366272cccb03628c0e12b484db9001a39148853fb7b6",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-10000-launch-07-input-receipt.json",
+      "publishedSHA256": "286efcbb2297cb93607c117a2e690e9c9f65c28dab206884d4510ce10ed0aaf0",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-10000-measure-input-receipt.json",
+      "sourceSHA256": "4d0af6cf253214a414de25302c15b7ac30f4c0a80d7667721eacb1fa634afe68",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-10000-measure-input-receipt.json",
+      "publishedSHA256": "940721f5486c24d54599fe5443f8983429de80e747c91fe12f1ad642d267c923",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-10000-launch-09-input-receipt.json",
+      "sourceSHA256": "2dc867f1a01cda0fc3f6afa4c0ce5c907bdca015aa1a87ecaf4964c9f9b645b4",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-10000-launch-09-input-receipt.json",
+      "publishedSHA256": "7d51b4b3fdafa0d798a9d6609a143da6ff7e17597e9b2a8c5988ababd1f7cb30",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-10000-launch-04-input-receipt.json",
+      "sourceSHA256": "f867534383d54195975e4c957730b08fe3cf38766c2e4ef31b22e40dc650d104",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-10000-launch-04-input-receipt.json",
+      "publishedSHA256": "ac365f454b62c50f0395adea6d505370accdb30a23d5c06adca2e1276316173b",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-5000-launch-05-input-receipt.json",
+      "sourceSHA256": "53a996668a2b7b97cb7c76354f1f34c6184f5ee1101b940b4dc806c33e8acc34",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-5000-launch-05-input-receipt.json",
+      "publishedSHA256": "1a202f74860502b88a8634e8bc551ecf7d0c085783cbaca0bb94e0bf2e62bdf3",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-5000-launch-08-input-receipt.json",
+      "sourceSHA256": "68ce7097ac66eb57a46a2349038a341331e9da8527be5919b8205170321e1dfc",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-5000-launch-08-input-receipt.json",
+      "publishedSHA256": "f7a1aa2c0f1605116e6d94c39e37ae6fa6d4a611443de5e4f08ab6c509749204",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-10000-launch-08-input-receipt.json",
+      "sourceSHA256": "421daa472fc26ce294ad24f038d4af3176f368a6826101e37183080775684a97",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-10000-launch-08-input-receipt.json",
+      "publishedSHA256": "5572a8e1c0a03caa6b07578c292f8da057a473912bd8b62b49a4b5d74d812803",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-5000-measure-input-receipt.json",
+      "sourceSHA256": "1594ac3b7e5184f454ce4ad8df97a421245b6a83f96df1f40d70e678115814f1",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-5000-measure-input-receipt.json",
+      "publishedSHA256": "674d68c86165c207330b3f5e1a41ab3f604b5b3337a42a37bc855b224d54fdd8",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-10000-launch-05-input-receipt.json",
+      "sourceSHA256": "58ab34592ad3350be5710fa663f0fd35a1b747f7a01a56dd8e4b95be1c84dc86",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-10000-launch-05-input-receipt.json",
+      "publishedSHA256": "74fdae7abbdc6758e1db919f6e784549d15bae036fdfcf6202f51cc16ead7755",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-5000-launch-04-input-receipt.json",
+      "sourceSHA256": "2ea5357575cb74f459b92f9f8649d0bc7aac6515869f78e4634c8f7eed2e46df",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-5000-launch-04-input-receipt.json",
+      "publishedSHA256": "6a2eb5ceb1bbd48450d72df0a5e8fd2aa1483883280b3af0b2bb46658530e937",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-5000-launch-09-input-receipt.json",
+      "sourceSHA256": "774849768b5e4951baad8eaf5a25abc37f4e3bc0e65a5be2ecdc81b6950857bd",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-5000-launch-09-input-receipt.json",
+      "publishedSHA256": "6f6e5558b35e644a5b74716775fb4fea2e0c567da10b6c3d79dd97dfe31821d7",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-5000-launch-07-input-receipt.json",
+      "sourceSHA256": "223af911672820a3eb49ee7170a48da5e45455131d75fe580c70c7dbf9a5fd35",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-5000-launch-07-input-receipt.json",
+      "publishedSHA256": "0cc477ea9d39fab810d147077ebbbd74c4de8fe6fc93b568562bb00e31135d65",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-10000-launch-06-input-receipt.json",
+      "sourceSHA256": "f5f3cabc67e379a4316694bcf640ff8ed5105b96f9fb02488c8020cb283b525c",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-10000-launch-06-input-receipt.json",
+      "publishedSHA256": "8eff4533a45143898e8f78fc48ccf1ec36b02a3d76cf3a404b4093b29d9fc363",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-10000-launch-00-input-receipt.json",
+      "sourceSHA256": "5ae276650e65058ec5ae6480efca9d0c9f513b12a63b427b970f0e5d8e637c85",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-10000-launch-00-input-receipt.json",
+      "publishedSHA256": "b644154aee41a2b236fe217fb765e38803120f93140493a0bfcedb29bc24ef68",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-5000-launch-01-input-receipt.json",
+      "sourceSHA256": "b84c11f7c22b544405221e0da4f18bc9f1addb9f02b321932df84ff4b0f575a7",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-5000-launch-01-input-receipt.json",
+      "publishedSHA256": "e62b0dc60d826cabe9be8b52dda091eb80442a345faf200e883d1a9f14ac0e27",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-5000-launch-02-input-receipt.json",
+      "sourceSHA256": "dd19e0cafe90fc6d4ef9e141bc7c0d7545b722eeb2852f1130d15d51d5066d40",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-5000-launch-02-input-receipt.json",
+      "publishedSHA256": "743e6f512333bda84f09dd176b9c28c90fcb3322a5c59efa0fda81102bce4163",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources/synthetic-10000-launch-03-input-receipt.json",
+      "sourceSHA256": "3a0b96d0a53928a72bb9780a06db8d04881fee144cf7fbbc4935e8e515796bcc",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources/synthetic-10000-launch-03-input-receipt.json",
+      "publishedSHA256": "a9f5a562ff74a9160e58b1b93049a2bec0ef44d8d9307949fbfa479d8e6a3c45",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "final-full-suite.log",
+      "sourceSHA256": "fe62956d1539fbbbede53ee73c5279e6b5125881523501d69c450df4e2ac8a27",
+      "publication": "PUBLISHED",
+      "publishedPath": "final-full-suite.log",
+      "publishedSHA256": "66e54fe0331d1501c6876ad99026e3b15638305dc902bdf9f08c002419342b6c",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "fixture-label-rerun.log",
+      "sourceSHA256": "25df0549ff717b768a08e727945e7285ee9211823de828ee3026acd95adc0f90",
+      "publication": "PUBLISHED",
+      "publishedPath": "fixture-label-rerun.log",
+      "publishedSHA256": "69ab6609db47d15f310f236a17ababe230ed15f9f56b477875d0c7f0252e3cda",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "full-suite.log",
+      "sourceSHA256": "c9cc0a82cc20a617c2aa88e395a172df804e0193a2b5f20fbbec8e4d7ade149a",
+      "publication": "PUBLISHED",
+      "publishedPath": "full-suite.log",
+      "publishedSHA256": "4419dab224bf36d83fac76fb8b1dc8d4fa5b35493fa3c7c9e82bec8834075c90",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "focused-fixes.log",
+      "sourceSHA256": "af41bed85cbd0774b37209f9477f24389cf19ed76568e66478558b961f83c0db",
+      "publication": "PUBLISHED",
+      "publishedPath": "focused-fixes.log",
+      "publishedSHA256": "d184ef0ee616fa4e73c71dcdff934c8b62a5a4715b5b04e2ebdc658c17e51394",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "preview-regression.log",
+      "sourceSHA256": "e715b146b8c5220f24c4e674d21c0e7417737dd28b0e0dcaf2892cbdf1c71c48",
+      "publication": "PUBLISHED",
+      "publishedPath": "preview-regression.log",
+      "publishedSHA256": "395f0f73d27125f351f53c0c4c576206ae72bde2cf4157bc0ef4a3dd6883af7d",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "resources.log",
+      "sourceSHA256": "b432ac1e4cedaf365e158a319363b68a9492e30b6f5c5f0c0e179a408aed7fa4",
+      "publication": "PUBLISHED",
+      "publishedPath": "resources.log",
+      "publishedSHA256": "2f4e6079d190bcc553a71520247516916148c77229601d97d3f37f8603adb8cd",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "supplemental/python-tests.log",
+      "sourceSHA256": "99878a6c1cb657c47a9d819049159c2b6f3c6db407297df4377a856023bd3a9d",
+      "publication": "PUBLISHED",
+      "publishedPath": "supplemental/python-tests.log",
+      "publishedSHA256": "9ff70bfe00a4533519ff594f405378d75c7db0d9aac857d6208e451c3a3ad9e3",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "sandbox-rerun.log",
+      "sourceSHA256": "f90bf64f55e99b8878263d3212ebc4242329207052184b4edd25acc1ac7aa9c6",
+      "publication": "PUBLISHED",
+      "publishedPath": "sandbox-rerun.log",
+      "publishedSHA256": "f90bf64f55e99b8878263d3212ebc4242329207052184b4edd25acc1ac7aa9c6",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "supplemental/xcode-smoke.log",
+      "sourceSHA256": "0b5b31cfc2f6f15207db32adb66f3c6e9d28eed10eca0de8020d3df1c1151855",
+      "publication": "PUBLISHED",
+      "publishedPath": "supplemental/xcode-smoke.log",
+      "publishedSHA256": "8ed864860bcd6e4c99d4ca791330f4ef296f48ec5be42e57205e1abdd99ce585",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "visual-review/multilingual-detail.png",
+      "sourceSHA256": "3cedf39f96379674c429a91b1dcae22f1b5c6d0788443308a7980152eb186951",
+      "publication": "PUBLISHED",
+      "publishedPath": "visual-review/multilingual-detail.png",
+      "publishedSHA256": "3cedf39f96379674c429a91b1dcae22f1b5c6d0788443308a7980152eb186951",
+      "normalization": "None (synthetic image)"
+    },
+    {
+      "sourcePath": "visual-review/completed-image-task.png",
+      "sourceSHA256": "94c7d966cea6a54f61b9556706d80edc3ec0bd093527a4590c93b80ee21b97a1",
+      "publication": "PUBLISHED",
+      "publishedPath": "visual-review/completed-image-task.png",
+      "publishedSHA256": "94c7d966cea6a54f61b9556706d80edc3ec0bd093527a4590c93b80ee21b97a1",
+      "normalization": "None (synthetic image)"
+    },
+    {
+      "sourcePath": "visual-review/image-task-dark.png",
+      "sourceSHA256": "af91bbc6e91abfd2c96b8f5fbd281c185ab0f27e9f5f22c60db0bf49fce23c74",
+      "publication": "PUBLISHED",
+      "publishedPath": "visual-review/image-task-dark.png",
+      "publishedSHA256": "af91bbc6e91abfd2c96b8f5fbd281c185ab0f27e9f5f22c60db0bf49fce23c74",
+      "normalization": "None (synthetic image)"
+    },
+    {
+      "sourcePath": "complete-local-qa-2026-10-12/performance-harness/release_performance.py",
+      "sourceSHA256": "cfc2545dd207096559cd6fe7ca8320bfe75dee00ce05bf6e2b5d9990139f0dd9",
+      "publication": "PUBLISHED",
+      "publishedPath": "harness/performance-harness/release_performance.py",
+      "publishedSHA256": "cfc2545dd207096559cd6fe7ca8320bfe75dee00ce05bf6e2b5d9990139f0dd9",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "complete-local-qa-2026-10-12/performance-harness/release_performance_probe.swift",
+      "sourceSHA256": "5fbc6e8098f007553b49d0a3cfe1dc08d98571ee32547672ba849e5fda723cf0",
+      "publication": "PUBLISHED",
+      "publishedPath": "harness/performance-harness/release_performance_probe.swift",
+      "publishedSHA256": "5fbc6e8098f007553b49d0a3cfe1dc08d98571ee32547672ba849e5fda723cf0",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "complete-local-qa-2026-10-12/performance-harness/test_release_performance.py",
+      "sourceSHA256": "22150bbf68291f6584d737514d1e12eeac4058ac2fb61802ef592dcbdf72c5b9",
+      "publication": "PUBLISHED",
+      "publishedPath": "harness/performance-harness/test_release_performance.py",
+      "publishedSHA256": "22150bbf68291f6584d737514d1e12eeac4058ac2fb61802ef592dcbdf72c5b9",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "complete-local-qa-2026-10-12/performance-harness/README.txt",
+      "sourceSHA256": "d10ff9cd9fba9b1f830229a7a935cee117a4721a53858affd83563ec821b88dd",
+      "publication": "PUBLISHED",
+      "publishedPath": "harness/performance-harness/README.txt",
+      "publishedSHA256": "d10ff9cd9fba9b1f830229a7a935cee117a4721a53858affd83563ec821b88dd",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "complete-local-qa-2026-10-12/performance-harness/conditions-template.json",
+      "sourceSHA256": "f88f3da1c0837de29983c2d63e84bb5190069ef021da21dc65466add45748707",
+      "publication": "PUBLISHED",
+      "publishedPath": "harness/performance-harness/conditions-template.json",
+      "publishedSHA256": "f88f3da1c0837de29983c2d63e84bb5190069ef021da21dc65466add45748707",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "complete-local-qa-2026-10-12/performance-harness/Config/ReleasePerformanceBudgets.json",
+      "sourceSHA256": "191a3af7036bf09997bfe34948b252b1cef32a5f986bf3a6a16ae6dcfde087de",
+      "publication": "PUBLISHED",
+      "publishedPath": "harness/performance-harness/Config/ReleasePerformanceBudgets.json",
+      "publishedSHA256": "191a3af7036bf09997bfe34948b252b1cef32a5f986bf3a6a16ae6dcfde087de",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "complete-local-qa-2026-10-12/long-text-diagnostic/run_probe.py",
+      "sourceSHA256": "32a9599aa0d33c581183ecf9e1efbad51af58570db4fb6d42921867155d24eaf",
+      "publication": "PUBLISHED",
+      "publishedPath": "harness/long-text-diagnostic/run_probe.py",
+      "publishedSHA256": "32a9599aa0d33c581183ecf9e1efbad51af58570db4fb6d42921867155d24eaf",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "complete-local-qa-2026-10-12/long-text-diagnostic/LongTextResourceProbe.swift",
+      "sourceSHA256": "7473a98925f8f5bb247f54d37018e109ee982786ed01ba4392a906e3c1c0cc18",
+      "publication": "PUBLISHED",
+      "publishedPath": "harness/long-text-diagnostic/LongTextResourceProbe.swift",
+      "publishedSHA256": "7473a98925f8f5bb247f54d37018e109ee982786ed01ba4392a906e3c1c0cc18",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "complete-local-qa-2026-10-12/long-text-diagnostic/README.txt",
+      "sourceSHA256": "1571e637dec9efe8a7dc85aa48f0d052414431ea0c5dfb8f4595e0e53b340903",
+      "publication": "PUBLISHED",
+      "publishedPath": "harness/long-text-diagnostic/README.txt",
+      "publishedSHA256": "1571e637dec9efe8a7dc85aa48f0d052414431ea0c5dfb8f4595e0e53b340903",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "complete-local-qa-2026-10-12/large-media-diagnostic/run_diagnostic.py",
+      "sourceSHA256": "974edd1daec24ead996c5369186fc174954bb96ec77657e5e7a0f8c1b1a643ea",
+      "publication": "PUBLISHED",
+      "publishedPath": "harness/large-media-diagnostic/run_diagnostic.py",
+      "publishedSHA256": "974edd1daec24ead996c5369186fc174954bb96ec77657e5e7a0f8c1b1a643ea",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "complete-local-qa-2026-10-12/large-media-diagnostic/LargeMediaProbe.swift",
+      "sourceSHA256": "d47ddd0ebd3f0979e43c36eb39e888e2a49a00d5b9aeb7db407a9e01ac5f979f",
+      "publication": "PUBLISHED",
+      "publishedPath": "harness/large-media-diagnostic/LargeMediaProbe.swift",
+      "publishedSHA256": "d47ddd0ebd3f0979e43c36eb39e888e2a49a00d5b9aeb7db407a9e01ac5f979f",
+      "normalization": "Local home/workspace paths only"
+    },
+    {
+      "sourcePath": "complete-local-qa-2026-10-12/large-media-diagnostic/README.txt",
+      "sourceSHA256": "3288c61bad3e6212c6710c523ab5eb26e28f3bdcfe08ec8c1418935f7bf312d5",
+      "publication": "PUBLISHED",
+      "publishedPath": "harness/large-media-diagnostic/README.txt",
+      "publishedSHA256": "9bf3a50d18dbf0482829ccb5d60fa9fb7c04db409cf131330732eaaeac867c91",
+      "normalization": "Local home/workspace paths only"
+    }
+  ]
+}

@@ -1,5 +1,15 @@
 # DaBin QA results
 
+## Full local QA, recovery and stress — 15 October 2026
+
+DaBin **0.4.75 (130)** is installed and running locally. Four confirmed fixes preserve converted-task titles, unfinished drafts during retention, cleanup shutdown ownership, and reminder feedback after Restore/Undo. Draft models now live in `CaptureDrafts.swift`; focused review found no further actionable defect in these changes.
+
+**137/138 native suites pass on identical production/resources**, combining 135 passes from the frozen comprehensive run with two fixture-only corrected reruns. Reconciled validation also passes 112 Python tests, three Store suites, 31 sandbox checks, two Xcode smoke methods and eight actual native picker cases. Recovery stress includes owned interruptions, fresh reopen comparisons and exact originals; all 12 routes are exercised. Original failed receipts remain retained.
+
+All 24 numeric resource gates pass on the measured M5 Pro 48 GiB host. This is diagnostic rather than minimum-Mac acceptance. The 600-second zoom steady gate still fails at 53.361 ms against 33 ms; the first long-document query takes 1.117 s. Existing AppKit warnings remain, automated initial PDF snapshots fail despite a representative visibly correct native preview, and visible DOCX/RTF checks remain unverified. Physical sleep/wake, multiple displays, minimum supported Mac, controlled battery and distribution qualification are still open.
+
+The installed app/helper hashes and strict signatures match the Release receipt; 701 original archive/preferences files are unchanged through installation, and Auto Capture preferences remain preserved after launch. Native robot focus/click opens the board while capture remains paused. At the QA close there had been no Git push or Apple upload; the later source/documentation publication is recorded in the evidence index folder. [Report and exact scope](../docs/qa/full-local-qa-2026-10-15/REPORT.txt), [structured results](../docs/qa/full-local-qa-2026-10-15/SUMMARY.json).
+
 ## Security and locality audit — 6 October 2026
 
 DaBin **0.4.42 (97)** fixes marked-clipboard reads, pending capture exclusions, screenshot watcher descriptor/link handling, archive/backup directory privacy, preview-origin validation, updater redirects/cache paths, bounded ZIP validation, frozen package bytes and ownership-bound install/rollback. Local privacy declarations and wording are updated. The inactive legacy archive root is also protected with owner-only traversal.
