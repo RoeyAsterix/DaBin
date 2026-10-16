@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "feature": "Workspace zoom setting",
+  "candidate": {
+    "version": "0.4.82",
+    "build": 138
+  },
+  "scope": "Feature QA only; selected direct-distribution native Release suites. Not a full release, performance, App Store or physical-device qualification.",
+  "featureTestStatus": "PASS",
+  "localDeliveryStatus": "PASS",
+  "behavior": {
+    "defaultEnabled": true,
+    "localPreference": "DaBin.workspaceZoom.enabled.v1",
+    "whenDisabled": "Retain current workspace scale and reject workspace pinch, Command wheel, keyboard and explicit menu zoom; discard pending ticks and end an active workspace interaction.",
+    "preserved": "Image/document preview zoom, native editor shortcuts, ordinary and system Control scrolling, Back/Forward and independent resize/navigation preferences."
+  },
+  "nativeQA": {
+    "distribution": "direct",
+    "configuration": "Release",
+    "startedAtUTC": "2026-10-16T19:20:35.178527+00:00",
+    "finishedAtUTC": "2026-10-16T19:24:26.251542+00:00",
+    "runID": "20261016T192035178527Z-direct",
+    "passedSuites": 4,
+    "requestedSuites": 4,
+    "reportedAssertions": 1931,
+    "suiteAssertions": {
+      "PreviewZoomOwnershipTests": 287,
+      "WorkspaceZoomTests": 116,
+      "WorkspaceZoomLayoutTests": 1346,
+      "WorkspaceInputTests": 182
+    },
+    "sourceChangedDuringRun": false,
+    "executionInputsUnchanged": true,
+    "fixtureRootAdapter": false,
+    "keyboardBypass": false,
+    "fixtureScope": "Unmodified Foundation temporary-directory behavior",
+    "sourceFingerprint": "01a1b8fefdfabf30b0b74bf60335e45a3ed83071b9e9cffcd68a24dbb623bdbb",
+    "os": "macOS 26.6.2 (25G83)",
+    "architecture": "arm64",
+    "target": "arm64-apple-macosx14.0",
+    "sdkVersion": "27.0"
+  },
+  "receipts": [
+    {
+      "file": "qa-direct.json",
+      "localEvidenceDirectory": "zoom-setting-2026-10-16",
+      "sha256": "4d60871ff06282df97227ee9d1417a05168bdbd5346e083eceb04f3074c53b37"
+    },
+    {
+      "file": "qa-execution.json",
+      "localEvidenceDirectory": "zoom-setting-2026-10-16",
+      "sha256": "1b211bb745f3ccb14967bc20fe61f29ca55ffe3613b3c144d40d025565f9980c"
+    },
+    {
+      "file": "build-execution.json",
+      "localEvidenceDirectory": "zoom-setting-2026-10-16",
+      "sha256": "1577b285f928ea41471c32c8f882cd63a41a1f480bd1a954419154bf1ff1688c"
+    },
+    {
+      "file": "build-receipt.json",
+      "localEvidenceDirectory": "zoom-setting-2026-10-16",
+      "sha256": "436e3fdd8c2789de2ccb2c1ecd84c74f5fd89b5bd854e217eb09852343e3117c"
+    },
+    {
+      "file": "search-gate.json",
+      "localEvidenceDirectory": "zoom-setting-2026-10-16",
+      "sha256": "6a6e36a73575e8a0bd687cbf20c00c789d2810352a4e4dda978b6a53ad2bfeba"
+    },
+    {
+      "file": "installed-verification.json",
+      "localEvidenceDirectory": "zoom-setting-2026-10-16",
+      "sha256": "1a25fe506cf4b6cd822b550389b03ecc881e7ea5a1f91cee110cb145fb7f13c9"
+    },
+    {
+      "file": "live-settings-checks.json",
+      "localEvidenceDirectory": "zoom-setting-2026-10-16",
+      "sha256": "2d77c61238914de6c7c00c9d59e229e6407b5c356f27cb0fa806328edbc82b61"
+    },
+    {
+      "file": "static-checks.json",
+      "localEvidenceDirectory": "zoom-setting-2026-10-16",
+      "sha256": "300bd524f7ef2304fc7b67478f06fdff186780ddeb761a07dfec164e14c0dd2d"
+    },
+    {
+      "file": "restart-process-check.json",
+      "localEvidenceDirectory": "zoom-setting-2026-10-16",
+      "sha256": "640c97de66d5d4bd4da9d4874c19c3c15e3f2909103e8dfa5fdb54bb360b7935"
+    }
+  ],
+  "reviewedInputSHA256": {
+    "Sources/DaBin/WorkspaceZoom.swift": "828fa0f7fa03d56e63c9344d2862231d03c7dddb8280b18581a021a9756ba490",
+    "Sources/DaBin/WorkspaceInput.swift": "adfbca7e14a05ce2148a09fb653e20c8ea2dadf0d5f8e4b72b2ef4c780a36926",
+    "Sources/DaBin/SettingsScreen.swift": "fa9c2d20b0de9585f0170b292de64f0c44b1fc461c98cd48db6c2fb5b8c6ebeb",
+    "Resources/Info.plist": "b348bfbdbb555076f24702f9fd6d0ce0f747f3f50ff26941494b63b209aebdc6",
+    "Tests/WorkspaceZoomTests.swift": "3d4d04f70a9ef7051052d4914208c4ab7d7ce1e7f9b608bfc0adc487e75587e6",
+    "Tests/WorkspaceInputTests.swift": "8fb500799c4e83e3d81cea537a2927d47779995401c55f33b730d05e5dba309c",
+    "Tests/WorkspaceZoomLayoutTests.swift": "536382844cee42e5abd1026a253fd1c256f49b9478db3e48c351714d7a24a1b0",
+    "Tests/PreviewZoomOwnershipTests.swift": "be48d0d49ffba534eb968936e50b8dfca4ac726b55a873123a04923782431296"
+  },
+  "qualificationLimits": [
+    "Synthetic own-process events do not verify physical trackpad gesture recognition.",
+    "These four functional suites do not measure strict launch, zoom/frame, memory, CPU, battery or large-archive budgets.",
+    "No current App Store signing, entitlement enforcement, submission or review acceptance is established by this run.",
+    "Historical strict timing, minimum-Mac/battery and native List reentrancy gates remain open; see ../app-store-readiness-2026-10-16/REPORT.txt."
+  ],
+  "updatedAtUTC": "2026-10-16T19:31:00.686749+00:00",
+  "localDelivery": {
+    "version": "0.4.82",
+    "build": "138",
+    "buildInputsUnchanged": true,
+    "sameInputsAsFocusedQA": true,
+    "sourceFingerprint": "4238a14a04f26b7fb7c9d4a84a74a4629ed51f1d72af1432dc25cdcc8df2c378",
+    "mandatorySearch": {
+      "status": "PASS",
+      "assertions": 887,
+      "startedAtUTC": "2026-10-16T19:24:39.190105+00:00",
+      "finishedAtUTC": "2026-10-16T19:25:35.243222+00:00",
+      "sourceFingerprint": "fdbe0f5b4837ade03b03fe6362f3f01fca6c01b56383c6c681149a74e618bdca",
+      "keyboardBypass": false
+    },
+    "installedAppBytesMatchReceipt": true,
+    "strictAppAndHelperSignatureChecks": "PASS",
+    "liveCUAChecks": 10,
+    "liveCUAResult": "PASS",
+    "verifiedProcessRestartWithOffPersisted": true,
+    "originalZoomEnabledSettingRestored": true,
+    "leftOpen": "Settings > Access",
+    "archiveRootsUnchangedDuringInstallation": true,
+    "savedOriginalsUnchangedAfterLiveCheck": true,
+    "staticProjectAndWhitespaceChecks": "PASS",
+    "signingScope": "Local ad-hoc only; no Apple private signing keys used",
+    "uploaded": false
+  }
+}

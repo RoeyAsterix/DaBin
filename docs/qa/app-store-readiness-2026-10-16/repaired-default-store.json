@@ -1,0 +1,922 @@
+{
+  "architecture": "arm64",
+  "compileDefinitions": [],
+  "configuration": "Release",
+  "coverage": "selected_suites",
+  "distribution": "app-store",
+  "failedSuites": 0,
+  "finishedAtUTC": "2026-10-16T17:22:45.365224+00:00",
+  "fixtureRoot": null,
+  "fixtureScope": "Unmodified Foundation temporary-directory behavior",
+  "guiSessionRequirement": "Window suites require an unlocked, logged-in macOS session; focus failures remain failures.",
+  "inputs": {
+    "Resources/AppIcon.icns": "9ba9c0e655b1b9956a016d9d1a547d5fa598522664d1d21d2caf292ef6a1dadd",
+    "Resources/DaBin.entitlements": "10612525a986757263c6905a0c3bdd19bb214235b0d83e58cc8e4a756f8ff14a",
+    "Resources/Info.plist": "fb6bf17436263ac8254798b5d37613cf3b85f1ec7e9a66bb10848e69e684d5d5",
+    "Resources/PrivacyInfo.xcprivacy": "8cb48500c0770b82e99c290d073aa8a019ac00f680fc5199710ec6f38767d128",
+    "Resources/PrivacyPolicy.md": "c15b3b0cc8c82470dce4d392bb845bb123bae834e6544a2286b2c9e070ecc552",
+    "Resources/robot.svg": "20bd5c1de92dd5e79ef259430c441e2b9a1d3608812ae79e5b2999a64eaf8a7a",
+    "Sources/DaBin/AccessibilityAnnouncement.swift": "c9083061b9a5078cf27d3b9e343dde407c9773624807dc3393e5cbd84ed779d9",
+    "Sources/DaBin/AppDelegate.swift": "d7df3e262219d87e96a65c12562a0e89df904ebf3395f74ce329508e7b6ea8f1",
+    "Sources/DaBin/AppState.swift": "bfc3886324a00512ff45b251290f329d928c82cf17f1c0e64c0f3a4d0df78596",
+    "Sources/DaBin/ApplicationCoordinator.swift": "71a9dff55addccaab8c15691b29adb486da051da0d9b9f4dd6002ee72f6039de",
+    "Sources/DaBin/ApplicationMenu.swift": "93cf464964a97d0c3bd477cd04ccdf9442bf30ddc2694f0ad4a4415d67ef52b6",
+    "Sources/DaBin/ArchiveBackup.swift": "fdf8d8aacfb4b62a50b984fc66fa7e27eb43a93a58c47e4ea18dc3181d25a3b7",
+    "Sources/DaBin/ArchivedCardsView.swift": "b8114ee1afefe5caca462f3c994ba983304425e9b9b516cb1f58ee6e6b06d82f",
+    "Sources/DaBin/AutoCaptureFingerprint.swift": "0320a731330888a7ff57c8074fd8338cabf06a863d17af06d6dd099ba1a7a1cd",
+    "Sources/DaBin/AutoCaptureRobotCelebration.swift": "40d2885824e9e862d3e2ae693dd4e7319be518b3f5b2d9bd95aab1142029db7f",
+    "Sources/DaBin/AutoCaptureRobotPresenter.swift": "cf95899750b906cff3e365d176568fe1c74f331a30a5c4f2ede12fad194c6836",
+    "Sources/DaBin/AutoCaptureService.swift": "ec259380775885b7934bed3193cd2c824076abb60f01204bdf9cf0d093e7dddb",
+    "Sources/DaBin/AutoCaptureSettings.swift": "f5e53774d1bf9421261feef5852e51a6954ba6a831172c46481c539c8cb2b2d0",
+    "Sources/DaBin/AutoCaptureSignMotion.swift": "d23739c0a1d8c0bf77f71475a7a348b6e0779675a5867d12de8723baedde7661",
+    "Sources/DaBin/AutoCaptureSignRouting.swift": "36c3135cf388a31589a1e873f885a8a83de3b9a1245d79a4f4a3d8ad2877020f",
+    "Sources/DaBin/AutoCaptureSignView.swift": "27cfedd8c52f331bb396d2141d59593c86c0873f43d9a4328a0432c80e88a832",
+    "Sources/DaBin/AutoRecordIndicator.swift": "4779953834173163b8df464ef66c2e80f4a0f64b899640f04013403527ed8518",
+    "Sources/DaBin/BoardComponents.swift": "f137f82296c5f417c2e4a3b65662f68833c4440b22dcdcb6511dac030ebec857",
+    "Sources/DaBin/BoardResizeGeometry.swift": "e0292eaee1f5df8a1ab75c5f03c891e35ce10e5b7622d49ab3652dea29f92bf6",
+    "Sources/DaBin/BoardView.swift": "8c795f20338d7e34ce042a6595950267895a4ff3f0a12d847b900f3d332832c3",
+    "Sources/DaBin/BoardWindowChrome.swift": "b6e2796780c467cdba4555bbede7d0d0ad95eedc5ed82b2742eb55d0987be1ac",
+    "Sources/DaBin/BoredRobotView.swift": "056c0c103cd3eb756d441e85df7ae6cd66906abb2ae00baa848cde94414fdb82",
+    "Sources/DaBin/BuddyControls.swift": "4139cf84a96039a1ee90ef52e856273e107a54eb9692fe2b0f3e18e6c3db565d",
+    "Sources/DaBin/CaptionSelection.swift": "89c2f9a8e8ec4bd193cb9efc7f65593e39146b42df537f945e526f33963125b4",
+    "Sources/DaBin/CaptureAnnotations.swift": "8a1fd8bd6188e3c782ad848447ff3876e27d077671fe5e051bc4f094b595d208",
+    "Sources/DaBin/CaptureCardGroup.swift": "c02ee506059dfb885dc7db6ff1f87afdaa7d9538d45aeca2bc223e359cd7d503",
+    "Sources/DaBin/CaptureCardPreview.swift": "2dc9c2cc91594acbd6142dc75a846081036030c3434927562d0c2a555d75cf9e",
+    "Sources/DaBin/CaptureCards.swift": "c3c0b93754d7f969822a9662b8ab791b2eab8a7da1a1521073f1589ac3584e49",
+    "Sources/DaBin/CaptureClipboard.swift": "d74f697ecb695de274cabb35521118b6dd5beb4d30ed57bb45cd2fe0468b3c7f",
+    "Sources/DaBin/CaptureCopyButton.swift": "d34a2a09a396ea00c4cb8cd15cd49bd5142ba24e445263bc7bb54330e494b405",
+    "Sources/DaBin/CaptureDetailPanels.swift": "c727653fac99ccc5fb4a33318b8135c20c5667bca9fef64c39a4752289de982d",
+    "Sources/DaBin/CaptureDrafts.swift": "f9184ad57079442124f2008fdbaca5ab9ff9c20870622e5a3b01a4662404188c",
+    "Sources/DaBin/CaptureExtendedCanvas.swift": "cc65d256ff4043ba489577e4638563556be46a75638a3308a20668c2ef45bf10",
+    "Sources/DaBin/CaptureExtendedWindow.swift": "8594c3fbcca4f3436a4d53cb5bd6505c781bbc33a2c7d180d487c182e7e76946",
+    "Sources/DaBin/CaptureFilterStrip.swift": "20d05a9663e0c91b000a671cb666b00e7c271f9092d84306afada557338aec7a",
+    "Sources/DaBin/CaptureImageRegion.swift": "2a3a8dc7ec971dd8fe3b440b8ff15d3fa75a662caf9665b69465037b31d8034d",
+    "Sources/DaBin/CaptureImageResolution.swift": "3bb8dab7d1b9dc5481ceeadc5dc7dde63a76f7337a27d1e6465a6409e0b0f2a2",
+    "Sources/DaBin/CaptureImageViewport.swift": "ae644bf84840f4520a7414b77b2aa2b9d01368634b7f921b87b524d63d8f328b",
+    "Sources/DaBin/CaptureInboxActions.swift": "07ee4d735049942d4aa72f9fb84b3a9383ad6bda0b1457274cd81e01a3fdc5d0",
+    "Sources/DaBin/CaptureOriginalFolderButton.swift": "4091208e1caba8ae8cb8c4c06a0d69c171b4441bbc76a8704cc7ebf03375714e",
+    "Sources/DaBin/CapturePresentation.swift": "3a73426a784f9850391b3e5e66cc7f4212e0105b6d3d64da4417472bb221e360",
+    "Sources/DaBin/CapturePreviews.swift": "e98b472fe1bacb1b2280e6af9a7874a775ea972326df3b9dc1b046a65c9670e6",
+    "Sources/DaBin/CaptureProvenance.swift": "d1ac5b8dccde9651f4d569bef4e348f2740097b6aec73bd72196a2e068ec3e5e",
+    "Sources/DaBin/CaptureRemoval.swift": "8b60e54b541d7a722c236d7fd0e98b1a86062cb08a4a18667dc0e02ed809709f",
+    "Sources/DaBin/CaptureRepository.swift": "51e0bf85feb85c01c498f2403479ac33fa0bf6cb41f265860d2ffaa533d4b318",
+    "Sources/DaBin/CaptureSourceView.swift": "be605137504045c87199f066653e5611fe50d9ba8a94f710cb7e242ef213bd30",
+    "Sources/DaBin/CaptureStore.swift": "4a7a630fb2b995130b82c17335fa3452006a98458d44581712b6a0d055454465",
+    "Sources/DaBin/CaptureTrailView.swift": "63f5961291f5cfdbd4303656c6e1759c3026c612bfc8d1d8c741999dfa4a5068",
+    "Sources/DaBin/CaptureZoom.swift": "17e84cb7d760a0a8a5f41fe32c7c2303745da1a157bee4412a36383d5d673751",
+    "Sources/DaBin/CardArchiveVisibility.swift": "d2bcd86a5594555fccb02c4efac7b8fd3f3d3b10206ec4f7c9cb9d5f1617d38f",
+    "Sources/DaBin/CardManagement.swift": "18aaa02da37666f7659ea6ae1e1b50de67028759f34ef9cc18714524351ce003",
+    "Sources/DaBin/ClipboardRetentionService.swift": "5d43081479d07c8a3830abda5492d54274af172b7c014ee5dfee06ebaf8a86a6",
+    "Sources/DaBin/ClipboardRetentionSettings.swift": "993e88dcc98e4cdcedce5963a37ce8995ba370983aa5627e6d92d3073846183b",
+    "Sources/DaBin/CollectionPreviewMosaic.swift": "f28101376087017a0c58986c5155a4aaf388fef7dd18e1f4faf367e01c73eae1",
+    "Sources/DaBin/ContentIndexService.swift": "c1d27d28092c9e97b5fac1ebe8bdac511701b55eb1027eb4ab80b860a3ec6f6b",
+    "Sources/DaBin/CornerController.swift": "602707d1b6c3bd70fe48e161bbf2c7ab443b6d93ae23ad37d5c59b3c6cf5f4fe",
+    "Sources/DaBin/DaBinLogo.swift": "443656366ed7172baa53a4f589861e9617ffcc0710e659ab58cb4f4dbbeada56",
+    "Sources/DaBin/DaBinMain.swift": "0bdbdff249504ca21e983291a691b44765c9e97f2e652301229499002e8920a6",
+    "Sources/DaBin/DailyArchive.swift": "f9097332732a44e2a705c02eda1df9628cde45b8c16a80ecd3d43c7b1ef7fafa",
+    "Sources/DaBin/DailyCaptureView.swift": "294baafe84522d36c7aa7b997ea33366bc77602e53cca98483cf4f841196e222",
+    "Sources/DaBin/DailyScreen.swift": "3568fa90c6146a7d3d5fde807f714d1f3a2254a7d0a1826866626b050993bbc5",
+    "Sources/DaBin/DayExport.swift": "604f447a16ac6a67bd1e170d9779fe35c929e686a67dd6ea70e6ca363cd2a2a9",
+    "Sources/DaBin/DayExportUI.swift": "713a6ffb7501342aa9d022c599328d38784618d5af9011e0e2ccfde9184ee4c3",
+    "Sources/DaBin/DetailScreen.swift": "00fe4e4c6b709fe2c7642d30f373a518b8983a47968d1f27e35a9ff4d99092fa",
+    "Sources/DaBin/Domain.swift": "54552656ff261cb6aaa3b4f0583e97b6087ff041e888eb0cc9d63e8b89dc83a8",
+    "Sources/DaBin/DraftArchive.swift": "30b137d8cb38f4c6ca5d2ba034dd1dacffa93dcd2fcb49cc9fe1dc88e2292c41",
+    "Sources/DaBin/ExplorerItems.swift": "24e374dcc2974e95bafdd1dace13f1c8343b0a3b0d060a717e111b75984f4bdb",
+    "Sources/DaBin/ExplorerQuery.swift": "7e378a1759cebf8089a4e09b27498dc28398038f895ab5431f2af599e8403913",
+    "Sources/DaBin/ExplorerScreen.swift": "a4bd4d14685c61db848e4317d606e2cc7d31c712f8ecebb008928b749fab7554",
+    "Sources/DaBin/ExplorerTransfer.swift": "f92380b6f62f1058b69dae2ceed135b60ee7d501f6471ff7ba5340dc7422537d",
+    "Sources/DaBin/ExplorerViewport.swift": "e106d7aa1e79aea0938b842d4513c8d54ab021ad43add30e053b93bad7e28889",
+    "Sources/DaBin/FittedPDFPreview.swift": "1d4dcbd97e6181c5b207aac6aee652208f16b45a7cfd29cef3e49fa5a3f5972e",
+    "Sources/DaBin/GroupedCaptureCard.swift": "25f030fff31caa84f3e601a7bbfcd795789d9c5266fcee892e226d7076b9e9d6",
+    "Sources/DaBin/HourlyCaptureCard.swift": "9b7cba21de384192ada5a2ebe2f3a5438958d1bbf3a54cefac6ce35289531ef5",
+    "Sources/DaBin/HourlyCaptureFeed.swift": "3571fea72a92986b27e7ce644d29189f5bc938ef32af76354546e258820bc484",
+    "Sources/DaBin/HoverTooltips.swift": "9a88e8df2ec0a418087a28fa085212b38d5a37411def53d917e07c0d16789c71",
+    "Sources/DaBin/InboxScreen.swift": "8791942d34835d029568fbabfa28a2cacb4f693b53a177e9eb71cfeebf4bdc2f",
+    "Sources/DaBin/InputService.swift": "d9aaffa17c3e313e01a0033ca928147482ca6a9de11a94b4209e8c819359f1a1",
+    "Sources/DaBin/IslandRobotChoreography.swift": "169d408033ca94901c6dcf34d97097acd16f3a3481c24060621a31535b1ac68a",
+    "Sources/DaBin/LibraryScreen.swift": "3c05b685df4b6b64d11a3635eb1c6aaaf5560709c702055a5dd02b89e17c60c1",
+    "Sources/DaBin/LocalDOCXTextExtractor.swift": "ac67d00b2cb58bd96c7e110963b9da57c300eea70df23beb72a9399735a100cb",
+    "Sources/DaBin/ManagementTransaction.swift": "96fa043fcf6cf1fe32ff7cc029f875942f42f79ff7d28f411631a3a386cd533f",
+    "Sources/DaBin/NativeContentDrag.swift": "c21b1347954d5e2bde5e69c858d18cd24873830eceb2245babc2f46d84cf60d9",
+    "Sources/DaBin/NavigationHistory.swift": "33a23e7c2ae9262486edfb811e67d4278619a3db4af5847327315ee5d1a58665",
+    "Sources/DaBin/NewNoteScreen.swift": "a117de92fabc51ed9e13832354fd98d4e68074383984d6d4c4d112d362ee0cb7",
+    "Sources/DaBin/NoteDrawingView.swift": "5407edd0082f9737385681e906705c37e964c9750791068ef9ad47282c144c55",
+    "Sources/DaBin/OriginalFileStorage.swift": "0f989cb08393f2e49eeffc60a1df38070f5524f26fd7c1098e6b5368bb581d30",
+    "Sources/DaBin/OutgoingFileSnapshot.swift": "fc37977b95e3a79cb2af295d3ee6e9159ec27a4ada7d84e9a96f7fdbc1e27048",
+    "Sources/DaBin/PreviewRequest.swift": "10ce1b308afd4000b3362585bae85bd1c643f900a8e7132bbefefb4049cec14e",
+    "Sources/DaBin/PreviewService.swift": "dfde5c7b07afd6d189a67156e7b0cd14e6e5c9da9ea863c8b527fbea4c5c60d3",
+    "Sources/DaBin/PrivacyInformation.swift": "ddbaf27f5a1f2fd1abbeb7dab67719e9631a974b67e93a9822ce7c6fd08df2e3",
+    "Sources/DaBin/ProjectDatePicker.swift": "9a8fab761b7fa89b39c60911a1f3f5f4912bc73aa3c75bf6deb400e6a5e00433",
+    "Sources/DaBin/ProjectDateSelection.swift": "0109d304bfaa919bfa17c1b6265bd32bd75c42743325682d0660d497afa8aa15",
+    "Sources/DaBin/ProjectFileArchive.swift": "f09beae00eeb1bd3af8f92e2beb571bfea25d83d7067b0a656fccc2b72bd76d1",
+    "Sources/DaBin/ProjectManagement.swift": "be010f98eb5359ba79df92f9495f4909b6d741811153cf6ec4ed62207092f3ae",
+    "Sources/DaBin/ProjectManagementView.swift": "d5f846baea27e13b946a9e1acf35c445b2cccc9ad2180864476d7db1ea565155",
+    "Sources/DaBin/ProjectPickerView.swift": "05a49a4a9b7004022d2d14cc2c652fe556d7d26aaf29f88e0e19ce5ee1e758fa",
+    "Sources/DaBin/ProjectWorkspaceCard.swift": "0799f1176de3778ff92e21a32702412e24b183b04d932a3d67e01622de2531c1",
+    "Sources/DaBin/ProjectWorkspaceExport.swift": "d1c4865cc08e0b116e96cb0aa447f64537950763175b7fb3af6147413e3f3464",
+    "Sources/DaBin/ProjectWorkspaceState.swift": "070329cf8bd195a7d8e4d27153198a2d84292c4ee4066066e56bb96413c423a0",
+    "Sources/DaBin/ProjectWorkspaceTasks.swift": "27af10ddac9a3bd4602f222b36a5e7708727124061c4c92f6397dfce1b160267",
+    "Sources/DaBin/ProjectWorkspaceView.swift": "2c67b9da5d8ce0b86ac94ce5f5179cd0755a29f128ea42f3edeadb1660336204",
+    "Sources/DaBin/QuickAccess.swift": "4d9d2a4f7f5e16e23fa9c40448a9e479226489d1f6bd806390560f197e1eeda3",
+    "Sources/DaBin/QuietOrbitGeometry.swift": "36b3f90f64f747d03243c37e897b37d611a1ffc818a61bd587c296ea73fcf293",
+    "Sources/DaBin/QuietOrbitVisualStyle.swift": "07c1ae899900482f87b2a8a55d8978b91f862ffa1d4b394b44fea98d8f1224ae",
+    "Sources/DaBin/ReminderAlertCoordinator.swift": "3e90479eba606f37e2d87f47ee360267c55efa60623e1d8113a3a85d1d09ded1",
+    "Sources/DaBin/ReminderClockEditor.swift": "c094d6526cf5bdac09ba5b12e85e389f98458e9133b81b29ba9635786199a6fc",
+    "Sources/DaBin/ReminderLifecycle.swift": "ad737601ca776d7b5a3b4fe2ea1e80b36d06ea006330f98907b8b9fd4f9141f2",
+    "Sources/DaBin/ReminderSchedule.swift": "e73797fe946c24b4297b379e61a54a21ff9e41ccbd99992c699b99c55782eee6",
+    "Sources/DaBin/ReminderService.swift": "de94b19e5a4ad194a19737d9cde3e409c3e26c7a8f8546658dd653c2c45c9a0a",
+    "Sources/DaBin/RemindersScreen.swift": "06718a9266d819c7e5718e770c06bf29930fdca83ee81b78cc20efb34348bbd0",
+    "Sources/DaBin/RichNoteDocument.swift": "aa13b24f5968f0411547d329bad46fb2cd8cd1369c932d4b46b593b1307cd23e",
+    "Sources/DaBin/RichNoteEditor.swift": "aa193b1a1ad4a3e8add3fca8e149dc12ad30057304878707ba2c3bdcc42b82ba",
+    "Sources/DaBin/RobotAppFrameView.swift": "dda757bb42c2e2bd06a0afc18a0c9fc5f25cd020b3d6e33bb179c248ed4928f4",
+    "Sources/DaBin/RobotCharacterView.swift": "37d477c3daeb775761086fe69997c72f80f1bffb721eeb547b861830316acb92",
+    "Sources/DaBin/RobotCompanionInteraction.swift": "675fbe585933bcb5e0e83229ea7ddfdcdf223cd9ca173fe94f48fe034a0c6061",
+    "Sources/DaBin/RobotLifecycle.swift": "22843ec1cb73d3d47ef002c0e861779bdb1c8fb05dbaa7f08f5731f334472e56",
+    "Sources/DaBin/RobotMotion.swift": "695c4553bcd5ac1282ade9bc28fc1fdb14712bdb04d09520d0a5bb19b87890b6",
+    "Sources/DaBin/RobotPlacementSettings.swift": "407722bd2be418ef5b7a7544519cdb46abb2e4e7bad8abea7173eca15ce1c4e7",
+    "Sources/DaBin/RobotProjectSignView.swift": "21cf541c530d28639bb4c4e7ddf503f24d38eb9bcc4d197576a0c74c3c7d1258",
+    "Sources/DaBin/RobotView.swift": "982c7bdd1e3dcf4fba281418ccf3bedde3076497723407f75c2d628b42c79237",
+    "Sources/DaBin/ScratchpadView.swift": "bf0e74f4123e36374f41cf5e9e3e82a0cd5d060c9f4c94be64f265f97c18a5ca",
+    "Sources/DaBin/ScreenshotFolderMonitor.swift": "7edc38c5b93e31ca4ad6bf0201c01c1266ffabf596b7dac2037f67548eee11b9",
+    "Sources/DaBin/SearchColumnViewport.swift": "858090f1c4e40ae0e11cc95aa96fd2be7f8b424cbc2f9117bef6eba5cc882294",
+    "Sources/DaBin/SearchDateBoard.swift": "701238360bc2a78bca2c0d79e1dbe8c7586a730dfe1183edbd45468244ed36e5",
+    "Sources/DaBin/SearchResultCard.swift": "f7a1462c0561f898eca0f635a070ac5209d1ec06dd368b0a32e3cc4aafdd40b0",
+    "Sources/DaBin/SearchScreen.swift": "df2dfa91639193d28eee29e05b079297b52b102ab40386e8daa2f2b9ee84ca89",
+    "Sources/DaBin/SearchTextCache.swift": "139e9390d0007912fd4e94fe081aa96880b4fdecf153d6058963b26e8cc405bc",
+    "Sources/DaBin/SearchTextIndex.swift": "db7b5454ec30e3c047c318085d24bbcadcde594a9a62584718efae71ae45b557",
+    "Sources/DaBin/SettingsScreen.swift": "74c64d7b7871a84e6fb33f1c2f6ad8200afb65270daa9d5641eeffa124dc8d45",
+    "Sources/DaBin/ShelfCaptureController.swift": "70787a80d9f5c2f2fb49bad1812ebf07c23c0da3a8ad3c97e2e65b82008b3b39",
+    "Sources/DaBin/ShelfExport.swift": "67589f74ba21c927ca0358ea37110e802ddd7fa16a1bba29faf4ca0c01b0b8b3",
+    "Sources/DaBin/SoftwareUpdateService.swift": "2c8eab775913461b3f016819936199481549f52e19682fbf864a26aaddc2ece8",
+    "Sources/DaBin/StatusBarController.swift": "e072b9b40864bccdb3ca80aaab27dccb3ae1cf5a4f98ec4d5822121b94a6bc7e",
+    "Sources/DaBin/TaskAttachmentsView.swift": "91aa7b367848ca55f90af814d211d2c3e3dd3ea778b34216b9ce21059f7dccd8",
+    "Sources/DaBin/TaskEditorScreen.swift": "9062293101aabffe438b5dead5e2e9c0590e7b09a8fb35304f055e8eaaa3b63a",
+    "Sources/DaBin/TaskFocusControls.swift": "8d7cd6cc7ed6036fd46729fa2d7aa5dc31b52358b0b6b61c7eb90342132a70e2",
+    "Sources/DaBin/TaskFocusSession.swift": "de294c1282271b95047d0794a35b98341cc95eff6c7db663cfce2e2b790e42c2",
+    "Sources/DaBin/TaskOptionalDetails.swift": "020988763a03b20cf917685458a7536497b57f8ae123b7c14bb9ed9a478fa659",
+    "Sources/DaBin/TaskPageSections.swift": "32f226beb955493121ead84dd782fa9e7133e755f6e1ac51d27ab37fdec73dd8",
+    "Sources/DaBin/TaskPlanning.swift": "2bb41688aac453364b545cf1074a344dc306f701ae54d23ae23f8ebdca44c94a",
+    "Sources/DaBin/TaskPlanningEditor.swift": "f00b71a6d8986dff65483dfcb2015ef87ca853330856d0773bb8633e0ed64d6e",
+    "Sources/DaBin/TaskTimerAlarmMotion.swift": "be1b0246a89002c16121aedae36f3f97c96339f49249ba54e20460654ecc427e",
+    "Sources/DaBin/TaskTimerRobotPresenter.swift": "97c38b9bcb00573998eadb5ea914872ef7c4f3a7da6cea057f7e1b24f62cb246",
+    "Sources/DaBin/TaskTimerRobotView.swift": "637ffd2b5328c19e091abb43054c8c7add1c6ace49cdc5cc70b14a8151965209",
+    "Sources/DaBin/ThemeSettings.swift": "4201ea8ef5a06c254ae7600e980d51f8aaa605fd79871221d67d120375549a8d",
+    "Sources/DaBin/TimelineCalendarPicker.swift": "49ed15f8935b2ae6d6446f408651df234d938a7f439992bb4ab5d0663fcb8dc3",
+    "Sources/DaBin/TodayPlanningScreen.swift": "cd85a0b996aae3c6aed2c5308bee3df154d961f0438dd59dc4b9c9e789baa9c2",
+    "Sources/DaBin/TodayTaskCard.swift": "4554d16b4022c460453f73d098d9c74208c5175dfcae873ac1e8231e07a96a01",
+    "Sources/DaBin/TransientMessagePresentation.swift": "eb8a50bcbd2f86d9d6ae4c1a787c9f0bb6284bc75b24d0223c3098abed0da4f9",
+    "Sources/DaBin/TrashScreen.swift": "1ae94e77da829687ca135ba72650cc8ae117bbd601e44c7179e503e86fa849dc",
+    "Sources/DaBin/UpdateArchiveValidator.swift": "b1e859010dcb50329f3b323bf7a8724ba35044d40620e53894b840e5db6c2690",
+    "Sources/DaBin/UpdateHandoff.swift": "c46b112f0ec62cf366454d78cbe8800fe054aa1cde7c0eb07904a2ad4257db6f",
+    "Sources/DaBin/WeeklyDateSelection.swift": "1945fdd2318500ac794a75a392130a63d82e6f77bdc0aef741ab2b23aa725159",
+    "Sources/DaBin/WeeklyScopeActions.swift": "37e617e5aaa2a0d7c77caf311bd65478ac17007720666dccf5313551110eb494",
+    "Sources/DaBin/WeeklyScreen.swift": "f01b28df059fb30d1652109372862dba6e9c116a9930d31afb28bbf2088ae195",
+    "Sources/DaBin/WindowDragHandle.swift": "9ee0df83a6c93cbf4b18a10ff081b0a4afa11e12ab55520c0da3beab20e509d3",
+    "Sources/DaBin/WorkspaceClipboard.swift": "5a218b19565697b003e708d071fced032cefd6e8d6a11a5c99ab9c6364668f94",
+    "Sources/DaBin/WorkspaceInput.swift": "4bc6d90dd3c2e81a8db4525180697510c1c644cdc6d5fab7c9aaa7e5a9915745",
+    "Sources/DaBin/WorkspaceItemCard.swift": "36ffa9e447a61a6f2cc963d23f4dfab8fab30d33bab431ec2eabd588d39cac4f",
+    "Sources/DaBin/WorkspaceQuery.swift": "5eddd8adc9e5d7bd3460362837e5b731553206a7e417c7d3e5c365d771f71fe8",
+    "Sources/DaBin/WorkspaceStore.swift": "9edfdacf16b031e3c45dd650add6a0930e474263060d17359ef2d9361aae4e5b",
+    "Sources/DaBin/WorkspaceZoom.swift": "002a5b9883a8d3598041bf8d16f9ff5312a3b98bd8f706cbbf3d931e0b5190d8",
+    "Sources/DaBin/WorkspaceZoomLayout.swift": "5f937f588f1cd6177b080bbd1bf4c858b0faffea7fe017b0d2e921d7a89d92ff",
+    "Sources/DaBin/WorkspaceZoomScrollAnchor.swift": "acff299991d03a4792e04d33eb29adc5f9dd737283872124768183c6d10dd812",
+    "Tests/CaptureTimestampPresentationTests.swift": "8b180607c6f008bad0757742cc3e53d8848a1f8f8c87e005c32ec02174a30798",
+    "Tests/DailyCaptureTests.swift": "8cf9c261f520ddd2de474e865da95ddc870643936aa81121bbcd80c2c4a55c53",
+    "Tests/OutgoingFileSnapshotTests.swift": "12e9a59067a7e65c3e87ccbb6afebf0a654896523a96dae090bfaec982579050",
+    "Tests/ProjectBrowsingNavigationTests.swift": "5e785374ba982d82078020bee8658d92ef176056b73fc7dc9e0bcf3671039f75",
+    "Tests/SearchInputTests.swift": "f314c7a4b85bf4261df5950b94eda1b41169d77545546b25ad972a9a76ef9177",
+    "Tests/TooltipPresentationTests.swift": "a71800849710beee25c536e6025ad56c90fd856708e6f96fa9b0530586a4dbb5",
+    "scripts/project_inventory.py": "269e36a02924e9ee3daf823e24ca9e154a7d551b0f777c56bb60b8f8fe4ec682",
+    "scripts/run_qa.py": "1597f8e567cc66e2fee431ae065e99f7a560b0b6e227c49d37c9f1935b0dee2d",
+    "scripts/test.sh": "b87d3b8126077f31de30e6f29cf353e390583e0d55a5cda9de2abfcab5b6ba4e"
+  },
+  "os": "ProductName:\t\tmacOS\nProductVersion:\t\t26.6.2\nBuildVersion:\t\t25G83",
+  "passedSuites": 6,
+  "pendingSuiteNames": [],
+  "productionModule": {
+    "cached": true,
+    "seconds": 0,
+    "status": "passed"
+  },
+  "requestedSuiteNames": [
+    "OutgoingFileSnapshotTests",
+    "DailyCaptureTests",
+    "CaptureTimestampPresentationTests",
+    "TooltipPresentationTests",
+    "SearchInputTests",
+    "ProjectBrowsingNavigationTests"
+  ],
+  "runtimeScope": "Native test executables; no distribution signing, sandbox entitlement enforcement, installer, or App Store validation.",
+  "schemaVersion": 1,
+  "sdkVersion": "27.0",
+  "sourceChangedDuringRun": false,
+  "sourceFingerprint": "9ea72f6dd8dab56dd292123e2e382eedb6ba169b04fccec5eacfa683910b9327",
+  "startedAtUTC": "2026-10-16T17:20:44.879364+00:00",
+  "status": "passed",
+  "suites": [
+    {
+      "name": "ProjectFileArchiveTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ExplorerTransferTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ExplorerQueryTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptureProvenanceTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "TaskFocusTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ProjectPickerTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "QuickAccessTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ProductFoundationTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ConnectedWorkflowTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WorkInboxTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WorkspaceTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ManualCaptureLifecycleTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ArchiveRecoveryTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ArchiveBackupTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ThemeSettingsTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "PrivacyInformationTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "DomainTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ArchiveLayoutTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ArchiveStoreTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "DeferredArchiveRepairTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "RepositoryBatchTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptureRemovalTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ServiceTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "QAStorageScopedSaveTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "QALifecycleTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ApplicationLifecycleTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "PreviewLifecycleTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "TaskStateTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "TaskPlanningTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptureActionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptureClipboardTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ClipboardRetentionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptureTaskConversionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "LocalContentSearchTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "LocalDOCXTextExtractorTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "SearchScopeStateTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "HourlyGroupingTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "DayExportTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "DayExportUITests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WeeklyStateTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "InputTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "AutoCaptureServiceTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "AutoCaptureRobotPresenterTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "AutoCaptureRobotCelebrationTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "SoftwareUpdateTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "UpdateConfigurationTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "RobotMotionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "IslandRobotChoreographyTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "RobotLifecycleTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "RobotAppFrameTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "QuietOrbitRenderTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptureZoomStateTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "RobotProjectSignRenderTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "AutoCaptureSignMotionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "AutoCaptureSignPresenterTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "AutoCaptureSignRenderTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptureOriginalFolderTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "TaskPagePolicyTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptureCardPreviewTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ProjectManagementTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CardManagementTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ManagementRecoveryTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "BackupRestoreRecoveryTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "IndexedTextSnippetSelectionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "NormalizedBodySearchTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "BoundedTextSearchTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CapturePreviewPerformanceTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "BoredRobotArtworkTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "TooltipBehaviorTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "SearchDateBoardTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "SearchResultExcerptTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptureAnnotationTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ReminderAlertCoordinatorTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CommentDraftArchiveTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ExternalTransferProcessTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ProjectWorkspaceStateTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ProjectWorkspaceExportTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ProjectWorkspaceViewTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ProjectWorkspaceCardTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "NavigationHistoryTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "DurabilityStressTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "FlowActionStressTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "MediaIntegrationTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "RichNoteStorageTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "OutgoingFileBatchTests",
+      "status": "not_requested"
+    },
+    {
+      "compile": {
+        "cached": false,
+        "exitCode": 0,
+        "log": "build/qa/runs/20261016T172044879364Z-app-store/OutgoingFileSnapshotTests-compile.log",
+        "seconds": 2.544,
+        "status": "passed"
+      },
+      "exitCode": 0,
+      "fixtureAdapter": {
+        "adapterSHA256": null,
+        "enabled": false,
+        "replacementCount": 0,
+        "runtimeVerification": "not_required",
+        "wrapperSHA256": "d4d36edc01e2fef03f4dfb3089dd6bbb803a44ac1b2ba18b5db18e511fc964a0"
+      },
+      "log": "build/qa/runs/20261016T172044879364Z-app-store/OutgoingFileSnapshotTests.log",
+      "name": "OutgoingFileSnapshotTests",
+      "reportedSummary": "PASS: 109 outgoing snapshot immutability, filename and metadata override, publisher lifetime, unsafe-source rejection, failed-publication, retention, active-lease, and conservative-cleanup checks",
+      "requiresWindowFocus": false,
+      "seconds": 0.836,
+      "status": "passed"
+    },
+    {
+      "name": "UpdateArchiveSecurityTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "NativeBackingScaleTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WindowDraftDurabilityTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "RedesignInteractionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WindowResizeInteractionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WindowTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WeeklyWindowTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "FilterResizeTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "RobotDropTests",
+      "status": "not_requested"
+    },
+    {
+      "compile": {
+        "cached": false,
+        "exitCode": 0,
+        "log": "build/qa/runs/20261016T172044879364Z-app-store/DailyCaptureTests-compile.log",
+        "seconds": 8.066,
+        "status": "passed"
+      },
+      "completionVerified": true,
+      "exitCode": 0,
+      "fixtureAdapter": {
+        "adapterSHA256": null,
+        "enabled": false,
+        "replacementCount": 0,
+        "runtimeVerification": "not_required",
+        "wrapperSHA256": "fc466e4d6bde703f8ea171f7e6ec7844eb189c1c7679bb0301675d78dc6f1c6b"
+      },
+      "log": "build/qa/runs/20261016T172044879364Z-app-store/DailyCaptureTests.log",
+      "name": "DailyCaptureTests",
+      "reportedSummary": "PASS: 212 Daily capture checks (private pasteboards, local archive, native drop callbacks, shortcut/editor routing and controller integration)",
+      "requiresWindowFocus": true,
+      "seconds": 5.384,
+      "status": "passed"
+    },
+    {
+      "name": "HeaderInteractionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WorkspaceWindowTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "RobotWindowTransitionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "DetailPreviewInteractionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptureDetailReadabilityTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptureDetailNavigationTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "TaskPlanInteractionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptureExtendedInteractionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "PreviewZoomOwnershipTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "PreviewReadingPerformanceTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ExtendedMediaInteractionTests",
+      "status": "not_requested"
+    },
+    {
+      "compile": {
+        "cached": false,
+        "exitCode": 0,
+        "log": "build/qa/runs/20261016T172044879364Z-app-store/CaptureTimestampPresentationTests-compile.log",
+        "seconds": 2.292,
+        "status": "passed"
+      },
+      "completionVerified": true,
+      "exitCode": 0,
+      "fixtureAdapter": {
+        "adapterSHA256": null,
+        "enabled": false,
+        "replacementCount": 0,
+        "runtimeVerification": "not_required",
+        "wrapperSHA256": "eed89dff481ee17bacc69e3593ff6bca209835b0db35ddb034f304bdbb82a77a"
+      },
+      "log": "build/qa/runs/20261016T172044879364Z-app-store/CaptureTimestampPresentationTests.log",
+      "name": "CaptureTimestampPresentationTests",
+      "reportedSummary": "Capture timestamp presentation QA passed: 331 checks; original receipt formatting, narrow/high-zoom collection and search actions, compact date-before-category cards, enlarged detail date navigation. Evidence: /Users/roeylibfeld/Documents/ChatGPT/DaBin/app-store-readiness-2026-10-16/repaired-default-renders/dabin_timestamp_qa_dir",
+      "requiresWindowFocus": true,
+      "seconds": 15.643,
+      "status": "passed"
+    },
+    {
+      "name": "RobotVisualConsistencyTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "NativeTooltipPreferenceTests",
+      "status": "not_requested"
+    },
+    {
+      "compile": {
+        "cached": false,
+        "exitCode": 0,
+        "log": "build/qa/runs/20261016T172044879364Z-app-store/TooltipPresentationTests-compile.log",
+        "seconds": 3.588,
+        "status": "passed"
+      },
+      "completionVerified": true,
+      "exitCode": 0,
+      "fixtureAdapter": {
+        "adapterSHA256": null,
+        "enabled": false,
+        "replacementCount": 0,
+        "runtimeVerification": "not_required",
+        "wrapperSHA256": "10fd7c863ad2d31d7dce244f55c60cd818f74c8108120fe27c054e4c70861e79"
+      },
+      "log": "build/qa/runs/20261016T172044879364Z-app-store/TooltipPresentationTests.log",
+      "name": "TooltipPresentationTests",
+      "reportedSummary": "PASS: 171 native tooltip visibility, actual anchors, preference, focus and click-through checks. /Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/tooltips",
+      "requiresWindowFocus": true,
+      "seconds": 24.335,
+      "status": "passed"
+    },
+    {
+      "name": "RobotCloseVisualTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CollectionCardPresentationTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "TaskTimerRobotTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ExplorerCaptureCardPresentationTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "AutoCaptureExplorerResponsivenessTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ExplorerKeyboardTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "NotificationPresentationTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WindowChromePresentationTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ProjectRecordingRobotTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ProjectManagementInteractionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "SearchWindowTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "TaskPriorityTagTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "LocalFileLocationTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "NativeContentDragTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptionDragTests",
+      "status": "not_requested"
+    },
+    {
+      "compile": {
+        "cached": false,
+        "exitCode": 0,
+        "log": "build/qa/runs/20261016T172044879364Z-app-store/SearchInputTests-compile.log",
+        "seconds": 5.803,
+        "status": "passed"
+      },
+      "completionVerified": true,
+      "exitCode": 0,
+      "fixtureAdapter": {
+        "adapterSHA256": null,
+        "enabled": false,
+        "replacementCount": 0,
+        "runtimeVerification": "not_required",
+        "wrapperSHA256": "975057ad8fa7ef24e061833140f86793092138cf087a9b257b4a027420e01b77"
+      },
+      "log": "build/qa/runs/20261016T172044879364Z-app-store/SearchInputTests.log",
+      "name": "SearchInputTests",
+      "reportedSummary": "PASS: 597 production Search permanent Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste and immediate/animated reopen checks",
+      "requiresWindowFocus": true,
+      "seconds": 37.989,
+      "status": "passed"
+    },
+    {
+      "name": "AutoRecordIndicatorTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "TimelineCalendarTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "TodayTaskCardTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WeeklyLayoutTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "DailyGridLayoutTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WorkspaceZoomTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WorkspaceZoomLayoutTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WorkspaceInputTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "WorkspaceZoomPerformanceTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "ViewportLifecycleTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "NavigationGestureTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "VisualAnimationStressTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "VideoPlaybackIntegrationTests",
+      "status": "not_requested"
+    },
+    {
+      "compile": {
+        "cached": false,
+        "exitCode": 0,
+        "log": "build/qa/runs/20261016T172044879364Z-app-store/ProjectBrowsingNavigationTests-compile.log",
+        "seconds": 2.869,
+        "status": "passed"
+      },
+      "exitCode": 0,
+      "fixtureAdapter": {
+        "adapterSHA256": null,
+        "enabled": false,
+        "replacementCount": 0,
+        "runtimeVerification": "not_required",
+        "wrapperSHA256": "1e2175fd7498a04d0ae874c46599a6d51758cdad2f2fd8cb69d9bfb6c3e2c609"
+      },
+      "log": "build/qa/runs/20261016T172044879364Z-app-store/ProjectBrowsingNavigationTests.log",
+      "name": "ProjectBrowsingNavigationTests",
+      "reportedSummary": "PASS: 75 native project browsing checks; real Board All/Unfiled/named history, native cross-project Notes/retry, late-blocked selection/creation and metadata-filing isolation",
+      "requiresWindowFocus": true,
+      "seconds": 10.634,
+      "status": "passed"
+    },
+    {
+      "name": "SnippetNamingInteractionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CardDeletionInteractionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CaptionSelectionInteractionTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "CrossDisplayStabilityTests",
+      "status": "not_requested"
+    },
+    {
+      "name": "RichNoteEditorTests",
+      "status": "not_requested"
+    }
+  ],
+  "swiftVersion": "swift-driver version: 1.168.6 Apple Swift version 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)\nTarget: arm64-apple-macosx26.0",
+  "target": "arm64-apple-macosx14.0"
+}

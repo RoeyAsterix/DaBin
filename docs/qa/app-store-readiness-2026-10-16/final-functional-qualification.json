@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "recordedAtUTC": "2026-10-16T17:39:27.770923+00:00",
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137",
+    "bundleIdentifier": "com.dabin.mac"
+  },
+  "status": "current_focused_regressions_pass_with_qualified_prior_broad_baseline",
+  "priorFrozenCore": {
+    "qualification": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/app-store-readiness-2026-10-16/reconciled-functional.json",
+    "qualificationSHA256": "184e84de617b63437c7b4b27c546ff6c90a16bb3b3e1e845d35e50b8a8834870",
+    "fullReport": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/runs/20261016T164134981747Z-app-store/report.json",
+    "fullReportSHA256": "5cf6d39b16af33d4dcca529c32d9db6e1a81341555d678b94f2fbfd3696d73ec",
+    "correctedSixReport": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/runs/20261016T172044879364Z-app-store/report.json",
+    "correctedSixReportSHA256": "a2a52946749524358930963cf4a73adffe8a594e4e8fb112c8dc92e480a58b24",
+    "qualifiedPassedSuites": 144,
+    "registeredSuites": 146,
+    "failedSuites": 2,
+    "oneCleanFullPass": false,
+    "coreDirectory": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa-cache/app-store-d553c5e3452c08393abf277986193b7d02cda0c43ed6af5d9ca16e85a8160b1f",
+    "remainingPerformanceFailures": [
+      {
+        "name": "PreviewReadingPerformanceTests",
+        "status": "failed",
+        "report": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/app-store-readiness-2026-10-16/full-export-fix-renders/dabin_preview_reading_qa_output/performance.json",
+        "reportSHA256": "f83493723b13006f3ae2de7765017c8bf861d9bf210ab6983a85d183047b7280",
+        "percentileMethod": "nearest-rank: ceil(p * count) - 1",
+        "inputToLayoutP95Milliseconds": 132.76787498034537,
+        "steadyZoomTimerP95Milliseconds": 68.76850000116974,
+        "unchangedBudgetsMilliseconds": {
+          "inputToLayout": 50,
+          "steadyZoomTimer": 33
+        },
+        "failureLog": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/runs/20261016T164134981747Z-app-store/PreviewReadingPerformanceTests.log",
+        "failureLogSHA256": "8f6975b8b33da5242cf4adf4bf668cc5e11e932afc3a9dd20f66306f1b6c523c"
+      },
+      {
+        "name": "WorkspaceZoomPerformanceTests",
+        "status": "failed",
+        "report": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/app-store-readiness-2026-10-16/full-export-fix-renders/dabin_zoom_performance_qa_output/performance.json",
+        "reportSHA256": "c38ef2c73813b62764d1a7e31874b382ba6523f0919ef76cc2b9cbbdfcc22df8",
+        "percentileMethod": "nearest-rank: ceil(p * count) - 1",
+        "inputToLayoutP95Milliseconds": 33.14683330245316,
+        "steadyZoomTimerP95Milliseconds": 48.028833349235356,
+        "unchangedBudgetsMilliseconds": {
+          "inputToLayout": 50,
+          "steadyZoomTimer": 33
+        },
+        "failureLog": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/runs/20261016T164134981747Z-app-store/WorkspaceZoomPerformanceTests.log",
+        "failureLogSHA256": "301c77aaa63d64eb34ace9342a2fe319caa70c1276da156634c5a77626b25eb3"
+      }
+    ],
+    "immutableOriginalReceiptsVerified": true
+  },
+  "boundedImportDelta": {
+    "provenance": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/app-store-readiness-2026-10-16/bounded-rich-import-provenance.json",
+    "provenanceSHA256": "c61003ed7df92e678f6378f018db7128bb8a002ef3d158c566aa5dca4561cd59",
+    "patch": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/app-store-readiness-2026-10-16/bounded-rich-import.patch",
+    "patchSHA256": "406a2be867dc0d64108b283ed3fcf4eaf47120e83a56e606462fe90e6caac342",
+    "onlyTheseProductionAndTestInputsChanged": [
+      "Sources/DaBin/RichNoteDocument.swift",
+      "Sources/DaBin/RichNoteEditor.swift",
+      "Tests/RichNoteEditorTests.swift",
+      "Tests/RichNoteStorageTests.swift"
+    ],
+    "preBatchCopiesMatchPriorCore": true,
+    "postBatchFilesMatchCurrentAndFocusedReceipt": true,
+    "unchangedProductionFiles": 162,
+    "unchangedResources": 6,
+    "unchangedCanonicalTests": 144
+  },
+  "currentFocusedRun": {
+    "report": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/app-store-readiness-2026-10-16/post-batch-store.json",
+    "reportSHA256": "3e9a9fb35c876df1d4fd170df4738639b369aa04b5c7ecba5c6d3a2f7538bf90",
+    "rawRunReport": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/runs/20261016T173504033360Z-app-store/report.json",
+    "sourceFingerprint": "ea8169abf27db195eb5c2a116a876e6ecd632cfe139406409add5de041bc4d3c",
+    "status": "passed",
+    "sourceChangedDuringRun": false,
+    "allCurrentRunInputsMatch": true,
+    "passedSuites": 7,
+    "failedSuites": 0,
+    "fixtureRoot": null,
+    "fixtureScope": "Unmodified Foundation temporary-directory behavior",
+    "checksTotal": 1193,
+    "suites": [
+      {
+        "name": "RichNoteStorageTests",
+        "status": "passed",
+        "checks": 55,
+        "testSHA256": "dfbde135783c7647d3587e12c3a1dbc84f5c2073e1438042a777851f79f6504e",
+        "reportedSummary": "PASS: 55 rich-note model, stage/flush, restart, formatting-only recovery, project management, backup, native copy and ZIP checks"
+      },
+      {
+        "name": "RichNoteEditorTests",
+        "status": "passed",
+        "checks": 64,
+        "testSHA256": "4492b571d8d11832fef7910958401006b8b205a10af483adfd23a47da89e4b3d",
+        "reportedSummary": "PASS: 64 native rich-note typing, formatting, undo, image/file input, drawing, persistence, PDF and compact-layout checks"
+      },
+      {
+        "name": "SearchInputTests",
+        "status": "passed",
+        "checks": 597,
+        "testSHA256": "f314c7a4b85bf4261df5950b94eda1b41169d77545546b25ad972a9a76ef9177",
+        "reportedSummary": "PASS: 597 production Search permanent Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste and immediate/animated reopen checks"
+      },
+      {
+        "name": "SearchScopeStateTests",
+        "status": "passed",
+        "checks": 126,
+        "testSHA256": "331b1d7767388b6c2f6d514abe8159c3fe1640a3eccb67db1bd4ff088d53b0d9",
+        "reportedSummary": "PASS: 126 scoped-search checks; project/type/source intersection, live attachment inheritance, capture-day ranges, scratchpads, DST and Back restoration"
+      },
+      {
+        "name": "CaptureTaskConversionTests",
+        "status": "passed",
+        "checks": 183,
+        "testSHA256": "cb70a52285ce782d51e9d3f6195314e6df491ad30859952bb5a5ab29ec2de8dc",
+        "reportedSummary": "PASS: 183 capture-to-task checks; originals, legacy data, persistence, atomic failure, drafts, routes, filters, carryover, reminders and receipt exports."
+      },
+      {
+        "name": "CaptionSelectionInteractionTests",
+        "status": "passed",
+        "checks": 93,
+        "testSHA256": "b9609816b0bd3f40598a84151dae45fc953a3f716c681f2a4f91b394990f9318",
+        "reportedSummary": "PASS: 93 permanent caption selection checks; actual Day, Search, Clipboard and Explorer selectors; original-preserving bulk Copy/ZIP plus scoped archive/delete at narrow and wide sizes; synthetic archive and private pasteboard only"
+      },
+      {
+        "name": "ProjectBrowsingNavigationTests",
+        "status": "passed",
+        "checks": 75,
+        "testSHA256": "5e785374ba982d82078020bee8658d92ef176056b73fc7dc9e0bcf3671039f75",
+        "reportedSummary": "PASS: 75 native project browsing checks; real Board All/Unfiled/named history, native cross-project Notes/retry, late-blocked selection/creation and metadata-filing isolation"
+      }
+    ]
+  },
+  "currentCoreProof": {
+    "directory": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa-cache/app-store-ca2b663de6f55839b32a9b8957a6da609bfc9c211336644ef20bd7614c379c39",
+    "stampSHA256": "1fe114dbb18bd7133737ddacf1a5348e9e47b35a4c9ad80bbbcbd4fa6d199c3e",
+    "moduleInputsRecomputedExactly": true,
+    "outputHashesMatchStamp": true,
+    "outputs": {
+      "DaBinTestCore.swiftmodule": "c4b136dfaab68d06823f55b084007a7ef93d8e90b5f255861e9d14b52d469e85",
+      "libDaBinTestCore.dylib": "6fed1c3e5a6122661b6dce7256e7c42c27adce86b2a1e9d3a7106efb769290c2"
+    },
+    "currentProductionSourceFiles": 164,
+    "currentResources": 6,
+    "sourceHashMapDigest": "6d78a317cbf86f65c14dd20842c6e10e5a9183469ecd6e66a980dec1cbc06309",
+    "resourceHashMapDigest": "17f1d458dd5b05ecfc1828925d6e44b9d87f1823b8b4484a70fd955b7a8d2bf4",
+    "productionModuleResult": {
+      "cached": false,
+      "exitCode": 0,
+      "log": "build/qa/runs/20261016T173504033360Z-app-store/production-module.log",
+      "seconds": 106.49,
+      "status": "passed"
+    }
+  },
+  "limits": [
+    "The complete146-suite registry was not rerun after the two-source bounded-import correction;144/146 is prior frozen-core evidence, not an unqualified current-core total.",
+    "The seven current affected suites use Foundation default temp with no fixture adapter; the earlier broad run used the explicitly declared copied-wrapper fixture adapter.",
+    "Both strict performance failures from the prior core remain open; final current-source resource/performance/stress checks are separately pending.",
+    "No claim of whole-process memory bounds, universal security, minimum hardware/OS, physical display/sleep, controlled battery, final Store packaging, signed-product acceptance or Apple approval is established."
+  ]
+}

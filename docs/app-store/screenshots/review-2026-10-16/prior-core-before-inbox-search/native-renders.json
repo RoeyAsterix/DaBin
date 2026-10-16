@@ -1,0 +1,216 @@
+{
+  "assets" : [
+    {
+      "autoCaptureEnabled" : false,
+      "exportConversion" : "Opaque RGB export only; no resizing or repainting native UI",
+      "file" : "DABIN__APP_STORE__01_CAPTURE.png",
+      "fixtureCaptures" : 11,
+      "fixtureImageProvenance" : "Original code-drawn landscapes, architectural sketch and PDF; no personal\/third-party imagery.",
+      "headline" : "Keep the useful bits.",
+      "height" : 1600,
+      "mascot" : "Canonical production Quiet Orbit RobotCharacterView",
+      "nativeBoardRectFromTopLeft" : [
+        50,
+        108,
+        1180,
+        665
+      ],
+      "nativeBuffer" : "RGBA",
+      "nativeContentSize" : [
+        1160,
+        615
+      ],
+      "pixelScale" : 2,
+      "route" : "inbox",
+      "subtitle" : "Capture ideas, images and files in one calm place.",
+      "websitePreviewsEnabled" : false,
+      "width" : 2560
+    },
+    {
+      "autoCaptureEnabled" : false,
+      "exportConversion" : "Opaque RGB export only; no resizing or repainting native UI",
+      "file" : "DABIN__APP_STORE__02_PROJECTS.png",
+      "fixtureCaptures" : 11,
+      "fixtureImageProvenance" : "Original code-drawn landscapes, architectural sketch and PDF; no personal\/third-party imagery.",
+      "headline" : "A home for every project.",
+      "height" : 1600,
+      "mascot" : "Canonical production Quiet Orbit RobotCharacterView",
+      "nativeBoardRectFromTopLeft" : [
+        50,
+        108,
+        1180,
+        665
+      ],
+      "nativeBuffer" : "RGBA",
+      "nativeContentSize" : [
+        1160,
+        615
+      ],
+      "pixelScale" : 2,
+      "route" : "library",
+      "subtitle" : "Bring previews, tasks and editable notes together.",
+      "websitePreviewsEnabled" : false,
+      "width" : 2560
+    },
+    {
+      "autoCaptureEnabled" : false,
+      "exportConversion" : "Opaque RGB export only; no resizing or repainting native UI",
+      "file" : "DABIN__APP_STORE__03_TASKS.png",
+      "fixtureCaptures" : 11,
+      "fixtureImageProvenance" : "Original code-drawn landscapes, architectural sketch and PDF; no personal\/third-party imagery.",
+      "headline" : "Turn saved ideas into action.",
+      "height" : 1600,
+      "mascot" : "Canonical production Quiet Orbit RobotCharacterView",
+      "nativeBoardRectFromTopLeft" : [
+        420,
+        30,
+        810,
+        750
+      ],
+      "nativeBuffer" : "RGBA",
+      "nativeContentSize" : [
+        790,
+        700
+      ],
+      "pixelScale" : 2,
+      "route" : "reminders",
+      "subtitle" : "Plan your day, see deadlines and keep the original with the task.",
+      "websitePreviewsEnabled" : false,
+      "width" : 2560
+    },
+    {
+      "autoCaptureEnabled" : false,
+      "exportConversion" : "Opaque RGB export only; no resizing or repainting native UI",
+      "file" : "DABIN__APP_STORE__04_WEEK.png",
+      "fixtureCaptures" : 11,
+      "fixtureImageProvenance" : "Original code-drawn landscapes, architectural sketch and PDF; no personal\/third-party imagery.",
+      "headline" : "See your week at a glance.",
+      "height" : 1600,
+      "mascot" : "Canonical production Quiet Orbit RobotCharacterView",
+      "nativeBoardRectFromTopLeft" : [
+        50,
+        108,
+        1180,
+        665
+      ],
+      "nativeBuffer" : "RGBA",
+      "nativeContentSize" : [
+        1160,
+        615
+      ],
+      "pixelScale" : 2,
+      "route" : "weekly",
+      "subtitle" : "Browse saved work by day, with search always close by.",
+      "websitePreviewsEnabled" : false,
+      "width" : 2560
+    },
+    {
+      "autoCaptureEnabled" : false,
+      "exportConversion" : "Opaque RGB export only; no resizing or repainting native UI",
+      "file" : "DABIN__APP_STORE__05_SELECT.png",
+      "fixtureCaptures" : 11,
+      "fixtureImageProvenance" : "Original code-drawn landscapes, architectural sketch and PDF; no personal\/third-party imagery.",
+      "headline" : "Select a few. Do more at once.",
+      "height" : 1600,
+      "mascot" : "Canonical production Quiet Orbit RobotCharacterView",
+      "nativeBoardRectFromTopLeft" : [
+        50,
+        108,
+        1180,
+        665
+      ],
+      "nativeBuffer" : "RGBA",
+      "nativeContentSize" : [
+        1160,
+        615
+      ],
+      "pixelScale" : 2,
+      "route" : "library",
+      "subtitle" : "Copy, export, archive or delete the cards you choose.",
+      "websitePreviewsEnabled" : false,
+      "width" : 2560
+    },
+    {
+      "autoCaptureEnabled" : false,
+      "exportConversion" : "Opaque RGB export only; no resizing or repainting native UI",
+      "file" : "DABIN__APP_STORE__06_SEARCH.png",
+      "fixtureCaptures" : 11,
+      "fixtureImageProvenance" : "Original code-drawn landscapes, architectural sketch and PDF; no personal\/third-party imagery.",
+      "headline" : "Find the thought you saved.",
+      "height" : 1600,
+      "mascot" : "Canonical production Quiet Orbit RobotCharacterView",
+      "nativeBoardRectFromTopLeft" : [
+        50,
+        108,
+        1180,
+        665
+      ],
+      "nativeBuffer" : "RGBA",
+      "nativeContentSize" : [
+        1160,
+        615
+      ],
+      "pixelScale" : 2,
+      "route" : "search",
+      "subtitle" : "Search captures, tasks and project notes across your local archive.",
+      "websitePreviewsEnabled" : false,
+      "width" : 2560
+    },
+    {
+      "autoCaptureEnabled" : false,
+      "exportConversion" : "Opaque RGB export only; no resizing or repainting native UI",
+      "file" : "DABIN__APP_STORE__07_NOTES.png",
+      "fixtureCaptures" : 11,
+      "fixtureImageProvenance" : "Original code-drawn landscapes, architectural sketch and PDF; no personal\/third-party imagery.",
+      "headline" : "Make room for the whole idea.",
+      "height" : 1600,
+      "mascot" : "Canonical production Quiet Orbit RobotCharacterView",
+      "nativeBoardRectFromTopLeft" : [
+        50,
+        108,
+        1180,
+        665
+      ],
+      "nativeBuffer" : "RGBA",
+      "nativeContentSize" : [
+        1160,
+        615
+      ],
+      "pixelScale" : 2,
+      "route" : "searchNote",
+      "subtitle" : "Write, format, drop in images and draw. Your notes save locally.",
+      "websitePreviewsEnabled" : false,
+      "width" : 2560
+    },
+    {
+      "autoCaptureEnabled" : false,
+      "exportConversion" : "Opaque RGB export only; standard native macOS window snapshot placed at original size, without resizing\/repainting app controls",
+      "file" : "DABIN__APP_STORE__08_EXPANDED.png",
+      "fixtureCaptures" : 11,
+      "fixtureImageProvenance" : "Original code-drawn landscape; no personal\/third-party imagery.",
+      "headline" : "Give the details more space.",
+      "height" : 1600,
+      "mascot" : "Canonical production Quiet Orbit RobotCharacterView",
+      "nativeBoardRectFromTopLeft" : [
+        60,
+        126,
+        1160,
+        647
+      ],
+      "nativeBuffer" : "RGBA",
+      "nativeContentSize" : [
+        1160,
+        615
+      ],
+      "pixelScale" : 2,
+      "route" : "extended",
+      "subtitle" : "Open a larger view to read, zoom and work with your saved files.",
+      "websitePreviewsEnabled" : false,
+      "width" : 2560,
+      "windowChrome" : "Standard NSWindow titlebar and masks from production CaptureExtendedWindowController"
+    }
+  ],
+  "fixturePrivacy" : "Temporary fictional archive and isolated preference domain; own offscreen non-key windows; no actual clipboard, network, permission, notification or global-input access.",
+  "renderMethod" : "Current production BoardView\/RobotAppFrameView and CaptureExtendedScreen rendered natively at2x. Marketing text\/backdrop are outside the app. Native UI is not repainted.",
+  "status" : "NATIVE_FICTIONAL_SCREENSHOTS"
+}

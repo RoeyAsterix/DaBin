@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "version": "0.4.81",
+  "buildNumber": "137",
+  "builtAtUTC": "2026-10-16T18:19:16.419911+00:00",
+  "architecture": "arm64",
+  "minimumMacOS": "14.0",
+  "configuration": "Release",
+  "distributionChannel": "mac-app-store-unsigned-compile-only",
+  "executableSHA256": "6fae155f53e7465576b2103d7ec3cb5059cea34783456515768e41afe7e30e25",
+  "inputsUnchanged": true,
+  "sourceFingerprint": "5b8b2e2df807b0007f2c43323204d92b94b24ced25c8b0926a4868c0960fee22",
+  "xcodebuildExitCode": 0,
+  "packagingPreflightExitCode": 0,
+  "signed": false,
+  "archiveCreated": false,
+  "uploaded": false,
+  "appStoreApproved": false,
+  "sandboxRuntimeVerified": false,
+  "xcode": {
+    "exitCode": 0,
+    "output": "Xcode 27.0\nBuild version 27A266a"
+  },
+  "sdk": {
+    "exitCode": 0,
+    "output": "27.0"
+  },
+  "swift": {
+    "exitCode": 0,
+    "output": "swift-driver version: 1.168.6 Apple Swift version 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)\nTarget: arm64-apple-macosx26.0"
+  },
+  "sourceReceiptSHA256": "8b36ab82301504b3bbd5b303593bf533b1057bc79039259e4a3543ce340b2b7c",
+  "sourceEvidenceLocation": "native/build/store-unsigned-0.4.81-137-20261016-final/store-candidate-receipt.json",
+  "inputCount": 199,
+  "inputMapSHA256": "1e3afee1464267a2d0f208906ff119c7f1daf9724219e942d01e7749b54ba6ea",
+  "buildLogSHA256": "32b5968f99282c297292abede7dbfa1408b4b2ca5af8a35447257f606cae8f52",
+  "preflightLogSHA256": "3185396f156f35ca73d76a5316de4fc6430ef96756d29e5e9fe4bcc9437aa005",
+  "submissionReady": false,
+  "limits": [
+    "Unsigned compile/package inspection only; no archive, distribution signature, provisioning acceptance, upload, Apple validation or review.",
+    "Final distribution-signed product runtime and screenshot parity remain separate."
+  ],
+  "sourceScopeQualification": "Recorded on ca2 core before pending Inbox permanent-search BoardView correction. Preserve as baseline evidence; revised final-source acceptance pending."
+}

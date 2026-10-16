@@ -1,0 +1,547 @@
+DaBin App Store readiness and local QA — 16 October 2026
+Source candidate: 0.4.81 (137), com.dabin.mac
+Status: NOT READY FOR APP STORE SUBMISSION. Local QA and materials are finalized
+with open release gates. This report does not authorize an upload/public release.
+
+Release blockers: strict preview/workspace timing failures remain open; the
+long-document first query remains about 1.07 seconds; native List reentrancy is
+unresolved. Those measured failures belong to the identified pre-Inbox core and
+were not rerun or silently closed after the narrow header correction. Exact
+Apple-signed product validation, reference Mac/macOS, physical sleep/display/
+accessibility and controlled battery acceptance remain unverified. Public policy
+parity, owner information and current App Store Connect declarations are pending.
+
+Latest integration correction — selected regressions and local delivery checks pass
+
+After the local Release 137 build/install and its fresh 597-check direct Search
+gate passed, live inspection found a user-flow coverage gap: Captions and the
+logo open the separate Inbox route, which still showed only a Search launch icon
+and Quick Capture. The real Day/Week routes had their permanent field, and the
+597-check fixture explicitly entered those routes, so that pass did not cover
+permanent search reached through Captions/logo. Screenshot 01 also depicted
+Inbox, while screenshot 04 depicted Week. This is a real integration correction,
+not a claim that the prior native typing or Day/Week assertions were invalid.
+
+The latest narrow delta changes only BoardView.swift in production: include
+Inbox alongside Day/Week in the permanent Search-field condition, and avoid a
+duplicate Back/Forward pair in its navigation row. SearchInputTests now enters
+Inbox via actual native Captions/logo actions at both sizes, verifies rapid
+first-character entry with the same native field/editor, exact matches and Back,
+and checks that native Quick Capture typing preserves its unsaved draft and
+destination without searching or saving. HeaderInteractionTests retains fit,
+hit, alignment and overlap contracts while accounting explicitly for the added
+Search row and applying the permanent-field contract to Inbox. Tooltip source
+is unchanged. Exact preimages and the one-source/two-test patch/hashes are in
+pre-inbox-search/. All 170 ca2b production/resource inputs were compared; only
+BoardView differs from that pre-Inbox core.
+
+Latest-source selected verification is now complete: **10/10 Store Release suites
+pass**, 4,776 reported checks, with normal Foundation temp, no fixture adapter,
+no keyboard bypass and sourceChangedDuringRun=false. Native Search passes 887
+and Header interaction 2,704; the remaining counts are scoped Search 126, rich
+storage 55, Daily capture 212, task planning 389, tooltips 171, project browsing
+75, card selection 93 and rich editor 64. These are assertions, not independent
+user workflows. Independent qualification verifies all 170 production/resource
+inputs and all current native input snapshots, with exactly BoardView plus its
+two regression tests changed since ca2b. Core eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9
+uses dylib 2f064064bbe09b0e6a63ec67526f8c72d96553afaa4ca718f2af22d6b887fe7b.
+
+The initial 9/10 run's failure remains preserved: the new Header fixture wrongly
+required Day/Week date-navigation controls in Inbox. The only subsequent change
+was a route-aware Header test correction: require actual Inbox/Day/Week, retain
+all shared field/toolbar/navigation geometry, check Inbox Quick Capture and
+require all date-navigation controls for Day/Week. Production and the already
+passing 887-check Search fixture did not change. All ten then reran cleanly.
+This qualifies the latest affected functional paths; it is not a clean full
+146-suite pass, a new resource/timing campaign or distribution approval.
+
+Latest-source delivery and visual results — completed, scoped passes
+
+- Restrictive App Sandbox fixture: 31 checks (12 save + 19 reopen/export), two
+  actual ad-hoc sandbox processes linked to eea421. Ungranted fictional reads and
+  writes are denied with EPERM; identity/original bytes, comments, production
+  search and exports survive reopen. This is not the distribution-signed app.
+- Unsigned arm64 Store Release build and packaging preflight both exit 0;
+  inputs remain unchanged. No signing, archive, export, upload or Apple approval
+  is established. Current receipt: inbox-search-final/unsigned-store-receipt.json.
+- Xcode Release smoke: 2/2 tests pass, zero failures, signing disabled. Exact
+  methods verify stored original/day reopen and same-day search neighbors across
+  a type filter. XcodeSmoke137.xcresult and xcode-smoke.log retain evidence.
+- Fresh final-source Python checks: 86 native tools + 63 release scripts = 149
+  pass. Project generation --check and whitespace checks also pass.
+- Optimized local direct Release 0.4.81 (137) builds successfully with a fresh
+  mandatory 887-check Search pass, normal Foundation temp, keyboard bypass off
+  and no fixture adapter. Current product fingerprint is
+  4bb3cc4910b0a776f3fd367bb49cde27fa3a76bcd121a926ba577ed57adf4d46.
+- Installed app/helper bytes match the build receipt; both deep/strict signature
+  checks exit 0. The previous app is preserved by the installer for rollback.
+  Signing is local ad-hoc, distinct from Apple distribution signing.
+- Twenty sanitized live CUA observations pass on the actual installed app:
+  Captions/Day/Week/logo permanent Search, real typing/no-match/clear/Back and
+  Command-K focus, Quick Capture presence, Today/Upcoming/Completed navigation,
+  project control and visible selectors. Today is restored; the app remains
+  responsive and the user's paused Auto Capture setting is preserved.
+- Private read-only fingerprints establish complete archive byte/tree equality
+  across installation, before opening the app. Managed original-file bytes also
+  remain identical after live checks. Whole-tree equality after launch/UI is
+  false: SQLite journal/shared-memory and generated projections were active;
+  per-file pre-live contents were not retained, so no logical metadata-equality
+  claim is made. No personal save/edit/delete/export or note-edit action was
+  issued. Personal hashes, paths, counts and captured content are not published.
+- All eight final-source native screenshots are accepted: opaque RGB PNG,
+  2560 x 1600. Fictional/self-authored content only. Capture01 uses a taller native
+  composition so permanent Search and the complete image card are visible.
+  Exact source/core/renderer/PNG provenance is included with the materials.
+
+These are separate qualified results. They do not convert the earlier failed
+timing/diagnostic runs or the prior 144/146 cohort into a clean current full pass.
+
+Every ca2b metric and 17-suite count below is now explicitly a PRE-INBOX-FIX
+BASELINE. Those receipts remain valid for their frozen inputs; they do not
+certify the latest header source. The full registry was not rerun on this latest
+source. No resource, long-text, 600-second, sandbox or signed-runtime result is
+silently transferred to it. All recorded timing failures and native List warnings
+remain open. The clean ten-suite result qualifies the narrow header delta separately; remaining
+delivery and distribution checks must not relabel the earlier baseline as one
+clean final run.
+
+Pre-Inbox-fix functional scope
+
+The full Store Release campaign completed all 146 registered suites on a frozen
+production core: 138 passed and eight failed. Six test-only corrections then
+passed on that identical core with Foundation's normal temporary directory:
+outgoing snapshots 109, Daily capture 212, timestamp presentation 331, tooltips 171,
+native Search input 597 and project browsing 75. Independent hash reconciliation
+binds all 164 production sources, six resources and the compiled core to those
+runs. This qualifies 144/146 for that prior core; it is not one clean full pass.
+Both strict performance failures remain retained.
+
+A later review found an additional rich-note resource issue. The bounded-import
+correction changes exactly two production files, RichNoteDocument.swift and
+RichNoteEditor.swift, and their two regression suites. All other 162 production
+files, six resources and 144 canonical tests remain unchanged from that baseline.
+The new Store Release core then passed all seven affected suites using default
+Foundation temp, without an adapter or changes during the run:
+
+  Rich-note storage 55; native editor 64; native Search input 597; scoped Search 126;
+  task conversion 183; permanent selection 93; project browsing 75.
+  Total: 1,193 reported checks, not 1,193 independent user workflows.
+
+A second pre-Inbox-source Store Release run used unmodified Foundation temp and
+completed 11 selected suites: ten functional suites passed, and strict preview
+performance failed. Passing suites were Domain 225, application lifecycle 79,
+preview lifecycle 153, task state 154, input lifecycle 136, Auto Capture service
+112, sign presenter 105, management recovery 103, media 39 and window-draft
+durability 35 reported checks. The pre-Inbox source therefore has 17 unmodified
+targeted functional suite passes across these separate 7 + 10 runs. The additional
+instrumented List diagnostic below is excluded from that acceptance count.
+final-default-system-qualification.json verifies all 170 production/resource
+inputs match that pre-Inbox source, sourceChangedDuringRun=false and no fixture
+adapter. The failed performance result remains part of the 10/11 raw receipt.
+
+The complete 146-suite registry was not rerun after this two-source correction.
+Keep prior 144/146 and pre-Inbox 17 targeted functional passes as separate qualified
+evidence; never describe them as a latest-source clean full-registry pass. That
+pre-Inbox module is app-store-ca2b663de6f55839b32a9b8957a6da609bfc9c211336644ef20bd7614c379c39;
+its actual dylib/swiftmodule hashes match the cache stamp and pre-Inbox inputs.
+The earlier broad module is app-store-d553c5e3452c08393abf277986193b7d02cda0c43ed6af5d9ca16e85a8160b1f.
+
+149 Python checks pass: 86 native test-tool checks and 63 build/release-script
+checks. 57 offline performance-evidence harness controls pass. Eight standalone
+native fixture-adapter controls pass, including actual imported-helper bytes,
+canonical URL/physical identity, source deletion and negative path/mode cases.
+Those eight controls verify infrastructure; they are not app-flow acceptance.
+
+Repairs and retained behavior
+
+- Rich-note RTFD input now checks image metadata before native attributed parsing:
+  at most 2,400 pixels per dimension, one frame, 32 attachments and 16 million eight-bit
+  pixel-equivalents (16-bit images consume twice the budget). Repeated references
+  are charged repeatedly. Plain RTF formatting remains; inline pictures, objects,
+  binary payloads and unvalidated rich fallbacks are refused with guidance.
+- Ordinary file attachments are distinguished from ImageIO's untyped placeholder,
+  so valid mixed image/file notes still round-trip. Invalid saved rich data keeps
+  its original bytes and opens as a protected readable fallback.
+- PDF/task-copy creation strictly reads rich bytes. It reports rejected content
+  instead of silently saving a text-only copy that omits images or formatting.
+- File batches are admitted against the retained document after accounting for
+  the replaced selection. Excess count is rejected before reads; regular files
+  receive the remaining encoded-byte allowance; each candidate is validated
+  before reading a later file. The editor, links/styles, selection and autosave
+  state change only after the complete batch passes normal serialized validation.
+- Cumulative attachment bytes are checked before RTFD serialization, and repeated
+  file-reference bytes before native attributed parsing. The existing 16 MiB rich,
+  1 MB text,32 attachment and image budgets were not raised. These are document and
+  import-admission limits, not a measured whole-process RAM guarantee.
+- The text reader skips native geometry callbacks whose viewport did not change,
+  avoiding one redundant full reflow while preserving complete text, selection,
+  reader identity and the original two-point reading-anchor tolerance.
+- Project-note search normalizes each eligible note once per query rather than
+  once per query word. Nearest-rank performance percentiles now match their stated
+  rule, ceil(p*n)-1. Workloads, deadlines and 50/33 ms timing budgets are unchanged.
+- Test fixtures now exercise permanent Day/Week search instead of a removed
+  duplicate icon, real vertical scrolling for expanded previews, physical staging
+  directory identity rather than URL directory hints, current import routing,
+  native display movement and explicit Notes-selection behavior. Original geometry,
+  security, pixel/anchor, matching, native action and completion assertions remain.
+
+Current product requirements retained: visible upper-left selectors and bulk
+copy/export/archive/delete; previews after capture-to-task conversion; original
+folder access; project management and archive without draft-edit prerequisites;
+permanent Day/Week global Search; native rich notes with attachments/drawing.
+The earlier focus, owned-layer/backing-scale, lost-release, draft-flush, PDF native
+zoom synchronization and AVKit linkage repairs are covered by their own dated
+receipts and the qualified broad baseline. Do not treat historical handoffs as
+current UI contracts or the original reported cross-display quit as explained.
+
+Broad coverage from the prior frozen-core campaign
+
+- Cross-display: 8,509 checks, 24 owned-window native header/chrome drags across two
+  real attached 1×/2× displays, populated media/task content, paused/active states,
+  owned artwork/backing layers and archive integrity. Separate movement/resize
+  tests pass 67 checks. Synthetic native delivery is not a held physical mouse or
+  trackpad acceptance test; the user's original whole-app quit remains causally
+  unexplained, despite no equivalent termination in these passing fixtures.
+- Durability: 8,586 checks over 1,000 seeded records, 320 mixed operations, 25 reopen
+  comparisons, backup/restore and four real owned-process SIGKILL boundaries.
+  Window-draft durability adds 35 parent checks / seven UI-process interruption
+  boundaries with fresh recovery, exact originals/sentinels and failed-write retry.
+  Backup/restore recovery passes 369 parent checks. This is process-crash recovery,
+  not power-loss or filesystem-failure certification.
+- Flow/action stress: 11,674 checks across all 12 routes, drafts, atomic failed-save
+  retries, comments/checklists, history, organization, removal/restore and restart.
+  Semantic handlers, native activation, dialogs and physical input have different
+  scopes. Project lifecycle 241 and task-state 154 / task-planning 45 checks also pass.
+- Native input/search: private clipboard/input lifecycle 136, workspace ownership 146,
+  permanent Search 597 and actual project browsing 75. Current affected reruns also
+  cover rich-note storage 55/editor 64, task conversion 183 and bulk selection 93.
+  Fictional archives/private pasteboards keep user content outside these fixtures.
+- Previews/visuals: bounded preview/cache 83, media integration 39/39 and native video
+  playback 113 checks. The latter uses two real local MOVs in two production player
+  components, including decoded frames and pause/seek/replay; it does not establish
+  every physical transport control or codec. Seeded visual/animation stress passes
+  90,696 checks. Counts include frame/pixel assertions, not independent workflows.
+  Reentrant NSTableView warnings were recorded and remain an explicit stability
+  gate; passing assertions do not make them harmless.
+
+A child-only pre-Inbox-core diagnostic retained the unchanged canonical Project
+fixture, all 933 checks and completion, and reproduced 11 native List warnings
+plus range truncation. Eight capped stacks share SwiftUI OutlineListCoordinator
+endUpdates and recursive AppKit row-height caching during initial window/key-view
+ordering, native resize/layout, explicit fixture settling and an own AX action.
+No synchronous DaBinTestCore frame appears in those eight stacks. This does not
+prove product state/geometry is innocent or explain Search-only warnings; no
+controlled minimal production fix is established. Keep native List reentrancy
+unresolved. All six logger controls passed before the actual fixture; its
+46.958-second instrumented duration is diagnostic only and never timing acceptance.
+
+Performance and final local gates
+
+The strict failures from the prior broad core are still open:
+  Preview input/layout p95: 132.768 ms versus 50 ms — FAIL.
+  Preview active-zoom runloop p95: 68.769 ms versus 33 ms — FAIL.
+  Workspace input/layout p95: 33.147 ms versus 50 ms — PASS.
+  Workspace steady-zoom runloop p95: 48.029 ms versus 33 ms — FAIL.
+Both reports use nearest-rank percentiles. On the pre-Inbox final core with normal
+Foundation temp, strict PreviewReadingPerformanceTests failed again:
+  Preview input/layout p95: 152.78341667726636 ms versus 50 ms — FAIL.
+  Preview active-zoom runloop p95: 77.88737502414733 ms versus 33 ms — FAIL.
+These are pre-Inbox-source preview results, not an improvement claim or a run on
+the new header source.
+Workspace's 33 ms gate also remains failed in the final uninstrumented
+600-second result below. No workload, percentile, threshold or timer sample was
+weakened. A copied-reader selection-placement probe shifted layout work without
+a meaningful improvement and was not applied.
+
+The pre-Inbox-core long-text diagnostic also retains a responsiveness concern: its
+first query took 1,072.8295417502522 ms (1.07283 seconds), using 1.072388 CPU seconds.
+All 18 query observations had the exact expected UUID match sets; these are 18
+verified observations, not 18 matching documents. The fixture has 256 captures,
+64 original notes, 24,576,000 corpus characters / 26,569,156 UTF-8 bytes, and uses
+production domain search without archive or UI. The other 17 queries took about
+1.07–4.34 ms. First-search settled footprint growth was 3,637,248 bytes and repeated
+search growth 245,760 bytes; allocator retention alone does not prove a leak. This
+small diagnostic does not qualify keystroke-to-screen or large-archive latency.
+The earlier approximately 1.09-second prior-core observation and historical build
+130 result of 1.117 seconds remain historical, not substitutes for this result.
+
+Pre-Inbox resource diagnostic, 17:39:36–18:00:33 UTC
+The ca2b frozen Store Release QA core completed 22 token-bound native receipts:
+ten fresh-process composition/layout launches plus one full measurement process
+for each of 5,000 and 10,000 fixed mixed records. Both fixture sizes use 20% each
+text/task/link/image/document with generated 320×200 PNGs and precomputed
+previews, no website contact, 60 exact-ID cold query samples, 100 cached reads per
+query sample, 12 fixed-data view recreation cycles, 120-second initial/final idle
+windows and a separate 120-second real 350 ms private clipboard polling phase
+after cooldown. Normal product/Foundation temp behavior was retained.
+
+All 24 numerical gates (12 at each archive size) pass on the measured M5 Pro host:
+                                       5,000 records        10,000 records
+  QA composition/layout launch p95       823.880 ms            1,064.559 ms
+  Cold model/group search p95             30.122 ms               60.272 ms
+  Cached model read mean p95               0.002744 ms             0.002736 ms
+  Hidden-board idle CPU, one core          0.297%                  0.453%
+  Final settled footprint                 97.689 MiB             170.532 MiB
+  Retained footprint growth               10.609 MiB              28.422 MiB
+  Peak process RSS before clipboard      256.922 MiB             309.531 MiB
+  Peak sampled footprint                 143.407 MiB             195.798 MiB
+  Private clipboard idle CPU               0.267%                  0.647%
+  Private clipboard settled footprint    137.110 MiB             166.986 MiB
+  Private clipboard peak RSS             281.953 MiB             370.766 MiB
+  Private clipboard sampled peak         137.173 MiB             167.048 MiB
+
+These are numeric PASS_ON_MEASURED_HOST results, with unchanged inputs and no
+numeric failures. Overall evaluation remains NOT_VERIFIED: this is M5 Pro/48 GiB/
+macOS 26.6.2, not the M1 Air/8 GiB/macOS 14 reference; battery, display settings
+and other-app activity are uncontrolled. Composition/layout readiness is not
+shipped-app launch or displayed pixels. Model query timing is not UI latency;
+cached values are per-100-read means, not single-read tail latency. Footprint
+sampling may miss transients and excludes GPU/WindowServer. Private clipboard
+polling passed with no captures, metadata/preference mutations, activation or
+service errors, but full enabled coordinator/presenter and screenshot watcher
+CPU/energy remain unverified. Controlled paired battery and genuine signed-product
+warm launch / reboot launch remain release gates. The pre-batch resource run was
+interrupted and remains disqualified; it is not substituted for these results.
+
+Pre-Inbox uninstrumented 600-second workspace stress — FAIL retained
+The ca2b frozen Store core ran 600.022816 seconds, starting with 5,000 records
+and ending with 5,399 after all 399 durable arrivals, including a 100-item burst.
+Five zoom/navigation cycles, 160 native input observations, 1,000 image thumbnails
+and 2,000 managed originals were exercised. Input/layout p95 34.961999976076186 ms
+passes 50 ms; steady-zoom main-runloop p95 49.553958349861205 ms fails 33 ms. Durable
+save p95 25.25850001256913 ms is an observation with no separate declared gate.
+
+All 34,723 observed timer intervals contribute to whole-run and phase aggregates:
+whole-run p95 20.792458 ms, maximum 124.241917 ms and 16 intervals above 100 ms.
+Phase counts sum to 34,723 and no unfavorable phase is removed from the whole-run
+statistics. Per-interval arrays were not persisted, so the raw interval stream
+cannot independently reproduce each percentile from disk. The 291 steady-zoom
+samples have their own failed gate; the lower whole-run p95 cannot replace it.
+The report uses nearest-rank percentiles and the original 50/33 ms budgets. Only
+copied wrapper temporary roots used the declared physical-identity-verified
+adapter; production storage and deadlines were unchanged. This validates stress
+correctness and records a real timing failure, not normal-product temp or physical
+trackpad/input-to-display acceptance. The source guard remains unchanged.
+
+Pre-Inbox enforced App Sandbox fixture — 31 checks pass, scope limited
+The clean unchanged private-/tmp retry passes 12 save and 19 reopen/export checks
+across two actual sandbox processes linked to the final Store core. Runtime
+entitlements are checked; the fixture has no network/user-selected file grants,
+and actual ungranted fictional file reads/writes are denied. A fresh container
+saves and reopens capture identities, text/comments and exact imported originals;
+production search and day/collection exports preserve their contents. The unique
+fixture bundle and external sentinel cleanup/evidence are recorded. This is an
+ad-hoc signed isolated headless fixture, not the distribution-signed DaBin app.
+The initial workspace-based attempt failed codesign on FinderInfo/FileProvider
+metadata before launching a test process; its failure is retained, and only the
+later clean private-temp result qualifies this narrow runtime scope.
+
+Pre-Inbox unsigned Store Release and Xcode smoke — pass, scope limited
+The actual arm64 Store Release build and unsigned packaging preflight both exit 0,
+with inputs unchanged. It uses version 0.4.81 (137), macOS 14 minimum and empty
+Store compile conditions, and produces an unsigned DaBin.app. The receipt states
+signed=false, archiveCreated=false, sandboxRuntimeVerified=false, uploaded=false
+and appStoreApproved=false. It is an actual product compile/preflight, not a
+signed archive, uploadable distribution package or Store runtime approval.
+
+Xcode Release test succeeds with signing disabled and 2/2 selected smoke methods:
+saved original/day survive reopen, and same-day search-neighbor behavior across
+a type filter. The exact command, log and XcodeSmoke137-final.xcresult remain
+available. final-native-checks-resumed.json retains all serialized stages and
+source guards, including failed stress and first sandbox attempt; completion of
+that pipeline is not an all-tests-pass status.
+
+Pre-Inbox local Release 137 / required Search gate — passed, scope limited
+The direct-channel local Release was built and installed with matching recorded
+fingerprint/artifacts and strict signature exit 0. Its mandatory fresh native
+Search gate passed 597 checks with normal Foundation temp and unchanged inputs.
+Those receipts precede the confirmed Inbox integration correction; they are not
+acceptance for the new header source. The updated build/installation and native
+Captions/logo Search results are recorded in the latest-source section above.
+
+Exact distribution signing, clean installation/upgrade and runtime acceptance
+remain separate. An unsigned build or ad-hoc sandbox fixture does not close them.
+
+Host and remaining acceptance
+
+Measured host: M5 Pro, 48 GiB, macOS 26.6.2, AC power; two displays available. This is
+not M1 Air / 8 GiB / macOS 14 or controlled battery qualification. Outstanding checks
+include signed-product launch/installation/upgrade, minimum/current supported OS,
+physical display disconnect/reconnect and sleep/wake, Spaces, off-center PDF
+trackpad pinch and held native drags, external app drops/picker grants/bookmark
+revocation, real notifications, VoiceOver/Voice Control and supported document
+preview acceptance. A native Quick Look container alone does not certify visibly
+correct DOCX/RTF output. Generic security guarantees and perfect resource use are
+not supported by these tests. Saved archives/backups are not separately encrypted;
+the temporary search cache uses CryptoKit, and HTTPS is used where documented.
+
+App Store materials and external gates
+
+The owner chose completely FREE/$0, no ads, no in-app purchases, subscription or
+paid unlock. Static source/SDK review finds no purchasing, advertising or tracking
+SDK. Current English listing/review text, policy publication copy, quick start,
+icons and owner checklist are prepared in
+  docs/app-store/submission-pack-0.4.81-137-2026-10-16.
+Eight final eea421-source mock-data native PNGs were rerendered and individually
+reviewed: 2560×1600, RGB/no alpha, with exact source/module/renderer/PNG provenance.
+They cover Capture, Projects, Tasks, Week, Select, Search, Notes and Expanded view.
+The accepted tall Capture composition shows the permanent Search field and the
+whole image card. Previous core/wide compositions remain outside the upload set.
+Only fictional/self-authored data/assets are used. Marketing backgrounds/headlines
+are separate from the native content. Final signed-product screenshot parity and
+rights confirmation for shipped brand artwork still require review. The pack is
+materials, not an uploadable distribution binary; packaging snapshots retain their
+own timestamp/scope and must be refreshed after final QA changes.
+
+Before submission: publish the current policy and verify byte parity (last check:
+public 6 October versus bundled 13 October, HTTP 200 at 15:31 UTC; the 18:25
+recheck had unavailable DNS/cache and establishes neither parity nor an outage);
+confirm maintained support/legal/review
+contact, territories/release method, rights and owner Connect declarations; validate
+App Privacy, current age questionnaire, encryption exemption, regional/trader
+answers and account agreements. No current Apple distribution signing assets were
+inspected/used for this preparation. Final signed archive/package, provisioning,
+entitlements, Organizer validation, Apple processing and review remain unverified.
+No account setting, upload, publication or review submission is claimed.
+
+Evidence and short retained-failure appendix
+
+Current local evidence root: workspace/app-store-readiness-2026-10-16.
+- reconciled-functional.json: immutable prior 138/146 plus corrected 6/6, physical
+  default-temp staging proof, raw-report hashes and unchanged compiled-core checks.
+- final-functional-qualification.json: exact two-source/two-test delta and current
+  default-temp 7/7 report, all then-current inputs/module hashes, 1,193 checks and explicit
+  no-current-full-registry caveat. bounded-rich-import.patch/provenance and
+  pre-batch-source/ preserve the reviewable change and matching prior inputs.
+- native/build/qa/runs/20261016T164134981747Z-app-store/report.json: original full
+  campaign 138/146, eight failed receipts retained. Rerun 172044879364Z records 6/6;
+  pre-Inbox affected run 173504033360Z records 7/7. Each is source-bound.
+- final-system-default-store.json: pre-Inbox default-temp 10 functional passes /
+  11 selected suites, preview timing failure retained; final-default-system-
+  qualification.json verifies all 170 current production/resource hashes, no
+  adapter and no source changes for the pre-Inbox snapshot. This is separate from
+  the prior full registry and the latest header correction.
+- resource-137-final/report.json: 22 completed native receipts, 24 numeric host
+  gates pass, overall NOT_VERIFIED; long-text-137-final/report.json retains the
+  final-core 1.07283-second first query and all 18 exact-result observations.
+- list-reentrancy-diagnostic/qualification.json and ANALYSIS.txt: current-core
+  933-check diagnostic, 11 warnings and eight actual stacks; not acceptance.
+  failed-attempt-1/ preserves all original logger source/binaries and failed
+  SIGSEGV controls; actual QA was blocked until controls passed. attempt-2-outer-
+  sandbox/ preserves an incomplete GUI infrastructure launch, exact owned-process
+  stop proof and explicit disqualification. Only the later escalated owned child
+  completed. No failed diagnostic attempt is converted into an app pass.
+- stress-600-store.json and stress-600-renders/dabin_zoom_performance_qa_output/
+  performance.json retain the current 600-second failed timing gate, complete
+  durable arrivals and aggregate phase statistics; raw per-interval arrays are
+  not persisted. stress-600-launch.json records the explicit adapter/duration.
+- sandbox-137-clean/report.json, evidence-copy.json and signing/runtime logs retain
+  the 31-check actual sandbox fixture. sandbox-137-final and its pipeline log
+  retain the original FinderInfo/FileProvider signing failure before launch.
+- native/build/store-unsigned-0.4.81-137-20261016-final/store-candidate-receipt.json
+  binds the pre-Inbox unsigned product/preflight and all frozen build inputs;
+  final-native-checks-resumed.json plus xcode-smoke-final-pipeline.log and
+  XcodeSmoke137-final.xcresult retain the two Release smoke methods. Signed-product
+  and upload flags remain false; local Release/Search passed before the new delta.
+- Initial stopped baseline 153309942024Z retained the Domain 180 s timeout and async
+  waits. atomic-filesystem-probe/ reproduces long tiny-file rename waits in both
+  Foundation and Python; this supports host-I/O investigation, not a failure waiver.
+- clean-temp-diagnostic-aborted.json: Foundation ignored requested TMPDIR; that run
+  does not prove a clean root. Explicit adapter guard/URL-alias failures and the
+  Python-to-Swift escaping compile failure remain infrastructure failures, not app
+  passes. adapter-imported-helper-probe/ binds the actual imported runtime helper
+  to compiled bytes and validates positive/negative paths and deletion stability.
+- outgoing-staging-diagnostic/result.json retains the original URL-hint assertion
+  failure and exact matching private directory inode. The unchanged default-temp
+  suite first passed 104; the corrected suite passes 109 including new negatives.
+- initial-store-baseline-interrupted.json, full-final-interruption.json and
+  resource-137-interrupted.json retain deliberately stopped runs. Earlier body-only
+  helper probes, failed snapshots, timings and focus failures are not substituted
+  for successful final-source acceptance.
+
+Raw receipt SHA-256 anchors (full hashes; evidence files retain finer inputs):
+  reconciled-functional.json
+    184e84de617b63437c7b4b27c546ff6c90a16bb3b3e1e845d35e50b8a8834870
+  final-functional-qualification.json
+    00d94b82af96dea95a49e883a10a97a22b919788cd09f0d4a5418386dd739ac6
+  post-batch-store.json
+    3e9a9fb35c876df1d4fd170df4738639b369aa04b5c7ecba5c6d3a2f7538bf90
+  final-system-default-store.json
+    1f9e700b6ae4693297a3cf559f9a103c31c9e1bc9dd74af576c14caef2d9a2fb
+  final-default-system-qualification.json
+    78934ad1eb5366047c14fea4079f4fa3463c2cf314609cecce1048eb3667d753
+  resource-137-final/report.json
+    84ffb9d573a1a61e9cf8fdc6a9735492591b2479e6079402eb368f1fe30adffa
+  long-text-137-final/report.json
+    8c52cba91e08bbd5bf3d65905433f88de589b76ffeefcd2711876d10550d15f2
+  list-reentrancy-diagnostic/qualification.json
+    20110f698f1ef84c4b349b1ad30fa6e7cb86ac4640a2172cd73274ac352f2130
+  list-reentrancy-diagnostic/instrumented-result.json
+    ebcbc5749c67f49dbbce4bba2adbf1b754392479d88999f1d0a04ee8425cece8
+
+Additional completed pipeline receipt SHA-256 anchors:
+  stress-600-store.json
+    d2d270a62d6c8452552df7dba40b6f732ea2314f92f21ac99ebda322bf63aedd
+  stress-600-renders/dabin_zoom_performance_qa_output/performance.json
+    795df903d2a959e9adc2c8472f91f385277ba41928a84287983b1ce68278c5c2
+  sandbox-137-clean/report.json
+    4527eeb0f33505634e581498dfab4a015061aa16c0a1e12aed06344f112c20cd
+  sandbox-137-clean/evidence-copy.json
+    b608151c3bc769a312e1be847b3a7a1f90ee302e2f352d14c72f86643b8322a7
+  native/build/store-unsigned-0.4.81-137-20261016-final/store-candidate-receipt.json
+    8b36ab82301504b3bbd5b303593bf533b1057bc79039259e4a3543ce340b2b7c
+  final-native-checks-resumed.json
+    d3231cde6b50226554f0d9f7bc1b02b1ec7c837aaf87bfb69dd0f2da5857ff72
+
+Additional pre-Inbox local-build and latest-delta SHA-256 anchors:
+  local-137-build-receipt.json
+    2ff7e0bf95b768a9769075691dba7c5ce142a3d07c9a77fa0d2f657ea2d64c20
+  installed-137-verification.json
+    0da97edb850d96aaa1488b722e2d7f80cc1ee287779f1e4f6f078d1f82be0c53
+  local-137-search-gate.json
+    86f516251051a573313666f256b49bb8caabf1749100bd2d4959adadd92bd47e
+  pre-inbox-search/before.json
+    54a69b33f01405c1ea8ce36d6445ccdd4aad69c4bea3679500fd20e93daeb738
+  pre-inbox-search/after.json
+    2065305909dc1e484ff058f83d100a79fe9560e7e39ce7fbed4480179aad0ce2
+  pre-inbox-search/inbox-permanent-search.patch
+    cee2cadf8aa65f76e15786039e3aa54a663ab437236194c5d52babbab845cfce
+
+Latest clean selected-regression SHA-256 anchors:
+  inbox-search-final/qa-corrected-store.json
+    e7165264d8188bc7c560077b890bb9e85b81aa8ca68b6ed2b11caa99b0b8eea1
+  inbox-search-final/qualification.json
+    0534ccda183a92415decea21f5a7f30d34b2e7ae26e2654c40bc29439f132d49
+  inbox-search-final/initial-header-failure/qa-store.json
+    50fa697b36493adb179b43d73fe3e0cf4c45bef5b762f133ab0e9e736023919b
+  pre-inbox-search/header-route-aware-applied.json
+    e8c2984da80b5e0f9eca3334e01dd15ac06335ec603ceaa93c6e64a70cb209f5
+
+Only sanitized scalar receipts and fictional render evidence should be published.
+Do not publish personal captures, raw private UI/process dumps, archives or keys.
+
+Latest portable receipts
+
+Selected raw reports and qualified receipts are copied beside REPORT.txt;
+all raw logs, failed attempts, fixtures and xcresult bundles remain at the local
+evidence root. Private archive fingerprint receipts are deliberately excluded.
+  full-export-fix-store.json  SHA256 5cf6d39b16af33d4dcca529c32d9db6e1a81341555d678b94f2fbfd3696d73ec
+  repaired-default-store.json  SHA256 a2a52946749524358930963cf4a73adffe8a594e4e8fb112c8dc92e480a58b24
+  reconciled-functional.json  SHA256 184e84de617b63437c7b4b27c546ff6c90a16bb3b3e1e845d35e50b8a8834870
+  post-batch-store.json  SHA256 3e9a9fb35c876df1d4fd170df4738639b369aa04b5c7ecba5c6d3a2f7538bf90
+  final-functional-qualification.json  SHA256 00d94b82af96dea95a49e883a10a97a22b919788cd09f0d4a5418386dd739ac6
+  final-system-default-store.json  SHA256 1f9e700b6ae4693297a3cf559f9a103c31c9e1bc9dd74af576c14caef2d9a2fb
+  final-default-system-qualification.json  SHA256 78934ad1eb5366047c14fea4079f4fa3463c2cf314609cecce1048eb3667d753
+  current-selected-qa.json  SHA256 e7165264d8188bc7c560077b890bb9e85b81aa8ca68b6ed2b11caa99b0b8eea1
+  current-selected-qualification.json  SHA256 0534ccda183a92415decea21f5a7f30d34b2e7ae26e2654c40bc29439f132d49
+  current-initial-header-failure.json  SHA256 50fa697b36493adb179b43d73fe3e0cf4c45bef5b762f133ab0e9e736023919b
+  current-core.json  SHA256 1825bd7d487184865278610cca128f1c86445b5b3c52a9758b1f87b5ade7de99
+  current-store-candidate.json  SHA256 82d01cc4546fc6a20da9eb4dfd8be3d064f6f189424c7f75a3945919c36bcd29
+  current-sandbox.json  SHA256 ab657193465b584978fa0cc8da99a2b2421d023f23c8a416506e255fa6f28a6b
+  current-local-build.json  SHA256 55461516b40e0af737c62275df838561ece9fafd1f7f7203ab666104e8b9abf0
+  current-local-search-gate.json  SHA256 3e4e0147b00d42604d289f0604a79af09202eafa85b323ed9370b457e4bcdfe1
+  current-installed.json  SHA256 9225e903e579e78225a58a63067b34b6ec1896658057f9236fa206026befab2f
+  current-live.json  SHA256 dea50a732110b9abb42636e7e7036bcf437b6730406d37df9f1e24118828b4fb
+  current-native-warning-scan.json  SHA256 c2f4310dbf7bfeb2a5af9dff66818b3f746a74de9236e5976ba442762c008c1a
+
+Finalized at 2026-10-16T19:05:47.807251+00:00.

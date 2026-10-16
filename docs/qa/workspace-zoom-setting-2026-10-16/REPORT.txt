@@ -1,0 +1,40 @@
+DaBin Workspace zoom setting — feature QA
+16 October 2026 · candidate 0.4.82 (138)
+
+Feature tests PASS: 4/4 selected native Release suites, 1,931 reported assertions.
+Local Release build, fresh mandatory Search gate, installation and live preference verification PASS. This report is feature QA only; it does not qualify the whole release or App Store submission.
+
+The new Settings > Access > Navigation and zoom > Workspace zoom switch defaults to On and is saved locally. Off retains the current workspace scale, blocks workspace pinch/Command-wheel/keyboard/menu zoom, drops queued ticks and ends an active workspace zoom interaction. Image and document previews retain their independent zoom. Native editing, normal/system scrolling, Back/Forward and the separate resize preference remain available.
+
+Completed checks
+- PreviewZoomOwnershipTests: PASS, 287 assertions.
+- WorkspaceZoomTests: PASS, 116 assertions.
+- WorkspaceZoomLayoutTests: PASS, 1,346 assertions.
+- WorkspaceInputTests: PASS, 182 assertions.
+
+New regressions cover default/malformed/persisted preferences; a locked non-100% scale; model and native command guards; cancellation before and after an applied frame; queued pinch/wheel timer expiry and immediate reenabling; unchanged native frame; editor/system/native scroll precedence; child and fluid-history ownership; independent preview admission, zoom and Reset. Existing layout/anchor and preview ownership checks were retained.
+
+Run: 20261016T192035178527Z-direct, 2026-10-16T19:20:35.178527+00:00 to 2026-10-16T19:24:26.251542+00:00. Direct-distribution Release, arm64, target macOS 14.0; observed host macOS 26.6.2 (25G83), SDK 27.0. Production module compiled fresh. Default Foundation temporary fixtures; no fixture-root adapter or keyboard bypass. No source inputs changed during execution.
+Source fingerprint: 01a1b8fefdfabf30b0b74bf60335e45a3ed83071b9e9cffcd68a24dbb623bdbb
+
+Portable receipt references
+Raw receipts are retained in the workspace evidence directory zoom-setting-2026-10-16. The accompanying summary.json binds the selected production/test inputs and records receipt SHA-256 values:
+qa-direct.json: 4d60871ff06282df97227ee9d1417a05168bdbd5346e083eceb04f3074c53b37
+qa-execution.json: 1b211bb745f3ccb14967bc20fe61f29ca55ffe3613b3c144d40d025565f9980c
+
+Delivery verification PASS
+- Fresh mandatory SearchInputTests: PASS, 887 assertions, real native typing/private paste; no keyboard bypass. Source bound in search-gate.json and the build receipt.
+- Optimized local direct Release 0.4.82 (138) built successfully; all tracked source/resource/test/script inputs stayed unchanged and match the focused QA execution snapshot.
+- Installed into the existing Applications folder with build 137 preserved for rollback. Main executable and embedded updater match the build receipt; both strict signature checks pass. Local ad-hoc signing only.
+- Ten installed-app CUA checks PASS: switch/helper visibility, Off state, menu command disabling, retained 200% scale, ignored Command-minus, full-process restart with Off retained, unchanged navigation/resize settings, preserved paused Auto Capture, and original zoom-enabled state restored after testing. Left Settings > Access open.
+- Preview behavior was verified with isolated native suites; no personal preview was opened. The protected live panel has no available screenshot; its protection was retained.
+- Read-only aggregate fingerprints confirm both existing archive roots stayed byte-for-byte unchanged during installation, and saved original files stayed unchanged after live checks. No private inventories/content are published.
+- Generated project check and Git whitespace check PASS.
+
+Installed source fingerprint: 4238a14a04f26b7fb7c9d4a84a74a4629ed51f1d72af1432dc25cdcc8df2c378
+Mandatory Search report SHA-256: 6a6e36a73575e8a0bd687cbf20c00c789d2810352a4e4dda978b6a53ad2bfeba
+Build receipt SHA-256: 436e3fdd8c2789de2ccb2c1ecd84c74f5fd89b5bd854e217eb09852343e3117c
+Additional build/install/live receipt hashes are recorded in summary.json. Private archive fingerprints stay local and are excluded.
+
+Qualification limits
+Own-process synthetic events do not establish physical trackpad recognition. No new strict performance/resource/battery acceptance, sandbox/distribution signing or App Store validation is claimed. Prior strict zoom timing failures, minimum-Mac/battery coverage limits and native List reentrancy warnings remain open in ../app-store-readiness-2026-10-16/REPORT.txt. Earlier release receipts keep their original source scope and are not a full pass for candidate 138.

@@ -1,0 +1,87 @@
+{
+  "checkedAtUTC": "2026-10-16T19:06:13.072299+00:00",
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137"
+  },
+  "scope": "Static source/config inspection only; final Store product and runtime checks are separate.",
+  "ownerApprovedBusinessModel": {
+    "free": true,
+    "ads": false,
+    "inAppPurchases": false,
+    "subscriptions": false
+  },
+  "searchTerms": [
+    "StoreKit",
+    "SKPayment",
+    "Product.purchase",
+    "SubscriptionStoreView",
+    "AdSupport",
+    "AdServices",
+    "ASIdentifier",
+    "AppTrackingTransparency",
+    "ATTracking",
+    "AdMob",
+    "RevenueCat",
+    "Firebase",
+    "Sentry",
+    "Amplitude",
+    "Mixpanel",
+    "Segment"
+  ],
+  "sourceAndProjectMatches": [],
+  "externalSwiftPackagesFound": false,
+  "privateKeysAccessed": false,
+  "accountSettingsChanged": false,
+  "fileSHA256": {
+    "native/Resources/Info.plist": "fb6bf17436263ac8254798b5d37613cf3b85f1ec7e9a66bb10848e69e684d5d5",
+    "native/Resources/DaBin.entitlements": "10612525a986757263c6905a0c3bdd19bb214235b0d83e58cc8e4a756f8ff14a",
+    "native/Resources/PrivacyInfo.xcprivacy": "8cb48500c0770b82e99c290d073aa8a019ac00f680fc5199710ec6f38767d128",
+    "native/Resources/PrivacyPolicy.md": "c15b3b0cc8c82470dce4d392bb845bb123bae834e6544a2286b2c9e070ecc552",
+    "native/DaBin.xcodeproj/project.pbxproj": "35e0d93338a6e8eb564e6bab8fdc4e811330ae57db7cb97ff0d240e5b3657c44",
+    "native/Sources/DaBin/SoftwareUpdateService.swift": "2c8eab775913461b3f016819936199481549f52e19682fbf864a26aaddc2ece8",
+    "native/Sources/DaBin/SearchTextCache.swift": "139e9390d0007912fd4e94fe081aa96880b4fdecf153d6058963b26e8cc405bc",
+    "native/Sources/DaBin/RichNoteDocument.swift": "c52591f97a9e8441c7856f6d55ead64319aa847368e5fb9919e152dda2c319c1",
+    "native/Sources/DaBin/RichNoteEditor.swift": "c4d1beca5388b0a2652259116d56a74162e4c70687e6641480e9ba9fd4c1fb8c",
+    "native/Sources/DaBin/BoardView.swift": "71c09feece7a3ebb69b285d109ae848a1855b54bb67f42b9126bd1987bbba902"
+  },
+  "limits": [
+    "Static absence search does not prove all possible runtime behavior.",
+    "Optional manually saved website previews contact third-party sites.",
+    "Developer data collection and encryption exemption must be confirmed against final product and current Apple forms."
+  ],
+  "sourceFileCount": 165,
+  "richImportPolicy": {
+    "maximumSerializedBytes": 16777216,
+    "maximumTextUTF8Bytes": 1000000,
+    "maximumEmbeddedImageDimension": 2400,
+    "maximumAttachments": 32,
+    "maximumImageFrames": 1,
+    "maximumBitDepth": 16,
+    "maximumEightBitPixelEquivalents": 16000000,
+    "sixteenBitPixelWeight": 2,
+    "nativeQAStatus": "CURRENT_EEA_STORAGE55_EDITOR64_PASS_SELECTED10_OF10",
+    "measuredProcessRAMCeiling": false,
+    "nativeRun": "native/build/qa/runs/20261016T184429425769Z-app-store",
+    "batchImport": {
+      "maximumAttachmentCountCheckedBeforeReads": true,
+      "retainedAttachmentsOutsideSelectionIncluded": true,
+      "remainingEncodedByteAllowanceCheckedBeforeOrdinaryFileRead": true,
+      "eachCandidateValidatedBeforeNextURL": true,
+      "editorMutatesOnlyAfterFullBatchSerialization": true,
+      "repeatedAttachmentAndReferenceBytesCharged": true,
+      "documentLimitsUnchanged": true
+    }
+  },
+  "sourceAuditScopeStatus": "CURRENT_EEA_SELECTED10_OF10_AND_RELEASE_INSTALL_SEARCH887_LIVE20_STORE_SANDBOX_PASS;_PRIOR_CA2_PERF_RESOURCES_LIST_BASELINE;_SUBMISSION_NOT_READY",
+  "currentTargetedFunctionalPassingSuites": 10,
+  "currentSandboxFixtureReceipt": "Compliance/sandbox-smoke.json",
+  "currentXcodeSmokeReceipt": "Compliance/xcode-smoke.json",
+  "currentInboxSearchQualification": "Compliance/inbox-search-qualification.json",
+  "currentSelectedSuiteCount": 10,
+  "currentSelectedChecks": 4776,
+  "currentInstalledReceipt": "Compliance/installed-137-final.json",
+  "currentLiveReceipt": "Compliance/live-installed-verification.json",
+  "currentScreenshotInputsVerified": true,
+  "preInboxDefaultSystemQualification": "Compliance/final-default-system-qualification.json"
+}

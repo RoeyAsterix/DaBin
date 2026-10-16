@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137"
+  },
+  "checkedAtUTC": "2026-10-16T18:46:20.207638+00:00",
+  "sourceCore": "app-store-eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9",
+  "sourceCoreOutputs": {
+    "DaBinTestCore.swiftmodule": "c4b136dfaab68d06823f55b084007a7ef93d8e90b5f255861e9d14b52d469e85",
+    "libDaBinTestCore.dylib": "2f064064bbe09b0e6a63ec67526f8c72d96553afaa4ca718f2af22d6b887fe7b"
+  },
+  "moduleProductionSourcesVerified": 163,
+  "onlyProductionSourceChangedFromCa2": [
+    "Sources/DaBin/BoardView.swift"
+  ],
+  "changedProductionFileSHA256": {
+    "Sources/DaBin/BoardView.swift": "71c09feece7a3ebb69b285d109ae848a1855b54bb67f42b9126bd1987bbba902"
+  },
+  "coreIdentificationSHA256": "1825bd7d487184865278610cca128f1c86445b5b3c52a9758b1f87b5ade7de99",
+  "moduleReadyReceiptSHA256": "07d5475ea2ac4ca4cadceec15f1c668b8833b04187e8f1a14d5aa19b4738edc5",
+  "sourceScope": "One-production-file Inbox permanent-search correction. Prior ca2 performance/resource/List/sandbox evidence stays baseline; final acceptance/build/live/screens pending.",
+  "submissionReady": false
+}

@@ -1,0 +1,20 @@
+DaBin Support — owner publication draft
+
+Publication blocked until a real support contact and maintained public destination are supplied. The text below is a starting page, not a live support URL or review-ready contact record.
+
+DaBin keeps captures, tasks and project notes on your Mac. It requires Apple Silicon and macOS 14 or later. All included features are available without ads, in-app purchases or subscriptions.
+
+Getting started
+Paste or drop an item into Captions. Browse Day or Week and use the permanent Search field to find saved content. Turn a capture into a task, or organize it in a project. The upper-left card control selects items for Copy, Export, Archive or Delete.
+
+Project notes
+Open a project's note to type, format, add an image/file or insert a drawing. Notes autosave. Use Export editable note for RTFD, or Save note for a PDF copy of rich content. Document limits apply. Builds135 and older do not preserve rich-note data on rewrite; downgrading after rich editing is unsupported.
+
+Privacy and recovery
+Auto Capture and website previews start off. Captures and notes stay local; previews for manually saved websites can contact those sites if enabled. Recently Deleted can restore removed content until permanent deletion. Back up before changing versions. Backups and the saved archive are not separately encrypted by DaBin.
+
+Before contacting support
+Include DaBin version/build, macOS version, your Mac model and exact steps. Use fictional examples or redact private information. Do not attach your complete archive, private captures, passwords or signing keys to a public issue.
+
+Support contact: OWNER MUST SUPPLY BEFORE PUBLICATION.
+Privacy policy: https://github.com/RoeyAsterix/DaBin/blob/main/native/Resources/PrivacyPolicy.md (must be updated to match the bundled 13 October policy before submission).

@@ -1,0 +1,269 @@
+DaBin card selection and project notes — 16 October 2026
+
+Status: version 0.4.80 (136) is built, installed and verified locally. Selected
+native checks pass after the recorded corrections; the required Search input
+build gate also passes. This is not a public release or production certification.
+
+Durable card requirement
+
+The card selection button belongs at the upper LEFT of every capture, text,
+file, image and task card. It is visible before hover and before opening the
+card. Batch/hourly collections retain both their collection selector and the
+selectors for expanded individual items. More actions sit at the upper right;
+the content retains its full padded reading width below that action row.
+
+This applies to Day and Week, Tasks, Captions/Explorer, search results,
+clipboard/shelf lists, project cards, task attachment cards and archived capture
+cards. Nearby search context has its own selection scope so selecting a nearby
+item produces useful actions instead of an invisible selection outside the
+matching result set. Project notes retain the existing project card selector.
+
+Selection can include multiple visible items. The selection bar keeps Select
+all available; a nonempty selection exposes Copy, Export, Archive and Delete.
+Archived cards expose Restore in place of Archive. Native confirmations and
+the existing Recently Deleted recovery remain in use. The selected visible
+identities are frozen before copying/exporting or requesting management; hidden
+items and later arrivals cannot silently join that operation. Original external
+files remain intact.
+
+The permanent Day and Week search field from build 135 remains a requirement.
+This change does not replace global search with calendar-local filtering.
+
+Project note implementation
+
+Project notes use a native, editable AppKit rich-text document with a normal
+selection and undo stack. The editor provides keyboard text entry and paste,
+bold/italic/underline, text styles and font sizes, paragraph alignment, lists,
+indentation, text color/highlight, links, find, undo and redo. Images and files
+can be pasted, dropped or added through the native file picker. A drawing sheet
+supports pen color/width, stroke undo and clear; insertion embeds its PNG inside
+the note. This is a rich-text document with inline attachments, not an unlimited
+spatial canvas.
+
+Cards show a bounded native preview of rich notes, including formatting and
+embedded images. Preview controls do not intercept the card's existing open,
+selection or drag actions. Plain legacy notes retain their readable text cards.
+
+The saved value keeps plain searchable text together with optional flat RTFD.
+Formatting, embedded attachments and drawings travel with project rename/move,
+archive/trash/restore, backup and recovered pending drafts. Existing text-only
+archives remain readable. The editor immediately gives a successfully encoded
+document to the model; disk saves coalesce for 350 ms. End editing/navigation
+flushes pending saves. A failed write keeps the complete document pending.
+
+Rich-note editing requires build 136 or newer. Builds 135 and older do not
+preserve the new rich-note payload when rewriting workspace data. Downgrading
+after rich-note editing is unsupported. Create and verify a current-format
+backup before changing versions; keep that backup outside the installation.
+
+Whole-document validation rejects an oversized rich insertion before mutation.
+If a native operation produces an unencodable document, the editor restores its
+last accepted content and reports the rejection. A new native editor always
+reloads its document even when an existing session already saw the same note.
+Failed drawing insertion keeps the canvas/strokes and displays an error.
+Unreadable rich data stays preserved and the editor becomes read-only instead
+of overwriting the original with its plain-text fallback. Undo uses a private
+document manager with explicit groups for typing, formatting and attachments;
+teardown clears that document's callbacks and history.
+
+Current bounds are 1 MB of note text and 16 MB for the serialized document.
+Imported note images are decoded to a maximum 2400-pixel dimension and embedded
+as PNG; other regular-file attachments retain their bytes. These limits should
+be exercised rather than described as acceptance of literally every input.
+
+Copy/export distinctions
+
+Copying rich project notes supplies both plain text and rich RTFD to compatible
+paste targets. Plain-text/Markdown summaries remain useful searchable/readable
+projections; they do not contain editable inline formatting or binary images.
+Project ZIP export includes Notes.md plus Notes.rtfd when rich data exists, as
+well as the selected original capture files and their metadata.
+
+The note editor's Export editable note saves RTFD through a native destination
+picker. Save note creates a visual PDF capture for a rich note; Make task can
+convert that copy while retaining the editable project note. A legacy plain
+note can still create its existing text capture. A PDF copy is a separate saved
+capture, not the editable document's storage format.
+
+Verification in progress
+
+Initial acceptance ran 14 selected native suites serially with fictional
+temporary archives, injected/private clipboard transfer and offscreen/native
+fixture windows. Its unchanged-source receipt passed 11/14. The three failures
+were retained and addressed before a separate repair run:
+
+  CaptionSelectionInteractionTests: Select all exposed a 16-point label target
+  where the native usability assertion required at least 25 points. The real
+  button label now owns its complete minimum hit area.
+
+  WorkspaceZoomLayoutTests: a JSON geometry receipt still referenced the removed
+  footerBelowContent variable after the upper-left/top action assertion changed.
+  The receipt now records actionsAboveContent and the same live geometry test.
+
+  RichNoteEditorTests: synthetic typing used keyCode 0 for every character; the
+  fixture now supplies the proper key codes. A later exact-text fixture expected
+  lowercase hello while native sentence capitalization correctly produced Hello;
+  the fixture now deliberately types and expects the capitalized literal.
+  Teardown exposed a production native callback exclusivity crash; that callback
+  is deferred safely.
+
+An intermediate editor exception came from the fixture reading a font at index
+zero after Undo had removed the combined typing group and left empty text. The
+undo flow now separates explicit formatting steps from typing. An intermediate
+groupsByEvent=true/manual-group attempt raised an invalid-end-group exception;
+the final design uses a private groupsByEvent=false manager with balanced native
+typing and explicit toolbar groups. These failed/stalled diagnostic runs remain
+evidence of the earlier revisions, not passes for the current source.
+
+Visual review additionally found that the old rich-preview storage assertions
+did not prove visible text. RTFD reloaded image bounds as zero while its native
+cell stayed 600 by 400; the text view grew to 426 points inside a 104-point clip,
+showing its bottom image and hiding the top red text. A fixed native viewport
+now stays at the document's top and scales the decoded attachment cell without
+changing the saved wrapper. The new regression requires visible first-line
+glyph bounds, actual native cell size, and rendered red-text/cyan-image pixels.
+Baseline synthetic evidence is preview-probe.swift/.log/.png.
+
+Subsequent isolated checks passed:
+  ProjectWorkspaceCardTests: 983 checks, including visible glyphs and rendered
+  red-text/image pixels rather than text-storage-only assertions.
+  WorkspaceZoomLayoutTests: 1,346 checks. The exact upper-left position accounts
+  for CaptureRow's existing two-point outer vertical spacing: 12-point inner
+  padding produces a 14-point top inset in the accessible outer bounds. Native
+  target-size, non-overlap, full-width content and selection-action guards remain.
+  CaptionSelectionInteractionTests: 93 checks, including selection hit areas,
+  native rendered controls and management admission in the real screen scopes.
+
+Debug RichNoteEditorTests passed 58 checks on its recorded source before the
+final two narrow guards: rejecting stale-editor delegate notifications and
+routing Command-Shift-Z through the same redo group cleanup. The passing native
+flow included actual drawing drag and Insert, Save note PDF generation, Make
+task reusing that saved copy, Find, and the real project-notes sheet's initial
+focus, typing, Done and reopen. The Debug receipt does not by itself establish
+Release behavior or cover the two subsequent guards.
+
+The serial Release acceptance completed with 20/22 suites passing against its
+recorded source. RichNoteEditorTests passed all 58 checks in Release, including
+the full native note/drawing/PDF/task/sheet flow, after the two narrow guards.
+The remaining failures are retained separately:
+
+WindowDraftDurabilityTests found a real no-op regression: restoring
+an unchanged legacy plain-text pending draft recreated its updatedAt date.
+An equal restore must be a no-op and preserve the complete pending document.
+The correction skips restoration when pendingScratchpads[key] already equals
+the incoming text. The final targeted rerun verifies this no-op preservation.
+
+CardDeletionInteractionTests still searched for the old directly visible
+scratchpad-delete button, which now belongs to the note-options menu. Its two
+editor-delete actions now open the actual native Note options menu and dispatch
+Delete notes… using the existing native-menu helper. Cancel, confirmed deletion,
+exact content preservation, retained captures, working Done, restore and
+permanent-deletion assertions remain intact. The corrected native menu and
+recovery path now pass; the missing old button was an outdated fixture path.
+
+The 22-suite receipt retains both failures. A separate final Release run passes
+all six affected suites against the corrected source:
+  WorkspaceTests: 83 checks.
+  ProjectManagementTests: 241 checks.
+  RichNoteStorageTests: 26 checks.
+  WindowDraftDurabilityTests: 35 checks and seven injected SIGKILL cases.
+  CardDeletionInteractionTests: complete native menu/confirmation/recovery pass.
+  RichNoteEditorTests: 58 checks, including the complete native note flow.
+
+No failures remain unresolved in these selected tests after the corrections.
+The scope is 20/22 on the earlier source plus 6/6 affected suites on the corrected
+source, not one clean 22/22 run. Both runs report unchanged inputs during their
+execution and Release configuration targeting arm64-apple-macosx14.0. Their
+distinct source fingerprints are:
+  Earlier 22-suite run:
+    0a2337f96409d362719af0523650d0b934ece2b20f14ab943c006dca0acb5d3c
+  Corrected six-suite run:
+    4a57117514102ab2158d292fa500447993eb8951fe60eb3f5c0c8a6335022bc6
+The final corrected run is canonical 20261016T151753564780Z-direct. A source-bound
+pass for one revision does not silently become evidence for a later compile.
+The mandatory Search input build gate then passed all 597 checks on the build's
+source, with verified native completion and unchanged inputs. The local Release
+app is built, installed and verified as recorded below.
+
+The receipts are:
+  selection-notes-2026-10-16/acceptance-report.json
+  selection-notes-2026-10-16/interaction-final-report.json
+  selection-notes-2026-10-16/release-final-report.json (completed, 20/22 passed)
+  selection-notes-2026-10-16/final-repair-report.json (completed, 6/6 passed)
+
+New/updated regressions inspect actual native selection targets at compact and
+expanded widths, without hover; press them to verify selection/deselection
+without navigation; and cover bulk Copy/ZIP/Archive/Delete/Restore in real
+screen scopes. Card fixtures include Day/Week collections, tasks, files,
+project notes/captures, explicit rich-note ink/bold/image previews and independent
+opening. The workspace zoom matrix now enforces the requested upper-left
+position instead of the earlier upper-right/footer requirement.
+
+Native syntax parsing and git diff whitespace checks passed during development.
+An early four-suite diagnostic did not run its native fixtures: the restricted
+compiler could not launch SwiftUI macros and sources changed during compilation.
+That receipt is not a functional pass and cannot replace final acceptance.
+
+Local codec measurement
+
+Evidence: selection-notes-2026-10-16/codec-benchmark.json, with the synthetic
+Swift driver and scalar log beside it. Fifteen encode operations per fixture
+on the current Apple Silicon Mac measured median RTFD encoding durations:
+  Text only: 0.0455 ms
+  1 MiB binary attachment: 0.6610 ms
+  8 MiB binary attachment: 1.4512 ms
+The first-use maximum for the 1 MiB fixture was 25.8253 ms. These figures cover
+encoding only; they exclude image decoding, layout, persistence and end-to-end
+typing. They are not a lowest-supported-Mac or battery/performance gate.
+
+A separate synthetic codec probe retained dynamic default text ink and explicit
+system red through all four light/dark encode/decode combinations on this Mac.
+Decoded colors matched their expected appearance-specific components. Evidence
+is ink-probe.json with its standalone Swift driver in the same evidence folder;
+this does not establish behavior on an untested older macOS installation.
+
+Build and install acceptance
+
+Built and installed 0.4.80 (136), Release, targeting arm64-apple-macosx14.0.
+The builder and installer passed strict local signature checks. Installed app
+and updater hashes match the build receipt; tested production inputs match the
+build and remain current. The earlier app is preserved for rollback at:
+  ~/Applications/.DaBinBackups/20261016-182413-441dd25e.app
+Installed app:
+  ~/Applications/DaBin.app
+
+Build input fingerprint:
+  9f7cc16bdb91f5336214e8a070bc86ea172bbf27026584203cc8aaac929d356f
+Main executable SHA-256:
+  1dbbb4bd817c98318abc6159f6ca979d25521a18d796ab59004d698a87e3b1e3
+Updater executable SHA-256:
+  d520783d48c9eb256492c79e70821a639c31180a009eb85fa2eb49d5074758af
+The build fingerprint covers a different input inventory from the QA snapshots;
+neither is the executable's hash. Shared production inputs were compared directly.
+
+Live installed-app checks passed: mixed text/image multi-selection exposes Copy,
+Export, Archive and Delete; clearing selection works. The permanent Daily search
+field accepted the exact fictional text "DaBin selection check"; clearing and
+Back worked. Project notes opened with the native editing cursor, formatting
+toolbar and a visible working Done action. Personal notes were not edited.
+The app is left on Projects with no selection or modal.
+
+The main panel excludes screen capture through its existing sharingType.none
+privacy setting. That protection was kept. Main-panel visual qualification uses
+synthetic native fixture pixels plus live accessibility/interaction checks; the
+live notes sheet's visible Done action was separately inspected. A blank capture
+of the protected main panel is not evidence of blank rendered app content.
+
+Local evidence: build-receipt-136.json, build-search-report.json and
+verification-136.json in the evidence folder. The tracked sanitized scalar
+receipt is verification.json beside this report. No Git push, distribution
+upload or Apple distribution-signing completion is asserted here.
+
+Scope limits and retained gates
+
+This targeted change does not close the previously documented broader launch,
+search, zoom timing, memory, idle CPU, battery, display, sleep/wake or Apple
+distribution-signing gates. Retain the limits in the cross-display-stability
+and prior search reports. Functional passes do not establish a bug-free app.
+Only synthetic evidence and scalar receipts belong in this tracked QA report;
+personal capture contents, raw live UI output and private archive paths do not.

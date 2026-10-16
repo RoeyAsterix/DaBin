@@ -1,0 +1,12 @@
+DaBin quick start — 0.4.81 (137)
+
+1. Open DaBin from the menu bar or click the desktop robot. Closing the board leaves the menu-bar app running; choose Quit to stop it.
+2. Paste or drop text, images, links and files into Captions. Day and Week keep Search visible; Command-K also opens search. Search only covers saved supported content.
+3. Select cards at the upper left. Copy, Export ZIP, Archive or Delete one or many. Deleted items can be restored from Recently Deleted until permanent removal.
+4. Turn a capture into a task without losing its preview. Use Today, Upcoming and Completed, assign a project, deadline and checklist, and optionally set a reminder/focus timer. Captions Week can also filter saved tasks.
+5. Use the project menu to create or manage projects. Rename, archive, move everything into another project or remove through the existing recoverable confirmation flow.
+6. Open project notes for rich text, formatting, links, images/files and drawings. Notes autosave locally. Export editable RTFD or save a PDF copy. Keep current-format backups; do not downgrade rich notes to build 135 or older.
+7. Enable Auto Capture only when wanted. Clipboard and screenshot-folder channels are independent; screenshots require a chosen folder. Existing content is not imported. Pause stops both. Exclusions/sensitive markers are best effort.
+8. Use Settings for appearance, companion, shortcuts, capture, search/storage and privacy. More offers local archive backup/restore. Website previews start off and can contact manually saved sites when enabled.
+
+No account, ads or purchases. Apple Silicon, macOS 14+. Notes use inline attachments, up to 32 attachments and 16 million aggregate eight-bit image pixel-equivalents, with 2400-pixel embedded images and bounded document sizes; supported file previews/search vary by format. Exports/backups may be synchronized by another service if you choose one of its folders.

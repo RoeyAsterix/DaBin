@@ -1,0 +1,392 @@
+{
+  "schemaVersion": 1,
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137"
+  },
+  "recordedAtUTC": "2026-10-16T18:00:33.020692+00:00",
+  "sourceReportSHA256": "84ffb9d573a1a61e9cf8fdc6a9735492591b2479e6079402eb368f1fe30adffa",
+  "sourceModule": "app-store-ca2b663de6f55839b32a9b8957a6da609bfc9c211336644ef20bd7614c379c39",
+  "sourceInputsUnchanged": true,
+  "currentProductionResourceInputsVerified": 169,
+  "scope": "Isolated Release QA-core production composition; synthetic data; no shipped application launch",
+  "completionReceiptCount": 22,
+  "completeReceiptsVerified": 22,
+  "numericGatesPassedOnMeasuredHost": 24,
+  "evaluation": {
+    "budgetStatus": "ENFORCED_TARGETS_REFERENCE_VALIDATION_PENDING",
+    "failures": [],
+    "fixtures": [
+      {
+        "gates": {
+          "fixtureLaunchP95Milliseconds": {
+            "maximum": 2000.0,
+            "observed": 823.8796669756994,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "idleCPUPercentOneCore": {
+            "maximum": 1.0,
+            "observed": 0.2966872293757383,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "memoryGrowthBytes": {
+            "maximum": 33554432.0,
+            "observed": 11124784,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "peakResidentBytes": {
+            "maximum": 536870912.0,
+            "observed": 269402112,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "peakSampledFootprintBytes": {
+            "maximum": 536870912.0,
+            "observed": 150373336,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardIdleCPUPercentOneCore": {
+            "maximum": 1.0,
+            "observed": 0.2674330579253473,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardPeakResidentBytes": {
+            "maximum": 536870912.0,
+            "observed": 295649280,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardPeakSampledFootprintBytes": {
+            "maximum": 536870912.0,
+            "observed": 143836288,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardSettledFootprintBytes": {
+            "maximum": 268435456.0,
+            "observed": 143770752,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "searchCachedP95Milliseconds": {
+            "maximum": 5.0,
+            "observed": 0.0027441675774753094,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "searchColdP95Milliseconds": {
+            "maximum": 100.0,
+            "observed": 30.122000025585294,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "settledFootprintBytes": {
+            "maximum": 268435456.0,
+            "observed": 102433872,
+            "status": "PASS_ON_MEASURED_HOST"
+          }
+        },
+        "records": 5000
+      },
+      {
+        "gates": {
+          "fixtureLaunchP95Milliseconds": {
+            "maximum": 2000.0,
+            "observed": 1064.5589999621734,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "idleCPUPercentOneCore": {
+            "maximum": 1.0,
+            "observed": 0.4534192627323928,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "memoryGrowthBytes": {
+            "maximum": 33554432.0,
+            "observed": 29802544,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "peakResidentBytes": {
+            "maximum": 536870912.0,
+            "observed": 324567040,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "peakSampledFootprintBytes": {
+            "maximum": 536870912.0,
+            "observed": 205308960,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardIdleCPUPercentOneCore": {
+            "maximum": 1.0,
+            "observed": 0.6467343646580654,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardPeakResidentBytes": {
+            "maximum": 536870912.0,
+            "observed": 388775936,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardPeakSampledFootprintBytes": {
+            "maximum": 536870912.0,
+            "observed": 175162544,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardSettledFootprintBytes": {
+            "maximum": 268435456.0,
+            "observed": 175097008,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "searchCachedP95Milliseconds": {
+            "maximum": 5.0,
+            "observed": 0.0027362490072846413,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "searchColdP95Milliseconds": {
+            "maximum": 100.0,
+            "observed": 60.27162494137883,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "settledFootprintBytes": {
+            "maximum": 268435456.0,
+            "observed": 178816128,
+            "status": "PASS_ON_MEASURED_HOST"
+          }
+        },
+        "records": 10000
+      }
+    ],
+    "measurementQualification": "diagnostic_uncontrolled_conditions",
+    "observedFixtureBudgetsPass": true,
+    "referenceHardwareMatched": false,
+    "requiredUnverifiedCoverage": [
+      "Genuine shipped-bundle launch in an isolated macOS account or an audited product fixture launch path",
+      "Physical input-to-presentation and multi-display behavior",
+      "Full enabled Auto Capture coordinator/presenter and screenshot-watcher idle CPU/energy; private clipboard component phase is separate",
+      "Minimum reference hardware run",
+      "Controlled paired battery run"
+    ],
+    "status": "NOT_VERIFIED",
+    "unchangedRequiredGates": {
+      "inputToLayoutP95MaximumMilliseconds": 50,
+      "steadyZoomTimerP95MaximumMilliseconds": 33,
+      "zoomDurationSeconds": 600
+    },
+    "unverifiedRunConditions": [
+      "unlocked",
+      "fixedDisplaySettings",
+      "otherAppsQuiescent",
+      "displayBrightnessPercent",
+      "keyboardBacklightPercent",
+      "roomCelsius",
+      "refreshRateHertz"
+    ]
+  },
+  "expectedEvaluationExitCode": 2,
+  "host": {
+    "architecture": "arm64",
+    "chip": "Apple M5 Pro",
+    "displayCount": 2,
+    "logicalCores": 15,
+    "macOS": "26.6.2",
+    "macOSBuild": "25G83",
+    "memoryBytes": 51539607552,
+    "model": "Mac17,9"
+  },
+  "conditions": {
+    "backgroundWorkload": "Current user session; other apps and filesystem activity not controlled",
+    "displayBrightnessPercent": null,
+    "exclusiveBenchmark": true,
+    "fixedDisplaySettings": false,
+    "keyboardBacklightPercent": null,
+    "limitations": [
+      "Exclusive DaBin native benchmark slot granted by coordinator; no concurrent DaBin compiler/renderer/test during measurement.",
+      "Current hardware is not the M1 Air 8GiB macOS14 reference.",
+      "Host filesystem rename latency reproduced earlier in normal user temporary directory; keep unmodified product temporary-file behavior for resource diagnostic.",
+      "No controlled paired battery or actual signed-bundle reboot launch qualification."
+    ],
+    "networkState": "not measured",
+    "operator": "Codex 0.4.81 (137) local diagnostic",
+    "otherAppsQuiescent": false,
+    "refreshRateHertz": null,
+    "roomCelsius": null,
+    "unlocked": null
+  },
+  "reference": {
+    "architecture": "arm64",
+    "chip": "Apple M1",
+    "displayCount": 1,
+    "macOSMajor": 14,
+    "memoryBytes": 8589934592,
+    "model": "MacBookAir10,1"
+  },
+  "aggregation": "Nearest-rank p95, ceil(0.95*n)-1. All recorded samples retained; no warmup deletion or favorable reruns. Initial and final idle medians use every sample after declared startup drain and cooldown. Every required gate must pass; missing, invalid, unsupported, hardware mismatch or skipped never becomes pass.",
+  "sourceConfigSHA256": "191a3af7036bf09997bfe34948b252b1cef32a5f986bf3a6a16ae6dcfde087de",
+  "nativeReceiptHashes": [
+    {
+      "path": "launch-5000-00/receipt.json",
+      "sha256": "803f330c9f8a5c98e879636799430f2fd9e0a21960b54c8ce2cc3d4e5e1b6d5c",
+      "kind": "launch",
+      "records": 5000,
+      "index": 0
+    },
+    {
+      "path": "launch-5000-01/receipt.json",
+      "sha256": "3edb54357f230138604f6f5dad99a4ed7911698c2ea06de9fde42ae060f686ae",
+      "kind": "launch",
+      "records": 5000,
+      "index": 1
+    },
+    {
+      "path": "launch-5000-02/receipt.json",
+      "sha256": "6637702e0722ddb3edd0471e78525cba68254beedf58ab277e1a71aca7153cc8",
+      "kind": "launch",
+      "records": 5000,
+      "index": 2
+    },
+    {
+      "path": "launch-5000-03/receipt.json",
+      "sha256": "b72cccb1dc57886dc450aa461d6b4842ce5bd280fa24765a0c40251b347ee9c7",
+      "kind": "launch",
+      "records": 5000,
+      "index": 3
+    },
+    {
+      "path": "launch-5000-04/receipt.json",
+      "sha256": "508f7db5185bbf7d051b4decd80a8f2b0138142ac4ebd7fefc5ac0a56bdf00bc",
+      "kind": "launch",
+      "records": 5000,
+      "index": 4
+    },
+    {
+      "path": "launch-5000-05/receipt.json",
+      "sha256": "c5c8084f431a8ef3d20d9b6763a6e327053bf864f8a3c4ebe12c7ec520ac67f5",
+      "kind": "launch",
+      "records": 5000,
+      "index": 5
+    },
+    {
+      "path": "launch-5000-06/receipt.json",
+      "sha256": "fea15a9c5441cf38d21027ab9817d94d4fb6526f682e1f8a3fae8fc9800b7078",
+      "kind": "launch",
+      "records": 5000,
+      "index": 6
+    },
+    {
+      "path": "launch-5000-07/receipt.json",
+      "sha256": "d69fe14d7cf6c77a462e46a82da5e41945e3bf8a087e7ae191e8d42b0ca122a7",
+      "kind": "launch",
+      "records": 5000,
+      "index": 7
+    },
+    {
+      "path": "launch-5000-08/receipt.json",
+      "sha256": "d454b75caf5359d066d5d54352b049a6ef5e06d576391154099765697a9faf7c",
+      "kind": "launch",
+      "records": 5000,
+      "index": 8
+    },
+    {
+      "path": "launch-5000-09/receipt.json",
+      "sha256": "392ea6c0cc7d3c5dcfc2265a37db2c962095092f7a7e19d32b87e953ee023b83",
+      "kind": "launch",
+      "records": 5000,
+      "index": 9
+    },
+    {
+      "path": "measure-5000/receipt.json",
+      "sha256": "2723fb92fa84f34df28b7e654748350cab72b1f20fb06e9776ae63e742708361",
+      "kind": "measure",
+      "records": 5000,
+      "index": null
+    },
+    {
+      "path": "launch-10000-00/receipt.json",
+      "sha256": "5b6d8bb38854ca133ad9fd2614d2e29eba3effe5d7065270cb7127fb88d05ee8",
+      "kind": "launch",
+      "records": 10000,
+      "index": 0
+    },
+    {
+      "path": "launch-10000-01/receipt.json",
+      "sha256": "b811374ad4e06b8c27c0bccc86644dfc8362c4d21726e9e6cfa0b711a303e64f",
+      "kind": "launch",
+      "records": 10000,
+      "index": 1
+    },
+    {
+      "path": "launch-10000-02/receipt.json",
+      "sha256": "b38c33e8e12daf25cce034b20c8190939cf69b1faae90335ad5369be8500da00",
+      "kind": "launch",
+      "records": 10000,
+      "index": 2
+    },
+    {
+      "path": "launch-10000-03/receipt.json",
+      "sha256": "f31be0d2b3f1226b463c0a079fcd90740c25cb51bac34a8c25011824920b7eeb",
+      "kind": "launch",
+      "records": 10000,
+      "index": 3
+    },
+    {
+      "path": "launch-10000-04/receipt.json",
+      "sha256": "f3b384b0833481897fd9d28b1929ea274d3cbd9006f2fe24f7dd50339ab9d440",
+      "kind": "launch",
+      "records": 10000,
+      "index": 4
+    },
+    {
+      "path": "launch-10000-05/receipt.json",
+      "sha256": "a06fffa68eb5b54efb8c1e98ed541d441947cf39def84c7106873944ad1d7613",
+      "kind": "launch",
+      "records": 10000,
+      "index": 5
+    },
+    {
+      "path": "launch-10000-06/receipt.json",
+      "sha256": "6002ebb860bb9847b855f7543c9ad8500add81d61c8d275c5d6a24ffb5d43861",
+      "kind": "launch",
+      "records": 10000,
+      "index": 6
+    },
+    {
+      "path": "launch-10000-07/receipt.json",
+      "sha256": "0749097c6c5700b492a7ce2c69f5a355ed54034caec156a2036dbe02250af964",
+      "kind": "launch",
+      "records": 10000,
+      "index": 7
+    },
+    {
+      "path": "launch-10000-08/receipt.json",
+      "sha256": "f775ed9b2815e898268b07e202285c8e7e1b7d5c155921fc5d3be96c6962c95e",
+      "kind": "launch",
+      "records": 10000,
+      "index": 8
+    },
+    {
+      "path": "launch-10000-09/receipt.json",
+      "sha256": "1688934edba2323d2f18a8412ab30d0ad586338900ab325598d4cacc27cb12c8",
+      "kind": "launch",
+      "records": 10000,
+      "index": 9
+    },
+    {
+      "path": "measure-10000/receipt.json",
+      "sha256": "fdaf8d0fa1c5843f1969abed8031e1d0d04bfe31afac0129c33d1c599e2a7d1e",
+      "kind": "measure",
+      "records": 10000,
+      "index": null
+    }
+  ],
+  "limits": [
+    "Genuine shipped-bundle launch in an isolated macOS account or an audited product fixture launch path",
+    "Physical input-to-presentation and multi-display behavior",
+    "Full enabled Auto Capture coordinator/presenter and screenshot-watcher idle CPU/energy; private clipboard component phase is separate",
+    "Minimum reference hardware run",
+    "Controlled paired battery run"
+  ],
+  "submissionReady": false,
+  "unresolvedStabilityGate": {
+    "name": "NATIVE_LIST_REENTRANCY",
+    "status": "UNRESOLVED",
+    "warning": "Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.",
+    "observedInCurrentFinalResourceLogs": [
+      "measure-5000/stderr.log",
+      "measure-10000/stderr.log"
+    ],
+    "separateDiagnosticReceipt": "Compliance/list-reentrancy-diagnostic.json"
+  },
+  "sourceScopeQualification": "Recorded on ca2 core before pending Inbox permanent-search BoardView correction. Preserve as baseline evidence; revised final-source acceptance pending."
+}

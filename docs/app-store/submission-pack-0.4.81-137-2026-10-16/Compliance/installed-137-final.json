@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "atUTC": "2026-10-16T19:01:16.347920+00:00",
+  "version": "0.4.81",
+  "build": "137",
+  "bundleIdentifier": "com.dabin.mac",
+  "configuration": "Release",
+  "distributionChannel": "github",
+  "sourceFingerprint": "4bb3cc4910b0a776f3fd367bb49cde27fa3a76bcd121a926ba577ed57adf4d46",
+  "sourceInputsCurrent": true,
+  "matchesBuiltAppBytes": true,
+  "mainExecutableSHA256": "cfb9a2d99037f730dce74d1830b1f6b11d18e6890c0c3ca48fc5bd6b1d3b2c7b",
+  "helperExecutableSHA256": "19b0e328b78eb77bccc76d09d774374eb3e808f42d7dbe20cfd40f4bca423c6b",
+  "strictSignatureChecks": [
+    {
+      "component": "app",
+      "exitCode": 0
+    },
+    {
+      "component": "update-helper",
+      "exitCode": 0
+    }
+  ],
+  "scope": "Installed optimized local direct/ad-hoc app and embedded helper; not Apple distribution signing, App Store validation or review",
+  "distributionValidated": false,
+  "uploaded": false,
+  "appStoreApproved": false,
+  "sourceReceiptSHA256": "9225e903e579e78225a58a63067b34b6ec1896658057f9236fa206026befab2f",
+  "sourceEvidenceLocation": "workspace/app-store-readiness-2026-10-16/inbox-search-final/installed-verification.json",
+  "sourceModule": "app-store-eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9",
+  "localSigningIdentity": "ad-hoc",
+  "mandatorySearchGateChecks": 887,
+  "mandatorySearchGateReportSHA256": "3e4e0147b00d42604d289f0604a79af09202eafa85b323ed9370b457e4bcdfe1",
+  "mandatorySearchGatePassed": true,
+  "keyboardBypass": false,
+  "fixtureRootAdapter": false,
+  "archiveBytesUnchangedAcrossInstall": true,
+  "personalArchiveDetailsIncluded": false,
+  "submissionReady": false
+}

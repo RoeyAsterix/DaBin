@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137"
+  },
+  "scope": "Fresh Python native/build-release regression checks during frozen eea source campaign; separate from app runtime/full native registry",
+  "groups": [
+    {
+      "log": "python-native.log",
+      "passedTests": 86,
+      "failedTests": 0,
+      "logSHA256": "e6f3b8e291c7ee8f05fc87cd81c8e5b4802c32fb38a336dd3a050edb2473f2fc"
+    },
+    {
+      "log": "python-scripts.log",
+      "passedTests": 63,
+      "failedTests": 0,
+      "logSHA256": "897c22a2467c98ea3073ff2a61d345b0ee11570dfc74cfc9764e39e3f11fa3db"
+    }
+  ],
+  "totalPassed": 149,
+  "sourceInputsUnchanged": true,
+  "sourceEvidenceLocation": "workspace/app-store-readiness-2026-10-16/inbox-search-final",
+  "submissionReady": false
+}

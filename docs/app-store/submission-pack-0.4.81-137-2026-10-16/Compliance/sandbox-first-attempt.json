@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137"
+  },
+  "scope": "isolated ad-hoc sandbox smoke; not distribution-signed application",
+  "classification": "INFRASTRUCTURE_SIGNING_METADATA_FAILURE_BEFORE_RUNTIME",
+  "passed": false,
+  "runtimePhasesStarted": 0,
+  "runtimeTestFailureEstablished": false,
+  "runtimeAcceptanceEstablished": false,
+  "error": "Ad-hoc fixture codesign rejected resource fork/Finder information/File Provider metadata before runtime.",
+  "sourceReportSHA256": "86c2b27d5e2a50fb63d96108e026cedf935e6bbce55ac1686ac0c997576f7c22",
+  "signLogSHA256": "a7dcdf07d4200b7430b41f8da7e9a197000b3dfc841a3c155c074d648ae827fb",
+  "sourceEvidenceLocation": "workspace/app-store-readiness-2026-10-16/sandbox-137-final",
+  "submissionReady": false,
+  "subsequentRetryReceipt": "Compliance/sandbox-smoke.json",
+  "subsequentRetryScope": "Clean private-temporary ad-hoc fixture passes31 checks across two processes; original first-attempt failure remains retained."
+}

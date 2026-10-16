@@ -1,0 +1,28 @@
+{
+  "checkedAtUTC": "2026-10-16T15:33:55.733078+00:00",
+  "app": "/Users/roeylibfeld/Applications/DaBin.app",
+  "version": "0.4.80",
+  "build": "136",
+  "distributionChannel": "github",
+  "storeSubmissionSigned": false,
+  "privateKeysOrSigningIdentitiesAccessed": false,
+  "uploaded": false,
+  "commands": {
+    "signature": {
+      "exitCode": 0,
+      "output": "Executable=/Users/roeylibfeld/Applications/DaBin.app/Contents/MacOS/DaBin\nIdentifier=com.dabin.mac\nFormat=app bundle with Mach-O thin (arm64)\nCodeDirectory v=20400 size=51494 flags=0x2(adhoc) hashes=1599+7 location=embedded\nVersionPlatform=1\nVersionMin=917504\nVersionSDK=1769472\nHash type=sha256 size=32\nCandidateCDHash sha256=2d567ed6da6aff8c86500b6b8478b6c30664db9b\nCandidateCDHashFull sha256=2d567ed6da6aff8c86500b6b8478b6c30664db9b08585ee50d4fb9b098dc759f\nHash choices=sha256\nCMSDigest=2d567ed6da6aff8c86500b6b8478b6c30664db9b08585ee50d4fb9b098dc759f\nCMSDigestType=2\nExecutable Segment base=0\nExecutable Segment limit=8552448\nExecutable Segment flags=0x1\nPage size=16384\nCDHash=2d567ed6da6aff8c86500b6b8478b6c30664db9b\nSignature=adhoc\nInfo.plist entries=21\nTeamIdentifier=not set\nSealed Resources version=2 rules=13 files=5\nInternal requirements count=0 size=12"
+    },
+    "entitlements": {
+      "exitCode": 0,
+      "output": "[Dict]\n\t[Key] com.apple.security.app-sandbox\n\t[Value]\n\t\t[Bool] true\n\t[Key] com.apple.security.files.bookmarks.app-scope\n\t[Value]\n\t\t[Bool] true\n\t[Key] com.apple.security.files.user-selected.read-write\n\t[Value]\n\t\t[Bool] true\n\t[Key] com.apple.security.network.client\n\t[Value]\n\t\t[Bool] true\nExecutable=/Users/roeylibfeld/Applications/DaBin.app/Contents/MacOS/DaBin"
+    },
+    "xcode": {
+      "exitCode": 0,
+      "output": "Xcode 27.0\nBuild version 27A266a"
+    },
+    "sdk": {
+      "exitCode": 0,
+      "output": "27.0"
+    }
+  }
+}

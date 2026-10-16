@@ -1,0 +1,336 @@
+{
+  "schemaVersion": 1,
+  "recordType": "Curated local QA summary; no raw personal data or absolute machine paths",
+  "evidenceRoots": {
+    "nativeReports": "native/build/qa/runs, relative to the source checkout",
+    "campaignEvidence": "external sibling campaign cross-display-stability-2026-10-16; raw files are not copied into this folder"
+  },
+  "candidate": {
+    "version": "0.4.76",
+    "build": "132",
+    "productionFingerprint": "c0b0271749f246ea5f04194090a8da1cbdf7f11c52c6a07fc79847efb88048f1",
+    "canvasSHA256": "47306f054ff5f491429fc9149e4a9860371821b216c7fe4b06aba6202a3d9cbe",
+    "matchingQAProductionInputs": 170,
+    "productionFreezeSHA256": "459620f467c1820868ac48e0164f6b31c6df824084918a4d1d24e96c69898966",
+    "finalVerificationSHA256": "37ab1a03e6ef806a8371dd058a03ffd7a6db06c659634c47a45a9abdb8bc1486"
+  },
+  "overallAcceptance": {
+    "status": "open",
+    "finalFocusedStatus": "failed",
+    "fullRegistryRunOnFinalSourcePerformed": false,
+    "originalReportedWholeAppQuitReproduced": false,
+    "originalReportedWholeAppQuitCauseEstablished": false
+  },
+  "initialFullRun": {
+    "status": "failed",
+    "passedSuites": 130,
+    "failedSuites": 13,
+    "coverage": "full_registered_suite",
+    "sourceChangedDuringRun": false,
+    "sourceFingerprint": "ef86a2da8cffdf0e278eed1a76850e770e03b57bd45ba01466cc6db8bba50a84",
+    "startedAtUTC": "2026-10-16T10:34:17.447718+00:00",
+    "finishedAtUTC": "2026-10-16T11:02:49.612185+00:00",
+    "runID": "20261016T103417447718Z-direct",
+    "reportSHA256": "f23693dfc5f48b604b48dda25d148e1e27bcf39705fe025159be59d6c7e6eb0a",
+    "failedExcludingTimeout": 12,
+    "timedOut": 1,
+    "nonpassingSuites": [
+      {
+        "name": "ProjectWorkspaceViewTests",
+        "status": "failed"
+      },
+      {
+        "name": "WindowTests",
+        "status": "failed"
+      },
+      {
+        "name": "HeaderInteractionTests",
+        "status": "failed"
+      },
+      {
+        "name": "WorkspaceWindowTests",
+        "status": "failed"
+      },
+      {
+        "name": "CaptureDetailNavigationTests",
+        "status": "failed"
+      },
+      {
+        "name": "PreviewZoomOwnershipTests",
+        "status": "failed"
+      },
+      {
+        "name": "PreviewReadingPerformanceTests",
+        "status": "failed"
+      },
+      {
+        "name": "ExtendedMediaInteractionTests",
+        "status": "timed_out"
+      },
+      {
+        "name": "CaptureTimestampPresentationTests",
+        "status": "failed"
+      },
+      {
+        "name": "ExplorerCaptureCardPresentationTests",
+        "status": "failed"
+      },
+      {
+        "name": "WorkspaceInputTests",
+        "status": "failed"
+      },
+      {
+        "name": "WorkspaceZoomPerformanceTests",
+        "status": "failed"
+      },
+      {
+        "name": "CardDeletionInteractionTests",
+        "status": "failed"
+      }
+    ]
+  },
+  "earlierLifecycleFocus": {
+    "status": "passed",
+    "passedSuites": 7,
+    "failedSuites": 0,
+    "coverage": "selected_suites",
+    "sourceChangedDuringRun": false,
+    "sourceFingerprint": "e958ead6a0fe9aeab693a61afee73add40f198daf2f9b9120c035a62fe6a8ffd",
+    "startedAtUTC": "2026-10-16T12:13:24.812726+00:00",
+    "finishedAtUTC": "2026-10-16T12:17:06.247671+00:00",
+    "runID": "20261016T121324812726Z-direct",
+    "reportSHA256": "a6fd6d2545c8d07dd5c37c306aabf4567bf2271539eb30bef2cc749406264304",
+    "additionalCheckCounts": {
+      "NativeBackingScaleTests": 153,
+      "WorkspaceInputTests": 146,
+      "CaptureZoomStateTests": 54
+    }
+  },
+  "earlierTwelveSuiteRun": {
+    "status": "failed",
+    "passedSuites": 9,
+    "failedSuites": 3,
+    "coverage": "selected_suites",
+    "sourceChangedDuringRun": false,
+    "sourceFingerprint": "8d1ab59617a35bede023438ac4a1b5f015b81047812045a636257333d1b17f43",
+    "startedAtUTC": "2026-10-16T12:43:54.536775+00:00",
+    "finishedAtUTC": "2026-10-16T12:50:00.059271+00:00",
+    "runID": "20261016T124354536775Z-direct",
+    "reportSHA256": "c10a78e3557e8f4b912d28d4e96ff7f19ce8c016b0a810c123ce3de2fecedc3f",
+    "scope": "Historical pre-final-anchor snapshot; do not treat its results as a final full-suite run",
+    "videoChecks": 113,
+    "videoFixtureSeconds": 14.075,
+    "namedNativePlayPauseAXButtonActivations": 0
+  },
+  "finalFocusedRun": {
+    "status": "failed",
+    "passedSuites": 6,
+    "failedSuites": 1,
+    "coverage": "selected_suites",
+    "sourceChangedDuringRun": false,
+    "sourceFingerprint": "330d90bf6410aab5ab98cbc32dd1bf1c277c0ef231f977940a899b3dd3530812",
+    "startedAtUTC": "2026-10-16T12:54:41.674701+00:00",
+    "finishedAtUTC": "2026-10-16T12:59:43.213470+00:00",
+    "runID": "20261016T125441674701Z-direct",
+    "reportSHA256": "247624b59657b56117a80311696411aefa13bde751c0419f0bcd2ac293f7c9b6",
+    "suites": [
+      {
+        "name": "WindowDraftDurabilityTests",
+        "status": "passed",
+        "exitCode": 0,
+        "completionVerified": true,
+        "seconds": 3.905,
+        "checks": 35,
+        "ownedSIGKILLBoundaries": 7,
+        "freshRecoveriesPerBoundary": 2,
+        "logSHA256": "9e4ce62566bbbef7a2dc12751d26e7b82d3f4bd02df42f5e8247da501835be12"
+      },
+      {
+        "name": "WindowResizeInteractionTests",
+        "status": "passed",
+        "exitCode": 0,
+        "seconds": 1.656,
+        "checks": 67,
+        "logSHA256": "f8bc46b5743ef902d690c0d69bfa52235c009488737be7d8bcac44f1f5618ae0"
+      },
+      {
+        "name": "CaptureDetailNavigationTests",
+        "status": "passed",
+        "exitCode": 0,
+        "completionVerified": true,
+        "seconds": 65.836,
+        "checks": 1194,
+        "logSHA256": "277885091b1236715eb7f0c125091ec7a7660e8582690139383ef51fe2a8513f"
+      },
+      {
+        "name": "PreviewZoomOwnershipTests",
+        "status": "passed",
+        "exitCode": 0,
+        "completionVerified": true,
+        "seconds": 41.265,
+        "checks": 287,
+        "physicalTrackpadPinchVerified": false,
+        "fullAppKitGestureClassificationVerified": false,
+        "logSHA256": "ccea411c14df0b4ca419067fb26ace70b66236ba38efc9ff736a5ecbe6f0fed7"
+      },
+      {
+        "name": "PreviewReadingPerformanceTests",
+        "status": "failed",
+        "exitCode": 1,
+        "completionVerified": false,
+        "seconds": 32.349,
+        "checks": 150,
+        "checkCountMeaning": "total checks, not a count of functional passes",
+        "recordedFailureCount": 2,
+        "recordedFunctionalFailures": 0,
+        "logSHA256": "d6615bde340ead6b09441d04489a057c9a738103fa8505f445bfa9b27f9aa9ca"
+      },
+      {
+        "name": "ExtendedMediaInteractionTests",
+        "status": "passed",
+        "exitCode": 0,
+        "completionVerified": true,
+        "seconds": 9.932,
+        "checks": 112,
+        "logSHA256": "c0ccaff4dc77fbe5c7f5a5e5075a37327370bac5e1074909d39e6295659fc1a9"
+      },
+      {
+        "name": "CrossDisplayStabilityTests",
+        "status": "passed",
+        "exitCode": 0,
+        "completionVerified": true,
+        "seconds": 11.465,
+        "checks": 8234,
+        "nativeDrags": 24,
+        "mixedScaleVerified": true,
+        "logSHA256": "3c5f55100f9f8f54457659f84549c8bbf8d40e92eb5defb6e4693a6368f7d7df"
+      }
+    ]
+  },
+  "performance": {
+    "finalPreviewReading": {
+      "checks": 150,
+      "inputSamples": 30,
+      "requestedDurationSeconds": 30,
+      "durationSeconds": 30.84461995831225,
+      "textUTF8Bytes": 131072,
+      "inputToLayoutP95Milliseconds": 105.93570827040821,
+      "steadyZoomTimerP95Milliseconds": 69.95362497400492,
+      "rssPeakBytes": 146210816,
+      "rssSettledBytes": 143998976,
+      "rssSettledGrowthBytes": 28999680,
+      "processCPUPercentOneCore": 13.680693766702825,
+      "failures": [
+        "Synthetic preview input-to-layout p95 105.93570827040821 ms exceeds the unchanged 50 ms budget",
+        "Active zoom native main-runloop p95 69.95362497400492 ms exceeds the unchanged 33 ms budget"
+      ],
+      "runID": "20261016T125441674701Z-direct",
+      "sourceFile": "renders/dabin_preview_reading_qa_output/performance.json",
+      "sourceSHA256": "7e3f399ae6f7acd128aaea049ade58c4bcd6b34ba1c0b670d641cff09054d2a1",
+      "canvasSHA256": "47306f054ff5f491429fc9149e4a9860371821b216c7fe4b06aba6202a3d9cbe",
+      "inputBudgetMilliseconds": 50,
+      "activeZoomRunLoopBudgetMilliseconds": 33,
+      "fullTenMinuteRun": false,
+      "status": "failed",
+      "recordedFunctionalFailures": 0,
+      "measurementScope": "Synthetic native input-to-layout and run-loop timings; RSS and active workload CPU; not physical input latency, footprint, idle CPU or battery"
+    },
+    "latestWorkspaceEarlierSnapshot": {
+      "inputSamples": 160,
+      "requestedDurationSeconds": 30,
+      "durationSeconds": 30.003669500001706,
+      "inputToLayoutP95Milliseconds": 36.120375036261976,
+      "steadyZoomTimerP95Milliseconds": 50.12795829679817,
+      "initialRecords": 5000,
+      "burstSize": 100,
+      "fixedData": false,
+      "runID": "20261016T124354536775Z-direct",
+      "sourceFile": "renders/dabin_zoom_performance_qa_output/performance.json",
+      "sourceSHA256": "c90fa44b194e8962cc821f57d8a4fb09df91b27e182d1a9f6a8739911a6aa373",
+      "canvasSHA256": "30b08bf2033b658c278858e3bb91a1bcd243f6512be4962c110bad6d5d4f6c8a",
+      "inputBudgetMilliseconds": 50,
+      "activeZoomRunLoopBudgetMilliseconds": 33,
+      "fullTenMinuteRun": false,
+      "status": "failed",
+      "snapshot": "earlier canvas; not the final canvas",
+      "failedGate": "active zoom run-loop p95 exceeds 33 ms"
+    },
+    "current600SecondRunPerformed": false,
+    "budgetsRelaxed": false,
+    "historicalBuild130Observations": {
+      "steadyZoomP95Milliseconds": 53.3607,
+      "coldLongDocumentSearchMilliseconds": 1117.002,
+      "status": "separate historical open observations"
+    }
+  },
+  "python": {
+    "status": "passed",
+    "testsDirectory": 75,
+    "scriptsDirectory": 42,
+    "total": 117,
+    "sourceLogs": [
+      {
+        "name": "final-python-tests.log",
+        "sha256": "f05914fe79db96bcc786969233f8bdfe0c250347bb47bf16c9924a8f690e3f52"
+      },
+      {
+        "name": "final-python-scripts.log",
+        "sha256": "d4f9cb0e4b897ebf0797a252d1f168c1f9d2e612f3c24217dad4f90e0cc2e423"
+      }
+    ]
+  },
+  "staticChecks": {
+    "generatedProject": "passed",
+    "whitespace": "passed",
+    "sourceChangedDuringFinalQA": false
+  },
+  "build": {
+    "recordedAtUTC": "2026-10-16T13:01:48.728757+00:00",
+    "version": "0.4.76",
+    "build": "132",
+    "productionFingerprint": "c0b0271749f246ea5f04194090a8da1cbdf7f11c52c6a07fc79847efb88048f1",
+    "mainExecutableSHA256": "e744cb86f91c0b5c14eb59c0b6ade1c2d159ca6d827fb8e514c99d358a6e5a55",
+    "updaterExecutableSHA256": "1633db11ea879996fabfcd076f895b5db5d26d855f2d54fd5927e09ef7b82531",
+    "strictSignatureVerifiedOnCleanCopy": true,
+    "AVKitLinked": true,
+    "signing": "ad hoc",
+    "installed": false,
+    "distributionValidation": false,
+    "status": "passed",
+    "architecture": "arm64",
+    "sourceReceiptSHA256": "db242dde394cf4003cc640b89d17cd304498f19d121330efc08de1a6eae84ac2",
+    "nativeBuildReceiptSHA256": "a5f40cf1a8d720ebd9a3e7cc0403cecc325393823056e10a4e03b81988c33468"
+  },
+  "installed": {
+    "version": "0.4.75",
+    "build": "130",
+    "installedByThisCampaign": false
+  },
+  "pushedByThisCampaign": false,
+  "host": {
+    "architecture": "arm64",
+    "chip": "Apple M5 Pro",
+    "memoryGiB": 48,
+    "macOS": "26.6.2",
+    "attachedBackingScales": [
+      1,
+      2
+    ]
+  },
+  "openGates": [
+    "Original reported whole-app quit: no equivalent reproduction or causal crash stack",
+    "Final-source full native registry run",
+    "Physical held mouse and off-center trackpad pinch, complete native event delivery and VoiceOver",
+    "Sleep/wake and physical display unplug/reconnect",
+    "Minimum-supported M1 / 8 GiB / macOS 14",
+    "Battery/energy, long duration, idle CPU and signed-product launch budgets",
+    "Unchanged 50 ms input / 33 ms zoom timing; current 600-second workload not run",
+    "Distribution signing, sandbox entitlement enforcement, installation and App Store acceptance"
+  ],
+  "publicationScope": {
+    "copiedRawLogs": false,
+    "copiedPersonalArchiveOrClipboard": false,
+    "copiedPrivateInstalledProcessEvidence": false,
+    "retainedEvidence": "Curated scalars, run IDs and SHA-256 provenance only"
+  }
+}

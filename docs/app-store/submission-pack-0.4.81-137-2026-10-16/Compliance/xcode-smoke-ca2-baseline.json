@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137"
+  },
+  "scope": "Two Release XCTest model/persistence smoke methods, unsigned Store compilation conditions; not UI, distribution signing, install/upgrade or Apple acceptance",
+  "passed": true,
+  "testsPassed": 2,
+  "testsFailed": 0,
+  "methods": [
+    "testSearchIncludesOnlySameDayNeighborsAcrossTypeFilter",
+    "testStoredOriginalAndDaySurviveReopen"
+  ],
+  "xcodebuildExitCode": 0,
+  "sourceInputsUnchanged": true,
+  "pipelineInputsUnchanged": true,
+  "logSHA256": "d00c326974fe75be99e9426608f54658e71a30ad4947821bd4a4217999534709",
+  "pipelineReceiptSHA256": "d3231cde6b50226554f0d9f7bc1b02b1ec7c837aaf87bfb69dd0f2da5857ff72",
+  "resultBundleEvidenceLocation": "workspace/app-store-readiness-2026-10-16/XcodeSmoke137-final.xcresult",
+  "sourceEvidenceLocation": "workspace/app-store-readiness-2026-10-16/xcode-smoke-final-pipeline.log",
+  "startedAtUTC": "2026-10-16T18:19:16.703460+00:00",
+  "finishedAtUTC": "2026-10-16T18:20:42.249788+00:00",
+  "platformLogsRetained": true,
+  "submissionReady": false,
+  "sourceScopeQualification": "Recorded on ca2 core before pending Inbox permanent-search BoardView correction. Preserve as baseline evidence; revised final-source acceptance pending."
+}

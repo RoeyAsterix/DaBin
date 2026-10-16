@@ -1,0 +1,49 @@
+DaBin — App Store Connect fields (English, US)
+Candidate 0.4.81 (137); com.dabin.mac. Prepared 16 October 2026.
+
+App Information
+Name: Copy/name.txt
+Subtitle: Copy/subtitle.txt
+Primary language: English (US), if confirmed for existing record
+Primary category: Productivity
+Bundle ID: com.dabin.mac (must match existing owned record)
+SKU: keep existing record; owner-controlled if a new record is required
+Copyright: owner must confirm legal holder
+Content rights: owner must complete against app/artwork/import behavior
+Age rating: complete current questionnaire; no number assigned locally
+License: Apple's standard EULA unless owner supplies a compliant custom agreement
+Privacy Policy URL: configured GitHub URL in Copy/metadata-en-US.json; current public text parity fails
+Support URL: maintained real contact page required; unresolved
+Marketing URL: optional; omit unless maintained
+
+macOS Version
+Version: 0.4.81
+Build: select processed 137 only if Connect confirms availability and this exact candidate is delivered/validated
+Description: Copy/description.txt
+Keywords: Copy/keywords.txt
+Promotional text: Copy/promotional-text.txt
+Screenshots: Screenshots/ in manifest order after final visual/signed-build review
+App preview video: optional; not included
+What's New: Copy/whats-new-for-a-subsequent-app-store-version-only.txt, only for a subsequent public update
+Sign-in required: No
+Review notes: Copy/review-notes.txt
+Review contact: owner privately enters name/email/international phone
+Attachments: none required by the reviewed app flows; add specific evidence if Apple asks
+Version release: owner must choose; manual release is a reviewable recommendation, not an applied setting
+
+Pricing and Availability
+Price: FREE / zero in every selected storefront (explicit owner instruction)
+In-app purchases: none
+Subscriptions: none
+Ads: none
+External payments: none
+Territories: owner must choose
+
+Compliance
+Privacy draft: no tracking; Data Not Collected, pending owner/final product confirmation
+Encryption: false for non-exempt encryption in plist; Apple OS HTTPS/CryptoKit AES-GCM, confirm current questionnaire
+Accessibility: declare only after common-task evaluation against Apple's criteria
+EU trader status: owner self-assessment/verification required, independent of free price
+Other regional/digital goods/service questions: answer applicable current Connect prompts truthfully
+
+Do not paste unresolved instructions/placeholders into public fields. No settings were changed by this document.

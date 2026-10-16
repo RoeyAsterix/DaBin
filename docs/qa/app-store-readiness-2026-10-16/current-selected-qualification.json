@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "atUTC": "2026-10-16T18:48:59.221404+00:00",
+  "status": "SELECTED_FUNCTIONAL_PASS",
+  "appStoreSubmissionReady": false,
+  "scope": "Clean ten-suite Store Release/default-Foundation-temp rerun on final Inbox correction; not a clean final 146-suite pass or signed distribution acceptance",
+  "core": {
+    "moduleDirectory": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa-cache/app-store-eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9",
+    "productionSources": 163,
+    "outputs": {
+      "DaBinTestCore.swiftmodule": "c4b136dfaab68d06823f55b084007a7ef93d8e90b5f255861e9d14b52d469e85",
+      "libDaBinTestCore.dylib": "2f064064bbe09b0e6a63ec67526f8c72d96553afaa4ca718f2af22d6b887fe7b"
+    }
+  },
+  "productionResourceInputsVerified": 170,
+  "deltaFromPreInboxCa2Baseline": [
+    "Sources/DaBin/BoardView.swift",
+    "Tests/HeaderInteractionTests.swift",
+    "Tests/SearchInputTests.swift"
+  ],
+  "currentInputHashes": {
+    "Sources/DaBin/BoardView.swift": "71c09feece7a3ebb69b285d109ae848a1855b54bb67f42b9126bd1987bbba902",
+    "Tests/HeaderInteractionTests.swift": "d6f7f2b2f97f22f1e8e27d57a3716dc40a21e9e62905ff56b489784c5136f6b7",
+    "Tests/SearchInputTests.swift": "8b69f66622c499b4f71cfca1fdafe927327b5deca071024a7113857f179ed9cd"
+  },
+  "reportSHA256": "e7165264d8188bc7c560077b890bb9e85b81aa8ca68b6ed2b11caa99b0b8eea1",
+  "initialFailedReportSHA256": "50fa697b36493adb179b43d73fe3e0cf4c45bef5b762f133ab0e9e736023919b",
+  "initialFailurePreserved": true,
+  "onlyCorrectedTestFromInitialRun": "Tests/HeaderInteractionTests.swift",
+  "sourceChangedDuringRun": false,
+  "fixtureAdapter": false,
+  "keyboardBypass": false,
+  "suiteResults": [
+    {
+      "name": "SearchScopeStateTests",
+      "summary": "PASS: 126 scoped-search checks; project/type/source intersection, live attachment inheritance, capture-day ranges, scratchpads, DST and Back restoration",
+      "completionVerified": null,
+      "completionScope": "synchronous final PASS summary and exit 0"
+    },
+    {
+      "name": "RichNoteStorageTests",
+      "summary": "PASS: 55 rich-note model, stage/flush, restart, formatting-only recovery, project management, backup, native copy and ZIP checks",
+      "completionVerified": null,
+      "completionScope": "synchronous final PASS summary and exit 0"
+    },
+    {
+      "name": "DailyCaptureTests",
+      "summary": "PASS: 212 Daily capture checks (private pasteboards, local archive, native drop callbacks, shortcut/editor routing and controller integration)",
+      "completionVerified": true,
+      "completionScope": "explicit async completion marker"
+    },
+    {
+      "name": "HeaderInteractionTests",
+      "summary": "PASS: 2704 native labeled-header accessibility and interaction checks",
+      "completionVerified": null,
+      "completionScope": "synchronous final PASS summary and exit 0"
+    },
+    {
+      "name": "TaskPlanInteractionTests",
+      "summary": "PASS: 389 native task-plan/checklist/reminder binding, focus, persistence, validation and responsive checks; renders: /Users/roeylibfeld/Documents/ChatGPT/DaBin/app-store-readiness-2026-10-16/inbox-search-final/qa-corrected-renders/dabin_task_plan_qa_output",
+      "completionVerified": true,
+      "completionScope": "explicit async completion marker"
+    },
+    {
+      "name": "TooltipPresentationTests",
+      "summary": "PASS: 171 native tooltip visibility, actual anchors, preference, focus and click-through checks. /Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/tooltips",
+      "completionVerified": true,
+      "completionScope": "explicit async completion marker"
+    },
+    {
+      "name": "SearchInputTests",
+      "summary": "PASS: 887 production Search permanent Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste and immediate/animated reopen checks",
+      "completionVerified": true,
+      "completionScope": "explicit async completion marker"
+    },
+    {
+      "name": "ProjectBrowsingNavigationTests",
+      "summary": "PASS: 75 native project browsing checks; real Board All/Unfiled/named history, native cross-project Notes/retry, late-blocked selection/creation and metadata-filing isolation",
+      "completionVerified": null,
+      "completionScope": "synchronous final PASS summary and exit 0"
+    },
+    {
+      "name": "CaptionSelectionInteractionTests",
+      "summary": "PASS: 93 permanent caption selection checks; actual Day, Search, Clipboard and Explorer selectors; original-preserving bulk Copy/ZIP plus scoped archive/delete at narrow and wide sizes; synthetic archive and private pasteboard only",
+      "completionVerified": true,
+      "completionScope": "explicit async completion marker"
+    },
+    {
+      "name": "RichNoteEditorTests",
+      "summary": "PASS: 64 native rich-note typing, formatting, undo, image/file input, drawing, persistence, PDF and compact-layout checks",
+      "completionVerified": true,
+      "completionScope": "explicit async completion marker"
+    }
+  ],
+  "remainingGates": [
+    "Pre-Inbox strict preview/workspace timing failures",
+    "Pre-Inbox long-document first-search latency",
+    "Pre-Inbox unresolved native List reentrancy",
+    "Exact distribution signing/runtime/Apple validation",
+    "Reference Mac/macOS, battery, physical display/sleep/accessibility acceptance",
+    "Public policy parity, owner fields and App Store Connect declarations"
+  ]
+}

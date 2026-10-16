@@ -1,10 +1,22 @@
 # Releasing DaBin
 
-## Internal TestFlight updates
+## Current candidate — 0.4.81 (137)
+
+The current [QA report](qa/app-store-readiness-2026-10-16/REPORT.txt) and [materials pack](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) replace older candidate handoffs for new work. DaBin will be completely free, with no ads or in-app purchases. Price is an App Store Connect decision recorded in the pack; it has not been changed online by this preparation.
+
+1. Resolve the current functional/performance failures and keep the final production/resource hashes frozen. Run all registered Release Store suites, mandatory native search-input checks, packaging and enforced Sandbox verification. Preserve failed and interrupted reports.
+2. Complete owner legal/support/review fields, rights and current Connect questionnaires. Publish the prepared current privacy policy and verify exact public/bundled parity. Eight fictional-data PNGs are in the current pack; compare them with the exact signed candidate before upload.
+3. In the generated Xcode project, use the existing DaBin scheme, Release Store configuration, bundle `com.dabin.mac`, team `8QG4967CSU` and the incremented build. Archive using installed signing assets through the normal Xcode signing workflow. Do not export keys or substitute a direct/ad-hoc app. `scripts/build_store_candidate.py` provides an isolated unsigned compile/preflight only.
+4. Validate the exact signed archive/package in Organizer. Exercise its clean install, upgrade/data recovery, permissions, search/tasks and supported OS/hardware. A synthetic core or ad-hoc Sandbox fixture is separate evidence.
+5. Deliver through Xcode or Transporter only under explicit upload authorization, then verify processing and the exact version/build in Connect. Choose internal TestFlight testing or public review according to the owner's instruction; neither source publication nor the materials ZIP performs these steps.
+
+Current source preparation does not authorize a Git push, policy publication, upload, account change or public release. The historical signing handoffs below are tied to their original source/build and must not be used as current-build attestations. Rich notes require build 136 or newer; downgrading after rich-note edits can lose fields in older workspace writers and is unsupported. Keep a verified current-format backup.
+
+## Historical internal TestFlight handoff — build 98
 
 Use the existing App Store Connect record 6815956446, bundle `com.dabin.mac`, signing team `8QG4967CSU` and Personal Testing internal group. Increase the build number; preserve archive paths, models, preference keys and forward data compatibility. Git publication does not upload an Apple binary.
 
-For the current 0.4.43 (98) candidate, the exact source/configuration freeze and qualified validation are under `qa/testflight-upgrade-0.4.43-98-2026-10-06/`. Eleven selected Store suites and a network-denied old 86→98 fictional archive/save/two-reopen fixture pass. The last signing attempt stopped at CodeSign awaiting protected signing-key access; upload and internal availability remain unverified.
+For the historical 0.4.43 (98) candidate, the exact source/configuration freeze and qualified validation are under `qa/testflight-upgrade-0.4.43-98-2026-10-06/`. Eleven selected Store suites and a network-denied old 86→98 fictional archive/save/two-reopen fixture pass. The last signing attempt stopped at CodeSign awaiting protected signing-key access; upload and internal availability remain unverified.
 
 1. Confirm `status.json`, `validation-summary.json` and all pinned source/project/signing inputs are current. Do not change frozen production inputs after testing.
 2. Run `Prepare DaBin TestFlight Update.command` from that campaign locally. Complete any protected Keychain authentication yourself. The helper uses installed signing assets, writes a fresh archive under the local Xcode Archives directory, verifies final identity/source/configuration and never uploads or changes authentication settings.

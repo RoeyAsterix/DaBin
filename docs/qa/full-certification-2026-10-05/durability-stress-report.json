@@ -49,11 +49,11 @@
   ],
   "scope" : "Synthetic temporary archives; no GUI, real archive, network, clipboard or notifications",
   "seconds" : {
-    "backupRestoreSeconds" : 24.076344966888428,
-    "injectedRecoverySeconds" : 0.49118900299072266,
-    "mixedStressSeconds" : 33.756705045700073,
-    "processKillRecoverySeconds" : 0.19602096080780029,
-    "totalSeconds" : 34.714298963546753
+    "backupRestoreSeconds" : 17.471681952476501,
+    "injectedRecoverySeconds" : 0.30546104907989502,
+    "mixedStressSeconds" : 26.279978036880493,
+    "processKillRecoverySeconds" : 0.18371403217315674,
+    "totalSeconds" : 26.770740985870361
   },
   "seed" : "240454283431941",
   "status" : "passed"

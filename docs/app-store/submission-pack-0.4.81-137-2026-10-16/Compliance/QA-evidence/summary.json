@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "status": "NOT_READY_FOR_APP_STORE_SUBMISSION",
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137"
+  },
+  "latestSelectedFunctionalSuites": {
+    "passed": 10,
+    "requested": 10,
+    "reportedChecks": 4776,
+    "scope": "selected, not full registry"
+  },
+  "latestLocalSearchChecks": 887,
+  "pythonChecks": 149,
+  "sandboxFixtureChecks": 31,
+  "xcodeSmokeTests": 2,
+  "localInstalled": true,
+  "liveSanitizedChecks": 20,
+  "screenshots": 8,
+  "free": true,
+  "ads": false,
+  "inAppPurchases": false,
+  "priorFullRegistryQualified": {
+    "passed": 144,
+    "requested": 146,
+    "scope": "earlier frozen core plus six test-corrected reruns, not a clean final-source run"
+  },
+  "currentSourceFingerprint": "4bb3cc4910b0a776f3fd367bb49cde27fa3a76bcd121a926ba577ed57adf4d46",
+  "distributionValidated": false,
+  "uploaded": false,
+  "appleApproved": false,
+  "openGates": [
+    "Pre-Inbox strict preview/workspace timing failures",
+    "Pre-Inbox long-document first-search latency",
+    "Pre-Inbox unresolved native List reentrancy",
+    "Exact distribution signing/runtime/Apple validation",
+    "Reference Mac/macOS, battery, physical display/sleep/accessibility acceptance",
+    "Public policy parity, owner fields and App Store Connect declarations"
+  ],
+  "reportSHA256": "d97ba4d9a765b20f4e3d0f92d5651556c9855a74dd016e0da4343f562e859849",
+  "receiptSHA256": {
+    "full-export-fix-store.json": "5cf6d39b16af33d4dcca529c32d9db6e1a81341555d678b94f2fbfd3696d73ec",
+    "repaired-default-store.json": "a2a52946749524358930963cf4a73adffe8a594e4e8fb112c8dc92e480a58b24",
+    "reconciled-functional.json": "184e84de617b63437c7b4b27c546ff6c90a16bb3b3e1e845d35e50b8a8834870",
+    "post-batch-store.json": "3e9a9fb35c876df1d4fd170df4738639b369aa04b5c7ecba5c6d3a2f7538bf90",
+    "final-functional-qualification.json": "00d94b82af96dea95a49e883a10a97a22b919788cd09f0d4a5418386dd739ac6",
+    "final-system-default-store.json": "1f9e700b6ae4693297a3cf559f9a103c31c9e1bc9dd74af576c14caef2d9a2fb",
+    "final-default-system-qualification.json": "78934ad1eb5366047c14fea4079f4fa3463c2cf314609cecce1048eb3667d753",
+    "current-selected-qa.json": "e7165264d8188bc7c560077b890bb9e85b81aa8ca68b6ed2b11caa99b0b8eea1",
+    "current-selected-qualification.json": "0534ccda183a92415decea21f5a7f30d34b2e7ae26e2654c40bc29439f132d49",
+    "current-initial-header-failure.json": "50fa697b36493adb179b43d73fe3e0cf4c45bef5b762f133ab0e9e736023919b",
+    "current-core.json": "1825bd7d487184865278610cca128f1c86445b5b3c52a9758b1f87b5ade7de99",
+    "current-store-candidate.json": "82d01cc4546fc6a20da9eb4dfd8be3d064f6f189424c7f75a3945919c36bcd29",
+    "current-sandbox.json": "ab657193465b584978fa0cc8da99a2b2421d023f23c8a416506e255fa6f28a6b",
+    "current-local-build.json": "55461516b40e0af737c62275df838561ece9fafd1f7f7203ab666104e8b9abf0",
+    "current-local-search-gate.json": "3e4e0147b00d42604d289f0604a79af09202eafa85b323ed9370b457e4bcdfe1",
+    "current-installed.json": "9225e903e579e78225a58a63067b34b6ec1896658057f9236fa206026befab2f",
+    "current-live.json": "dea50a732110b9abb42636e7e7036bcf437b6730406d37df9f1e24118828b4fb",
+    "current-native-warning-scan.json": "c2f4310dbf7bfeb2a5af9dff66818b3f746a74de9236e5976ba442762c008c1a"
+  }
+}

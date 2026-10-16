@@ -2,17 +2,18 @@
 
 DaBin is a native desktop buddy for Apple Silicon Macs running macOS 14 or later. Save ideas, links, images and files, keep them with projects, and turn useful captures into tasks. Storage, document text extraction, OCR and search run locally on your Mac.
 
-**Current source and verified local installation: 0.4.75 (130).** The local Release app is installed with matching executable/helper hashes, a prior-app rollback copy, verified archive preservation and working robot access. This source update does not publish a downloadable binary or upload a TestFlight build. [Release notes](docs/RELEASE_NOTES_0.4.75.md), [QA evidence](docs/qa/full-local-qa-2026-10-15/REPORT.txt).
+**Current local candidate: 0.4.82 (138).** Settings → Access → **Workspace zoom** can lock the current app scale while keeping capture previews zoomable. [Current release notes](docs/RELEASE_NOTES_0.4.82.md). DaBin is completely free, with no advertising or in-app purchases. The [App Store QA and materials](docs/qa/app-store-readiness-2026-10-16/REPORT.txt) are frozen to build 137 and retain their open release gates; they do not certify this newer local source. Downloadable releases and TestFlight require their own verified receipts.
 
 ## Capture, plan and organize
 
 - **Projects** brings captures, files, tasks, task attachments and live project notes together. Choose **Manage projects…** below **New project…** in the project menu to rename, archive, restore, move all content, remove a project, or delete its contents into Recently Deleted. Archiving preserves unfinished drafts; it does not require clearing them first. Moving combines project notes while preserving destination content. Removing a project moves its content to Unfiled.
 - **Tasks** keeps **Today**, **Upcoming** and **Completed** beside the current project or **All projects** dropdown. Common actions stay visible; optional planning details expand when needed. Planned work, deadlines and notification reminders remain separate. Original content, previews, attachments, checklists and unfinished edits survive task conversion and restart.
-- **Captions** provides Daily and Weekly views, content filters and quick capture. Project choice is in the card menu, selection is at the upper right, and actions sit above the content. Image, PDF and screenshot previews keep the content visible; **Open original folder** reveals the saved file. Unsupported formats use a file fallback.
+- **Captions** provides Daily and Weekly views, content filters and quick capture. Every card keeps its selection button visible at the **upper LEFT**, including files, images and tasks. Select one or many items for **Copy**, **Export ZIP**, **Archive** or **Delete**; Select all remains available. More actions sit above the full-width content. Image, PDF and screenshot previews keep the content visible; **Open original folder** reveals the saved file. Unsupported formats use a file fallback.
+- **Project notes** support rich text, fonts and formatting, lists, links, find, undo/redo, pasted or dropped images/files, and an inline drawing made with a mouse or trackpad. Notes autosave locally and their cards preview formatting and embedded content. Export an editable RTFD document or save a visual PDF capture; Make task can reuse that copy. The document uses inline attachments rather than an unlimited spatial canvas.
 
 Open a capture to view its content in a larger canvas. Native image/PDF/document previews support the available zoom, fit, page and pan controls. Large image views request bounded resolutions as the visible area changes. The current timing and visual qualification limits are recorded in the QA report.
 
-Use Search, **⌘K** or the configured global shortcut to find saved content. Optional project, type, source and date filters refine results. Saved screenshots, image OCR, PDF text, supported plain text/RTF and Word `.docx` main-body text can be searched locally. Search does not scan every file on the Mac or send documents to an external AI service. [Format limits](docs/RELEASE_NOTES_0.4.20.md).
+**Captions, Day and Week always show the global search field**, before typing. Use it, **⌘K** or the configured global shortcut to find saved content; Back restores the calendar, selected dates and Quick Capture draft. Optional project, type, source and date filters refine results. Saved screenshots, image OCR, PDF text, supported plain text/RTF and Word `.docx` main-body text can be searched locally. Search does not scan every file on the Mac or send documents to an external AI service. [Search verification](docs/qa/permanent-timeline-search-2026-10-16/README.md), [format limits](docs/RELEASE_NOTES_0.4.20.md).
 
 ## The robot and Auto Capture
 
@@ -28,17 +29,23 @@ Drag cards into other apps using native macOS content and verified outgoing file
 
 Archive cards or projects to hide them without deleting their content. Deleted captures, task families and project contents go to **Recently Deleted**, with restore and supported Undo. Permanent deletion has its own confirmation. A `.dabinbackup` package includes metadata, originals, readable records, workspace notes and deleted captures; restore verifies it and adds missing content while rejecting conflicts. Device preferences and unfinished draft recovery are kept separately on this Mac.
 
+**Rich notes require build 136 or newer.** Builds 135 and older do not preserve rich-note data when rewriting the workspace; downgrading after rich-note editing is unsupported. Create and verify a current-format backup before changing versions.
+
 Settings groups appearance, robot/shortcuts, capture, local storage/search, privacy and update controls. See the [native guide](native/README.md) for detailed flows and the [architecture](native/ARCHITECTURE.md) for code ownership.
 
 ## Current QA status
 
-The 15 October campaign passes **137/138 native suites** on identical production/resources: 135 from the frozen comprehensive run plus two corrected test-fixture reruns. Reconciled checks also pass **112 Python tests, three Store suites, 31 sandbox checks, two Xcode smoke methods and eight native picker cases**. Recovery tests cover interrupted saves, owned process kills, restarts, exact originals and all 12 app routes.
+**Not ready for App Store submission.** Build 137's final ten affected functional suites and fresh 887-check Search gate pass on their recorded source. Build 138's [workspace zoom setting checks](docs/qa/workspace-zoom-setting-2026-10-16/REPORT.txt) pass: four selected native suites (1,931 assertions), a fresh 887-check Search gate, verified local build/install and ten live Settings checks including restart persistence. Strict zoom timing, long-document first-search latency and native List reentrancy remain open, alongside distribution validation, reference-device acceptance, public policy parity and owner declarations.
 
-All 24 numeric resource gates pass on the measured M5 Pro with 48 GiB RAM. The 10,000-record fixture settled at 163.61 MiB footprint and 0.278% idle CPU of one core. These are diagnostic measurements on that host, not minimum-Mac acceptance or a battery-life guarantee.
+The 16 October campaign covers all registered native Store Release suites, including real search typing/paste, tasks, notes, bulk actions, project management, recovery and stress. Its [current report](docs/qa/app-store-readiness-2026-10-16/REPORT.txt) records completed scope, failures, source bindings and installation status. Interrupted runs and failed attempts remain evidence. Tests use fictional data; the personal archive is not a stress fixture.
 
-**Open qualification:** the 600-second zoom steady timing is 53.36 ms against a 33 ms limit; first long-document search takes 1.117 seconds. Existing AppKit warnings remain. Initial PDF snapshot assertions fail despite a representative visibly correct native preview; visible DOCX/RTF checks remain unverified. Minimum supported hardware, physical sleep/wake and multiple displays, controlled battery use and distribution signing remain open. This is not a production or security certification.
+The candidate avoids repeated normalization of each project note during multi-word search and skips unchanged native text-reader geometry callbacks. External rich text receives image metadata and aggregate attachment checks before native parsing; a rejected rich document remains recoverable and must not silently export a plain-text substitute. These changes require source-matched verification; they are not a claim of universal safety or zero crashes.
 
-[Full report](docs/qa/full-local-qa-2026-10-15/REPORT.txt) · [Structured results](docs/qa/full-local-qa-2026-10-15/SUMMARY.json) · [Published evidence index](docs/qa/full-local-qa-2026-10-15/EVIDENCE_INDEX.json) · [QA history](native/QA_RESULTS.md).
+Reference-Mac/macOS 14, physical display/sleep and accessibility acceptance, controlled battery use, exact Apple-signed product validation, policy publication parity and owner/App Store Connect declarations are separate release gates. Strict zoom limits remain 50 ms input-to-layout and 33 ms runloop p95, using nearest-rank aggregation without deleting slow samples. See the report for current results.
+
+The earlier [build 136 selected campaign](docs/qa/selection-notes-2026-10-16/REPORT.txt) and [15 October build 130 full campaign](docs/qa/full-local-qa-2026-10-15/REPORT.txt) retain their original scope and open limits. They do not certify the current candidate.
+
+Eight current-interface [App Store screenshots](docs/app-store/submission-pack-0.4.81-137-2026-10-16/Screenshots/README.txt) use fictional projects, notes, tasks, images and PDFs. The [submission pack](docs/app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) includes listing/reviewer copy, icons, policy publication copy and owner-field checklist. A materials ZIP is not a signed uploadable app.
 
 ## Build and test
 
@@ -61,6 +68,6 @@ The direct build checks GitHub only when requested in Settings. It validates upd
 
 ## Documentation and repository scope
 
-[Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Current release notes](docs/RELEASE_NOTES_0.4.75.md) · [Historical quick guide](docs/DaBin-Quick-Guide.pdf).
+[Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Current feature QA](docs/qa/workspace-zoom-setting-2026-10-16/REPORT.txt) · [App Store checkpoint QA](docs/qa/app-store-readiness-2026-10-16/REPORT.txt) · [Build 130 release notes](docs/RELEASE_NOTES_0.4.75.md) · [Historical quick guide](docs/DaBin-Quick-Guide.pdf).
 
 The repository includes native source, resources, tests, release tools, design history and selected synthetic QA evidence. Generated apps, ZIPs, compiler caches, personal captures, private backup inventories and signing credentials stay local. Historical reports keep their original date/scope; the current QA index explains refreshed legacy-path fixture outputs. No open source license has been granted.

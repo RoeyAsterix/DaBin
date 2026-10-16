@@ -1,0 +1,3 @@
+Cards keep selection controls visible at the upper left, with Copy, Export, Archive and Delete for multiple items. Project notes now support rich text, images, files and drawings, plus autosave and editable export. Day and Week keep search available. Task and project workflows receive reliability improvements.
+
+Use only for an update to a previously released App Store version. A first public release does not need an invented update history.

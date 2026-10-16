@@ -1,0 +1,8 @@
+{
+  "moduleDirectory": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa-cache/app-store-eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9",
+  "productionSources": 163,
+  "outputs": {
+    "DaBinTestCore.swiftmodule": "c4b136dfaab68d06823f55b084007a7ef93d8e90b5f255861e9d14b52d469e85",
+    "libDaBinTestCore.dylib": "2f064064bbe09b0e6a63ec67526f8c72d96553afaa4ca718f2af22d6b887fe7b"
+  }
+}

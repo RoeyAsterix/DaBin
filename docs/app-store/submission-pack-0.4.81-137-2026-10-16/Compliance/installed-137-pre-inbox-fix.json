@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "version": "0.4.81",
+  "build": "137",
+  "bundleIdentifier": "com.dabin.mac",
+  "checkedAtUTC": "2026-10-16T18:27:41.137111+00:00",
+  "distribution": "local-ad-hoc; not App Store distribution",
+  "localSigningIdentity": "ad-hoc",
+  "matchesBuildFingerprint": true,
+  "strictSignatureExit": 0,
+  "artifacts": {
+    "Contents/MacOS/DaBin": {
+      "sha256": "fbd96c11eb2ef69da6626685d32cb7eb10341a439aa09d6e4ee5c6a5c00453ee",
+      "matchesBuilt": true
+    },
+    "Contents/Helpers/DaBin Update.app/Contents/MacOS/DaBinUpdate": {
+      "sha256": "19b0e328b78eb77bccc76d09d774374eb3e808f42d7dbe20cfd40f4bca423c6b",
+      "matchesBuilt": true
+    }
+  },
+  "sourceFingerprint": "5b8b2e2df807b0007f2c43323204d92b94b24ced25c8b0926a4868c0960fee22",
+  "searchGatePassed": true,
+  "searchGateChecks": 597,
+  "searchGateFixtureRootAdapter": false,
+  "keyboardBypass": false,
+  "buildReceiptSHA256": "ed600fa14b62dc6f492fc57c5ddf9dd81c3b3b26eddff866eb9da2dd2d9716e5",
+  "installVerificationReceiptSHA256": "0da97edb850d96aaa1488b722e2d7f80cc1ee287779f1e4f6f078d1f82be0c53",
+  "searchGateReportSHA256": "86f516251051a573313666f256b49bb8caabf1749100bd2d4959adadd92bd47e",
+  "archivePreservationVerified": true,
+  "archivePreservationScope": "Private aggregate before/after comparison verifies personal archive roots unchanged by this local build/install. Later live-session and post-Inbox-fix rebuild/install checks remain pending. No archive hashes, counts, paths or content are included here.",
+  "personalArchiveDetailsIncluded": false,
+  "liveIntegrationFinding": "Captions/logo opens Inbox, which lacked permanent search despite Daily/Week fixture passes. Narrow BoardView fix and regression revalidation pending.",
+  "sourceScopeQualification": "Pre-Inbox-fix installed137 baseline, not final-source acceptance. Rebuild/reinstall after correction remains required.",
+  "submissionReady": false
+}

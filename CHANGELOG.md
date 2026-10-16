@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.82 (138) — 2026-10-16, workspace zoom setting
+
+- Adds Settings → Access → Workspace zoom. Disabling it locks the current workspace scale across pinch, Command-scroll, keyboard and menu commands; the choice survives restart.
+- Cancels pending zoom input without applying another frame. Preview zoom, ordinary scrolling and history navigation remain available.
+- [Release notes](docs/RELEASE_NOTES_0.4.82.md). Build 137's App Store pack and readiness evidence remain scoped to that older source.
+
+## 0.4.81 (137) — 2026-10-16, App Store preparation candidate
+
+- Keeps permanent global Search on the Captions tab and logo entry as well as Day and Week. Native navigation/typing regressions preserve Quick Capture drafts and destinations and prevent duplicate history controls.
+- Bounds external rich-note images and attachments before native rich parsing, including repeated references, aggregate pixels, dimensions and frame counts. Unsafe rich data remains recoverable; visual export must report rejection rather than omit embedded content.
+- Normalizes each eligible project note once per multi-word query and avoids redundant complete text layout for unchanged native geometry callbacks.
+- Uses nearest-rank percentiles in both strict zoom fixtures; budgets, workloads and failed evidence remain intact. The QA runner retains partial progress and can explicitly verify an isolated copied-fixture root without changing production storage or assertions.
+- Prepares current English listing, review instructions, quick start, policy publication copy, icons and eight native-UI screenshots with fictional data. Business model: completely free, no ads, no in-app purchases.
+- Current qualification and installation status: [16 October report](docs/qa/app-store-readiness-2026-10-16/REPORT.txt). Local QA, signed Store validation, policy publication and owner declarations are separate gates; no upload or Apple approval is implied.
+
+## 0.4.80 (136) — 2026-10-16, installed local candidate
+
+- Keeps card selection permanently visible at the upper LEFT across captions, files, images, tasks and collections. Select one or many items for Copy, ZIP export, Archive or Delete; archived captures offer Restore. Original external files stay intact.
+- Adds editable rich project notes with formatting, fonts, lists, links, find, undo/redo, pasted or dropped images/files, and drawings embedded as PNG. Autosave and card previews retain the complete document. Editable RTFD export and visual PDF capture copies serve separate purposes; the note is an inline document rather than an unlimited canvas.
+- Preserves rich notes through project management, archive/recovery, backup and export. Builds 135 and older cannot preserve the new payload when rewriting workspace data; downgrading after rich editing is unsupported. Create and verify a current-format backup before changing versions.
+- Retains the permanent Day/Week global search field and normal native typing from build 135. Selected Release evidence is 20/22 on the earlier source plus 6/6 affected suites after correction, followed by the required 597-check Search input build gate. The original failed receipt is preserved.
+- Installs the matching Release app with strict local signature checks and a rollback copy. Live checks verify mixed text/image selection, the four bulk actions, permanent search typing/Back and the project-note editor. Earlier timing, minimum-hardware and Apple signing gates remain open. No binary release, Git push or TestFlight upload is implied. [QA scope and results](docs/qa/selection-notes-2026-10-16/REPORT.txt), [verification receipt](docs/qa/selection-notes-2026-10-16/verification.json).
+
 ## 0.4.75 (130) — 2026-10-16, source sync of verified local candidate
 
 - Includes accepted preview-card, compact Tasks/Captions, project/card management and Settings changes since the previous source snapshot. Paused Auto Capture preserves manual robot access; project archiving preserves unfinished drafts.

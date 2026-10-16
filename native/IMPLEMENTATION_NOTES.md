@@ -1,4 +1,44 @@
-## Current implementation —0.4.43 (98)
+# Implementation notes
+
+## Current source candidate — 0.4.81 (137), 16 October 2026
+
+The latest source adds permanent global Search to **Captions/Inbox reached through the Captions button or logo**, alongside the existing Day/Week fields, and keeps one Back/Forward pair. This narrow **one-production-file BoardView correction** has a clean **10/10 selected Store Release pass, 4,776 reported checks**, on core `eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9` (dylib begins `2f064064`). It uses normal Foundation temp, no fixture adapter or keyboard bypass and no source changes. Independent reconciliation verifies all 170 current production/resource inputs and exactly the BoardView plus two-test delta from the pre-Inbox core. The initial 9/10 run is preserved; only its stale Header date-control expectation was corrected before all ten reran on unchanged production. Latest local delivery and visual evidence is complete within its separate scopes below. This is selected functional acceptance, not a final full 146-suite or distribution readiness claim.
+
+The latest ten suites pass scoped Search (126), rich-note storage (55), Daily capture (212), Header interaction (2,704), task planning (389), tooltips (171), native Search (887), project browsing (75), card selection (93) and rich-note editing (64). Native Search exercises actual Captions/logo entry, same-editor rapid typing and exact matches, query/Back retention and Quick Capture draft/destination isolation; Header verifies the actual route's controls and compact geometry. These 4,776 assertions are not 4,776 independent user workflows.
+
+Latest-source delivery checks are complete with frozen inputs: **31 enforced sandbox checks across two ad-hoc fixture processes**, unsigned Store Release build/preflight exit 0, **2/2 Xcode Release smoke methods**, and a direct Release build with a fresh **887-check native Search gate**. **0.4.81 (137) is installed locally**, with fingerprint `4bb3cc49…`, matching app/helper bytes and both strict signature checks exiting 0. Twenty sanitized checks in the actual installed app pass: permanent Captions/Day/Week/logo Search, typing/clear/Back/Command-K, Tasks tabs/project menu/card selection, paused capture and final responsiveness. All eight latest-source fictional-data screenshots are accepted, including the taller Capture composition with the permanent field fully visible. These are local unsigned/ad-hoc scopes; distribution validation, upload and Apple approval remain false.
+
+The private archive tree was byte-identical through installation; managed-original bytes remain identical after live checks. The **whole archive tree is not byte-identical after launch/UI**: active database journals/shared memory and generated projections changed. No whole-tree or logical metadata-equality claim is made after those checks. No personal capture edit/save/delete/export or note-edit action was issued, and private archive content/fingerprints are not published.
+
+All **17 targeted functional passes, strict timing values, resource/long-text/stress figures, 31-check sandbox and 933-check List diagnostic below describe the pre-Inbox-fix `ca2b…` baseline**, not acceptance for the latest header source. The earlier prior-core 144/146 qualification remains separate again. The pre-Inbox local Release 137 was built/installed and passed its fresh 597-check direct Search gate; live inspection then exposed the omitted Inbox entry path. Current receipts and limitations belong to the current QA report; new affected reruns must qualify the latest delta explicitly.
+
+This section describes the current source. The dated implementation log below preserves earlier decisions and receipts; its former “current” behavior, toolchain limits and delivery status are historical. Use the [native guide](README.md), [architecture](ARCHITECTURE.md) and [behavior contract](CONTRACT.md) for current interfaces. The [16 October QA report](../docs/qa/app-store-readiness-2026-10-16/REPORT.txt) owns the changing verification status. The current installed local app is 0.4.81 (137), direct-channel and locally ad-hoc signed; it is not a verified Store distribution product.
+
+Projects, Tasks and Captions organize the main window. A persistent menu bar item provides access and recording status. The robot can be manually revealed, focused and used for paste/drop while Auto Capture is paused; pausing still stops the selected automatic capture channels and their signs/feedback. These behaviors supersede the historical invisible-at-rest, no-menu-bar and all-artwork-hidden descriptions below.
+
+Day and Week retain a visible global search field. Search supports native typing and paste, project/type/date refinements and rich-note results. Shared cards keep selection visible at the upper left and provide bulk Copy, Export, Archive and Delete. Saved media/document previews remain on converted task cards; Original folder reaches the preserved managed copy. Project management is available beneath New project and supports rename, move-all, archive/restore and recoverable deletion without requiring draft edits before archiving.
+
+Project notes use a native rich-text editor with formatting, embedded images/files, drawing, autosave, recovery and editable export. Build 137 adds pre-parse rich-attachment limits and safe paste routes. Rich notes require build 136 or newer; downgrading edited notes to build 135 or earlier is unsupported. Capture storage remains versioned Core Data plus managed originals; drafts, project workspace state and preview derivatives have separate owners described in ARCHITECTURE.md.
+
+The current reader avoids duplicate layout when native geometry callbacks report an unchanged viewport. Project-note search normalizes each eligible note once per query. Performance fixtures now use nearest-rank percentiles. These changes preserve the timing budgets and require source-matched native verification; diagnostic improvement alone does not close the zoom timing gate.
+
+The prior frozen core qualifies **144/146 native suites**: 138 full-run passes plus six test-only corrected default-temp reruns on identical production sources/resources and compiled core. A later bounded rich-import correction changes exactly two production files and their two regression suites. The pre-Inbox source has **17 unmodified targeted functional suite passes**, from separate default-Foundation-temp runs of seven affected suites and ten system/lifecycle suites; the latter also retains a failed eleventh preview-performance suite. All 170 production/resource inputs matched that pre-Inbox snapshot. The complete 146-suite registry was not rerun after the correction, so these are qualified separate cohorts, not one clean final full pass. The broad run's copied-wrapper fixture adaptation does not qualify product temporary-file performance; original failures remain retained.
+
+**149 Python checks pass** (86 native tooling and 63 build/release checks), plus **57 offline performance-evidence controls** and eight standalone native fixture-adapter controls. Infrastructure checks are distinct from app workflow acceptance.
+
+The pre-Inbox resource diagnostic completes 22 native receipts and passes all 24 numeric host gates at 5,000/10,000 records. Overall qualification remains **NOT_VERIFIED** on this M5 Pro/48 GiB/macOS 26.6.2 host; minimum-Mac, controlled battery, genuine signed-product launch and full enabled Auto Capture energy coverage remain open. Pre-Inbox preview input/layout p95 **152.783 ms** and active-zoom runloop p95 **77.887 ms** fail the unchanged 50/33 ms limits. The pre-Inbox uninstrumented 600-second workspace run passes 50 ms input/layout at **34.962 ms** but fails 33 ms steady zoom at **49.554 ms**. It preserves 399 durable arrivals, including a 100-item burst, and 5,399 records; 34,723 timer intervals are represented in aggregate/phase statistics, without persisted per-interval arrays. The **25.259 ms** durable-save p95 is an observation, not a release gate. A pre-Inbox-core model-only first long-text search takes **1.07283 seconds**, with all 18 exact-result observations verified.
+
+Native List reentrancy remains an unresolved stability gate. A separate pre-Inbox-core, child-instrumented Project diagnostic completes 933 canonical checks while reproducing 11 warnings; eight capped stacks show SwiftUI List updates and recursive AppKit row-height caching. It establishes no minimal safe production fix and is excluded from the 17 unmodified functional passes and all timing acceptance. Failed logger controls and an incomplete outer-sandbox launch remain disqualified evidence.
+
+The pre-Inbox clean private-temp sandbox retry passes **31 checks across two processes** (12 save, 19 reopen/export), including real denial of ungranted fictional files and preserved originals/search/export. It is an **ad-hoc isolated fixture**, not the distribution-signed app; the earlier FinderInfo/FileProvider codesign failure before launch remains retained. The pre-Inbox unsigned Store Release build and packaging preflight pass, and Xcode Release smoke tests pass **2/2**, with frozen inputs. These do not create a signed archive or establish Apple approval. The replacement local Release 137 and fresh 887-check Search gate now pass, with installed/live verification recorded above. Exact distribution signing/install/upgrade, physical/minimum-OS/hardware, accessibility, policy parity and owner submission declarations remain open. See the [current QA report](../docs/qa/app-store-readiness-2026-10-16/REPORT.txt) for raw receipts and exact scope.
+
+The app is completely free, with no ads or in-app purchases. The [current submission pack](../docs/app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) contains listing/reviewer copy, icons, eight accepted latest-source fictional-data native screenshots with provenance and outstanding owner/submission fields. Final signed-product QA, policy publication/parity, owner declarations and Apple review remain separate gates. This documentation update does not upload or publish the app.
+
+## Historical implementation checkpoints
+
+Everything below records its own dated source and testing scope. Preserve these receipts; do not apply an old behavior or signing instruction to build 137.
+
+## Historical source checkpoint — 0.4.43 (98), 6 October 2026
 
 The source candidate uses the compact Captions, Tasks and Projects controls, newest-first project browsing, selected-item export and a day/week project picker. Search accepts typing and native keyboard paste. The standalone Note editor shortcut is removed; saved project notes remain. The companion uses body gestures for successful captures and one click opens DaBin during motion.
 
@@ -6,11 +46,11 @@ Auto Capture Pause is also a presentation boundary. CornerController consumes th
 
 The prior security update skips marked sensitive clipboard payloads before reading, checks exclusions again before commit, protects screenshot-folder/file/backup access and validates direct-update transport, ZIP content and installer publication. Store builds exclude the direct updater. Optional manually saved website previews remain separately consented; no analytics or cloud sync was added.
 
-Final build 98 affected-scope verification passes 11 Store Release suites. Exact old 86→98 fictional production-core upgrade/save/reopen checks pass; no actual TestFlight replacement was performed. Latest local install 97 and last verified internal TestFlight build 86 remain separate from source 98. Current archive/upload status is in `../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/status.json`; signing needs human keychain authorization and no public App Store submission occurred. Earlier update notes below are historical.
+Final build 98 affected-scope verification passed 11 Store Release suites. Exact old 86→98 fictional production-core upgrade/save/reopen checks passed; no actual TestFlight replacement was performed. At that checkpoint, local install 97 and verified internal TestFlight build 86 were separate from source 98. The historical archive/upload status is in `../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/status.json`; signing awaited human keychain authorization and no public App Store submission occurred. Earlier update notes below are historical.
 
-# Implementation notes
+## Historical original implementation log
 
-## Latest conversation takes precedence
+### Historical interface decision — superseded by the current source above
 
 The attached handoff retains an always-visible, movable widget and separate Capture editor. Both are superseded by the user's latest instruction. This app uses zero visible idle UI, a selectable corner or built-in-camera-island reveal target, direct robot paste/drop, digest, and retreat. There is no move handle or separate capture view. Single click only focuses the robot; there is therefore no delayed single-click composer or double-click flash.
 
@@ -18,7 +58,7 @@ The explicitly opened board remains usable until dismissed. It is one native pan
 
 The default corner trigger is 9 logical points along each edge, polled every 100 ms with tolerance in common run-loop modes (including drag tracking). Camera-island mode instead uses a small trigger around the actual top cutout reported by macOS. A corridor connects the active reveal target to the robot inside the usable screen frame and permits slow travel across Dock/menu-bar insets. Exit grace is 0.8 seconds; saving, drag interaction and digest feedback keep the target available. One robot is shown on the active display; it does not duplicate across displays. The panel uses ordinary floating level and never creates a screen-sized input overlay.
 
-No persistent menu-bar item was added, to honor complete hiding at rest. Reopening DaBin, its active-app menu, the focused robot's context menu, and keyboard actions provide recovery. A system-wide hotkey is not registered. OS Hot Corners may activate at the same corners; this app does not change system settings.
+At this historical checkpoint, no persistent menu-bar item was added, to honor complete hiding at rest. Reopening DaBin, its active-app menu, the focused robot's context menu, and keyboard actions provided recovery. A system-wide hotkey was not registered. Current builds have a menu bar item and configurable global shortcuts. OS Hot Corners may activate at the same corners; this app does not change system settings.
 
 ## Update 0.3.18
 
@@ -120,7 +160,7 @@ The direct updater now creates a private, permission-restricted, one-use `.dabin
 
 Direct command-line package arguments remain available for build and package QA. The Mac App Store build still omits the direct downloader and helper.
 
-## Current Daily/Weekly navigation
+## Historical Daily/Weekly navigation
 
 The date row uses the compact purple **1-calendar** and **7-calendar** icon control for Daily and Weekly. Daily → Weekly opens the seven-day range ending on `selectedDay`. Weekly → Daily changes only the route, so it returns to the same selected day without resetting the active type filter, Daily scroll position or unsaved drafts. Re-selecting the active mode is idempotent. The centered date continues to open Weekly, and a weekly day heading or Back returns to Daily.
 
@@ -260,7 +300,7 @@ Capture detail shows the source location separately from the managed original, w
 
 Capture payload schema 2 adds optional `sourceFilePath` and `sourceURL`; v1 payloads and older recovery journals remain readable. Existing captures are not retroactively assigned guessed paths. Link records can still show their original URL.
 
-## Native architecture
+## Historical native architecture snapshot
 
 - `DaBinMain.swift`: accessory lifecycle, native menus, safe quit, startup recovery.
 - `CornerController.swift` / `RobotPlacementSettings.swift`: transparent panels, per-display corner/camera-island targets, fallback geometry and local robot-home preference.
@@ -272,26 +312,26 @@ Capture payload schema 2 adds optional `sourceFilePath` and `sourceURL`; v1 payl
 - `PreviewService.swift`: bounded native thumbnail jobs, opt-in cancellable LinkPresentation fetching.
 - `ReminderService.swift`: serialized revision-aware UserNotifications scheduling and response routing.
 
-## Persistence fallback
+## Historical persistence/toolchain decision
 
-Full Xcode is absent, and the installed Command Line Tools SDK does not include the `SwiftDataMacros` compiler plugin. Instead of leaving an unbuildable macro-based project, this implementation uses Apple's Core Data SQLite store with an explicit `DaBinV1` schema and versioned capture payloads. The product model and local-only storage behavior are preserved. Unsupported metadata versions fail clearly; there is no automatic database reset. See `Tests/PERSISTENCE_QA.md` for import and recovery details.
+At the original implementation checkpoint, full Xcode was absent and the installed Command Line Tools SDK did not include the `SwiftDataMacros` compiler plugin. This led to Apple's Core Data SQLite store with an explicit `DaBinV1` schema and versioned capture payloads. Core Data remains the storage choice; this paragraph is not a current toolchain inventory. Unsupported metadata versions fail clearly; there is no automatic database reset. See `Tests/PERSISTENCE_QA.md` for import and recovery details.
 
 Managed-copy hashes verify the saved bytes and recovery state. No filesystem-wide snapshot of an external file being edited concurrently by its source app is claimed. Ordinary folders, symlinks, aliases and sources exposing no readable transfer data produce clear failures. Delayed promised files keep their original receipt day. Unfinished promise staging may remain in the OS temporary directory if the source never returns a callback; it is never mislabeled as a saved capture.
 
-## Native boundaries
+## Historical native boundaries snapshot
 
 Website previews default off and are separate from successful capture. LPMetadataProvider supplies a title and image/icon when available; the domain is used as supporting metadata because Apple's public metadata API does not expose arbitrary page-description text. Originals always remain available.
 
 Reminders are absolute instants, with the selected timezone retained. The native date picker supplies valid instants and shows the current timezone/offset; there is no custom parser for nonexistent wall-clock times in DST gaps. Changes to capture comments or reminders never alter the receipt date. No background timer impersonates an OS reminder.
 
-Thumbnails are stored under the app's managed `Previews/` directory, relative to the store root. They are disposable and never replace originals. Project/tag suggestions, OCR, accounts, sync, team workflow and launch-at-login are deferred.
+Thumbnails are stored under the app's managed `Previews/` directory, relative to the store root. They are disposable and never replace originals. At this checkpoint, project/tag suggestions, OCR, accounts, sync, team workflow and launch-at-login were deferred. Current local OCR/document indexing and project functionality are described in README.md.
 
-## Reference and test provenance
+## Historical reference and test provenance
 
 `Handoff/` is extracted unchanged from the user's ZIP. Prototype HTML is reference only; the app does not embed a web view. `Resources/robot.svg` is byte-identical to the handoff robot and remains the source for its existing icon derivatives. The transient 0.3.1 character is rendered from native layers rather than that SVG. Native views use system fonts and the handoff's light/dark color roles.
 
 `build/qa/screenshots/` contains native NSHostingView renders backed by real isolated persistence. The manifest explicitly labels them as native-view renders, not desktop screenshots. GUI interaction checks used a separately signed `com.dabin.mac.qa` sandbox; fictional items never entered normal DaBin storage.
 
-## Local delivery
+## Historical local delivery
 
 The source project and portable ZIP are on Desktop. The executable app is installed at `~/Applications/DaBin.app`, outside Desktop/Documents synchronization. The document provider reattaches a FinderInfo attribute to `.app` directories in synced folders after cleanup, so their later strict codesign checks fail. The personal-Applications copy passed repeated strict verification after installation. Build signing occurs in a local temporary directory; the install script copies without extended attributes and preserves executable permissions. This changes no entitlements or system security settings.

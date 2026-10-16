@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "allUploadPNGs": "2560x1600RGB noalpha",
+  "uploadAssets": 8,
+  "reviewOnlyFiles": [
+    {
+      "file": "Assets/Screenshot-contact-sheet-NOT-FOR-UPLOAD.png",
+      "sha256": "b940fbc20e388ef720ace2931104c5b7f4d855d23b081adf09ff35666d027b15",
+      "size": [
+        2656,
+        984
+      ],
+      "upload": false
+    },
+    {
+      "file": "Assets/Screenshot-headline-proof-05-NOT-FOR-UPLOAD.png",
+      "sha256": "206e4d0dd83c637ea7e1c2ba7321074e775f703a88f0a700d79145ec337dadd4",
+      "size": [
+        350,
+        115
+      ],
+      "upload": false
+    }
+  ]
+}

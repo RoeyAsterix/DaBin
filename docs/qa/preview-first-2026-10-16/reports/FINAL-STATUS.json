@@ -1,0 +1,29 @@
+{
+  "recordedAtUTC": "2026-10-16T09:20:31.652447+00:00",
+  "candidate": "0.4.76 (131)",
+  "productionFingerprint": "476eacf3983c4eb653f268f7f5cf491630b27c540a8ba32254460845b09d65bc",
+  "buildPassed": true,
+  "strictLocalSignatureVerified": true,
+  "distributionValidated": false,
+  "finalFocused": {
+    "suitesPassed": 4,
+    "assertionsPassed": 335,
+    "unchangedInputs": true
+  },
+  "nativeCompilation": {
+    "compiledNotExecuted": 56,
+    "compilerWarnings": 0
+  },
+  "earlierCheckpoint": {
+    "suitesPassed": 84,
+    "isFinalSourcePass": false
+  },
+  "pythonChecksPassed": 112,
+  "nativeWindowAcceptance": "pending_locked_desktop",
+  "zoom600SecondTimingGate": "open_prior53.3607ms_vs33ms_budget",
+  "coldLongDocumentSearch": "open_prior1117.002ms_not_remeasured",
+  "installedVersion": "0.4.75 (130)",
+  "installationPerformed": false,
+  "gitPushPerformed": false,
+  "submissionPerformed": false
+}

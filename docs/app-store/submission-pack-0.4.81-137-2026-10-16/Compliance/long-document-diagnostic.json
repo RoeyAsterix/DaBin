@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137"
+  },
+  "recordedAtUTC": "2026-10-16T18:01:03.609442+00:00",
+  "scope": "production-domain-only-no-archive-or-UI",
+  "sourceInputsUnchanged": true,
+  "sourceModule": "app-store-ca2b663de6f55839b32a9b8957a6da609bfc9c211336644ef20bd7614c379c39",
+  "sourceReportSHA256": "8c52cba91e08bbd5bf3d65905433f88de589b76ffeefcd2711876d10550d15f2",
+  "binarySHA256": "890fe22aae904175c0f17f11f43baf7e8e198e2ceb29e6a7262f8792bacdbe32",
+  "fictionalCaptures": 256,
+  "documentCaptures": 192,
+  "projectNoteCaptures": 64,
+  "corpusUTF8Bytes": 26569156,
+  "corpusSHA256": "3309156bce3a47c49449d27d07d076615efd651c2b9d2205af2574031dced837",
+  "exactUUIDSetCountAndOrderQueriesPassed": 18,
+  "queriesTotal": 18,
+  "coldQueryMilliseconds": 1072.8295417502522,
+  "otherQueryRangeMilliseconds": [
+    1.0745000327005982,
+    4.3365833116695285
+  ],
+  "firstSearchRetainedFootprintGrowthBytes": 3637248,
+  "repeatedSearchRetainedFootprintGrowthBytes": 245760,
+  "probeProcessPeakRSSBytes": 52412416,
+  "responsivenessResolved": false,
+  "submissionReady": false,
+  "limits": [
+    "Small model-only fixture, not end-to-end installed-app or large-archive acceptance",
+    "Footprint sampled at boundaries may miss transient peaks; process peak RSS is also recorded",
+    "Search results are exact-ID checked; CPU and wall timing are uncontrolled local diagnostics",
+    "Allocator retention after model release is not evidence of a leak"
+  ],
+  "sourceScopeQualification": "Recorded on ca2 core before pending Inbox permanent-search BoardView correction. Preserve as baseline evidence; revised final-source acceptance pending."
+}

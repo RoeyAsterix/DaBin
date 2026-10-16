@@ -1,0 +1,43 @@
+{
+  "version": "0.4.78",
+  "build": "134",
+  "installed": true,
+  "relaunched": true,
+  "sourceFingerprint": "4bb0a59e8792830de43a11d7dafd25cac5a96834d5e56b94802e5846c5fe2930",
+  "executableSHA256": "3e5eb821840faed6b3405d32b2c6fb8938f1e0fb37b22ec1c299f15d3676b9b5",
+  "installedExecutableMatchesVerifiedBuild": true,
+  "qaRun": "20261016T134548053645Z-direct",
+  "qaSourceFingerprint": "ee697890ad729faf7c80be137f0dc5ade8fe0fc9a630944903fd7b4efb765aca",
+  "qaStatus": "passed",
+  "sourceChangedDuringQA": false,
+  "allQAInputsStillCurrent": true,
+  "sharedQABuildInputsVerified": 170,
+  "nativeChecks": {
+    "searchInput": 234,
+    "searchWindow": 109,
+    "header": 2509
+  },
+  "pythonChecks": 124,
+  "uiAcceptance": {
+    "status": "passed",
+    "immediateSearchEntry": true,
+    "rapidCommandKTypingRetainsEveryCharacter": true,
+    "clearAndType": true,
+    "selectionReplacement": true,
+    "liveResults": true,
+    "originalQueryRestored": true
+  },
+  "previousAppBackupPreserved": true,
+  "pushed": false,
+  "distributionValidated": false,
+  "searchInputGate": {
+    "completionVerified": true,
+    "configuration": "Release",
+    "finishedAtUTC": "2026-10-16T13:45:12.458173+00:00",
+    "reportSHA256": "318bd1b2e8dd98f8955f950363f955c82859b077c0ed9add780712d1c761b6d5",
+    "sourceFingerprint": "9caf05cd9d6bb426870a1a27eaa6a79d2ee2dfe81842b2d2458c6024b04dbd9c",
+    "startedAtUTC": "2026-10-16T13:42:51.551511+00:00",
+    "status": "passed",
+    "suite": "SearchInputTests"
+  }
+}

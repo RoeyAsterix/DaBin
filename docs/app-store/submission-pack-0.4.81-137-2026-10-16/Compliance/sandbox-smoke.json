@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137"
+  },
+  "scope": "isolated ad-hoc sandbox smoke; not distribution-signed application",
+  "sourceModule": "app-store-eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9",
+  "passed": true,
+  "processCount": 2,
+  "checksPassed": 31,
+  "phases": [
+    {
+      "phase": "save",
+      "exitCode": 0,
+      "checks": [
+        "Only phase, unique bundle ID, and synthetic denial fixture are supplied",
+        "The fixture phase is known",
+        "The process has its unique test-only bundle identity",
+        "The running process has App Sandbox enabled",
+        "The fixture has no network or user-selected file-access entitlements",
+        "Foundation routes this process to its unique App Sandbox container",
+        "Reading the ungranted fictional private file is denied by the sandbox",
+        "Writing an ungranted fictional private sibling is denied by the sandbox",
+        "Application Support belongs to this fixture container",
+        "The linked production core is the Store channel",
+        "The synthetic archive starts fresh",
+        "Production capture and import save without archive warnings"
+      ],
+      "checkCount": 12,
+      "deniedReadErrno": 1,
+      "deniedWriteErrno": 1,
+      "runtimeScope": "ad-hoc test bundle linked to Store QA module; not distribution-signed application"
+    },
+    {
+      "phase": "reopen-export",
+      "exitCode": 0,
+      "checks": [
+        "Only phase, unique bundle ID, and synthetic denial fixture are supplied",
+        "The fixture phase is known",
+        "The process has its unique test-only bundle identity",
+        "The running process has App Sandbox enabled",
+        "The fixture has no network or user-selected file-access entitlements",
+        "Foundation routes this process to its unique App Sandbox container",
+        "Reading the ungranted fictional private file is denied by the sandbox",
+        "Writing an ungranted fictional private sibling is denied by the sandbox",
+        "Application Support belongs to this fixture container",
+        "The linked production core is the Store channel",
+        "A second sandbox process reopens the saved archive without warnings",
+        "Capture identity, exact original text, and comment survive process relaunch",
+        "Imported original bytes survive process relaunch",
+        "Production search finds the reopened fictional original text",
+        "Production search finds the persisted synthetic comment",
+        "Production day export includes both saved actions and the comment",
+        "The sandbox can publish and reread its own day export",
+        "Production collection ZIP export publishes a readable archive inside the container",
+        "Export preserves the saved originals"
+      ],
+      "checkCount": 19,
+      "deniedReadErrno": 1,
+      "deniedWriteErrno": 1,
+      "runtimeScope": "ad-hoc test bundle linked to Store QA module; not distribution-signed application"
+    }
+  ],
+  "productionModuleSHA256": "2f064064bbe09b0e6a63ec67526f8c72d96553afaa4ca718f2af22d6b887fe7b",
+  "scriptSHA256": "64c62a37a49b68a9877defe02d4f48293194efbea94ab9a6e240a8bf3df182aa",
+  "testSHA256": "383ce1b8c32b6adf890afc6d236f2a6e5e5b62e7376e061f5ea7a5c8b8770563",
+  "sourceReportSHA256": "ab657193465b584978fa0cc8da99a2b2421d023f23c8a416506e255fa6f28a6b",
+  "copyReceiptSHA256": "abf43edce0ec5efa86d86af73767198f47cb613899f0b1cbd85311db730b207a",
+  "copiedFileSHA256": {
+    "signature-verify.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sign-app.log": "6f1f1df1e6756b193424be25e73abfd4e1685a4d3b89ef1db3c963624e0d3c16",
+    "report.json": "ab657193465b584978fa0cc8da99a2b2421d023f23c8a416506e255fa6f28a6b",
+    "save.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "reopen-export.stdout.json": "957c321344845880e7e7a6411b19cfa958ed24fd15bf488ccaa7db6df432c604",
+    "reopen-export.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "compile.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "save.stdout.json": "a8f69f901dbcd3682a283fbb9533257376ca1b4a53392de1348ab4821aa7817d",
+    "Smoke.entitlements": "b746c74b201e6af4e0864fbd1f4f629f96156a7ec4b7208bc995d0a5089bb592",
+    "signed-entitlements.log": "a93cc39944f72594401daa8366ffbdcddc3c96f685071293816ddd5afab94314",
+    "sign-library.log": "56b7284947c816a9ffd35d081f5b574e2ded46ff8dab8f376ce83d2fa885b946"
+  },
+  "byteIdenticalCopiedEvidence": true,
+  "externalDenialFixturePreserved": true,
+  "externalDenialFixtureRemovedAfterVerification": true,
+  "launchMethod": "direct headless test executable; no Launch Services or window activation",
+  "sourceEvidenceLocation": "workspace/app-store-readiness-2026-10-16/inbox-search-final/sandbox",
+  "firstAttempt": "Compliance/sandbox-first-attempt.json",
+  "priorCa2Receipt": "Compliance/sandbox-smoke-ca2-baseline.json",
+  "sourceScopeQualification": "Current eea Inbox-search core restrictive ad-hoc fixture acceptance only; not final distribution-signed DaBin or full real picker/bookmark/network permissions.",
+  "limits": [
+    "Headless restrictive ad-hoc test bundle linked to current eea Store core.",
+    "No network or user-selected-file entitlements; full final-product permission behavior remains separate.",
+    "Prior ca2 smoke and initial signing-metadata failure retained separately."
+  ],
+  "submissionReady": false
+}

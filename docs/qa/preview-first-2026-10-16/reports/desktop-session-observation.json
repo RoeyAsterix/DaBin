@@ -1,0 +1,12 @@
+{
+  "tool": "cua.getState",
+  "nativeApps": [],
+  "error": "The Mac is locked and automatic unlock could not unlock it. Ask the user to unlock the Mac manually before continuing.",
+  "userUnlockRequested": true,
+  "nativeFocusGatesRelaxed": false,
+  "recordedAtUTC": "2026-10-16T08:23:46.416702+00:00",
+  "timingScope": "Recorded immediately after cua.getState confirmed the lock; the exact lock onset is unknown.",
+  "secondObservationRecordedAtUTC": "2026-10-16T08:55:36.793749+00:00",
+  "secondObservationScope": "A second cua.getState observation in this continuation also reported the Mac locked. This is the evidence-recording time, not the observation instant. No focus-dependent/window-suite execution follows that observation.",
+  "nativeNonfocusScope": "Four nonfocus native regression executables later ran successfully; they do not establish native window/focus/gesture acceptance."
+}

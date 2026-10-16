@@ -1,0 +1,453 @@
+{
+  "schemaVersion": 1,
+  "preparedAtUTC": "2026-10-16T19:10:41.641792+00:00",
+  "status": "PREPARED_DRAFT_MATERIALS_NOT_FOR_SUBMISSION",
+  "candidate": {
+    "bundleIdentifier": "com.dabin.mac",
+    "version": "0.4.81",
+    "build": "137",
+    "minimumMacOS": "14.0",
+    "architecture": "arm64"
+  },
+  "submissionReady": false,
+  "businessModel": {
+    "appPrice": "FREE",
+    "paidFeatures": false,
+    "ads": false,
+    "inAppPurchases": false,
+    "subscriptions": false,
+    "externalPayments": false,
+    "ownerInstructionDate": "2026-10-16",
+    "appStoreConnectApplied": false
+  },
+  "canonicalMetadataSHA256": "3f5b578cd4fe0b5d029bc57bd76e94daa918e07efc6259704bd6ef5ad097436f",
+  "screenshotCount": 8,
+  "screenshotOrder": [
+    "DABIN__APP_STORE__01_CAPTURE.png",
+    "DABIN__APP_STORE__02_PROJECTS.png",
+    "DABIN__APP_STORE__03_TASKS.png",
+    "DABIN__APP_STORE__04_WEEK.png",
+    "DABIN__APP_STORE__05_SELECT.png",
+    "DABIN__APP_STORE__06_SEARCH.png",
+    "DABIN__APP_STORE__07_NOTES.png",
+    "DABIN__APP_STORE__08_EXPANDED.png"
+  ],
+  "screenshotsNativeSourceMatched": true,
+  "screenshotsDistributionSignedProductMatched": false,
+  "reviewOnlyAssets": [
+    "Assets/Screenshot-contact-sheet-NOT-FOR-UPLOAD.png",
+    "Assets/Screenshot-headline-proof-05-NOT-FOR-UPLOAD.png"
+  ],
+  "distributionBinaryIncluded": false,
+  "published": false,
+  "uploaded": false,
+  "submitted": false,
+  "pendingGates": [
+    "Resolve the retained pre-Inbox ca2 timing gates without relaxing workloads/budgets: preview p95 input/layout 152.783ms and active runloop 77.887ms exceed 50/33ms. Full 600-second workspace stress input 34.962ms passes 50ms, but steady runloop 49.554ms exceeds 33ms. Save 25.259ms is observation only. These measurements predate the one-file Inbox correction and were not rerun or silently closed on eea. Full text/selection/native identity/reading anchors remain required.",
+    "Resolve pre-Inbox ca2 cold long-document responsiveness: 18/18 exact model queries pass on 256 fictional captures/26,569,156 UTF-8 bytes, but first query takes 1072.830ms (later 1.07\u20134.34ms). Retained first/repeated footprint growth 3,637,248/245,760 bytes and peak probe RSS 52,412,416 bytes are model-only diagnostics, not final eea/installed-app acceptance.",
+    "Resolve NATIVE_LIST_REENTRANCY and associated range truncation. Pre-Inbox resource logs warn of reentrant NSTableView delegate work; the validated child-only Project diagnostic completes 933 assertions but reproduces 11 warnings, with eight capped SwiftUI/native row-height-cache stacks. Missing product frames do not exonerate product state/geometry. No minimal safe fix is established; instrumented timing is not acceptance.",
+    "Qualify resources and physical environments on the M1 Air 8 GiB/macOS 14 reference and current supported OS. Pre-Inbox M5 Pro 48 GiB diagnostics complete 22/22 receipts and 24/24 numeric PASS_ON_MEASURED_HOST gates, but overall NOT_VERIFIED. Actual signed-product cold/warm launch, all enabled capture services, controlled paired battery, physical display/Spaces/sleep/trackpad/accessibility and final memory/CPU behavior remain unverified.",
+    "Publish current privacy policy and verify exact parity. Last exact-byte check at 15:31 UTC on 16 October finds bundled Updated 13 October versus public Updated 6 October despite HTTP 200. Later environment fetch unavailable; no later publication or site outage is inferred. See public-url-status-2026-10-16.json.",
+    "Confirm maintained real public support/contact, legal copyright/name/code/robot/icon/artwork rights, private App Review name/email/international phone, territories/release method and EU trader status. Pricing is resolved: completely Free, no ads, IAP, subscriptions or external payments; free price does not determine trader status.",
+    "Confirm App Store Connect macOS record/name, com.dabin.mac ownership, version/build availability, agreements and current privacy/age/export-compliance/content-rights/regional/accessibility declarations. No account setting or declaration changed. Source uses OS HTTPS/CryptoKit encryption, not no encryption; owner confirms exemption against exact product.",
+    "Create and validate final Apple distribution-signed Store archive/package, provisioning/entitlements/resources and exact fresh-install/upgrade/runtime. Current unsigned Store compile/preflight, Xcode 2/2 and restrictive ad-hoc sandbox 31 are scoped passes, not distribution acceptance or complete real picker/bookmark/network permissions. No Apple identities/private keys inspected; no archive/upload/submission/approval established.",
+    "Compare all eight accepted source-matched fictional screenshots with the eventual distribution-signed product and confirm artwork/name/icon rights. Current eea PNGs are 2560x1600 RGB/no alpha, with source/resource/image hashes verified and tall Capture01 accepted. Upload/processing and Apple review remain pending."
+  ],
+  "files": [
+    {
+      "path": "Assets/AppIcon.icns",
+      "bytes": 531662,
+      "sha256": "9ba9c0e655b1b9956a016d9d1a547d5fa598522664d1d21d2caf292ef6a1dadd"
+    },
+    {
+      "path": "Assets/DaBin-App-Icon-1024.png",
+      "bytes": 280161,
+      "sha256": "44ad308890153268409b08ee22050d66557327c92cbd3f9bb8d0f071c03e72b5"
+    },
+    {
+      "path": "Assets/Screenshot-contact-sheet-NOT-FOR-UPLOAD.png",
+      "bytes": 473420,
+      "sha256": "b940fbc20e388ef720ace2931104c5b7f4d855d23b081adf09ff35666d027b15"
+    },
+    {
+      "path": "Assets/Screenshot-headline-proof-05-NOT-FOR-UPLOAD.png",
+      "bytes": 5759,
+      "sha256": "206e4d0dd83c637ea7e1c2ba7321074e775f703a88f0a700d79145ec337dadd4"
+    },
+    {
+      "path": "Assets/screenshot-review-assets.json",
+      "bytes": 595,
+      "sha256": "5512a0f9cb9e2801dcb09aeb2762e3907672d470e6f6ac6d58c5d59f4a857ed8"
+    },
+    {
+      "path": "Compliance/Apple-requirements.md",
+      "bytes": 17221,
+      "sha256": "35bb8e1d7d957b8f89e57f4c2fc40e917210140a7a5e860585b11cec13cfb8fd"
+    },
+    {
+      "path": "Compliance/QA-evidence/current-core.json",
+      "bytes": 443,
+      "sha256": "1825bd7d487184865278610cca128f1c86445b5b3c52a9758b1f87b5ade7de99"
+    },
+    {
+      "path": "Compliance/QA-evidence/current-initial-header-failure.json",
+      "bytes": 87236,
+      "sha256": "50fa697b36493adb179b43d73fe3e0cf4c45bef5b762f133ab0e9e736023919b"
+    },
+    {
+      "path": "Compliance/QA-evidence/current-installed.json",
+      "bytes": 948,
+      "sha256": "9225e903e579e78225a58a63067b34b6ec1896658057f9236fa206026befab2f"
+    },
+    {
+      "path": "Compliance/QA-evidence/current-live.json",
+      "bytes": 1735,
+      "sha256": "dea50a732110b9abb42636e7e7036bcf437b6730406d37df9f1e24118828b4fb"
+    },
+    {
+      "path": "Compliance/QA-evidence/current-local-build.json",
+      "bytes": 23070,
+      "sha256": "55461516b40e0af737c62275df838561ece9fafd1f7f7203ab666104e8b9abf0"
+    },
+    {
+      "path": "Compliance/QA-evidence/current-local-search-gate.json",
+      "bytes": 34411,
+      "sha256": "3e4e0147b00d42604d289f0604a79af09202eafa85b323ed9370b457e4bcdfe1"
+    },
+    {
+      "path": "Compliance/QA-evidence/current-native-warning-scan.json",
+      "bytes": 121,
+      "sha256": "c2f4310dbf7bfeb2a5af9dff66818b3f746a74de9236e5976ba442762c008c1a"
+    },
+    {
+      "path": "Compliance/QA-evidence/current-sandbox.json",
+      "bytes": 26509,
+      "sha256": "ab657193465b584978fa0cc8da99a2b2421d023f23c8a416506e255fa6f28a6b"
+    },
+    {
+      "path": "Compliance/QA-evidence/current-selected-qa.json",
+      "bytes": 42430,
+      "sha256": "e7165264d8188bc7c560077b890bb9e85b81aa8ca68b6ed2b11caa99b0b8eea1"
+    },
+    {
+      "path": "Compliance/QA-evidence/current-selected-qualification.json",
+      "bytes": 5557,
+      "sha256": "0534ccda183a92415decea21f5a7f30d34b2e7ae26e2654c40bc29439f132d49"
+    },
+    {
+      "path": "Compliance/QA-evidence/current-store-candidate.json",
+      "bytes": 24600,
+      "sha256": "82d01cc4546fc6a20da9eb4dfd8be3d064f6f189424c7f75a3945919c36bcd29"
+    },
+    {
+      "path": "Compliance/QA-evidence/final-default-system-qualification.json",
+      "bytes": 1463,
+      "sha256": "78934ad1eb5366047c14fea4079f4fa3463c2cf314609cecce1048eb3667d753"
+    },
+    {
+      "path": "Compliance/QA-evidence/final-functional-qualification.json",
+      "bytes": 9594,
+      "sha256": "00d94b82af96dea95a49e883a10a97a22b919788cd09f0d4a5418386dd739ac6"
+    },
+    {
+      "path": "Compliance/QA-evidence/final-system-default-store.json",
+      "bytes": 44005,
+      "sha256": "1f9e700b6ae4693297a3cf559f9a103c31c9e1bc9dd74af576c14caef2d9a2fb"
+    },
+    {
+      "path": "Compliance/QA-evidence/full-export-fix-store.json",
+      "bytes": 217603,
+      "sha256": "5cf6d39b16af33d4dcca529c32d9db6e1a81341555d678b94f2fbfd3696d73ec"
+    },
+    {
+      "path": "Compliance/QA-evidence/post-batch-store.json",
+      "bytes": 40415,
+      "sha256": "3e9a9fb35c876df1d4fd170df4738639b369aa04b5c7ecba5c6d3a2f7538bf90"
+    },
+    {
+      "path": "Compliance/QA-evidence/reconciled-functional.json",
+      "bytes": 14043,
+      "sha256": "184e84de617b63437c7b4b27c546ff6c90a16bb3b3e1e845d35e50b8a8834870"
+    },
+    {
+      "path": "Compliance/QA-evidence/repaired-default-store.json",
+      "bytes": 39609,
+      "sha256": "a2a52946749524358930963cf4a73adffe8a594e4e8fb112c8dc92e480a58b24"
+    },
+    {
+      "path": "Compliance/QA-evidence/summary.json",
+      "bytes": 3265,
+      "sha256": "e81b19f4f2be69c406c0259665a7769f33043ba442d389810d64ee1a6c534488"
+    },
+    {
+      "path": "Compliance/QA-status-snapshot.txt",
+      "bytes": 37682,
+      "sha256": "d97ba4d9a765b20f4e3d0f92d5651556c9855a74dd016e0da4343f562e859849"
+    },
+    {
+      "path": "Compliance/final-default-system-qualification.json",
+      "bytes": 1979,
+      "sha256": "9fae01e549544985c94dab3a64558aa0e93bf4dc5056d97b7eecb6e062a72318"
+    },
+    {
+      "path": "Compliance/inbox-search-qualification.json",
+      "bytes": 5631,
+      "sha256": "b3a4c5c45b9b8e55e2bb02c6a61a8be7dd32ad2d69f03c296a59aa052814a329"
+    },
+    {
+      "path": "Compliance/inbox-search-source-proof.json",
+      "bytes": 1149,
+      "sha256": "96706260c0e70a3666a43a050bca788cce0d4e44b1e004a0620fa3d7dc556324"
+    },
+    {
+      "path": "Compliance/installed-137-final.json",
+      "bytes": 1645,
+      "sha256": "14b7d3757eeb34bc76c48b37cf24f2ce72b2db8180c92b41d28d81c951dcb126"
+    },
+    {
+      "path": "Compliance/installed-137-pre-inbox-fix.json",
+      "bytes": 1914,
+      "sha256": "d00d55cfb4e1ecc139cae38152349de27f3681a016ddaef98c67fc5f7de39a9c"
+    },
+    {
+      "path": "Compliance/installed-build-inspection-136.json",
+      "bytes": 1883,
+      "sha256": "a85c0275f5686579bc852a8dac64914fc62ed101a29f2d84e86232d80be61eb5"
+    },
+    {
+      "path": "Compliance/installed-build-inspection.json",
+      "bytes": 1645,
+      "sha256": "14b7d3757eeb34bc76c48b37cf24f2ce72b2db8180c92b41d28d81c951dcb126"
+    },
+    {
+      "path": "Compliance/list-reentrancy-diagnostic.json",
+      "bytes": 3880,
+      "sha256": "2d80408a8816c645c2851e2098d9f5fc2bf6c49df08aa8315a14bf9321aa4881"
+    },
+    {
+      "path": "Compliance/live-installed-verification.json",
+      "bytes": 2096,
+      "sha256": "57c687ebb00ee7e78a172d19deba36885a26da07d995ec40c21fa77b4766247d"
+    },
+    {
+      "path": "Compliance/long-document-diagnostic.json",
+      "bytes": 1690,
+      "sha256": "3458b53921d52cee18fb4be0998d617bc923bdcc6f7c9c91a0239f399be0e9d4"
+    },
+    {
+      "path": "Compliance/materials-parity.json",
+      "bytes": 842,
+      "sha256": "1811e806b06f1cc36bb639fd75b703273b041513ed966b382c1ff9517153812d"
+    },
+    {
+      "path": "Compliance/metadata-completeness.json",
+      "bytes": 6635,
+      "sha256": "dba8609afa90736fccb5f5695b2064cf8bae34d0771561c3632d7c8e24649e57"
+    },
+    {
+      "path": "Compliance/metadata-validation.json",
+      "bytes": 5173,
+      "sha256": "955ce9f79db27f430c0fad2c6ce51a3b26e426c84981118b6ad24535e5ea1ae3"
+    },
+    {
+      "path": "Compliance/public-url-status-2026-10-16.json",
+      "bytes": 2333,
+      "sha256": "467b3af12f5924899e7591cbf09c92a3471a83acabe7c331bd4a96f69aa2f62d"
+    },
+    {
+      "path": "Compliance/python-checks.json",
+      "bytes": 796,
+      "sha256": "497dbb099a484cf52779525a8259ef80448e419a4ce29e07b08c88be11937826"
+    },
+    {
+      "path": "Compliance/resource-diagnostic.json",
+      "bytes": 13578,
+      "sha256": "f6a5915a185e4e2fb289b078d2b2fa6c9d69b51e4272f2934f92b0d95a58edc7"
+    },
+    {
+      "path": "Compliance/sandbox-first-attempt.json",
+      "bytes": 1013,
+      "sha256": "846fe72b3e4065005b636b0f9212177b97d8c337cc3e49932bdff28f44a97137"
+    },
+    {
+      "path": "Compliance/sandbox-smoke-ca2-baseline.json",
+      "bytes": 4512,
+      "sha256": "5d6119ac8284e13f14556678e2c71d6b671a831055f7a358e2998487cf67f15e"
+    },
+    {
+      "path": "Compliance/sandbox-smoke.json",
+      "bytes": 5507,
+      "sha256": "d33d5465b78d7f5581e47af9e84bf7bac8c6907e6bfa01827d2f0621d76638dc"
+    },
+    {
+      "path": "Compliance/source-audit.json",
+      "bytes": 4010,
+      "sha256": "0f565d88bc5594fce1e40bde7038c3bbedb6e2c2f56ad33aa30f6de2e963108a"
+    },
+    {
+      "path": "Compliance/stress-600-diagnostic.json",
+      "bytes": 5291,
+      "sha256": "2cdb64c9af20ffc81c5820141eae44b97953eb891b046f0c06481e112a811f9d"
+    },
+    {
+      "path": "Compliance/submission-checklist.txt",
+      "bytes": 4831,
+      "sha256": "5144e61f9f7566894b283681fb7d983bcdf50fe0a35126e8a9e323a4e2ec96d1"
+    },
+    {
+      "path": "Compliance/unsigned-store-candidate-ca2-baseline.json",
+      "bytes": 1957,
+      "sha256": "069ebbda5b9679b4c7ac9bfa351cff5a956bc5fa2d4a9dfec63e69cc1cd66eb2"
+    },
+    {
+      "path": "Compliance/unsigned-store-candidate.json",
+      "bytes": 1865,
+      "sha256": "d62ca52a78e37e7f5dc4460baef69551fa624b803d4e4f6ab4f7d22fc1411dcd"
+    },
+    {
+      "path": "Compliance/xcode-smoke-ca2-baseline.json",
+      "bytes": 1284,
+      "sha256": "fc457f94a7d05d4694b2f8c748db9258a01f21196f479063b646e5d87f9722c0"
+    },
+    {
+      "path": "Compliance/xcode-smoke.json",
+      "bytes": 1128,
+      "sha256": "e154a06eb54df27977ea3db7576f2cf48d06db21d27f91e683489b0cad514f02"
+    },
+    {
+      "path": "Copy/PrivacyPolicy.md",
+      "bytes": 13530,
+      "sha256": "c15b3b0cc8c82470dce4d392bb845bb123bae834e6544a2286b2c9e070ecc552"
+    },
+    {
+      "path": "Copy/app-store-connect-fields.txt",
+      "bytes": 2513,
+      "sha256": "67dcf9b8af1a76e83ab6fd35c2c4a2df78c2778389103172cde6b00efbe86c60"
+    },
+    {
+      "path": "Copy/description.txt",
+      "bytes": 2511,
+      "sha256": "1e34ea36e5fdaba98747e6ffe03c5e9611a32c2dcbdf1c882dfe514e4c4dc91f"
+    },
+    {
+      "path": "Copy/keywords.txt",
+      "bytes": 87,
+      "sha256": "d84e0bbce04ae6b21da1f36056e0b843cf515d876f89c57f0265cafb730a06c7"
+    },
+    {
+      "path": "Copy/metadata-en-US.json",
+      "bytes": 13596,
+      "sha256": "3f5b578cd4fe0b5d029bc57bd76e94daa918e07efc6259704bd6ef5ad097436f"
+    },
+    {
+      "path": "Copy/name.txt",
+      "bytes": 6,
+      "sha256": "b6cb5597897bce05c7e876e0c4cad876aec95a0cc7251fa0171fc1f073075e57"
+    },
+    {
+      "path": "Copy/owner-fields-to-complete.txt",
+      "bytes": 1041,
+      "sha256": "7d66ea61c7ab2735834497ae27445f943ff281e42714e31daa99351cd1cd6686"
+    },
+    {
+      "path": "Copy/pricing-and-business-model.txt",
+      "bytes": 883,
+      "sha256": "0d180f92d48feaf068d1349580cce51493b4aad2e67a61784c6d793ad074b2c4"
+    },
+    {
+      "path": "Copy/promotional-text.txt",
+      "bytes": 149,
+      "sha256": "7ea592188173a514ce23610888afc71737a55321d8286e079ea45cd55baf109b"
+    },
+    {
+      "path": "Copy/quick-start.txt",
+      "bytes": 1929,
+      "sha256": "66576270e4a0cde4e3bb5de2d26cda7aec9a935e0c47fd9d5082079642d3923e"
+    },
+    {
+      "path": "Copy/review-notes.txt",
+      "bytes": 3723,
+      "sha256": "e26d26ffff3df3d7009b7eb800d0c7876562158c513661199fa9d95db77fbf34"
+    },
+    {
+      "path": "Copy/subtitle.txt",
+      "bytes": 28,
+      "sha256": "82d0442dfcaee83d717bfb2800091070ce0a3d2fc269dc0c9a99474588199769"
+    },
+    {
+      "path": "Copy/support-page-draft.txt",
+      "bytes": 1843,
+      "sha256": "8d85f4190516194e89ada35c1b92e62408d2024e4f8aad5b3817c5adc80d1f9f"
+    },
+    {
+      "path": "Copy/whats-new-for-a-subsequent-app-store-version-only.txt",
+      "bytes": 445,
+      "sha256": "27f12f237e4927b88e97a556a3e0b7333d73139f1dbc4e4252a6570c74d2db30"
+    },
+    {
+      "path": "README.txt",
+      "bytes": 3308,
+      "sha256": "49d9cc9f0b30760afbec757ad6bfbbb14370cdec6f2628528114d52b1c706670"
+    },
+    {
+      "path": "Screenshots/DABIN__APP_STORE__01_CAPTURE.png",
+      "bytes": 209028,
+      "sha256": "c971b659ee5b5859f9c480ea37e390ab649b351763a20776c6d7204e5a6a4914"
+    },
+    {
+      "path": "Screenshots/DABIN__APP_STORE__02_PROJECTS.png",
+      "bytes": 255087,
+      "sha256": "1e34d75d6ac372dadfeb13e73e1302b7055527bb8bb7dee8789952fcafa929fa"
+    },
+    {
+      "path": "Screenshots/DABIN__APP_STORE__03_TASKS.png",
+      "bytes": 229976,
+      "sha256": "3f6a057d523619e3e09bd08991d1cd548fbab33649c5726c8bc05ac7d9998d5d"
+    },
+    {
+      "path": "Screenshots/DABIN__APP_STORE__04_WEEK.png",
+      "bytes": 223575,
+      "sha256": "b9e209cceef48e9e2c1809767c892d27dbfcaecad03f16d9ad41ea4fec25f855"
+    },
+    {
+      "path": "Screenshots/DABIN__APP_STORE__05_SELECT.png",
+      "bytes": 280449,
+      "sha256": "f317dc28e3a885d76b2887914a61dae8e89ce74393b166ef981435306d7e3a64"
+    },
+    {
+      "path": "Screenshots/DABIN__APP_STORE__06_SEARCH.png",
+      "bytes": 258215,
+      "sha256": "b2296b8e13e46aa410b53493f246999fce5a779824b7a437e6d37867cbe0c522"
+    },
+    {
+      "path": "Screenshots/DABIN__APP_STORE__07_NOTES.png",
+      "bytes": 200533,
+      "sha256": "d58546d1804e33d4e44ca8ef3d45205bfee806c31b823e8fd2cb4b0de3670078"
+    },
+    {
+      "path": "Screenshots/DABIN__APP_STORE__08_EXPANDED.png",
+      "bytes": 182314,
+      "sha256": "487e3f7eeac1ba4bea544ed428ccdb0d6d90fc79141a495195c1984224f681fc"
+    },
+    {
+      "path": "Screenshots/README.txt",
+      "bytes": 5083,
+      "sha256": "1464ef91101f479192b9de2819d23831fd546180ab70a41399e96137484ed644"
+    },
+    {
+      "path": "Screenshots/native-render-provenance.json",
+      "bytes": 24440,
+      "sha256": "ddbab6fbad8093f6b9a911cff738eba582d83b33401086052efa9b913e8440ba"
+    },
+    {
+      "path": "Screenshots/native-renders.json",
+      "bytes": 7676,
+      "sha256": "ccaea135add757cb89cbad52055d5c849a84c34563c4045b91d5192c36c0eca8"
+    },
+    {
+      "path": "Screenshots/visual-review.json",
+      "bytes": 6283,
+      "sha256": "083eefcc0024c4bff85669984e047d0b5d1b3ef1eb582bbb2bc85f4a5502047d"
+    }
+  ]
+}

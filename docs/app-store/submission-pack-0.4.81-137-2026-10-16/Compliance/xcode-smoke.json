@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137"
+  },
+  "sourceModule": "app-store-eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9",
+  "scope": "Two current eea Release XCTest search/persistence methods, unsigned Store compilation conditions; not physical UI/install/upgrade/distribution signing or Apple acceptance",
+  "passed": true,
+  "testsPassed": 2,
+  "testsFailed": 0,
+  "methods": [
+    "testSearchIncludesOnlySameDayNeighborsAcrossTypeFilter",
+    "testStoredOriginalAndDaySurviveReopen"
+  ],
+  "xcodebuildExitCode": 0,
+  "sourceInputsUnchanged": true,
+  "logSHA256": "5da294658c09e9f270d9b98dcde61e4286a593f202993808546bdec88d960c8b",
+  "sourceEvidenceLocation": "workspace/app-store-readiness-2026-10-16/inbox-search-final/xcode-smoke.log",
+  "resultBundleEvidenceLocation": "workspace/app-store-readiness-2026-10-16/inbox-search-final/XcodeSmoke137.xcresult",
+  "startedAtUTC": "2026-10-16T18:52:02.241287+00:00",
+  "finishedAtUTC": "2026-10-16T18:54:07.721113+00:00",
+  "priorCa2Receipt": "Compliance/xcode-smoke-ca2-baseline.json",
+  "submissionReady": false
+}

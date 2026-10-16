@@ -1,0 +1,12 @@
+Complete these privately or in App Store Connect before submission:
+
+1. Legal copyright/rights holder; exact copyright display text.
+2. Maintained public support URL and support contact. Current bundled Issues link is a candidate, not owner-confirmed App Review contact adequacy.
+3. Private App Review contact: name, email, phone with +country code. Do not publish these in a public Git repo.
+4. Availability territories and release method.
+5. EU trader/non-trader self-assessment and any required verification.
+6. Confirm current account agreements, app identity/build availability, content rights, privacy, age rating and export compliance.
+
+Already decided: completely Free, zero price, no advertising, in-app purchases, subscriptions or paid unlocks. No further pricing decision is needed.
+
+Optional fields that can be omitted: marketing URL, app preview video, custom EULA (Apple's standard EULA may be used). Do not fill unresolved required fields with fictional information or copy this instruction file into the public product page.

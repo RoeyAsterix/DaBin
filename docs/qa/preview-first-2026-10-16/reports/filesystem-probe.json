@@ -1,0 +1,17 @@
+{
+  "scope": "Three private tmp writes/renames; not NSFileCoordinator or app save acceptance",
+  "samples": [
+    {
+      "writeMilliseconds": 0.107,
+      "renameMilliseconds": 13659.527
+    },
+    {
+      "writeMilliseconds": 0.201,
+      "renameMilliseconds": 3.862
+    },
+    {
+      "writeMilliseconds": 1.783,
+      "renameMilliseconds": 0.479
+    }
+  ]
+}

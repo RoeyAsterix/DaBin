@@ -1,0 +1,53 @@
+{
+  "checkedAtUTC": "2026-10-16T15:31:42.140045+00:00",
+  "localPolicySHA256": "c15b3b0cc8c82470dce4d392bb845bb123bae834e6544a2286b2c9e070ecc552",
+  "publicationsPerformed": false,
+  "urls": [
+    {
+      "url": "https://raw.githubusercontent.com/RoeyAsterix/DaBin/main/native/Resources/PrivacyPolicy.md",
+      "status": 200,
+      "finalURL": "https://raw.githubusercontent.com/RoeyAsterix/DaBin/main/native/Resources/PrivacyPolicy.md",
+      "bytes": 13234,
+      "sha256": "0fc82bcc4a792caa949f0da874b08d4438c6c448862347f2a00fc123117d0981",
+      "matchesBundledPolicyBytes": false,
+      "updatedLine": "Updated 6 October 2026"
+    },
+    {
+      "url": "https://github.com/RoeyAsterix/DaBin/blob/main/native/Resources/PrivacyPolicy.md",
+      "status": 200,
+      "finalURL": "https://github.com/RoeyAsterix/DaBin/blob/main/native/Resources/PrivacyPolicy.md",
+      "bytes": 280685,
+      "sha256": "8732da859a89c74fd88985313e61589e969a6e6d40554cfdce272bf1d4a90949"
+    },
+    {
+      "url": "https://github.com/RoeyAsterix/DaBin/issues",
+      "status": 200,
+      "finalURL": "https://github.com/RoeyAsterix/DaBin/issues",
+      "bytes": 263746,
+      "sha256": "224092576023b243792329e594c9a3eb994ae9299fe9dfa9741a4a45fd229013"
+    }
+  ],
+  "laterRecheckAttempt": {
+    "attemptedAtUTC": "2026-10-16T18:25:25.594250+00:00",
+    "status": "UNVERIFIED",
+    "requests": [
+      {
+        "url": "https://raw.githubusercontent.com/RoeyAsterix/DaBin/main/native/Resources/PrivacyPolicy.md",
+        "status": "UNVERIFIED",
+        "error": "<urlopen error [Errno 8] nodename nor servname provided, or not known>"
+      },
+      {
+        "url": "https://github.com/RoeyAsterix/DaBin/blob/main/native/Resources/PrivacyPolicy.md",
+        "status": "UNVERIFIED",
+        "error": "<urlopen error [Errno 8] nodename nor servname provided, or not known>"
+      },
+      {
+        "url": "https://github.com/RoeyAsterix/DaBin/issues",
+        "status": "UNVERIFIED",
+        "error": "<urlopen error [Errno 8] nodename nor servname provided, or not known>"
+      }
+    ],
+    "webToolFallback": "All three fetches returned cache miss",
+    "interpretation": "This environment could not reverify current URL availability. Preserve the earlier exact-byte mismatch; do not infer a fresh public-site failure or later publication."
+  }
+}

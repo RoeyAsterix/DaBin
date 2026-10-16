@@ -1,0 +1,47 @@
+{
+  "version": "0.4.79",
+  "build": "135",
+  "installed": true,
+  "relaunched": true,
+  "sourceFingerprint": "984767ecf8c7a29374f4f1a0163e7274c00528b91b92d7c57377e806fe684ed9",
+  "executableSHA256": "2fc457c241b7c6811dabd15225d92adcd3d44faf5ee680f00e3bee993518ddfa",
+  "installedExecutableMatchesBuild": true,
+  "qaRun": "20261016T140321664941Z-direct",
+  "qaSourceFingerprint": "8e63dc3e8cc3e73339a05116eee5e0d861d771aab5d348f451dbabb5bbaf5ab8",
+  "sourceChangedDuringQA": false,
+  "allQAInputsStillCurrent": true,
+  "sharedQABuildInputsVerified": 170,
+  "requestedSuites": 4,
+  "passedSuites": 4,
+  "nativeChecks": {
+    "searchInput": 597,
+    "searchWindow": 109,
+    "header": 2613,
+    "weeklyWindow": "passed"
+  },
+  "pythonChecks": 124,
+  "uiAcceptance": {
+    "status": "passed",
+    "permanentFieldVisibleBeforeTypingInDay": true,
+    "permanentFieldVisibleBeforeTypingInWeek": true,
+    "directRapidTypingFromDay": true,
+    "directRapidTypingFromWeek": true,
+    "clearAndLiveResults": true,
+    "backRestoresDatesAndPermanentField": true,
+    "leftOpenIn": "Week",
+    "originalGlobalQueryRestored": true
+  },
+  "previousAppBackupPreserved": true,
+  "pushed": false,
+  "distributionValidated": false,
+  "searchInputGate": {
+    "completionVerified": true,
+    "configuration": "Release",
+    "finishedAtUTC": "2026-10-16T14:03:08.805128+00:00",
+    "reportSHA256": "fca0edcdbf656375f123082ddfbb3d4eb97813293bb17ccb37edc889a70f4c5e",
+    "sourceFingerprint": "f76623d51c9bb529b1c54cca514c6fddc701f4fbb54aa522f6d2b755de5241d3",
+    "startedAtUTC": "2026-10-16T14:02:24.375179+00:00",
+    "status": "passed",
+    "suite": "SearchInputTests"
+  }
+}

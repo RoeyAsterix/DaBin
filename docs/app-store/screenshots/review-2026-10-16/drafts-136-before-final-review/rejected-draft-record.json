@@ -1,0 +1,42 @@
+{
+  "version": "0.4.80",
+  "build": "136",
+  "status": "REJECTED_DRAFTS_NOT_FOR_UPLOAD",
+  "reason": "Projects leading partial row; Tasks deadline below viewport; offscreen PDFKit blank. Production views were not repainted. Native export completed; Pillow post-processing had not run. Superseded by final137fixtures.",
+  "moduleReceipt": "native/build/qa-cache/app-store-62e36a8a476178f8d3c5f59195553da741dc85561ec5e39997f7a4ee3c597521/module-ready.json",
+  "preservedAtUTC": "2026-10-16T16:01:28.173544+00:00",
+  "images": [
+    {
+      "file": "DABIN__APP_STORE__01_CAPTURE.png",
+      "sha256": "41e4379b631755fe66a66dc5a7ffc3aa147c9b52315b76e78556bb0e958b8b22"
+    },
+    {
+      "file": "DABIN__APP_STORE__02_PROJECTS.png",
+      "sha256": "0eefbaf948989688dfa5e696c46e1220a44adf6b822097532421f675de5c4dbe"
+    },
+    {
+      "file": "DABIN__APP_STORE__03_TASKS.png",
+      "sha256": "16618c3e5c99f61f0bb6f5ba01b3d3652926112796d228fa22c30511caf71050"
+    },
+    {
+      "file": "DABIN__APP_STORE__04_WEEK.png",
+      "sha256": "4679757e8d117b922f40cae6295fdb0b01085eee93f516b318a79c8bf269d715"
+    },
+    {
+      "file": "DABIN__APP_STORE__05_SELECT.png",
+      "sha256": "88d9e32c8a2510de0272b71951be4a272fe313140d239268c656fefe33a1daf9"
+    },
+    {
+      "file": "DABIN__APP_STORE__06_SEARCH.png",
+      "sha256": "bdddb993168f0740fe8ebeec4b91558ab2db789afd15569ad65cd433717749d9"
+    },
+    {
+      "file": "DABIN__APP_STORE__07_NOTES.png",
+      "sha256": "1372cb5528028ed0c6379c13637727c425d47d5a8daf20aabd4fdc2d34e127f4"
+    },
+    {
+      "file": "DABIN__APP_STORE__08_EXPANDED.png",
+      "sha256": "89d453cdaeca33570174d3154ed7cdbad3221b1490b4ea4785d0d3c00f73f880"
+    }
+  ]
+}

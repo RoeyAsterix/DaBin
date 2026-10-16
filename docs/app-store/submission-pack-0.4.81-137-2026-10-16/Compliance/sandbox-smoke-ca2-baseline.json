@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137"
+  },
+  "scope": "isolated ad-hoc sandbox smoke; not distribution-signed application",
+  "sourceModule": "app-store-ca2b663de6f55839b32a9b8957a6da609bfc9c211336644ef20bd7614c379c39",
+  "passed": true,
+  "processCount": 2,
+  "checksPassed": 31,
+  "phases": [
+    {
+      "phase": "save",
+      "exitCode": 0,
+      "checks": [
+        "Only phase, unique bundle ID, and synthetic denial fixture are supplied",
+        "The fixture phase is known",
+        "The process has its unique test-only bundle identity",
+        "The running process has App Sandbox enabled",
+        "The fixture has no network or user-selected file-access entitlements",
+        "Foundation routes this process to its unique App Sandbox container",
+        "Reading the ungranted fictional private file is denied by the sandbox",
+        "Writing an ungranted fictional private sibling is denied by the sandbox",
+        "Application Support belongs to this fixture container",
+        "The linked production core is the Store channel",
+        "The synthetic archive starts fresh",
+        "Production capture and import save without archive warnings"
+      ],
+      "checkCount": 12,
+      "deniedReadErrno": 1,
+      "deniedWriteErrno": 1,
+      "runtimeScope": "ad-hoc test bundle linked to Store QA module; not distribution-signed application"
+    },
+    {
+      "phase": "reopen-export",
+      "exitCode": 0,
+      "checks": [
+        "Only phase, unique bundle ID, and synthetic denial fixture are supplied",
+        "The fixture phase is known",
+        "The process has its unique test-only bundle identity",
+        "The running process has App Sandbox enabled",
+        "The fixture has no network or user-selected file-access entitlements",
+        "Foundation routes this process to its unique App Sandbox container",
+        "Reading the ungranted fictional private file is denied by the sandbox",
+        "Writing an ungranted fictional private sibling is denied by the sandbox",
+        "Application Support belongs to this fixture container",
+        "The linked production core is the Store channel",
+        "A second sandbox process reopens the saved archive without warnings",
+        "Capture identity, exact original text, and comment survive process relaunch",
+        "Imported original bytes survive process relaunch",
+        "Production search finds the reopened fictional original text",
+        "Production search finds the persisted synthetic comment",
+        "Production day export includes both saved actions and the comment",
+        "The sandbox can publish and reread its own day export",
+        "Production collection ZIP export publishes a readable archive inside the container",
+        "Export preserves the saved originals"
+      ],
+      "checkCount": 19,
+      "deniedReadErrno": 1,
+      "deniedWriteErrno": 1,
+      "runtimeScope": "ad-hoc test bundle linked to Store QA module; not distribution-signed application"
+    }
+  ],
+  "productionModuleSHA256": "6fed1c3e5a6122661b6dce7256e7c42c27adce86b2a1e9d3a7106efb769290c2",
+  "scriptSHA256": "64c62a37a49b68a9877defe02d4f48293194efbea94ab9a6e240a8bf3df182aa",
+  "testSHA256": "383ce1b8c32b6adf890afc6d236f2a6e5e5b62e7376e061f5ea7a5c8b8770563",
+  "sourceReportSHA256": "4527eeb0f33505634e581498dfab4a015061aa16c0a1e12aed06344f112c20cd",
+  "copyReceiptSHA256": "b608151c3bc769a312e1be847b3a7a1f90ee302e2f352d14c72f86643b8322a7",
+  "byteIdenticalCopiedEvidence": true,
+  "externalDenialFixturePreserved": true,
+  "externalDenialFixtureRemovedAfterVerification": true,
+  "launchMethod": "direct headless test executable; no Launch Services or window activation",
+  "sourceEvidenceLocation": "workspace/app-store-readiness-2026-10-16/sandbox-137-clean",
+  "firstAttempt": "Compliance/sandbox-first-attempt.json",
+  "limits": [
+    "Ad-hoc headless test bundle linked to current Store core; not final distribution-signed DaBin application.",
+    "The fixture has no network or user-selected-file access entitlements; full final-product picker/bookmark/optional-preview behavior remains separate.",
+    "First Finder/File Provider codesign metadata failure is retained as infrastructure evidence before runtime, not overwritten by this retry."
+  ],
+  "submissionReady": false,
+  "sourceScopeQualification": "Recorded on ca2 core before pending Inbox permanent-search BoardView correction. Preserve as baseline evidence; revised final-source acceptance pending."
+}

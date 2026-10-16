@@ -1,0 +1,57 @@
+{
+  "verifiedAtUTC": "2026-10-16T15:27:20.263678+00:00",
+  "version": "0.4.80",
+  "buildNumber": "136",
+  "sourceFingerprint": "9f7cc16bdb91f5336214e8a070bc86ea172bbf27026584203cc8aaac929d356f",
+  "executableSHA256": "1dbbb4bd817c98318abc6159f6ca979d25521a18d796ab59004d698a87e3b1e3",
+  "updaterExecutableSHA256": "d520783d48c9eb256492c79e70821a639c31180a009eb85fa2eb49d5074758af",
+  "checks": {
+    "version": true,
+    "buildNumber": true,
+    "installedSourceMatchesBuild": true,
+    "installedExecutableMatchesBuild": true,
+    "installedUpdaterMatchesBuild": true,
+    "finalRepairCompleted": true,
+    "mandatorySearchCompleted": true,
+    "testedProductionInputsMatchBuild": true,
+    "testedProductionInputsStillCurrent": true,
+    "rollbackAppPreserved": true
+  },
+  "liveUI": {
+    "mixedTextImageMultiSelection": true,
+    "bulkActionsAvailable": true,
+    "dailyPermanentSearch": true,
+    "nativeSearchExactInput": "DaBin selection check",
+    "searchClearAndBack": true,
+    "projectNotesNativeInitialFocus": true,
+    "noteToolbarAndDone": true,
+    "noPersonalNoteEdits": true,
+    "mainPanelScreenCaptureProtected": true
+  },
+  "testScope": "20/22 earlier Release acceptance, followed by 6/6 affected suites on the corrected source and 1/1 mandatory SearchInput build gate; not a repeated 22/22 final-source run",
+  "broaderPerformanceAndSigningGatesClosed": false,
+  "installedApp": "~/Applications/DaBin.app",
+  "rollbackApp": "~/Applications/.DaBinBackups/20261016-182413-441dd25e.app",
+  "configuration": "Release",
+  "target": "arm64-apple-macosx14.0",
+  "strictSignatureVerifiedOnCleanCopy": true,
+  "installerStrictSignatureVerified": true,
+  "distributionValidated": false,
+  "appStoreApproved": false,
+  "mandatorySearch": {
+    "status": "passed",
+    "passedSuites": 1,
+    "sourceChangedDuringRun": false,
+    "sourceFingerprint": "7d26205772e2a0d18b0e018a4baaa10292e587a8d80d88f1802962139fe9b20e",
+    "checks": 597,
+    "completionVerified": true
+  },
+  "finalRepair": {
+    "status": "passed",
+    "passedSuites": 6,
+    "failedSuites": 0,
+    "sourceChangedDuringRun": false,
+    "sourceFingerprint": "4a57117514102ab2158d292fa500447993eb8951fe60eb3f5c0c8a6335022bc6"
+  },
+  "leftOpen": "Projects, with no selection or modal"
+}

@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "verifiedAtUTC": "2026-10-16T18:05:21.177303+00:00",
+  "scope": "Final source focused default-Foundation temporary-directory regression; separate from prior full-registry campaign",
+  "rawReport": "final-system-default-store.json",
+  "rawReportSHA256": "1f9e700b6ae4693297a3cf559f9a103c31c9e1bc9dd74af576c14caef2d9a2fb",
+  "productionAndResourceInputsMatchCurrent": true,
+  "matchedInputs": 170,
+  "passedSuites": 10,
+  "failedSuites": 1,
+  "sourceChangedDuringRun": false,
+  "fixtureRoot": null,
+  "suites": [
+    {
+      "name": "DomainTests",
+      "status": "passed"
+    },
+    {
+      "name": "ApplicationLifecycleTests",
+      "status": "passed"
+    },
+    {
+      "name": "PreviewLifecycleTests",
+      "status": "passed"
+    },
+    {
+      "name": "TaskStateTests",
+      "status": "passed"
+    },
+    {
+      "name": "InputTests",
+      "status": "passed"
+    },
+    {
+      "name": "AutoCaptureServiceTests",
+      "status": "passed"
+    },
+    {
+      "name": "AutoCaptureSignPresenterTests",
+      "status": "passed"
+    },
+    {
+      "name": "ManagementRecoveryTests",
+      "status": "passed"
+    },
+    {
+      "name": "MediaIntegrationTests",
+      "status": "passed"
+    },
+    {
+      "name": "WindowDraftDurabilityTests",
+      "status": "passed"
+    },
+    {
+      "name": "PreviewReadingPerformanceTests",
+      "status": "failed"
+    }
+  ],
+  "strictPerformanceBudgetsRelaxed": false,
+  "submissionReady": false
+}

@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "candidate": {
+    "version": "0.4.81",
+    "build": "137"
+  },
+  "scope": "Uninstrumented native workspace stress with declared copied-wrapper temporary-root adapter; not physical input-to-display acceptance",
+  "sourceModule": "app-store-ca2b663de6f55839b32a9b8957a6da609bfc9c211336644ef20bd7614c379c39",
+  "suiteStatus": "failed",
+  "passedSuites": 0,
+  "failedSuites": 1,
+  "sourceInputsUnchanged": true,
+  "currentProductionResourceInputsVerified": 170,
+  "rawRunReportSHA256": "d2d270a62d6c8452552df7dba40b6f732ea2314f92f21ac99ebda322bf63aedd",
+  "rawPerformanceReportSHA256": "795df903d2a959e9adc2c8472f91f385277ba41928a84287983b1ce68278c5c2",
+  "sourceEvidenceLocation": "workspace/app-store-readiness-2026-10-16/stress-600-store.json and stress-600-renders",
+  "durationSeconds": 600.0228155833902,
+  "initialRecords": 5000,
+  "finalRecords": 5399,
+  "durableArrivals": 399,
+  "burstSize": 100,
+  "verifiedManagedOriginals": 2000,
+  "verifiedImageThumbnails": 1000,
+  "inputToLayoutP95Milliseconds": 34.961999976076186,
+  "steadyZoomTimerP95Milliseconds": 49.553958349861205,
+  "performanceGates": {
+    "inputToLayoutP95MaximumMilliseconds": 50,
+    "passed": false,
+    "steadyZoomTimerP95MaximumMilliseconds": 33
+  },
+  "durableSaveP95MillisecondsObservationOnly": 25.25850001256913,
+  "wholeRunTimerSamples": 34723,
+  "wholeRunTimerIntervalsAbove100Milliseconds": 16,
+  "wholeRunTimerMaximumMilliseconds": 124.24191669560969,
+  "timerIntervalsByPhase": [
+    {
+      "count": 20,
+      "intervalsAbove100Milliseconds": 8,
+      "maximumMilliseconds": 124.24191669560969,
+      "p95Milliseconds": 112.8143749665469,
+      "phase": "100 durable arrivals during zoom"
+    },
+    {
+      "count": 1,
+      "intervalsAbove100Milliseconds": 0,
+      "maximumMilliseconds": 62.22941668238491,
+      "p95Milliseconds": 62.22941668238491,
+      "phase": "durable arrival"
+    },
+    {
+      "count": 34260,
+      "intervalsAbove100Milliseconds": 8,
+      "maximumMilliseconds": 103.25241659302264,
+      "p95Milliseconds": 20.78583324328065,
+      "phase": "idle between inputs"
+    },
+    {
+      "count": 40,
+      "intervalsAbove100Milliseconds": 0,
+      "maximumMilliseconds": 86.11179166473448,
+      "p95Milliseconds": 75.39716665633023,
+      "phase": "navigation"
+    },
+    {
+      "count": 51,
+      "intervalsAbove100Milliseconds": 0,
+      "maximumMilliseconds": 48.29954169690609,
+      "p95Milliseconds": 45.826583285816014,
+      "phase": "settling"
+    },
+    {
+      "count": 291,
+      "intervalsAbove100Milliseconds": 0,
+      "maximumMilliseconds": 67.28808325715363,
+      "p95Milliseconds": 49.553958349861205,
+      "phase": "steady zoom"
+    },
+    {
+      "count": 60,
+      "intervalsAbove100Milliseconds": 0,
+      "maximumMilliseconds": 24.730833363719285,
+      "p95Milliseconds": 18.873041728511453,
+      "phase": "warm baseline"
+    }
+  ],
+  "timerPhaseAttribution": "Every interval is retained including burst, navigation, save, settle and idle phases; labels describe phase at callback delivery, so an interval can span an earlier phase boundary",
+  "memory": [
+    {
+      "phase": "baseline",
+      "rssBytes": 228147200
+    },
+    {
+      "phase": "cycle 1",
+      "rssBytes": 242368512
+    },
+    {
+      "phase": "cycle 2",
+      "rssBytes": 244236288
+    },
+    {
+      "phase": "cycle 3",
+      "rssBytes": 244744192
+    },
+    {
+      "phase": "cycle 4",
+      "rssBytes": 245071872
+    },
+    {
+      "phase": "cycle 5",
+      "rssBytes": 245383168
+    },
+    {
+      "phase": "end of measured run",
+      "rssBytes": 243269632
+    }
+  ],
+  "warnings": [
+    "Steady zoom main-runloop interval p95 exceeds 33 ms",
+    "Main-runloop interval reached 124.24191669560969 ms in phase '100 durable arrivals during zoom'; delivery-phase labeling can include preceding operation time",
+    "Main-runloop interval reached 103.25241659302264 ms in phase 'idle between inputs'; delivery-phase labeling can include preceding operation time"
+  ],
+  "limitations": [
+    "No physical trackpad or mouse-driver coverage",
+    "Offscreen native rendering cannot measure presentation timestamps",
+    "RSS includes the growing fixture archive, caches and retained timing arrays"
+  ],
+  "submissionReady": false,
+  "fixtureScope": "Copied test-wrapper temporary roots only; not default product storage/resource qualification",
+  "fixtureAdapter": {
+    "actualRoot": "/tmp/dabin-qa-137-90f4bce3-0941-4823-9961-406afa1d10d1",
+    "actualRootVerified": true,
+    "adapterSHA256": "1cab311299961a5ab0323498a524570f70972816ebc5c09aa7b2fa4ee99b9e56",
+    "canonicalRoot": "/tmp/dabin-qa-137-90f4bce3-0941-4823-9961-406afa1d10d1",
+    "configuredRoot": "/private/tmp/dabin-qa-137-90f4bce3-0941-4823-9961-406afa1d10d1",
+    "enabled": true,
+    "replacementCount": 1,
+    "wrapperSHA256": "41bbeb3e073f629a02fe2a91514373a995519aedbe931ecead724d9fc517d11f"
+  },
+  "sampleRetentionScope": "All 34723 samples contribute to whole-run and phase aggregates (phase counts sum exactly). Individual per-interval arrays are not persisted in the performance JSON.",
+  "sourceScopeQualification": "Recorded on ca2 core before pending Inbox permanent-search BoardView correction. Preserve as baseline evidence; revised final-source acceptance pending."
+}

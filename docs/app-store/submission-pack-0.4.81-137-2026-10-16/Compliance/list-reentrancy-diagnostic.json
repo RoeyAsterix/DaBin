@@ -1,0 +1,81 @@
+{
+  "reviewedAtUTC": "2026-10-16T18:08:29.691732+00:00",
+  "candidate": "0.4.81 (137)",
+  "scope": "Child-only instrumentation; diagnostic evidence, no performance acceptance or readiness waiver",
+  "currentCore": "app-store-ca2b663de6f55839b32a9b8957a6da609bfc9c211336644ef20bd7614c379c39",
+  "canonicalTestSHA256": "d25de65c86052085577beff20b31561cc59d37be4bbe15b7ddba41f7c9d96010",
+  "unchangedCompiledCanonicalFixtureFromAttempt1": true,
+  "unchangedCompiledSelfTestFromAttempt1": true,
+  "fixtureExited": true,
+  "canonicalChecks": 933,
+  "nativeCompletionMarker": true,
+  "sourceUnchangedAtEnd": true,
+  "warningCount": 11,
+  "stackCount": 8,
+  "stackLimit": 8,
+  "allCapturedStacksShareRowHeightCacheRecursionAndSwiftUIEndUpdates": true,
+  "productionModuleFrameCount": 0,
+  "capturedTriggers": {
+    "initialWindowOrderingAndKeyViewLoop": [
+      1
+    ],
+    "nativeWindowResizeAndLayout": [
+      2,
+      4,
+      5,
+      7
+    ],
+    "explicitFixtureLayoutSettle": [
+      3,
+      8
+    ],
+    "ownAccessibilityActionFlushingSwiftUIUpdates": [
+      6
+    ]
+  },
+  "rangeTruncationAlsoReproduced": true,
+  "launchOuterSandbox": "require_escalated; actual AppKit fixture completed",
+  "controls": {
+    "atUTC": "2026-10-16T18:04:29.193896+00:00",
+    "checks": {
+      "bothNSLogRoutesCaptured": true,
+      "complete": true,
+      "injectionEnabled": true,
+      "originalLogContentRetained": true,
+      "positiveExit": true,
+      "wrongExecutableDisabled": true
+    },
+    "passed": true
+  },
+  "limitations": [
+    "Only the first eight of eleven Project warnings were stacked.",
+    "No Search-only call chain was captured in this Project fixture.",
+    "Absent product frames do not prove that product state, geometry or row content cannot trigger SwiftUI/AppKit behavior.",
+    "No minimal production fix has been established; native List reentrancy remains an unresolved stability gate.",
+    "The instrumented 46.958-second duration does not qualify timing or resource budgets."
+  ],
+  "rawEvidenceSHA256": {
+    "instrumented-project.log": "e3cdc84151d08e756e389805fb8bc64891d91669ee513b5d7ea945256cbbc6e7",
+    "instrumented-result.json": "ebcbc5749c67f49dbbce4bba2adbf1b754392479d88999f1d0a04ee8425cece8",
+    "context.json": "0d40ff2226aba342d83f59327fb6c2dd06a53506b4257322b732dc9cce44f564",
+    "self-test-result.json": "98192270fdaec310dee5acbe45a449126668386917422c8daa05ec068c532977",
+    "self-test-positive.log": "e972fd9c5a317c79081f7c26d54d10b8107ee32aae4057f9bf33f62a572d3fc2",
+    "self-test-wrong-executable.log": "493df50a4f99f0614aeeba13765f24db3678a68fe3e214d16e81035153a1f95b",
+    "ListWarningTrace.m": "08a36cbdc3a3167b125cc5788434b6d5337771e57defc524fe791717236c6ed8",
+    "ListWarningTrace.dylib": "2e65b1f8e44e5223a55bf254e077b03260384506cd8432e2b698267a0453f24b",
+    "ProjectWorkspaceViewTests": "c1bd3898d7cb10d7c937736eb1a7e3ca4c97574179e0491c933edb2a0ca2d17e",
+    "ProjectWorkspaceViewTests.swift": "7e0b342046ac538cb251459e5d5f005c42df8b64be28d7755abaa8bfad2de40f",
+    "stack-summary.json": "4130ce91a54091c63005538f5eee0d61bb4a6f5a45b1117c8c9d09b13e71c766"
+  },
+  "qualificationSHA256": "20110f698f1ef84c4b349b1ad30fa6e7cb86ac4640a2172cd73274ac352f2130",
+  "analysisSHA256": "f2f8f3c45f5911ecb92c7edc3361f77fcb3878382548dae840240915c9555bfa",
+  "sourceEvidenceLocation": "workspace/app-store-readiness-2026-10-16/list-reentrancy-diagnostic; complete original logs/stacks/control failures retained there, not included in this pack",
+  "gate": {
+    "name": "NATIVE_LIST_REENTRANCY",
+    "status": "UNRESOLVED",
+    "minimalSafeProductionFixEstablished": false,
+    "submissionReady": false
+  },
+  "countsTowardFormalAcceptance": false,
+  "sourceScopeQualification": "Recorded on ca2 core before pending Inbox permanent-search BoardView correction. Preserve as baseline evidence; revised final-source acceptance pending."
+}

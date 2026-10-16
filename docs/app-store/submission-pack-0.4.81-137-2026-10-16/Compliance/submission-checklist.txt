@@ -1,0 +1,39 @@
+DaBin 0.4.81 (137) — submission checklist
+Prepared 16 October 2026. NOT READY TO SUBMIT.
+
+COMPLETED LOCAL PREPARATION (SCOPED, NOT APPLE ACCEPTANCE)
+[x] Owner model: Free, no ads, no IAP/subscriptions/paid unlock/external payment; no purchasing/ad/tracking SDK found.
+[x] Current English listing/review TXT+JSON, current policy copy/icons, field/version validation and owner-field checklist.
+[x] Current eea selected Store Release 10/10:4,776 checks, normal Foundation temp/no adapter/keyboard bypass. Initial 9/10 Header fixture failure retained; only route-aware test changed before clean rerun.
+[x] Fresh mandatory direct Search 887; optimized Release build/install; app/helper fingerprints and both strict ad-hoc signatures verified.
+[x] 20 actual installed UI observations pass; Auto Capture remains paused. Archive equality across install and managed-original equality after live checked privately; no whole-tree-after-UI claim or private archive details published.
+[x] Current unsigned Store build/preflight; unsigned Xcode model/persistence2/2; restrictive ad-hoc sandbox 31 in two processes with real external denial; Python 86 + 63. Exact scopes/hashes in receipts.
+[x] Eight final source-matched fictional screenshots accepted individually: 2560x1600 RGB/noalpha; only numbered PNGs are upload assets. Review-only contact/title proofs are marked.
+[x] Final campaign REPORT snapshot and portable qualified/raw evidence included. Prior full 144/146 combined cohort and ca2 measurements remain distinct; no clean final 146-suite pass claimed.
+
+OPEN QUALITY AND ENVIRONMENT GATES
+[ ] Resolve pre-Inbox preview p95 input 152.783ms/runloop 77.887ms against 50/33ms, and full 600s workspace steady 49.554ms against 33ms. Input 34.962ms passes 50ms. Save 25.259ms is observation only. Retain unchanged budgets/workload and full text/selection/native identity/anchors.
+[ ] Resolve first cold long-document query about 1072.830ms; 18/18 exact results do not establish responsiveness.
+[ ] Resolve NATIVE_LIST_REENTRANCY and associated range-truncation evidence. Instrumented Project 933 reproduced 11warnings/eight stacks; no safe fix established or release waiver.
+[ ] Qualify reference M1 Air 8GiB/macOS 14 and current OS, actual signed-product cold/warm launch, full enabled capture services, controlled paired battery and memory/idle CPU. 24 measured-host numeric passes remain NOT_VERIFIED overall.
+[ ] Evaluate exact product with physical displays/Spaces/sleep/wake/trackpad, external drops/pickers/bookmarks and revocation, reminders/quit, offline/IPv6 preview cancellation, both appearances and common-task keyboard/VoiceOver/Voice Control.
+[ ] Verify exact signed fresh install/upgrade and current-format backup/restore/notes/originals/export. Do not downgrade edited rich notes to ≤135.
+
+OWNER/PUBLIC/CONNECT GATES
+[ ] Publish current Copy/PrivacyPolicy.md and verify exact parity; last verified public 6 Oct differs from bundled 13 Oct. Later fetch unavailable.
+[ ] Confirm maintained support route with real contact, legal copyright/name/code/robot/icon/artwork rights.
+[ ] Enter private App Review name/email/international phone directly in Connect; no private details in repository/mock data.
+[ ] Choose territories/release method and verify Free for every storefront. No purchase items or pricing claims in screenshots/name/subtitle.
+[ ] Confirm macOS com.dabin.mac record/name/build availability, agreements, age rating, privacy, content rights, export/regional declarations and EU trader status; free price does not decide trader status.
+[ ] Evaluate accessibility labels against actual common-task support; Larger Text label is not offered for Mac.
+[ ] Confirm OS HTTPS/CryptoKit encryption exemption against final product. Do not answer “no encryption”; archive/backups are not separately encrypted by DaBin.
+
+DISTRIBUTION/APPLE GATES
+[ ] Use valid installed Apple distribution assets/current accepted toolchain; no current Apple keys/identities were inspected in this work.
+[ ] Archive/export Store Release without direct updater/helper; verify final provisioning/sandbox/debugger grants/privacy resources/quarantine and exact runtime. Existing sandbox fixture is not final product entitlements.
+[ ] Validate distribution-signed archive/package in Organizer. Local ad-hoc app and unsigned compile are not uploadable production artifacts.
+[ ] Compare all screenshots against exact signed build and confirm rights/hashes.
+[ ] Upload with Xcode/Transporter, await processing and resolve warnings; browser Connect alone does not deliver a macOS binary.
+[ ] Select processed build, enter current copy/owner fields, Sign-in required=No, no purchase products. Submit only after release gates and owner authorization; Apple decides approval.
+
+No upload/submission/publication/account-setting changes performed.
