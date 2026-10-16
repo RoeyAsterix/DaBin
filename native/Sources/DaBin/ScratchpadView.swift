@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 struct ScratchpadView: View {
@@ -7,130 +9,233 @@ struct ScratchpadView: View {
     @ObservedObject var workspace: WorkspaceStore
     var noteContext: WorkspaceScratchpad? = nil
     @Environment(\.daBinAccent) private var accent
+    @StateObject private var editor = RichNoteEditorSession()
     @State private var message: String?
     @StateObject private var successPresentation = TransientMessagePresentation<String>()
     @State private var savedCaptureID: UUID?
-    @State private var savedText: String?
+    @State private var savedDocument: WorkspaceScratchpad?
     @State private var pendingDeletion: WorkspaceScratchpad?
+    @State private var drawingPresented = false
+    @State private var linkPresented = false
+    @State private var link = "https://"
+    @State private var savingCopy = false
+    @State private var saveGeneration = UUID()
 
     private var project: String? {
         if let noteContext { return noteContext.projectName }
         return state.libraryProject
     }
-    private var text: String { workspace.scratchpad(project: project) }
+    private var note: WorkspaceScratchpad { workspace.scratchpadNote(project: project) }
+    private var text: String { note.text }
     private var pending: Bool { workspace.pendingScratchpads[WorkspaceSnapshot.projectKey(project)] != nil }
+    private var hasContent: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        GeometryReader { geometry in
-        ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Label(project.map { "\($0) notes" } ?? "Scratchpad", systemImage: "note.text")
-                    .font(.system(size: zoom.fontSize(18), weight: .semibold, design: .rounded)).lineLimit(2)
+                    .font(.system(size: zoom.fontSize(17), weight: .semibold, design: .rounded)).lineLimit(1)
                     .buddyHelp(project.map { "\($0) notes" } ?? "Scratchpad")
-                    .nativeContentDrag(label: project.map { "\($0) notes" } ?? "Scratchpad", items: {
-                        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [text as NSString]
-                    }, onError: { state.reportFailure($0.localizedDescription) })
                 Spacer(minLength: 0)
-                Label(pending ? "Not saved" : "Autosaved", systemImage: pending ? "exclamationmark.circle" : "checkmark.circle")
-                    .font(.system(size: zoom.fontSize(12))).foregroundStyle(pending ? Palette.task : Palette.muted).fixedSize()
+                Label(pending ? (workspace.error == nil ? "Saving…" : "Not saved") : "Autosaved",
+                      systemImage: pending ? "clock" : "checkmark.circle")
+                    .font(.system(size: 11)).foregroundStyle(pending ? Palette.task : Palette.muted).fixedSize()
                     .accessibilityLabel(pending ? "Scratchpad has unsaved changes" : "Scratchpad saved locally")
                     .accessibilityIdentifier("workspace-scratchpad-save-status")
             }
-            HStack(spacing: 10) {
-                if pending {
-                    Button("Retry save", systemImage: "arrow.clockwise") {
-                        do { try workspace.setScratchpad(text: text, project: project); clearFeedback() }
-                        catch { successPresentation.dismiss(); message = error.localizedDescription }
-                    }
-                } else {
-                    Button("Save note", systemImage: "square.and.arrow.down") { saveNote(asTask: false) }
-                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("Make task", systemImage: "checkmark.circle") { saveNote(asTask: true) }
-                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+            HStack(spacing: 8) {
+                Button("Save note", systemImage: "square.and.arrow.down") { saveNote(asTask: false) }
+                    .disabled(!hasContent || savingCopy)
+                    .accessibilityIdentifier("scratchpad-save-copy")
+                    .buddyHelp("Save a visual PDF copy to your captures. The editable note stays here.")
+                Button("Make task", systemImage: "checkmark.circle") { saveNote(asTask: true) }
+                    .disabled(!hasContent || savingCopy)
+                    .accessibilityIdentifier("scratchpad-make-task")
                 Spacer(minLength: 0)
-                Button("Delete notes…", systemImage: "trash", role: .destructive) {
-                    pendingDeletion = WorkspaceScratchpad(text: text, projectName: project,
-                        updatedAt: workspace.snapshot.scratchpads[WorkspaceSnapshot.projectKey(project)]?.updatedAt ?? Date())
-                }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityIdentifier("scratchpad-delete")
-            }.font(.system(size: zoom.fontSize(13))).tint(accent)
-            Text("A place to think. Your notes stay on this Mac after you close DaBin.")
-                .font(.system(size: zoom.fontSize(14))).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            TextEditor(text: Binding(get: { text }, set: { value in
-                do { try workspace.setScratchpad(text: value, project: project); clearFeedback() }
-                catch { successPresentation.dismiss(); message = error.localizedDescription }
-            }))
-            .font(.system(size: zoom.fontSize(14))).lineSpacing(zoom.lineSpacing(4)).scrollContentBackground(.hidden)
-            .padding(12).frame(height: max(220, geometry.size.height - 220))
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.75))
-            .accessibilityLabel("Autosaving scratchpad")
-            .accessibilityIdentifier("workspace-scratchpad")
+                Menu {
+                    Button("Export editable note…", systemImage: "square.and.arrow.up") { exportNote() }.disabled(!hasContent)
+                    Button("Find in note", systemImage: "magnifyingglass") { editor.find() }
+                    if pending { Button("Retry save", systemImage: "arrow.clockwise") { flush() } }
+                    Divider()
+                    Button("Delete notes…", systemImage: "trash", role: .destructive) { pendingDeletion = note }
+                        .disabled(!hasContent).accessibilityIdentifier("scratchpad-delete")
+                } label: { Image(systemName: "ellipsis").frame(width: 32, height: 32) }
+                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Note options")
+                    .accessibilityIdentifier("note-options")
+            }.font(.system(size: 12)).tint(accent)
+            formattingToolbar
+            RichNoteEditor(note: note, session: editor, onChange: { text, data in
+                workspace.stageScratchpad(text: text, richTextRTFD: data, project: project)
+                message = nil; successPresentation.dismiss()
+            }, onError: { error in
+                message = "Couldn’t save this change. " + error.localizedDescription
+            }, onEndEditing: { flush() })
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 0.75))
+                .frame(minHeight: 120, maxHeight: .infinity)
             if let message = message ?? successPresentation.visibleMessage {
-                Text(message).font(.system(size: zoom.fontSize(13))).foregroundStyle(pending ? Palette.task : Palette.muted)
+                Text(message).font(.system(size: 12)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("Save note adds a copy to your library. Make task keeps the original text and opens its next actions.")
-                .font(.system(size: zoom.fontSize(12))).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-        }.workspaceZoomItem("note:" + WorkspaceSnapshot.projectKey(project)).frame(maxWidth: zoom.value(740)).padding(.horizontal, 16).padding(.bottom, 16)
-            .frame(maxWidth: .infinity, alignment: .top)
-            .onChange(of: project) { _, _ in clearFeedback(); savedCaptureID = nil; savedText = nil }
-            .onDisappear { successPresentation.dismiss() }
-        }.background {
-            WorkspaceScrollHistory(anchor: state.workspaceViewport, contextID: "note-" + WorkspaceSnapshot.projectKey(project),
-                onAnchor: { state.workspaceViewport = $0 }).allowsHitTesting(false).accessibilityHidden(true)
+            Text("Write, paste or drop images and files. Saved on this Mac.")
+                .font(.system(size: 11)).foregroundStyle(Palette.muted)
         }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Palette.background)
+        .onChange(of: project) { _, _ in
+            flush(); saveGeneration = UUID(); savingCopy = false
+            savedCaptureID = nil; savedDocument = nil; message = nil
+        }
+        .onDisappear { flush(); saveGeneration = UUID(); savingCopy = false; successPresentation.dismiss() }
+        .sheet(isPresented: $drawingPresented) {
+            NoteDrawingView { data in
+                do { return editor.insert(try RichNoteDocument.imageAttachment(data: data)) }
+                catch { message = error.localizedDescription; return false }
+            }
         }
         .alert("Delete these notes?", isPresented: Binding(
             get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }
-        ), presenting: pendingDeletion) { note in
+        ), presenting: pendingDeletion) { document in
             Button("Cancel", role: .cancel) { pendingDeletion = nil }
             Button("Delete notes", role: .destructive) {
                 pendingDeletion = nil
-                guard workspace.scratchpad(project: note.projectName) == note.text else {
-                    state.reportFailure("The notes changed. Review them and choose Delete again.")
-                    return
+                let current = workspace.scratchpadNote(project: document.projectName)
+                guard current.text == document.text, current.richTextRTFD == document.richTextRTFD else {
+                    state.reportFailure("The notes changed. Review them and choose Delete again."); return
                 }
-                state.requestScratchpadRemoval(note)
-                state.confirmScratchpadRemoval()
-                clearFeedback(); savedCaptureID = nil; savedText = nil
+                flush()
+                state.requestScratchpadRemoval(document); state.confirmScratchpadRemoval()
+                message = nil; savedCaptureID = nil; savedDocument = nil
             }
-        } message: { _ in
-            Text("The notes move to Recently Deleted, where you can restore them. Saved copies and other project items are kept.")
-        }
+        } message: { _ in Text("The notes move to Recently Deleted, where you can restore them.") }
     }
 
-    private func saveNote(asTask: Bool) {
+    private var formattingToolbar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                Menu {
+                    Button("Title") { editor.font(style: .title1) }
+                    Button("Heading") { editor.font(style: .title2) }
+                    Button("Body") { editor.font(size: 15) }
+                    Divider()
+                    ForEach([11, 13, 15, 18, 24, 32], id: \.self) { value in Button("\(value) pt") { editor.font(size: CGFloat(value)) } }
+                    Button("Fonts…") { editor.focus(); NSFontManager.shared.orderFrontFontPanel(nil) }
+                } label: { Image(systemName: "textformat.size").frame(width: 30, height: 32) }
+                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Text style and font")
+                    .accessibilityIdentifier("note-text-style")
+                tool("bold", "Bold", "note-bold") { editor.perform(NSSelectorFromString("toggleBoldface:")) }
+                tool("italic", "Italic", "note-italic") { editor.perform(NSSelectorFromString("toggleItalics:")) }
+                tool("underline", "Underline", "note-underline") { editor.perform(NSSelectorFromString("underline:")) }
+                Menu {
+                    Button("Left") { editor.perform(NSSelectorFromString("alignLeft:")) }
+                    Button("Center") { editor.perform(NSSelectorFromString("alignCenter:")) }
+                    Button("Right") { editor.perform(NSSelectorFromString("alignRight:")) }
+                    Button("Justified") { editor.perform(NSSelectorFromString("alignJustified:")) }
+                    Divider()
+                    Button("Bullet list") { editor.list("• ") }
+                    Button("Numbered list") { editor.numberedList() }
+                    Button("Checklist") { editor.list("☐ ") }
+                    Button("Indent") { editor.indent(by: 20) }
+                    Button("Outdent") { editor.indent(by: -20) }
+                } label: { Image(systemName: "list.bullet").frame(width: 30, height: 32) }
+                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Paragraphs and lists")
+                    .accessibilityIdentifier("note-paragraphs")
+                Menu {
+                    ForEach(["Default", "Red", "Orange", "Green", "Blue", "Purple"], id: \.self) { name in
+                        Button(name) { editor.apply([.foregroundColor: Self.ink(name)]) }
+                    }
+                    Divider()
+                    Button("Highlight") { editor.apply([.backgroundColor: NSColor.systemYellow.withAlphaComponent(0.35)]) }
+                    Button("Remove highlight") { editor.apply([.backgroundColor: NSColor.clear]) }
+                    Button("Strikethrough") { editor.apply([.strikethroughStyle: NSUnderlineStyle.single.rawValue]) }
+                } label: { Image(systemName: "paintpalette").frame(width: 30, height: 32) }
+                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Text color and highlight")
+                tool("link", "Add link", "note-link") { linkPresented = true }
+                    .popover(isPresented: $linkPresented) {
+                        HStack { TextField("https://", text: $link).frame(width: 220)
+                            Button("Add") {
+                                if let url = URL(string: link), ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+                                    if editor.hasSelection { editor.apply([.link: url]) }
+                                    else { editor.insert(NSAttributedString(string: link, attributes: [.link: url])) }
+                                    linkPresented = false
+                                }
+                            }
+                        }.padding(12)
+                    }
+                tool("photo.badge.plus", "Add images or files", "note-add-attachment") { editor.attachFiles() }
+                tool("pencil.tip.crop.circle", "Draw", "note-draw") { drawingPresented = true }
+                Divider().frame(height: 18).padding(.horizontal, 3)
+                tool("arrow.uturn.backward", "Undo", "note-undo") { editor.undo() }
+                tool("arrow.uturn.forward", "Redo", "note-redo") { editor.redo() }
+            }
+        }
+        .padding(.horizontal, 4).background(Palette.soft, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityIdentifier("note-formatting-toolbar")
+    }
+
+    private func tool(_ symbol: String, _ title: String, _ id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).frame(width: 30, height: 32) }
+            .buttonStyle(.plain).accessibilityLabel(title).accessibilityIdentifier(id).buddyHelp(title)
+    }
+    private static func ink(_ name: String) -> NSColor {
+        switch name { case "Red": return .systemRed; case "Orange": return .systemOrange; case "Green": return .systemGreen
+        case "Blue": return .systemBlue; case "Purple": return .systemPurple; default: return .textColor }
+    }
+    private func flush() {
+        do { try workspace.flushPendingScratchpads(); state.persistDrafts() }
+        catch { message = "Not saved. " + error.localizedDescription; state.persistDrafts() }
+    }
+    private func exportNote() {
+        flush()
+        let document = note
+        let panel = NSSavePanel(); panel.nameFieldStringValue = "\(project ?? "DaBin") Notes.rtfd"
+        panel.allowedContentTypes = [.rtfd]; panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
         do {
-            let capture: Capture
-            // Repeated clicks on an unchanged scratchpad reuse the just-created
-            // receipt, including a promotion from saved note to task.
-            if savedText == text, let id = savedCaptureID, let existing = state.store.captures.first(where: { $0.id == id }) {
-                capture = existing
-            } else {
-                capture = try state.store.createNote(text: text, projectName: project)
-                savedCaptureID = capture.id; savedText = text
-                state.didCapture([capture])
-            }
-            if asTask {
-                clearFeedback()
-                if capture.isTask { state.openCapture(capture.id, focus: "task") }
-                else { state.convertToTask(capture, openDetails: true) }
-            } else {
-                message = nil
-                successPresentation.present("Saved in \(project ?? "your library"). Your scratchpad is still here.")
-                workspace.selectedCaptureID = capture.id
-            }
-        } catch {
-            successPresentation.dismiss()
-            message = "Couldn’t save this note. " + error.localizedDescription
-        }
+            let attributed = try document.richTextRTFD.map(RichNoteDocument.read)
+                ?? RichNoteDocument.decode(nil, fallback: document.text)
+            let wrapper = try attributed.fileWrapper(from: NSRange(location: 0, length: attributed.length),
+                documentAttributes: [.documentType: NSAttributedString.DocumentType.rtfd])
+            try wrapper.write(to: url, options: .atomic, originalContentsURL: nil)
+        } catch { message = error.localizedDescription }
     }
-
-    private func clearFeedback() {
-        message = nil
-        successPresentation.dismiss()
+    private func saveNote(asTask: Bool) {
+        guard !savingCopy else { return }
+        flush()
+        let document = note
+        let generation = saveGeneration
+        savingCopy = true
+        Task { @MainActor in
+            defer { if saveGeneration == generation { savingCopy = false } }
+            do {
+                let capture: Capture
+                if let savedDocument, savedDocument.projectName == document.projectName,
+                   savedDocument.text == document.text, savedDocument.richTextRTFD == document.richTextRTFD,
+                   let id = savedCaptureID, let existing = state.store.captures.first(where: { $0.id == id }) {
+                    capture = existing
+                } else if document.richTextRTFD != nil {
+                    let pdf = try RichNoteDocument.pdf(document)
+                    capture = try await state.store.importData(pdf, filename: "\(document.projectName ?? "DaBin") Notes.pdf", projectName: document.projectName)
+                    state.didCapture([capture])
+                } else {
+                    capture = try state.store.createNote(text: document.text, projectName: document.projectName)
+                    state.didCapture([capture])
+                }
+                let current = saveGeneration == generation
+                if current { savedCaptureID = capture.id; savedDocument = document }
+                if asTask {
+                    if capture.isTask { if current { state.openCapture(capture.id, focus: "task") } }
+                    else { state.convertToTask(capture, openDetails: current) }
+                } else if current {
+                    message = nil; successPresentation.present("Saved a copy. Your editable note is still here.")
+                    workspace.selectedCaptureID = capture.id
+                }
+            } catch {
+                if saveGeneration == generation { message = "Couldn’t save this note. " + error.localizedDescription }
+                else { state.reportFailure(error.localizedDescription) }
+            }
+        }
     }
 }

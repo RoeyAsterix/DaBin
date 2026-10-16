@@ -1,9 +1,14 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Selection belongs to the visible destination, never to the open detail card.
 @MainActor
 final class CaptionSelection: ObservableObject {
     @Published private(set) var selectedIDs: Set<UUID> = []
+    let isArchivedContext: Bool
+
+    init(isArchivedContext: Bool = false) { self.isArchivedContext = isArchivedContext }
 
     static func orderedCaptures(_ captures: [Capture]) -> [Capture] {
         var seen: Set<UUID> = []
@@ -42,6 +47,55 @@ extension EnvironmentValues {
     }
 }
 
+/// Native copy and ZIP export share the same original-preserving implementation
+/// as project workspaces. The injected boundaries keep UI tests off the user's
+/// clipboard and away from save panels or personal export destinations.
+@MainActor
+final class CaptionSelectionTransfer: ObservableObject {
+    typealias ChooseDestination = @MainActor (ProjectWorkspaceExportDocument) -> URL?
+    typealias Export = @Sendable (ProjectWorkspaceExportDocument, URL) async throws -> Void
+    @Published private(set) var isExporting = false
+    private let pasteboard: NSPasteboard
+    private let chooseDestination: ChooseDestination
+    private let exportDocument: Export
+
+    init(pasteboard: NSPasteboard = .general,
+         chooseDestination: @escaping ChooseDestination = CaptionSelectionTransfer.chooseDestination,
+         exportDocument: @escaping Export = { try await ProjectWorkspaceExport.export($0, to: $1) }) {
+        self.pasteboard = pasteboard
+        self.chooseDestination = chooseDestination
+        self.exportDocument = exportDocument
+    }
+
+    func copy(_ captures: [Capture], store: CaptureStore) throws {
+        try ProjectWorkspaceExport.copyItems(captures: captures, store: store, pasteboard: pasteboard)
+    }
+
+    /// The value-only document freezes exactly this selection before the panel
+    /// opens. A later arrival cannot be added to an in-progress export.
+    func export(_ captures: [Capture], store: CaptureStore) async throws -> Int? {
+        guard !isExporting else { return nil }
+        let document = try ProjectWorkspaceExport.document(project: nil, captures: captures, store: store, scope: .selection)
+        guard let url = chooseDestination(document) else { return nil }
+        isExporting = true
+        defer { isExporting = false }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        try await exportDocument(document, url)
+        return document.itemCount
+    }
+
+    static func chooseDestination(_ document: ProjectWorkspaceExportDocument) -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.zip]
+        panel.nameFieldStringValue = document.suggestedFilename
+        panel.title = "Export selected items"
+        panel.prompt = "Save ZIP"
+        panel.message = "\(document.itemCount) selected items. Includes original files, text, links and task details."
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}
+
 /// A request freezes only selected visible records. New arrivals and records
 /// hidden by a filter cannot silently join a pending management operation.
 @MainActor
@@ -49,40 +103,58 @@ struct CaptionSelectionScope<Content: View>: View {
     @ObservedObject var state: AppState
     let captures: [Capture]
     let contextID: String
+    let archivedItems: Bool
     let content: Content
-    @StateObject private var selection = CaptionSelection()
+    @StateObject private var selection: CaptionSelection
+    @StateObject private var transfer: CaptionSelectionTransfer
 
-    init(state: AppState, captures: [Capture], contextID: String,
-         @ViewBuilder content: () -> Content) {
+    init(state: AppState, captures: [Capture], contextID: String, archivedItems: Bool = false,
+         transfer: CaptionSelectionTransfer? = nil, @ViewBuilder content: () -> Content) {
         self.state = state; self.captures = captures; self.contextID = contextID
+        self.archivedItems = archivedItems
+        _selection = StateObject(wrappedValue: CaptionSelection(isArchivedContext: archivedItems))
+        _transfer = StateObject(wrappedValue: transfer ?? CaptionSelectionTransfer())
         self.content = content()
     }
 
     private var selected: [Capture] { selection.selectedCaptures(in: captures) }
     private var unavailable: Bool {
-        state.isImporting || state.removingCaptureID != nil || state.isArchiveOperationRunning || state.isNavigationBlocked
+        transfer.isExporting || state.isImporting || state.removingCaptureID != nil || state.isArchiveOperationRunning
+            || state.cardSelectionIsBlocked(insideArchivedCards: archivedItems)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if !selected.isEmpty {
+            if !captures.isEmpty {
                 BuddyActionFlow(spacing: 8) {
-                    Text("\(selected.count) selected")
+                    Text(selected.isEmpty ? "\(CaptionSelection.orderedCaptures(captures).count) items" : "\(selected.count) selected")
                         .font(.system(size: 12, weight: .medium))
                         .accessibilityIdentifier("caption-selection-count")
-                    BuddyIconButton(symbol: "archivebox", title: "Archive selected items", visualLabel: "Archive") {
-                        request(.archive)
-                    }.accessibilityIdentifier("caption-archive-selected")
-                    BuddyIconButton(symbol: "trash", title: "Delete selected items", visualLabel: "Delete") {
-                        request(.trash)
-                    }.accessibilityIdentifier("caption-delete-selected")
-                        .accessibilityHint("Moves selected items and task attachments to Recently Deleted.")
-                    Button("Select all") { selection.selectAll(in: captures) }
-                        .frame(minHeight: 32).buttonStyle(.plain)
+                    Button { selection.selectAll(in: captures) } label: {
+                        Text("Select all").frame(minHeight: 32).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                         .accessibilityIdentifier("caption-select-all")
-                    Button("Clear selection") { selection.clear() }
-                        .frame(minHeight: 32).buttonStyle(.plain)
-                        .accessibilityIdentifier("caption-clear-selection")
+                    if !selected.isEmpty {
+                        BuddyIconButton(symbol: "doc.on.doc", title: "Copy selected items", visualLabel: "Copy") { copySelected() }
+                            .accessibilityIdentifier("caption-copy-selected")
+                        BuddyIconButton(symbol: "arrow.down.to.line", title: "Export selected items as ZIP", visualLabel: transfer.isExporting ? "Exporting…" : "Export") { exportSelected() }
+                            .accessibilityIdentifier("caption-export-selected")
+                        BuddyIconButton(symbol: archivedItems ? "arrow.uturn.backward" : "archivebox",
+                            title: archivedItems ? "Restore selected items" : "Archive selected items",
+                            visualLabel: archivedItems ? "Restore" : "Archive") {
+                            if archivedItems {
+                                let chosen = selected
+                                Task { await state.restoreArchivedCards(captures: chosen) }
+                            } else { request(.archive) }
+                        }.accessibilityIdentifier(archivedItems ? "caption-restore-selected" : "caption-archive-selected")
+                        BuddyIconButton(symbol: "trash", title: "Delete selected items", visualLabel: "Delete") { request(.trash) }
+                            .accessibilityIdentifier("caption-delete-selected")
+                            .accessibilityHint("Moves selected items and task attachments to Recently Deleted.")
+                        Button { selection.clear() } label: {
+                            Text("Clear selection").frame(minHeight: 32).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .accessibilityIdentifier("caption-clear-selection")
+                    }
                 }
                 .disabled(unavailable)
                 .padding(.horizontal, 14).padding(.vertical, 6)
@@ -97,9 +169,32 @@ struct CaptionSelectionScope<Content: View>: View {
         .onChange(of: contextID) { _, _ in selection.clear() }
     }
 
+    private func copySelected() {
+        guard !unavailable, !selected.isEmpty else { return }
+        do {
+            try transfer.copy(selected, store: state.store)
+            state.status = AppStatusMessage(text: "\(selected.count) items copied.", severity: .success)
+        } catch { state.reportFailure(error.localizedDescription) }
+    }
+
+    private func exportSelected() {
+        guard !unavailable, !selected.isEmpty else { return }
+        let chosen = selected
+        Task { @MainActor in
+            do {
+                if let count = try await transfer.export(chosen, store: state.store) {
+                    state.status = AppStatusMessage(text: "\(count) selected \(count == 1 ? "item" : "items") saved as ZIP.", severity: .success)
+                }
+            } catch { state.reportFailure(error.localizedDescription) }
+        }
+    }
+
     private func request(_ action: CardManagementAction) {
         guard !unavailable, !selected.isEmpty else { return }
         state.requestCardManagement(captures: selected, notes: [], action: action)
+        // The shared confirmation belongs to the board. Close this sheet first
+        // so macOS can present it on the owning window without competing sheets.
+        if archivedItems, state.pendingCardManagement != nil { state.showingArchivedCards = false }
     }
 }
 
@@ -145,7 +240,7 @@ private struct ObservedCaptionSelectionButton: View {
                             in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .disabled(state.isNavigationBlocked || state.isArchiveOperationRunning || state.removingCaptureID != nil)
+            .disabled(state.cardSelectionIsBlocked(insideArchivedCards: selection.isArchivedContext) || state.isArchiveOperationRunning || state.removingCaptureID != nil)
             .accessibilityLabel("\(selected ? "Deselect" : "Select") \(itemDescription)")
             .accessibilityValue(selected ? "Selected" : partial ? "Partially selected" : "Not selected")
             .accessibilityAddTraits(selected ? .isSelected : [])

@@ -55,6 +55,8 @@ final class AutoCaptureSignView: NSView {
     private var islandRect: CGRect?
     private var neutralRobotFrame = CGRect.zero
     private var neutralSignFrame = CGRect.zero
+    private var characterLayoutGeneration: UInt = 0
+    private var characterLayoutQueued = false
 
     private(set) var performance: AutoCaptureSignPerformance?
     private(set) var receipt: AutoCaptureSignReceipt?
@@ -213,6 +215,8 @@ final class AutoCaptureSignView: NSView {
         updateReceipt(receipt)
         needsLayout = true
         layoutSubtreeIfNeeded()
+        // Initial presentation is synchronous, after our own layout finishes.
+        layoutCharacterArtwork()
         let frames = sampledFrames(performance)
         let begin = CACurrentMediaTime()
         applyFrame(frames.last!, performance: performance)
@@ -237,6 +241,8 @@ final class AutoCaptureSignView: NSView {
     }
 
     func stop() {
+        characterLayoutGeneration &+= 1
+        characterLayoutQueued = false
         removeAnimationsRecursively(layer)
         for target in [robotContainer, plaqueContainer, symbolLayer, arms, armHighlights,
                        hands, handDetails, peekEyes, stamp].compactMap({ $0 }) {
@@ -324,8 +330,32 @@ final class AutoCaptureSignView: NSView {
             }
             peekEyes.path = eyes
         }
-        character.layoutSubtreeIfNeeded()
+        scheduleCharacterLayout()
         layoutPlaqueContents()
+        updateContentsScale()
+    }
+
+    private func scheduleCharacterLayout() {
+        guard !characterLayoutQueued else { return }
+        characterLayoutQueued = true
+        characterLayoutGeneration &+= 1
+        let generation = characterLayoutGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.characterLayoutQueued,
+                  self.characterLayoutGeneration == generation else { return }
+            self.characterLayoutQueued = false
+            guard self.performance != nil, !self.isHidden else { return }
+            self.layoutCharacterArtwork()
+        }
+    }
+
+    private func layoutCharacterArtwork() {
+        characterLayoutQueued = false
+        characterLayoutGeneration &+= 1
+        // This renderer's artwork is mounted in a pure layer container, so it
+        // has no NSView parent to schedule its geometry. Never flush it while
+        // this ancestor is in layout; restore the owning stage's density last.
+        character.layoutSubtreeIfNeeded()
         updateContentsScale()
     }
 
@@ -388,8 +418,9 @@ final class AutoCaptureSignView: NSView {
             symbolLayer.contents = nil
             return
         }
-        let backing = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let pixels = max(16, Int(ceil(16 * backing)))
+        let measured = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let backing = measured.isFinite && measured > 0 ? measured : 1
+        let pixels = max(16, Int(min(256, ceil(16 * backing))))
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
@@ -652,13 +683,18 @@ final class AutoCaptureSignView: NSView {
     }
 
     private func updateContentsScale() {
-        let backing = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        func apply(_ layer: CALayer) {
-            layer.contentsScale = backing
-            if let mask = layer.mask { apply(mask) }
-            for child in layer.sublayers ?? [] { apply(child) }
+        let measured = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let backing = measured.isFinite && measured > 0 ? measured : 1
+        func apply(_ target: CALayer) {
+            if target.contentsScale != backing { target.contentsScale = backing }
+            if let mask = target.mask { apply(mask) }
+            for child in target.sublayers ?? [] { apply(child) }
         }
-        if let layer { apply(layer) }
+        // Keep AppKit backing layers outside the decorative layer tree.
+        withoutActions {
+            [robotContainer, plaqueContainer, arms, armHighlights, hands,
+             handDetails, peekEyes, sceneMask].forEach(apply)
+        }
     }
 
     private func removeAnimationsRecursively(_ layer: CALayer?) {

@@ -278,30 +278,58 @@ import SwiftUI
             "Both typed project notes remain separate and durable after navigation")
 
         let pending = "Alpha unsaved edit survives failed scope change and retry"
-        state.workspace.failureInjector = { throw CocoaError(.fileWriteNoPermission) }
+        let savedBeforeFailure = WorkspaceStore(root: state.store.root)
+        let savedAlpha = savedBeforeFailure.scratchpadNote(project: "Fictional Alpha")
+        let savedBeta = savedBeforeFailure.scratchpadNote(project: "Fictional Beta")
+        var failedAutosaveAttempts = 0
+        state.workspace.failureInjector = {
+            failedAutosaveAttempts += 1
+            throw CocoaError(.fileWriteNoPermission)
+        }
         try await editNotes(pending, state: state, window: window)
-        try expect(state.workspace.pendingScratchpads[WorkspaceSnapshot.projectKey("Fictional Alpha")] == pending
+        let autosaveDeadline = Date().addingTimeInterval(3)
+        while failedAutosaveAttempts == 0 && Date() < autosaveDeadline { await settle() }
+        let pendingAlpha = state.workspace.scratchpadNote(project: "Fictional Alpha")
+        try expect(failedAutosaveAttempts > 0 && state.workspace.error != nil
+            && pendingAlpha.richTextRTFD != nil
+            && state.workspace.pendingScratchpads[WorkspaceSnapshot.projectKey("Fictional Alpha")] == pending
             && WorkspaceStore(root: state.store.root).scratchpad(project: "Fictional Alpha") == alpha,
-            "Failed native autosave retains exact pending text without overwriting the prior disk note")
+            "The actual coalesced autosave attempt fails and retains the full live note without replacing saved text")
         let history = state.navigationHistory
         try await press(id: "workspace-project-picker")
         try await press(label: "Project Fictional Beta")
         _ = try await find(id: "project-picker-error")
         try expect(state.libraryProject == "Fictional Alpha" && state.navigationHistory.entries == history.entries
-            && state.navigationHistory.index == history.index && state.workspace.scratchpad(project: "Fictional Alpha") == pending,
+            && state.navigationHistory.index == history.index
+            && state.workspace.pendingScratchpadNotes[WorkspaceSnapshot.projectKey("Fictional Alpha")] == pendingAlpha,
             "Failed picker persistence preserves both pending note owner and history position")
+        let afterFailedNavigation = WorkspaceStore(root: state.store.root)
+        try expect(afterFailedNavigation.scratchpadNote(project: "Fictional Alpha") == savedAlpha
+            && afterFailedNavigation.scratchpadNote(project: "Fictional Beta") == savedBeta,
+            "Blocked navigation leaves both saved project documents unchanged")
         state.workspace.failureInjector = nil
         try await press(label: "Project Fictional Beta")
         _ = try await noteEditor(in: window, expected: beta)
-        try expect(state.workspace.pendingScratchpads[WorkspaceSnapshot.projectKey("Fictional Alpha")] == pending,
-            "Retrying project navigation never silently commits or discards the other project's failed note")
+        // Rich notes deliberately flush their coalesced edits on navigation.
+        // Once storage works again, pending disappearing must mean an exact
+        // durable save under its original owner, rather than a lost draft.
+        let afterRetry = WorkspaceStore(root: state.store.root)
+        let durableAlpha = afterRetry.scratchpadNote(project: "Fictional Alpha")
+        try expect(state.workspace.pendingScratchpadNotes[WorkspaceSnapshot.projectKey("Fictional Alpha")] == nil
+            && durableAlpha.projectName == pendingAlpha.projectName && durableAlpha.text == pendingAlpha.text
+            && durableAlpha.richTextRTFD == pendingAlpha.richTextRTFD,
+            "Successful navigation retry flushes Alpha's exact full pending note durably under Alpha")
+        try expect(state.libraryProject == "Fictional Beta"
+            && afterRetry.scratchpadNote(project: "Fictional Beta") == savedBeta
+            && state.workspace.scratchpadNote(project: "Fictional Beta") == savedBeta,
+            "Alpha's recovered autosave never leaks text or rich data into Beta")
         try await press(id: "board-back")
         _ = try await noteEditor(in: window, expected: pending)
-        try await press(label: "Retry save")
         try expect(state.workspace.pendingScratchpads[WorkspaceSnapshot.projectKey("Fictional Alpha")] == nil
-            && WorkspaceStore(root: state.store.root).scratchpad(project: "Fictional Alpha") == pending
-            && state.workspace.scratchpad(project: "Fictional Beta") == beta,
-            "Visible Retry save commits the restored pending note and preserves the neighboring project")
+            && WorkspaceStore(root: state.store.root).scratchpadNote(project: "Fictional Alpha") == durableAlpha
+            && state.workspace.scratchpadNote(project: "Fictional Alpha") == durableAlpha
+            && state.workspace.scratchpadNote(project: "Fictional Beta") == savedBeta,
+            "Back reopens the recovered full Alpha document with Beta unchanged and no unnecessary manual retry")
     }
 
     @MainActor private static func panelPrecommit(_ state: AppState, window: NSWindow) async throws {

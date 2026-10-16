@@ -173,11 +173,160 @@ import Foundation
         try expect(defaults.array(forKey: CornerController.boardPlacementKey) as? [Double]
                    == [Double(moved.minX), Double(moved.maxY)], "Top-chrome release persists the moved position")
 
+        try verifyWatchdogCancellation(controller: controller, state: state, screen: screen)
+        try verifyResizeWatchdogCancellation(controller: controller, state: state, screen: screen, defaults: defaults)
         try verifyDisplayCancellation(controller: controller, screen: screen)
         try verifyCrossDisplayRelease(controller: controller, screens: screens, defaults: defaults)
+        try verifyResizeWatchdogShutdown(controller: controller, state: state)
         try expect(store.captures.isEmpty && reminders.permissionRequests == 0 && reminders.additions == 0,
                    "Window interactions neither mutate captures nor request notification access")
         print("PASS: \(checks) native window resize and movement interaction checks; \(NSScreen.screens.count) attached displays")
+    }
+
+    @MainActor private static func verifyResizeWatchdogCancellation(controller: CornerController,
+        state: AppState, screen: NSScreen, defaults: UserDefaults) throws {
+        let board = controller.board, frame = controller.appFrame
+        @MainActor func begin() throws -> (start: CGPoint, finish: CGPoint) {
+            state.openDaily()
+            controller.resizeBoardFromUser(to: baseFrame(on: screen))
+            controller.finishBoardResize()
+            frame.layoutSubtreeIfNeeded()
+            let initial = board.frame
+            let content = RobotAppFrameView.contentRect(in: frame.bounds)
+            let start = screenPoint(CGPoint(x: content.maxX, y: content.minY), in: frame)
+            let finish = CGPoint(x: start.x + 24, y: start.y - 18)
+            frame.mouseDown(with: event(.leftMouseDown, at: start, in: board))
+            try expect(state.navigationWindowInteractionBlocked && controller.isBoardReleaseWatchdogActive,
+                       "A real native corner owns navigation and an active-only release watchdog")
+            frame.mouseDragged(with: event(.leftMouseDragged, at: finish, in: board))
+            let expected = BoardResizeGeometry.resized(initial, edge: [.right, .bottom],
+                delta: CGPoint(x: 24, y: -18), visible: screen.visibleFrame)
+            try expect(board.frame == expected, "The lost-release fixture actually resizes through native corner events")
+            return (start, finish)
+        }
+
+        let first = try begin()
+        controller.finishBoardDragIfReleased(pressedMouseButtons: 0, pointer: first.finish)
+        try expect(state.navigationWindowInteractionBlocked && controller.isBoardReleaseWatchdogActive,
+                   "The ordinary drag-only completion API does not release an unrelated live resize")
+        controller.finishBoardResizeIfReleased(pressedMouseButtons: 1)
+        try expect(state.navigationWindowInteractionBlocked && controller.isBoardReleaseWatchdogActive,
+                   "Resize watchdog keeps ownership while the physical left button remains pressed")
+        let whileHeld = board.frame
+        let later = CGPoint(x: first.finish.x + 8, y: first.finish.y - 6)
+        frame.mouseDragged(with: event(.leftMouseDragged, at: later, in: board))
+        try expect(board.frame.width > whileHeld.width && board.frame.height > whileHeld.height,
+                   "Pressed-button admission retains the actual native resize session")
+        controller.finishBoardResizeIfReleased(pressedMouseButtons: 0)
+        let released = board.frame
+        try expect(!state.navigationWindowInteractionBlocked && !controller.isBoardReleaseWatchdogActive,
+                   "Lost resize release clears native ownership, navigation blocker and watchdog")
+        try expect(defaults.array(forKey: CornerController.boardSizeKey) as? [Double]
+                   == [Double(released.width), Double(released.height)]
+                   && defaults.array(forKey: CornerController.boardPlacementKey) as? [Double]
+                   == [Double(released.minX), Double(released.maxY)],
+                   "Resize watchdog persists the actual final size and top-left once released")
+        frame.mouseDragged(with: event(.leftMouseDragged,
+            at: CGPoint(x: later.x + 40, y: later.y - 40), in: board))
+        frame.mouseUp(with: event(.leftMouseUp, at: later, in: board))
+        try expect(board.frame == released && !controller.isBoardReleaseWatchdogActive,
+                   "Stale corner drag and late mouse-up cannot revive a completed resize")
+        state.showSettings()
+        try expect(state.route == .settings, "Fresh navigation succeeds after a resize release without mouse-up")
+
+        let automatic = try begin()
+        try expect(NSEvent.pressedMouseButtons & 1 == 0,
+                   "The timed watchdog fixture requires no physical left button held; it never synthesizes global input")
+        // Synthetic events have no physical button; let the real active timer
+        // observe the missing mouse-up, without invoking its helper directly.
+        settle()
+        let automaticallyReleased = board.frame
+        try expect(!state.navigationWindowInteractionBlocked && !controller.isBoardReleaseWatchdogActive,
+                   "The real50ms gesture timer releases a resize whose native mouse-up was lost")
+        frame.mouseDragged(with: event(.leftMouseDragged,
+            at: CGPoint(x: automatic.finish.x + 35, y: automatic.finish.y - 35), in: board))
+        try expect(board.frame == automaticallyReleased,
+                   "Automatic watchdog completion cancels the native corner session before stale movement")
+        frame.mouseUp(with: event(.leftMouseUp, at: automatic.finish, in: board))
+
+        let clean = try begin()
+        frame.mouseUp(with: event(.leftMouseUp, at: clean.finish, in: board))
+        let cleanReleased = board.frame
+        try expect(!state.navigationWindowInteractionBlocked && !controller.isBoardReleaseWatchdogActive,
+                   "A new normal corner gesture works after watchdog recovery and removes its timer at mouse-up")
+        settle()
+        try expect(board.frame == cleanReleased && !controller.isBoardReleaseWatchdogActive,
+                   "A finished normal resize leaves no delayed watchdog activity")
+
+        let cancelled = try begin()
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+        let afterDisplayChange = board.frame
+        try expect(!state.navigationWindowInteractionBlocked && !controller.isBoardReleaseWatchdogActive,
+                   "Display cancellation clears the resize watchdog and navigation blocker")
+        frame.mouseDragged(with: event(.leftMouseDragged,
+            at: CGPoint(x: cancelled.finish.x + 35, y: cancelled.finish.y - 35), in: board))
+        frame.mouseUp(with: event(.leftMouseUp, at: cancelled.finish, in: board))
+        settle()
+        try expect(board.frame == afterDisplayChange && !controller.isBoardReleaseWatchdogActive,
+                   "Cancelled display resize ignores stale events and retains no timer")
+    }
+
+    @MainActor private static func verifyResizeWatchdogShutdown(controller: CornerController, state: AppState) throws {
+        let frame = controller.appFrame, board = controller.board
+        frame.layoutSubtreeIfNeeded()
+        let content = RobotAppFrameView.contentRect(in: frame.bounds)
+        let start = screenPoint(CGPoint(x: content.maxX, y: content.minY), in: frame)
+        frame.mouseDown(with: event(.leftMouseDown, at: start, in: board))
+        try expect(state.navigationWindowInteractionBlocked && controller.isBoardReleaseWatchdogActive,
+                   "Shutdown fixture starts a real corner interaction with a live release timer")
+        controller.shutdown()
+        let stopped = board.frame
+        try expect(!state.navigationWindowInteractionBlocked && !controller.isBoardReleaseWatchdogActive,
+                   "Controller shutdown invalidates the corner release timer and navigation ownership")
+        frame.mouseDragged(with: event(.leftMouseDragged,
+            at: CGPoint(x: start.x + 50, y: start.y - 50), in: board))
+        frame.mouseUp(with: event(.leftMouseUp, at: start, in: board))
+        settle()
+        try expect(board.frame == stopped && !controller.isBoardReleaseWatchdogActive,
+                   "Shutdown rejects stale native corner events and leaves no orphan watchdog")
+    }
+
+    @MainActor private static func verifyWatchdogCancellation(controller: CornerController, state: AppState, screen: NSScreen) throws {
+        let board = controller.board, frame = controller.appFrame
+        for useHeader in [false, true] {
+            controller.resizeBoardFromUser(to: baseFrame(on: screen))
+            controller.finishBoardResize()
+            frame.layoutSubtreeIfNeeded()
+            let surface: NSView
+            let local: CGPoint
+            if useHeader {
+                @MainActor func handles(in view: NSView) -> [WindowDragHandleView] {
+                    (view as? WindowDragHandleView).map { [$0] } ?? view.subviews.flatMap { handles(in: $0) }
+                }
+                guard let header = handles(in: controller.captureHostingView).first(where: {
+                    $0.window === board && !$0.isHiddenOrHasHiddenAncestor && $0.visibleRect.width > 8
+                }) else { throw NSError(domain: "WindowResizeInteractionTests", code: 3,
+                    userInfo: [NSLocalizedDescriptionKey: "Missing real header drag surface"]) }
+                surface = header; local = CGPoint(x: header.visibleRect.midX, y: header.visibleRect.midY)
+            } else {
+                surface = frame
+                let band = BoardResizeGeometry.dragRegion(in: frame.bounds)
+                local = CGPoint(x: band.midX, y: band.midY)
+            }
+            let start = screenPoint(local, in: surface)
+            let finish = CGPoint(x: start.x + 18, y: start.y - 12)
+            surface.mouseDown(with: event(.leftMouseDown, at: start, in: board))
+            surface.mouseDragged(with: event(.leftMouseDragged, at: finish, in: board))
+            controller.finishBoardDragIfReleased(pressedMouseButtons: 0, pointer: finish)
+            let released = board.frame
+            try expect(!state.navigationWindowInteractionBlocked,
+                       "Watchdog release clears the navigation blocker")
+            surface.mouseDragged(with: event(.leftMouseDragged,
+                at: CGPoint(x: finish.x + 50, y: finish.y - 40), in: board))
+            try expect(board.frame == released,
+                       "Watchdog release cancels the native \(useHeader ? "header" : "chrome") session before stale drag events")
+            surface.mouseUp(with: event(.leftMouseUp, at: finish, in: board))
+        }
     }
 
     @MainActor private static func verifyDisplayCancellation(controller: CornerController, screen: NSScreen) throws {

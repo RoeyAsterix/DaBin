@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Darwin
 import Foundation
+import PDFKit
 import SwiftUI
 
 // Also permits verifying these cards against a retained, source-bound QA
@@ -212,6 +213,44 @@ import SwiftUI
         return data
     }
 
+    private static func syntheticPDF() throws -> Data {
+        // The valid local PDFPage fixture also used by CaptureCardPreviewTests;
+        // no generated thumbnail is supplied to the card under test.
+        let document = PDFDocument()
+        let image = NSImage(size: NSSize(width: 300, height: 420), flipped: false) { bounds in
+            NSColor.white.setFill(); bounds.fill()
+            NSColor.systemPurple.setFill(); bounds.insetBy(dx: 20, dy: 20).fill()
+            return true
+        }
+        guard let page = PDFPage(image: image) else { throw failure("Cannot create the fictional PDF page") }
+        document.insert(page, at: 0)
+        guard let data = document.dataRepresentation() else { throw failure("Cannot encode the fictional PDF") }
+        return data
+    }
+
+    private static func checkPDFPreview(_ item: ProjectWorkspaceItem, in view: NSView) async throws {
+        let preview = try await find("project-preview-" + item.id, in: view)
+        guard let window = view.window else { throw failure("PDF card needs its isolated window") }
+        let rect = view.convert(window.convertFromScreen(preview.frame), from: nil)
+        try expect(view.bounds.insetBy(dx: -1, dy: -1).contains(rect), "The whole PDF preview fits its native fixture")
+        var purple = 0, samples = 0
+        for attempt in 0..<6 {
+            let image = try bitmap(view, rect: rect)
+            purple = 0; samples = 0
+            for y in stride(from: 0, to: image.pixelsHigh, by: 4) {
+                for x in stride(from: 0, to: image.pixelsWide, by: 4) {
+                    guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                    samples += 1
+                    if color.redComponent > 0.35 && color.blueComponent > 0.55 && color.greenComponent < 0.55 { purple += 1 }
+                }
+            }
+            if Double(purple) / Double(max(1, samples)) > 0.20 { break }
+            if attempt < 5 { try await settle(view) }
+        }
+        try expect(Double(purple) / Double(max(1, samples)) > 0.20,
+                   "The PDF card renders the saved purple page across its preview, not a filename/icon/blank fallback")
+    }
+
     private static func checkImagePreview(_ item: ProjectWorkspaceItem, in view: NSView) async throws {
         let preview = try await find("project-preview-" + item.id, in: view)
         guard let window = view.window else { throw failure("Image preview needs its isolated window") }
@@ -242,8 +281,12 @@ import SwiftUI
         let columns = compact ? 1 : min(3, items.count)
         let rows = (items.count + columns - 1) / columns
         let cardWidth = width ?? (compact ? 296 : 320)
+        // Media now leads each natural-height card. The old 190/340pt fixture
+        // rows clipped its footer; only the offscreen backing window grows.
+        // Actual content height and containment remain checked independently.
+        let rowHeight = factor > 1 ? 500 : (compact ? 360 : 480)
         let size = CGSize(width: CGFloat(columns) * cardWidth + CGFloat(columns - 1) * 12 + 24,
-                          height: CGFloat(rows * (compact ? 190 : 340) + (rows - 1) * 12 + 24))
+                          height: CGFloat(rows * rowHeight + (rows - 1) * 12 + 24))
         let root = ProjectCardComparison(state: state, items: items, compact: compact, actions: actions, cardWidth: cardWidth)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2)
@@ -288,15 +331,23 @@ import SwiftUI
             try expect(bounds.contains(badge.frame), "Role badge fits \(compact ? "320-point compact" : "grid") fixture")
             let select = try await find("project-select-" + item.id, in: view)
             try expect(!badge.frame.intersects(select.frame), "Role badge does not overlap the independent selection target")
-            let preview = try await find("project-preview-" + item.id, in: view)
+            let preview = nodes(view).first { $0.identifier == "project-preview-" + item.id }
             let details = try await find("project-details-" + item.id, in: view)
             let more = try await find("project-more-" + item.id, in: view)
             let receipt = try await find("project-receipt-" + item.id, in: view)
-            for control in [select, details, more, preview] {
+            let card = try await find("project-card-" + item.id, in: view)
+            try expect(select.frame.minX <= card.frame.minX + 13
+                && select.frame.maxY >= card.frame.maxY - 13
+                && select.frame.minY >= (preview?.frame.maxY ?? details.frame.maxY) - 1,
+                "Every task, note and capture keeps an always-visible upper-left selection target")
+            try expect(abs(select.frame.midY - more.frame.midY) <= 1
+                && select.frame.maxX <= more.frame.minX,
+                "Selection and overflow remain independent in the upper corners")
+            for control in [select, details, more] + [preview].compactMap({ $0 }) {
                 try expect(control.frame.width >= 31.5 && control.frame.height >= 31.5 && bounds.contains(control.frame),
                            "Compact title, selection, preview and native More retain 32-point targets")
             }
-            for control in [select, more, preview] {
+            for control in [select, more] + [preview].compactMap({ $0 }) {
                 try expect(!details.frame.intersects(control.frame), "Details remains independent from selection, preview and More")
             }
             try expect(details.frame.maxY > receipt.frame.maxY && bounds.contains(receipt.frame),
@@ -306,17 +357,24 @@ import SwiftUI
                 try expect(receipt.label == expected || receipt.valueText == expected,
                            "Compact metadata exposes the complete saved date/time and category: expected=\(expected), label=\(receipt.label), value=\(receipt.valueText)")
             }
-            if compact {
-                let showsMedia = item.capture.map(CaptureCardPreviewPolicy.hasMedia) ?? false
-                try expect(preview.frame.height <= (showsMedia ? 81 : 65) && preview.frame.height >= 32,
-                           "Compact media remains visible in an 80-point preview; text keeps its smaller open target")
+            if let preview {
+                let card = try await find("project-card-" + item.id, in: view)
+                try expect(preview.frame.height >= 99 && preview.frame.height <= (compact ? 151 : 300),
+                           "Real media retains a bounded, recognizable preview in both layouts")
+                try expect(preview.frame.minY >= details.frame.maxY - 1,
+                           "The creative precedes its content label and receipt")
+                try expect(preview.frame.width >= card.frame.width - 25
+                    && preview.frame.height > details.frame.height && preview.frame.height > receipt.frame.height,
+                           "Media spans the card and remains its largest individual content region")
+                if !compact {
+                    try expect(preview.frame.height >= card.frame.height * 0.5,
+                               "The standard media preview occupies at least half of the actual card, independent of fixture height")
+                }
             } else {
-                try expect(preview.frame.height < 193,
-                           "Text sizes to its content; actual media stays below the 192-point preview cap")
+                try expect(item.capture.map(CaptureCardPreviewPolicy.hasMedia) != true,
+                           "Only text content omits the media surface; no decorative task-icon substitute")
             }
             if item.capture?.isTask == true {
-                try expect(preview.label.hasSuffix(", completed") == (item.capture?.isCompleted == true),
-                           "Task preview announces completion without relying on color or an optional AXValue")
                 let toggle = try await find("project-task-toggle-" + item.id, in: view)
                 try expect(toggle.label == (item.capture?.isCompleted == true ? "Reopen task" : "Complete task"),
                            "Only tasks have the correct actionable completion state")
@@ -333,8 +391,13 @@ import SwiftUI
                         let frames = "project=\(project.frame), priority=\(priority.frame), title=\(details.frame)"
                         try expect(project.frame.width >= 60,
                                    "Compact project name retains readable room beside even the longer Medium priority label: \(frames)")
-                        try expect(project.frame.width + priority.frame.width >= details.frame.width - 18,
-                                   "Project and priority use the available row width instead of reserving preview-sized dead space: \(frames)")
+                        let card = try await find("project-task-content-" + item.id, in: view)
+                        let metadata = project.frame.union(priority.frame)
+                        try expect(card.frame.insetBy(dx: -1, dy: -1).contains(metadata)
+                            && metadata.maxY <= details.frame.minY + 1
+                            && metadata.minX >= details.frame.minX - 2
+                            && metadata.maxX <= details.frame.maxX + 2,
+                                   "Secondary project and priority metadata stay below the content and inside its readable width: \(frames)")
                     }
                 }
             } else {
@@ -442,7 +505,7 @@ import SwiftUI
             try expect(!imageTask.isCompleted, "Reopening restores the task's To do state")
             try await checkRoles([imageItem], in: view, compact: false)
             let preview = try await find("project-preview-" + imageItem.id, in: view)
-            try expect(preview.press(), "Image-task preview retains its independent original-opening action")
+            try expect(preview.press(), "Image-task preview retains its independent content-opening action")
             try expect(actions.opened == 1 && actions.selected == 1 && actions.detailed == 0,
                        "Opening the preview does not toggle selection or completion")
         }
@@ -459,6 +522,24 @@ import SwiftUI
                 }
             }
         }
+        let pdfBytes = try syntheticPDF()
+        let pdfCapture = try await store.importData(pdfBytes, filename: "Fictional page with a deliberately long secondary filename.pdf",
+                                                   projectName: note.projectName)
+        let pdfItem = ProjectWorkspaceItem.capture(pdfCapture)
+        try expect(pdfCapture.kind == .pdf && pdfCapture.thumbnailRelativePath == nil,
+                   "PDF card fixtures exercise the real local original without a prebuilt thumbnail")
+        for compact in [false, true] { for dark in [false, true] {
+            let width: CGFloat = compact ? 260 : 480
+            try await withFixture(state: state, items: [pdfItem], compact: compact, dark: dark,
+                                  actions: ProjectCardActions(), width: width) { view in
+                try await checkRoles([pdfItem], in: view, compact: compact)
+                try await checkPDFPreview(pdfItem, in: view)
+                try saveFixture(view, name: "project-real-pdf-\(Int(width))-\(compact ? "compact" : "standard")-\(dark ? "dark" : "light")", output: output)
+            }
+        } }
+        guard let pdfURL = store.managedURL(for: pdfCapture) else { throw failure("Fictional PDF original disappeared") }
+        try expect(try Data(contentsOf: pdfURL) == pdfBytes && PDFDocument(data: pdfBytes)?.pageCount == 1,
+                   "Rendering every PDF card preserves the complete valid saved original")
         let shortTask = try store.createTask(text: "Send the estimate", planning: TaskPlanning(priority: .medium), projectName: note.projectName)
         let longTask = try store.createTask(text: "Review the complete launch presentation and confirm the final artwork with the client before sending",
             planning: TaskPlanning(priority: .low, checklist: [
@@ -478,22 +559,18 @@ import SwiftUI
                            "Checklist and long-title content grow naturally without a fixed empty tile")
                 try expect(long.frame.height < 270, "Long-title task stays denser than the previous fixed 284-point tile")
                 let select = try await find("project-select-" + denseTasks[0].id, in: view)
-                let preview = try await find("project-preview-" + denseTasks[0].id, in: view)
                 let details = try await find("project-details-" + denseTasks[0].id, in: view)
                 let toggle = try await find("project-task-toggle-" + denseTasks[0].id, in: view)
-                for frame in [select.frame, details.frame, toggle.frame] {
-                    try expect(!preview.frame.intersects(frame), "Task open/drag preview never covers selection, details, or completion")
-                }
+                try expect(!details.frame.intersects(select.frame) && !details.frame.intersects(toggle.frame),
+                           "Task text has its own open/drag surface without covering selection or completion")
+                try expect(!nodes(view).contains { $0.identifier == "project-preview-" + denseTasks[0].id },
+                           "A short text task has no redundant icon or empty media tile")
                 try saveFixture(view, name: "project-tasks-content-height-\(dark ? "dark" : "light")", output: output)
                 if !dark {
-                    try expect(details.press(), "Compact task's separate details target remains actionable")
+                    try expect(details.press(), "Task content remains actionable")
                     try await settle(view)
-                    try expect(denseActions.detailed == 1 && denseActions.opened == 0 && denseActions.selected == 0,
-                               "Task details do not invoke original opening or selection")
-                    try expect(preview.press(), "Task preview's original open action remains actionable")
-                    try await settle(view)
-                    try expect(denseActions.opened == 1 && denseActions.detailed == 1 && denseActions.selected == 0,
-                               "Task preview remains independent from details, selection, and completion")
+                    try expect(denseActions.opened == 1 && denseActions.detailed == 0 && denseActions.selected == 0,
+                               "Ordinary task text opens the same in-app content path as media")
                 }
             }
         }
@@ -502,19 +579,15 @@ import SwiftUI
             let item = ProjectWorkspaceItem.capture(shortTask)
             try saveFixture(view, name: "project-task-compact-medium-light", output: output)
             try await checkRoles([item], in: view, compact: true)
-            let preview = try await find("project-preview-" + item.id, in: view)
             let details = try await find("project-details-" + item.id, in: view)
             let select = try await find("project-select-" + item.id, in: view)
-            try expect(!preview.frame.intersects(details.frame) && !preview.frame.intersects(select.frame),
-                       "Compact checklist icon has an independent open target beside details and selection")
-            try expect(preview.press(), "Compact text-task icon opens the same original task as its previous preview")
+            try expect(!details.frame.intersects(select.frame)
+                && !nodes(view).contains { $0.identifier == "project-preview-" + item.id },
+                       "Compact task content is readable text with independent selection, not an icon")
+            try expect(details.press(), "Compact task text opens its content")
             try await settle(view)
             try expect(compactActions.opened == 1 && compactActions.detailed == 0 && compactActions.selected == 0,
-                       "Compact text-task icon preserves its independent action")
-            try expect(details.press(), "Compact task title still opens details")
-            try await settle(view)
-            try expect(compactActions.opened == 1 && compactActions.detailed == 1 && compactActions.selected == 0,
-                       "Compact task details remain separate from the new icon")
+                       "Compact ordinary opening does not invoke selection or inspector-only routing")
         }
         let responsiveTask = try store.createTask(text: "Review the full fictional presentation and approve the final artwork for the client",
             planning: TaskPlanning(priority: .high), projectName: "A long fictional client project name for narrow cards")
@@ -547,7 +620,7 @@ import SwiftUI
                         "innerAXFrame": rectValues(inner.frame),
                         "outerAXFrame": outer.map { rectValues($0.frame) } ?? [],
                         "fixtureViewport": rectValues(viewport),
-                        "heightCapPoints": 200,
+                        "heightCapPoints": 420,
                         "measurement": outer == nil ? "Inner accessible content union" : "Outer accessible card"
                     ], options: [.prettyPrinted, .sortedKeys])
                         .write(to: output.appendingPathComponent(fixtureName + "-geometry.json"), options: .atomic)
@@ -555,8 +628,8 @@ import SwiftUI
                         && viewport.insetBy(dx: -1, dy: -1).contains(inner.frame),
                                "Responsive inner AX content is positive and contained within the requested card/viewport: \(inner.frame)")
                     try expect(measured.width >= 32 && measured.width <= width + 1
-                        && measured.height < 200 && viewport.insetBy(dx: -1, dy: -1).contains(measured),
-                               "Long project/high-priority task stays below 200 points and inside the 200% narrow viewport: \(measured)")
+                        && measured.height < 420 && viewport.insetBy(dx: -1, dy: -1).contains(measured),
+                               "Readable multiline task content and its independent footer fit the 200% narrow viewport: \(measured)")
                 }
             }
         }
@@ -578,9 +651,9 @@ import SwiftUI
         try await withFixture(state: state, items: [attachmentItem], compact: false, dark: false,
                               actions: attachmentActions) { view in
             let previewID = "project-preview-" + attachmentItem.id
-            let empty = try await find(previewID, in: view)
+            let empty = try await find("project-details-" + attachmentItem.id, in: view)
             try expect(empty.press() && attachmentActions.opened == 1,
-                       "An initially empty task preview invokes the parent open action")
+                       "An initially unattached task opens its own readable content")
             let base = Date(timeIntervalSince1970: 1_800_000_000)
             let first = try await store.importData(png, filename: "first-live-child.png", at: base,
                 parentTask: attachmentTask)
@@ -588,45 +661,100 @@ import SwiftUI
                 parentTask: attachmentTask)
             try await settle(view)
             try await checkImagePreview(attachmentItem, in: view)
-            let folder = try await find("capture-original-folder-" + first.id.uuidString, in: view)
-            let expectedFolder = try store.localArchiveFolderURL(for: first)
-            try expect(folder.press() && openedFolders.last == expectedFolder,
-                       "The rendered folder control targets the same first attachment as the preview")
+            let menu = try await find("card-attachments-" + attachmentTask.id.uuidString, in: view)
+            try expect(menu.label.contains("2 files"), "All attachments remain available through the compact count menu")
             let firstPreview = try await find(previewID, in: view)
-            try expect(firstPreview.press() && state.selectedCapture?.id == first.id,
-                       "Attached media opens its detail while the card retains the parent title")
-            try await settle(view)
+            try expect(firstPreview.press() && attachmentActions.opened == 2,
+                       "The primary attachment preview opens the parent task content page")
             let retainedPreview = try await find(previewID, in: view)
             try store.moveToTrash(first)
-            // Intentionally press before yielding for another rendering pass.
-            try expect(retainedPreview.press() && state.selectedCapture?.id == second.id,
-                       "A retained preview action re-resolves current attachments before opening")
+            try expect(retainedPreview.press() && attachmentActions.opened == 3,
+                       "A retained preview continues opening the parent when membership changes")
             try await settle(view)
-            let nextFolder = try await find("capture-original-folder-" + second.id.uuidString, in: view)
-            try expect(nextFolder.press() && openedFolders.last == (try store.localArchiveFolderURL(for: second)),
-                       "The next rendering pass updates the original-folder target after child removal")
-            let retainedSecond = try await find(previewID, in: view)
+            try expect(CaptureCardPreviewPolicy.primaryCapture(store: store, capture: attachmentTask) === second,
+                       "Removing the primary child reveals the surviving attachment without changing original bytes")
             try store.moveToTrash(second)
-            try expect(retainedSecond.press() && attachmentActions.opened == 2,
-                       "A retained media button falls back to opening the parent when no child remains")
+            try await settle(view)
+            try expect(!nodes(view).contains { $0.identifier == "card-attachments-" + attachmentTask.id.uuidString },
+                       "Removing every attachment removes its count menu")
             let trashed = store.trashedCaptures.first { $0.id == first.id }!
             try store.restoreFromTrash(trashed)
             let restored = store.captures.first { $0.id == first.id }!
             try await settle(view)
-            let restoredPreview = try await find(previewID, in: view)
-            try expect(restoredPreview.press() && state.selectedCapture === restored && restored !== first,
-                       "A restored preview opens the new current capture instance, never the pre-trash object")
-            try await settle(view)
+            try expect(CaptureCardPreviewPolicy.primaryCapture(store: store, capture: attachmentTask) === restored && restored !== first,
+                       "A restored attachment preview resolves the new current capture instance")
             try store.convertToTask(restored)
             try await settle(view)
-            try expect(!nodes(view).contains { $0.identifier == "capture-original-folder-" + restored.id.uuidString },
-                       "A child promoted to an independent task leaves its former parent's folder controls")
-            let parentPreview = try await find(previewID, in: view)
-            try expect(parentPreview.press() && attachmentActions.opened == 3,
-                       "The parent returns to its text preview after child promotion")
+            try expect(!nodes(view).contains { $0.identifier == previewID },
+                       "Promoting the last child returns the parent to real text content")
             try expect(attachmentActions.selected == 0 && attachmentActions.detailed == 0,
-                       "Attachment updates and opening leave independent selection/details callbacks untouched")
+                       "Attachment changes and content opening leave selection and inspector callbacks untouched")
         }
-        print("PASS: \(checks) project card checks; Task/Note/Capture semantics, real live task updates, light/dark/grid/320-point compact fixtures, original previews and independent selection; no personal archive, clipboard, network, or external opening.")
+        let formatted = NSMutableAttributedString(string: "Formatted project note\n", attributes: [
+            .font: NSFont.boldSystemFont(ofSize: 18), .foregroundColor: NSColor.systemRed])
+        formatted.append(try RichNoteDocument.imageAttachment(data: png))
+        let richNote = WorkspaceScratchpad(text: formatted.string, projectName: "Fictional rich note",
+            updatedAt: Date(timeIntervalSince1970: 1_791_000_000), richTextRTFD: try RichNoteDocument.encode(formatted))
+        let richItem = ProjectWorkspaceItem.note(richNote)
+        for compact in [false, true] {
+            let richActions = ProjectCardActions()
+            try await withFixture(state: state, items: [richItem], compact: compact, dark: false,
+                                  actions: richActions) { view in
+                try await checkRoles([richItem], in: view, compact: compact)
+                let previews = nodes(view).compactMap { $0.object as? NSTextView }
+                    .filter { $0.string == richNote.text }
+                guard let preview = previews.first, let storage = preview.textStorage else {
+                    throw failure("Rich note cards must render their native formatted document")
+                }
+                try expect(!preview.isEditable && !preview.isSelectable,
+                           "The card preview stays read-only; its existing button owns opening and drag")
+                let font = storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+                try expect(font.map { NSFontManager.shared.traits(of: $0).contains(.boldFontMask) } == true,
+                           "Rich note cards preserve text formatting instead of showing only plain extracted text")
+                let ink = (storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)?.usingColorSpace(.sRGB)
+                let red = NSColor.systemRed.usingColorSpace(.sRGB)!
+                try expect(ink.map { abs($0.redComponent - red.redComponent) < 0.05
+                    && abs($0.greenComponent - red.greenComponent) < 0.05
+                    && abs($0.blueComponent - red.blueComponent) < 0.05 } == true,
+                    "Rich note previews preserve explicit user ink colors")
+                var attachments: [NSTextAttachment] = []
+                storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+                    if let attachment = value as? NSTextAttachment { attachments.append(attachment) }
+                }
+                try expect(attachments.count == 1, "Rich note cards show their embedded image")
+                try expect(attachments.allSatisfy { ($0.attachmentCell?.cellSize().width ?? $0.bounds.width) <= 220 },
+                           "Actual reloaded attachment cells fit the preview width, even when RTFD omits bounds")
+                guard let layout = preview.layoutManager, let container = preview.textContainer else {
+                    throw failure("The native rich preview must have a laid-out text container")
+                }
+                layout.ensureLayout(for: container)
+                let glyphs = layout.glyphRange(forCharacterRange: NSRange(location: 0, length: "Formatted project note".utf16.count),
+                                              actualCharacterRange: nil)
+                let firstLine = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                    .offsetBy(dx: preview.textContainerOrigin.x, dy: preview.textContainerOrigin.y)
+                try expect(firstLine.width > 40 && firstLine.height > 10
+                    && preview.visibleRect.insetBy(dx: -1, dy: -1).contains(firstLine),
+                    "The actual first-line glyphs remain visible at the top of the bounded preview")
+                let visiblePreview = view.convert(preview.visibleRect, from: preview)
+                let pixels = try bitmap(view, rect: visiblePreview)
+                var redPixels = 0, cyanPixels = 0
+                for y in 0..<pixels.pixelsHigh { for x in 0..<pixels.pixelsWide {
+                    guard let color = pixels.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    if color.redComponent > 0.7 && color.greenComponent < 0.4 && color.blueComponent < 0.5 { redPixels += 1 }
+                    if color.redComponent < 0.3 && color.greenComponent > 0.55 && color.blueComponent > 0.6 { cyanPixels += 1 }
+                } }
+                try expect(redPixels > 20 && cyanPixels > 20,
+                           "Rendered preview pixels show both the first red text and embedded cyan image, rather than clipped image alone")
+                let open = try await find("project-details-" + richItem.id, in: view)
+                try expect(open.press(), "The rich preview opens through the original card action")
+                try await settle(view)
+                try expect(richActions.opened == 1 && richActions.selected == 0 && richActions.detailed == 0,
+                           "Opening a rich preview does not select or route to a different action")
+                try expect(RichNoteDocument.decode(richNote.richTextRTFD, fallback: richNote.text).string == formatted.string,
+                           "Rendering a note leaves its saved content intact")
+                try saveFixture(view, name: "rich-note-\(compact ? "compact" : "grid")", output: output)
+            }
+        }
+        print("PASS: \(checks) project card checks; Task/Note/Capture semantics, real live task updates, rich note previews, light/dark/grid/320-point compact fixtures, original previews and independent selection; no personal archive, clipboard, network, or external opening.")
     }
 }

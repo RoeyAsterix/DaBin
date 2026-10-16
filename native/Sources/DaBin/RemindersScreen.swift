@@ -7,6 +7,7 @@ struct RemindersScreen: View {
     private var items: [Capture] { state.followUpCaptures }
 
     var body: some View {
+        CaptionSelectionScope(state: state, captures: items, contextID: "reminders") {
         VStack(spacing: 0) {
             HStack {
                 Text("Follow-ups").font(.system(size: 16, weight: .semibold)).accessibilityAddTraits(.isHeader)
@@ -26,6 +27,7 @@ struct RemindersScreen: View {
                     }.padding(.horizontal, 12).padding(.bottom, 12)
                 }
             }
+        }
         }
     }
 

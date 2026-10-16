@@ -72,6 +72,7 @@ final class TaskTimerRobotView: NSView {
     private let signCaption = NSTextField(labelWithString: "")
     private let recordingProjectLabel = NSTextField(labelWithString: "")
     private let recordingStatusDot = CAShapeLayer()
+    private let heldHand = CAShapeLayer()
     private var acknowledgementFailed = false
     private var dismissRequested = false
 
@@ -590,7 +591,7 @@ final class TaskTimerRobotView: NSView {
         recordingStatusDot.isHidden = true
         signView.layer?.addSublayer(recordingStatusDot)
         artworkView.addSubview(signView)
-        let hand = CAShapeLayer()
+        let hand = heldHand
         hand.name = "taskTimer.heldProps.hand"
         hand.path = CGPath(roundedRect: CGRect(x: 203, y: 88, width: 14, height: 13), cornerWidth: 5, cornerHeight: 5, transform: nil)
         hand.fillColor = QuietOrbitVisualStyle.color(0xCFBEDC)
@@ -608,18 +609,17 @@ final class TaskTimerRobotView: NSView {
     }
 
     private func updateContentsScale() {
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        func update(_ item: CALayer) {
-            item.contentsScale = scale
-            for child in item.sublayers ?? [] { update(child) }
+        let measured = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let scale = measured.isFinite && measured > 0 ? measured : 1
+        func update(_ target: CALayer) {
+            if target.contentsScale != scale { target.contentsScale = scale }
+            if let mask = target.mask { update(mask) }
+            for child in target.sublayers ?? [] { update(child) }
         }
-        // Rasterized labels remain crisp at the final three-times scale; the
-        // robot, arms and clock remain native vector layers throughout.
+        // Native views and labels own their backing density. Only the custom
+        // vector props belong to this scene; the character updates its own art.
         withoutActions {
-            if let root = layer { update(root) }
-            for label in [signTitle, signCaption, recordingProjectLabel] {
-                label.layer?.contentsScale = scale * max(1, displayedScale)
-            }
+            [arms, armHighlight, clockLayer, recordingStatusDot, heldHand].forEach(update)
         }
     }
 

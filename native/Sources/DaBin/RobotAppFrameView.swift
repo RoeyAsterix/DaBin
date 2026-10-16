@@ -147,8 +147,12 @@ public final class RobotAppFrameView: NSView {
 
         withoutActions {
             layer?.masksToBounds = false
-            contentContainer.frame = Self.contentRect(in: bounds)
-            contentView.frame = contentContainer.bounds
+            let contentFrame = Self.contentRect(in: bounds)
+            if contentContainer.frame != contentFrame { contentContainer.frame = contentFrame }
+            // Resizing the container already autoresizes the hosting view.
+            // Only repair a different frame; a backing-scale-only pass must
+            // not deliver a duplicate frame write to NSHostingView.
+            if contentView.frame != contentContainer.bounds { contentView.frame = contentContainer.bounds }
             contentRevealMask.bounds = contentContainer.bounds
             contentRevealMask.position = CGPoint(x: contentContainer.bounds.midX,
                                                  y: contentContainer.bounds.midY)

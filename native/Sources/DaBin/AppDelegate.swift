@@ -52,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "Quit anyway")
             if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
         }
+        do { try application?.state.workspace.flushPendingScratchpads() }
+        catch { application?.state.reportFailure(error.localizedDescription) }
         application?.state.persistDrafts()
         guard application?.state.draftPersistenceError != nil || application?.state.workspace.hasUnsavedChanges == true else { return .terminateNow }
         let alert = NSAlert()

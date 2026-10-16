@@ -94,6 +94,10 @@ import SwiftUI
         return unsafeBitCast(object.method(for: selector), to: Action.self)(object, selector)
     }
     var actions: [String] { (value("accessibilityActionNames") as? [String]) ?? [] }
+    var supportsAccessiblePress: Bool {
+        object.responds(to: NSSelectorFromString("accessibilityPerformPress"))
+            || (actions.contains("AXPress") && object.responds(to: NSSelectorFromString("accessibilityPerformAction:")))
+    }
     var children: [Any] {
         var result: [Any] = []
         for name in ["accessibilityChildren", "accessibilityChildrenInNavigationOrder", "accessibilityContents"] {
@@ -558,8 +562,11 @@ import SwiftUI
             guard let row = table.rowView(atRow: index, makeIfNecessary: false) else { continue }
             let viewport = table.window!.convertToScreen(scroll.convert(scroll.bounds, to: nil))
             if let candidate = nodes(in: row).first(where: {
-                $0.identifier?.hasPrefix("project-preview-capture:") == true
-                    && $0.frame.width > 0 && viewport.contains($0.frame)
+                ($0.identifier?.hasPrefix("project-preview-capture:") == true
+                    || $0.identifier?.hasPrefix("project-details-capture:") == true)
+                    && $0.isEnabled && $0.supportsAccessiblePress
+                    && $0.interactionFrame.width >= 32 && $0.interactionFrame.height >= 32
+                    && viewport.contains($0.interactionFrame)
             }) { anchor = candidate; break }
         }
         guard let anchor, let identifier = anchor.identifier else { throw failure("No fully visible capture anchor in the scrolled project") }
@@ -771,11 +778,11 @@ import SwiftUI
         try expect(!nodes(in: hosting).contains { $0.identifier == "project-make-tasks" && $0.frame.width > 0 },
                    "Bulk conversion controls remain hidden until selection")
         let filePreview = try await find("project-preview-" + imageID, in: hosting)
-        let expectedPreviewHeight = ExplorerCaptureCardPresentation.previewHeight(for: filePreview.frame.width)
-        try expect(filePreview.frame.width >= 32 && filePreview.frame.height >= 96
+        let expectedPreviewHeight = min(260, max(160, filePreview.frame.width * 0.67))
+        try expect(filePreview.frame.width >= 32 && filePreview.frame.height >= 160
             && abs(filePreview.frame.height - expectedPreviewHeight) < 1,
-                   "Grid file preview follows its actual width within the compact media budget: \(filePreview.frame)")
-        let notePreview = try await find("project-preview-" + noteID, in: hosting)
+                   "Grid file preview leads with a bounded content area sized to two-thirds of its actual width: \(filePreview.frame)")
+        let notePreview = try await find("project-details-" + noteID, in: hosting)
         try expect(notePreview.frame.width >= 32 && (32...80).contains(notePreview.frame.height),
                    "Live project notes use natural readable text height without an empty hero: \(notePreview.frame)")
         try expect(!nodes(in: hosting).contains { $0.identifier == "project-card-" + ProjectWorkspaceIdentity.capture(other.id) },
@@ -868,9 +875,22 @@ import SwiftUI
             "Filtered selected export contains the checked file and no hidden captures or notes")
         try await checkNativeProjectDrag(in: hosting, label: image.title,
             expected: [.capture(image)], store: store)
-        try await selectMenu(hosting, id: "project-filter-menu", title: "All")
+        try await selectMenu(hosting, id: "project-filter-menu", title: "Clear type filter")
         let clearedByFilter = try await selectionText(in: hosting)
         try expect(!clearedByFilter.contains("selected"), "Changing filters clears hidden selection")
+        let unfilteredMenu = try await nativeMenu(hosting, id: "project-filter-menu", containing: "Files")
+        try expect(!menuItems(unfilteredMenu).contains { $0.title == "All" || $0.title == "Clear type filter" },
+            "The unfiltered project menu has no redundant All or permanent Clear choice")
+        let retainedTypeDate = state.projectPresentation[project]?.selectedDateRange
+        let retainedTypeProject = state.libraryProject, retainedTypeQuery = state.query
+        let retainedTypeSource = state.workspace.sourceApplication
+        try await selectMenu(hosting, id: "project-filter-menu", title: "Files")
+        try await selectMenu(hosting, id: "project-filter-menu", title: "Files")
+        try expect(state.projectPresentation[project]?.filterRawValue == "All"
+            && state.projectPresentation[project]?.selectedDateRange == retainedTypeDate
+            && state.libraryProject == retainedTypeProject && state.query == retainedTypeQuery
+            && state.workspace.sourceApplication == retainedTypeSource,
+            "Selecting the active project type again restores unfiltered items without changing date, project, words or source")
         try await checkExportAction(in: hosting)
         try await chooseCalendarAction("project-date-this-week", in: hosting)
         try expect(state.projectPresentation[project]?.selectedDateRange?.mode == .week
@@ -914,22 +934,23 @@ import SwiftUI
         let compactReceipt = try await find("project-receipt-" + imageID, in: hosting)
         let compactSelection = try await find("project-select-" + imageID, in: hosting)
         let compactMore = try await find("project-more-" + imageID, in: hosting)
-        try expect(abs(compactPreview.frame.height - 80) < 1 && compactPreview.frame.width >= 64
+        let compactPreviewHeight = min(150, max(100, compactPreview.frame.width * 0.58))
+        try expect(abs(compactPreview.frame.height - compactPreviewHeight) < 1 && compactPreview.frame.width >= 64
             && abs(compactPreview.frame.width - (compactCard.frame.width - 24)) < 2
             && compactCard.frame.insetBy(dx: -1, dy: -1).contains(compactPreview.frame),
-            "Compact media fills its padded card width with the approved 80-point preview: \(compactPreview.frame) in \(compactCard.frame)")
-        try expect(compactTitle.frame.minY >= compactPreview.frame.maxY - 1
-            && compactReceipt.frame.maxY <= compactPreview.frame.minY + 1
+            "Compact media fills its padded card width with a bounded content-first preview: \(compactPreview.frame) in \(compactCard.frame)")
+        try expect(compactPreview.frame.minY >= compactTitle.frame.maxY - 1
+            && compactTitle.frame.minY >= compactReceipt.frame.maxY - 1
             && !compactPreview.frame.intersects(compactSelection.frame)
             && !compactPreview.frame.intersects(compactMore.frame),
-            "Compact media remains between title and receipt without covering selection or actions")
+            "Compact media leads its title and receipt without covering selection or actions")
         try saveFixtureImage(hosting, filename: "project-compact-media@2x.png", directory: fixtures)
         maximumRows = max(maximumRows, try checkNativeRows(hosting, itemCount: 1_002))
         try await press("project-view-toggle", in: hosting, message: "Preview grid can be restored")
         try await settle(hosting)
 
         // Text details are local navigation; never press a file/link opener in QA.
-        let textPreview = try await find("project-preview-" + textID, in: hosting)
+        let textPreview = try await find("project-details-" + textID, in: hosting)
         try expect(textPreview.press(), "Text preview activates its real local navigation action")
         try await settle(hosting)
         try expect(state.route == .detail && state.selectedCapture?.id == text.id,
@@ -1126,7 +1147,7 @@ import SwiftUI
         window.orderFront(nil); try await settle(host)
         let imageID = ProjectWorkspaceIdentity.capture(image.id), taskID = ProjectWorkspaceIdentity.capture(task.id)
         let noteID = ProjectWorkspaceIdentity.note(project: project)
-        let initialNotePreview = try await find("project-preview-" + noteID, in: host)
+        let initialNotePreview = try await find("project-details-" + noteID, in: host)
         try expect(initialNotePreview.valueText == initialNote,
             "The initial non-media note preview exposes the same excerpt as its rendered text")
         try saveFixtureImage(host, filename: "project-live-note-initial@2x.png", directory: fixtures)
@@ -1142,15 +1163,15 @@ import SwiftUI
             // buttons. The redundant non-task inner group is merged away;
             // standalone card QA also uses this outer group for card bounds.
             let content = try await find("project-card-" + imageID, in: host)
-            let expectedHeight = min(192, ExplorerCaptureCardPresentation.previewHeight(for: media.frame.width / factor) * factor)
+            let expectedHeight = min(260, max(160, media.frame.width * 0.67)) * min(1.15, factor)
             titleHeights[factor] = title.frame.height; previewHeights[factor] = media.frame.height
             try expect(zoom.isInteracting && table(in: host) === originalTable && originalTable.numberOfRows == originalRows,
                 "\(Int(factor * 100))% zoom retains the same native table and gesture-locked row identities")
-            try expect(title.frame.height > 32 && abs(media.frame.height - expectedHeight) < 1
+            try expect(title.frame.height >= 32 && abs(media.frame.height - expectedHeight) < 1
                 && content.frame.width > 0 && content.frame.height > media.frame.height
                 && content.frame.insetBy(dx: -1, dy: -1).contains(title.frame)
                 && content.frame.insetBy(dx: -1, dy: -1).contains(media.frame),
-                "Live \(Int(factor * 100))% zoom keeps naturally measured two-line title, scaled media and complete card content")
+                "Live \(Int(factor * 100))% zoom keeps the readable full-width title, scaled media and complete card content")
             for identifier in ["project-select-" + imageID, "project-select-" + taskID, "project-task-toggle-" + taskID] {
                 let control = try await find(identifier, in: host)
                 try expect(abs(control.interactionFrame.width - 32) <= 1 && abs(control.interactionFrame.height - 32) <= 1,
@@ -1194,7 +1215,7 @@ import SwiftUI
         workspace.scratchpads[WorkspaceSnapshot.projectKey(project)]?.updatedAt = at.addingTimeInterval(1)
         try state.workspace.save(workspace); try await settle(host)
         try saveFixtureImage(host, filename: "project-live-note-edited@2x.png", directory: fixtures)
-        let revisedNotePreview = try await find("project-preview-" + noteID, in: host)
+        let revisedNotePreview = try await find("project-details-" + noteID, in: host)
         try expect(nodes(in: host).contains { ($0.label + " " + $0.valueText).contains(revisedNote) && $0.frame.width > 0 },
             "Live scratchpad text changes in the existing project card after zoom")
         try expect(revisedNotePreview.valueText == revisedNote && revisedNotePreview.valueText != initialNote,
@@ -1213,7 +1234,7 @@ import SwiftUI
         try await settle(host)
         try expect(state.projectPresentation[project]?.selectedIDs == [imageID], "Filtering replaces the previously selected task and note with the visible image")
         try await checkNativeProjectDrag(in: host, label: image.title, expected: [.capture(image)], store: store)
-        try await selectMenu(host, id: "project-filter-menu", title: "All")
+        try await selectMenu(host, id: "project-filter-menu", title: "Clear type filter")
         try await chooseCalendarAction("project-date-today", in: host)
         try await press("project-select-all", in: host, message: "Post-zoom calendar selection uses only today's visible items")
         try await settle(host)

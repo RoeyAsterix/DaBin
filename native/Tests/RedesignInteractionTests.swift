@@ -124,9 +124,9 @@ import SwiftUI
         }
         throw missing(id)
     }
-    @MainActor private static func find(label: String) async throws -> RedesignAXNode {
+    @MainActor private static func find(label: String, in view: NSView? = nil) async throws -> RedesignAXNode {
         for _ in 0..<8 {
-            let available = allNodes()
+            let available = view.map(nodes) ?? allNodes()
             if let field = available.first(where: { ($0.object as? NSTextField)?.placeholderString == label }) { return field }
             if let value = available.first(where: { $0.label == label && $0.object.responds(to: NSSelectorFromString("accessibilityPerformPress")) }) { return value }
             if let value = available.first(where: { $0.label == label }) { return value }
@@ -143,8 +143,8 @@ import SwiftUI
         try expect(try await find(id: id).press(), "Native action activates: \(id)")
         await settle()
     }
-    @MainActor private static func press(label: String) async throws {
-        try expect(try await find(label: label).press(), "Native action activates: \(label)")
+    @MainActor private static func press(label: String, in view: NSView? = nil) async throws {
+        try expect(try await find(label: label, in: view).press(), "Native action activates: \(label)")
         await settle()
     }
     @MainActor private static func type(_ text: String, label: String) async throws {
@@ -181,6 +181,110 @@ import SwiftUI
         }.value
         await settle()
         return hosting
+    }
+
+    @MainActor private final class MenuTracking {
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        weak var window: NSWindow?
+        var menus: [NSMenu] = []
+        var ended = Set<ObjectIdentifier>()
+        var timedOut = false
+        init(window: NSWindow) { self.window = window }
+        func cancel() {
+            menus.forEach { $0.cancelTrackingWithoutAnimation() }
+            guard ProcessInfo.processInfo.systemUptime >= deadline else { return }
+            timedOut = true
+            guard let window, let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) else { return }
+            NSApp.postEvent(escape, atStart: true)
+        }
+    }
+
+    /// Materialize the real SwiftUI NSMenu through its visible label. Cancel
+    /// tracking before dispatch so the assertion owns exactly one native action.
+    @MainActor private static func cardMenu(_ capture: Capture, window: NSWindow) async throws -> NSMenu {
+        let target = try await find(id: "capture-more-\(capture.id.uuidString)")
+        let frame = target.interactionFrame
+        try expect(frame.width >= 31.5 && frame.height >= 31.5
+            && window.frame.insetBy(dx: -1, dy: -1).contains(frame),
+            "The card's native More target remains visible and at least 32 points")
+        let tracking = MenuTracking(window: window)
+        let center = NotificationCenter.default
+        let began = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { notification in
+            guard let menu = notification.object as? NSMenu else { return }
+            MainActor.assumeIsolated {
+                if !tracking.menus.contains(where: { $0 === menu }) { tracking.menus.append(menu) }
+            }
+        }
+        let ended = center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { notification in
+            guard let menu = notification.object as? NSMenu else { return }
+            MainActor.assumeIsolated { _ = tracking.ended.insert(ObjectIdentifier(menu)) }
+        }
+        let timer = Timer(timeInterval: 0.02, repeats: true) { _ in
+            MainActor.assumeIsolated { tracking.cancel() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        RunLoop.main.add(timer, forMode: .eventTracking)
+        defer { timer.invalidate(); center.removeObserver(began); center.removeObserver(ended) }
+        let location = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+        let timestamp = ProcessInfo.processInfo.systemUptime
+        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: [],
+            timestamp: timestamp, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 1),
+              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: location, modifierFlags: [],
+            timestamp: timestamp + 0.02, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 2, clickCount: 1, pressure: 0) else { throw missing("Own-window More click") }
+        NSApp.postEvent(up, atStart: true); window.sendEvent(down)
+        if let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
+            try expect(remaining.windowNumber == window.windowNumber, "More click stays in its fictional fixture")
+            window.sendEvent(remaining)
+        }
+        await settle()
+        guard let menu = tracking.menus.first(where: { $0.items.contains { $0.title == "Source and file details" } }) else {
+            throw missing("The card's real native More menu")
+        }
+        try expect(!tracking.timedOut && tracking.ended.contains(ObjectIdentifier(menu)),
+            "Native More tracking ends before a menu item is invoked")
+        return menu
+    }
+
+    @MainActor private static func menuItem(_ menu: NSMenu, title: String, id: String? = nil) throws -> NSMenuItem {
+        guard let item = menu.items.first(where: { $0.title == title }) else { throw missing("More item: " + title) }
+        try expect(item.isEnabled && !item.isHidden && item.action != nil,
+            "The real More item is enabled and actionable: \(title)")
+        if let id {
+            try expect(item.identifier?.rawValue == id || RedesignAXNode(object: item).identifier == id,
+                "The native \(title) item retains its stable action identity")
+        }
+        return item
+    }
+
+    @MainActor private static func cardAction(_ capture: Capture, title: String, id: String? = nil,
+                                              window: NSWindow) async throws {
+        let menu = try await cardMenu(capture, window: window)
+        let item = try menuItem(menu, title: title, id: id)
+        menu.performActionForItem(at: menu.index(of: item))
+        await settle()
+    }
+
+    @MainActor private static func installCard(state: AppState, capture: Capture, window: NSWindow,
+                                               showsCopy: Bool = true) async -> NSHostingView<AnyView> {
+        await install(AnyView(ScrollView {
+            CaptureRow(state: state, capture: capture, featured: false, showsCopyButton: showsCopy).padding(12)
+        }.background(Palette.background)), in: window)
+    }
+
+    @MainActor private static func openInspector(state: AppState, capture: Capture, focus: String,
+                                                window: NSWindow) async throws -> NSHostingView<AnyView> {
+        try await cardAction(capture, title: focus == "task" ? "Focus and schedule task" : "Source and file details", window: window)
+        try expect(state.route == .detail && state.selectedCapture === capture && state.detailFocus == focus,
+            "The card's More action opens this capture's actual \(focus) inspector")
+        guard let draft = state.selectedDraft else { throw missing("Owned detail draft") }
+        let host = await install(AnyView(DetailScreen(state: state, capture: capture, draft: draft)), in: window)
+        _ = try await find(id: "detail-pane-" + focus)
+        _ = try await find(id: "capture-preview-text-body")
+        return host
     }
 
     @MainActor private static func projectPanel(state: AppState, result: RedesignSelection,
@@ -261,12 +365,11 @@ import SwiftUI
         let original = (id: capture.id, originalText: capture.originalText, captureDay: capture.captureDay)
         state.openInbox(); state.isBoardVisible = true
         let route = state.route
-        var hosting = await install(AnyView(ScrollView {
-            CaptureRow(state: state, capture: capture, featured: false).padding(12)
-        }.background(Palette.background)), in: window)
+        var hosting = await installCard(state: state, capture: capture, window: window)
         try checkNoManualPasteAddition(context: "The ordinary capture card")
         try snapshot(hosting, at: evidence.appendingPathComponent("capture-before-conversion-380.png"))
-        try await press(id: "capture-convert-to-task-\(capture.id.uuidString)")
+        try await cardAction(capture, title: "Turn into task",
+            id: "capture-convert-to-task-menu-\(capture.id.uuidString)", window: window)
         try expect(capture.isTask && capture.id == original.id && capture.originalText == original.originalText
             && capture.captureDay == original.captureDay && state.route == route,
             "Task conversion preserves capture identity, original content, receipt and current route")
@@ -279,9 +382,12 @@ import SwiftUI
         try await press(id: "capture-conversion-undo-action-\(capture.id.uuidString)")
         try expect(!capture.isTask && capture.originalText == original.originalText && capture.captureDay == original.captureDay
             && state.route == route, "The visible Undo restores the original note in place without losing its receipt")
-        try await press(id: "capture-convert-to-task-\(capture.id.uuidString)")
+        try await cardAction(capture, title: "Turn into task",
+            id: "capture-convert-to-task-menu-\(capture.id.uuidString)", window: window)
         try expect(capture.isTask && capture.id == original.id, "Reconversion keeps the same capture identity")
         try expect(state.configureTaskFocus(capture, hours: 1, minutes: 30, start: false), "Saved duration fixture commits")
+        hosting = try await openInspector(state: state, capture: capture, focus: "task", window: window)
+        let durationDraft = state.selectedDraft
         try await press(id: "task-focus-duration-\(capture.id.uuidString)")
         guard let initialHours = try await find(label: "Hours").object as? NSTextField,
               let initialMinutes = try await find(label: "Minutes").object as? NSTextField else {
@@ -299,13 +405,14 @@ import SwiftUI
                   let popover = hoursField.window, popover.isVisible, let content = popover.contentView else {
                 throw missing("Visible native duration editor after resize")
             }
-            try expect(hoursField.stringValue == "0" && minutesField.stringValue == "2",
-                "Unsaved duration text survives the \(Int(width))-point layout breakpoint")
+            try expect(hoursField.stringValue == "0" && minutesField.stringValue == "2"
+                && state.selectedDraft === durationDraft,
+                "Unsaved duration text and the owning Detail draft survive the \(Int(width))-point layout breakpoint")
             try expect(capture.taskPlanning?.effortMinutes == 90
                 && capture.taskPlanning?.focusSession?.isRunning != true,
                 "Resizing an open duration editor never commits or starts its pending values")
             for name in ["Save", "Start"] {
-                let control = try await find(label: name)
+                let control = try await find(label: name, in: content)
                 try expect(control.isEnabled && control.interactionFrame.width > 0
                     && control.interactionFrame.height > 0
                     && popover.frame.insetBy(dx: -1, dy: -1).contains(control.interactionFrame),
@@ -313,20 +420,29 @@ import SwiftUI
             }
             try snapshot(content, at: evidence.appendingPathComponent("duration-draft-resize-\(Int(width)).png"))
         }
-        try await press(label: "Save")
+        guard let durationContent = initialHours.window?.contentView else { throw missing("Duration form before Save") }
+        try await press(label: "Save", in: durationContent)
         try expect(capture.taskPlanning?.effortMinutes == 2 && capture.taskPlanning?.focusSession?.isRunning != true,
-            "Duration setup saves without starting a timer")
-        try await press(id: "task-focus-play-\(capture.id.uuidString)")
-        try expect(capture.taskPlanning?.focusSession?.isRunning == true, "Task play starts the persisted focus session")
-        state.toggleMinimized(capture); await settle()
-        let minimizedPause = try await find(id: "task-focus-play-\(capture.id.uuidString)")
-        try expect(capture.isMinimized && minimizedPause.label == "Pause focus session"
-            && minimizedPause.isEnabled && minimizedPause.interactionFrame.width >= 31.5
-            && minimizedPause.interactionFrame.height >= 31.5
-            && window.frame.insetBy(dx: -1, dy: -1).contains(minimizedPause.interactionFrame),
-            "A minimized running capture retains its visible labeled 32-point Pause action")
+            "The actual Detail duration form saves without starting a timer")
+        try await press(id: "task-focus-duration-\(capture.id.uuidString)")
+        try await type("3", label: "Minutes")
+        guard let cancelField = try await find(label: "Minutes").object as? NSTextField,
+              let cancelContent = cancelField.window?.contentView else { throw missing("Duration Cancel form") }
+        try await press(label: "Cancel", in: cancelContent)
+        try expect(capture.taskPlanning?.effortMinutes == 2 && capture.taskPlanning?.focusSession?.isRunning != true,
+            "Cancelling the native duration form preserves its saved duration and paused state")
+        state.back(); await settle()
+        try expect(state.route == route, "Leaving the Task inspector restores the capture-card destination")
+        hosting = await installCard(state: state, capture: capture, window: window)
+        try await cardAction(capture, title: "Start focus", id: "task-focus-menu-\(capture.id.uuidString)", window: window)
+        try expect(capture.taskPlanning?.focusSession?.isRunning == true, "The native More Start action starts the persisted focus session")
+        try await cardAction(capture, title: "Minimize capture", window: window)
+        let minimizedMenu = try await cardMenu(capture, window: window)
+        let minimizedPause = try menuItem(minimizedMenu, title: "Pause focus", id: "task-focus-menu-\(capture.id.uuidString)")
+        try expect(capture.isMinimized, "A minimized running capture retains its enabled native More Pause action")
         try snapshot(hosting, at: evidence.appendingPathComponent("task-running-minimized-380.png"))
-        try await press(id: "task-focus-play-\(capture.id.uuidString)")
+        minimizedMenu.performActionForItem(at: minimizedMenu.index(of: minimizedPause))
+        await settle()
         let pausedSeconds = capture.taskPlanning?.focusSession?.remainingSeconds ?? 0
         try expect(capture.taskPlanning?.focusSession?.isRunning == false
             && pausedSeconds > 0 && pausedSeconds < 120,
@@ -338,20 +454,36 @@ import SwiftUI
             && persistedPaused?.taskPlanning?.focusSession?.isRunning == false
             && persistedPaused?.taskPlanning?.focusSession?.remainingSeconds == pausedSeconds,
             "Restart restores the exact paused remaining time and saved minimization")
-        state.toggleMinimized(capture); await settle()
+        try await cardAction(capture, title: "Expand capture", window: window)
         try expect(!capture.isCompleted && capture.reminderAt == nil, "Focus controls do not complete work or create a reminder")
         try await checkNarrowTask(state: state, capture: capture, window: window, evidence: evidence)
-        hosting = await install(AnyView(ScrollView {
-            CaptureRow(state: state, capture: capture, featured: false).padding(12)
-        }.background(Palette.background)), in: window)
+        hosting = await installCard(state: state, capture: capture, window: window)
         let workday = CaptureCalendar.dayString(Date().addingTimeInterval(2 * 86_400))
         try expect(state.scheduleTask(capture, day: workday, time: "09:30"), "Saved schedule fixture commits")
-        try await press(id: "task-focus-schedule-\(capture.id.uuidString)")
-        let plannedTime = try await find(label: "HH:MM · optional").object as? NSTextField
-        try expect(plannedTime?.stringValue == "09:30", "First schedule opening shows the persisted local time")
-        try await press(label: "Cancel")
-        try expect(capture.taskPlanning?.plannedDay == workday && capture.taskPlanning?.plannedTime == "09:30",
-            "Cancelling the schedule form preserves the saved plan")
+        hosting = try await openInspector(state: state, capture: capture, focus: "task", window: window)
+        guard let scheduleDraft = state.selectedDraft,
+              let plannedTime = try await find(label: "Time (optional)").object as? NSTextField else {
+            throw missing("Actual Task inspector schedule field")
+        }
+        _ = plannedTime.scrollToVisible(plannedTime.bounds); await settle()
+        try expect(plannedTime.stringValue == "09:30", "Opening the Task inspector shows the persisted local work time")
+        try await type("10:45", label: "Time (optional)")
+        try expect(scheduleDraft.planning.plannedTime == "10:45" && scheduleDraft.hasChanges
+            && capture.taskPlanning?.plannedDay == workday && capture.taskPlanning?.plannedTime == "09:30",
+            "Inline schedule edits remain a draft until the Detail Save action")
+        state.back(); await settle()
+        hosting = await installCard(state: state, capture: capture, window: window)
+        hosting = try await openInspector(state: state, capture: capture, focus: "task", window: window)
+        try expect(state.selectedDraft === scheduleDraft && scheduleDraft.planning.plannedTime == "10:45"
+            && capture.taskPlanning?.plannedTime == "09:30",
+            "Leaving and reopening the actual inspector retains the unfinished schedule without changing the saved plan")
+        let restoredTime = try await find(label: "Time (optional)")
+        if let field = restoredTime.object as? NSTextField { _ = field.scrollToVisible(field.bounds); await settle() }
+        try await type("09:30", label: "Time (optional)")
+        try expect(scheduleDraft.planning.plannedTime == capture.taskPlanning?.plannedTime,
+            "Restoring the native schedule field to its original value abandons only that pending time edit")
+        state.back(); await settle()
+        hosting = await installCard(state: state, capture: capture, window: window)
         try snapshot(hosting, at: evidence.appendingPathComponent("task-after-conversion-380.png"))
 
         try expect(capture.pasteHistory.isEmpty, "A capture begins without fabricated paste history")
@@ -367,6 +499,7 @@ import SwiftUI
         try state.store.save(captures: [capture])
         let existingHistory = capture.pasteHistory
         let existingSnapshot = try encodedSnapshot(capture)
+        hosting = try await openInspector(state: state, capture: capture, focus: "details", window: window)
         try await press(id: "capture-trail-\(capture.id.uuidString)")
         for (index, visible) in NSApp.windows.filter(\.isVisible).enumerated() {
             if let content = visible.contentView { try snapshot(content, at: evidence.appendingPathComponent("trail-history-window-\(index).png")) }
@@ -397,11 +530,13 @@ import SwiftUI
         try checkNoManualPasteAddition(context: "The history after a manual receipt removal")
         try await press(label: "Close content trail")
         let remainingHistory = capture.pasteHistory
+        state.back(); await settle()
+        hosting = await installCard(state: state, capture: capture, window: window)
         let writesBeforeCopy = clipboardWrites().count
-        try await press(id: CaptureCopyButton.accessibilityIdentifier(for: [capture]))
+        try await cardAction(capture, title: "Copy", id: CaptureCopyButton.accessibilityIdentifier(for: [capture]), window: window)
         try expect(clipboardWrites().count == writesBeforeCopy + 1
             && clipboardWrites().last?.items == [.text(original.originalText ?? "")],
-            "The card's normal Copy button still copies its original content exactly once")
+            "The card's native More Copy action copies its original content exactly once")
         try expect(capture.pasteHistory == remainingHistory,
             "Copying content does not fabricate a paste destination receipt")
         window.setContentSize(NSSize(width: 1000, height: 700)); await settle()
@@ -413,23 +548,17 @@ import SwiftUI
 
         for (minimized, showsCopy) in [(false, true), (true, true), (false, false)] {
             if capture.isMinimized != minimized { state.toggleMinimized(capture) }
-            _ = await install(AnyView(ScrollView {
-                CaptureRow(state: state, capture: capture, featured: false,
-                           showsCopyButton: showsCopy).padding(12)
-            }.background(Palette.background)), in: window)
-            let trash = try await find(id: "capture-trash-\(capture.id.uuidString)")
-            try expect(trash.isEnabled && trash.interactionFrame.width > 0 && trash.interactionFrame.height > 0,
-                "Trash stays directly reachable; minimized=\(minimized), copy=\(showsCopy)")
-            try await press(id: "capture-trash-\(capture.id.uuidString)")
+            _ = await installCard(state: state, capture: capture, window: window, showsCopy: showsCopy)
+            try await cardAction(capture, title: "Move to Recently Deleted", window: window)
             try expect(state.pendingRemoval === capture && state.store.captures.contains { $0 === capture },
-                "The visible trash button only requests confirmation and retains the selected capture")
+                "The native More removal action only requests confirmation; minimized=\(minimized), copy=\(showsCopy)")
             state.pendingRemoval = nil
             await settle()
             try expect(state.store.captures.contains { $0 === capture } && capture.deletedAt == nil,
                 "Cancelling removal keeps the capture intact")
         }
         let otherIDs = Set(state.store.captures.map(\.id)).subtracting([capture.id])
-        try await press(id: "capture-trash-\(capture.id.uuidString)")
+        try await cardAction(capture, title: "Move to Recently Deleted", window: window)
         state.confirmRemoval()
         for _ in 0..<12 {
             if state.removingCaptureID == nil && !state.store.captures.contains(where: { $0.id == capture.id }) { break }
@@ -437,7 +566,7 @@ import SwiftUI
         }
         try expect(Set(state.store.captures.map(\.id)) == otherIDs
             && state.store.trashedCaptures.contains { $0.id == capture.id } && state.canUndoRemoval,
-            "Confirming visible-button removal moves only the selected record to recoverable trash")
+            "Confirming native-menu removal moves only the selected record to recoverable trash")
         await state.undoLastRemoval()
         await settle()
         let restored = state.store.captures.first { $0.id == capture.id }
@@ -451,6 +580,7 @@ import SwiftUI
                                                  window: NSWindow, evidence: URL) async throws {
         let previousPlanning = capture.taskPlanning ?? TaskPlanning()
         let previousPinned = capture.isPinned
+        let selection = CaptionSelection()
         var highPriority = previousPlanning; highPriority.priority = .high
         try state.store.setTaskPlanning(capture, planning: highPriority)
         try state.store.setOrganization(capture, pinned: true, projectName: capture.projectName)
@@ -459,13 +589,13 @@ import SwiftUI
             let hosting = await install(AnyView(ScrollView {
                 CaptureRow(state: state, capture: capture, featured: false).padding(12)
             }.environment(\.workspaceZoom, WorkspaceZoomLayout(factor: 2))
+                .environment(\.captionSelection, selection)
                 .background(Palette.background)), in: window)
             let card = try await find(id: "capture-card-\(capture.id.uuidString)")
             try expect(card.interactionFrame.width > 0 && card.interactionFrame.height > 0
                 && window.frame.insetBy(dx: -1, dy: -1).contains(card.interactionFrame),
                 "Pinned high-priority task fits its \(Int(width))-point native card at 200%")
-            for prefix in ["capture-open-", "capture-copy-", "capture-trash-", "capture-more-",
-                           "capture-project-picker-", "capture-task-status-", "task-focus-duration-", "task-focus-play-"] {
+            for prefix in ["capture-open-", "capture-more-", "caption-select-", "capture-task-status-"] {
                 let control = try await find(id: prefix + capture.id.uuidString)
                 try expect(control.interactionFrame.width >= 31.5 && control.interactionFrame.height >= 31.5
                     && card.interactionFrame.insetBy(dx: -1, dy: -1).contains(control.interactionFrame),
@@ -478,6 +608,25 @@ import SwiftUI
             try expect(priority.interactionFrame.width > 0 && priority.interactionFrame.height > 0
                 && card.interactionFrame.insetBy(dx: -1, dy: -1).contains(priority.interactionFrame),
                 "High priority keeps a visible native label alongside project assignment")
+            let route = state.route
+            try await press(id: "caption-select-\(capture.id.uuidString)")
+            try expect(selection.selectedIDs == [capture.id] && state.route == route,
+                "The independent native selection control selects the narrow task without opening it")
+            try await press(id: "caption-select-\(capture.id.uuidString)")
+            try expect(selection.selectedIDs.isEmpty && state.route == route,
+                "Deselecting the narrow task preserves its current destination")
+            for prefix in ["capture-copy-", "capture-trash-", "capture-trail-", "task-focus-duration-", "task-focus-play-"] {
+                try expect(!nodes(hosting).contains { $0.identifier == prefix + capture.id.uuidString },
+                    "Secondary action \(prefix) is not duplicated across the narrow content area")
+            }
+            let menu = try await cardMenu(capture, window: window)
+            _ = try menuItem(menu, title: "Copy", id: CaptureCopyButton.accessibilityIdentifier(for: [capture]))
+            _ = try menuItem(menu, title: "Source and file details")
+            _ = try menuItem(menu, title: "Focus and schedule task")
+            _ = try menuItem(menu, title: "Resume focus", id: "task-focus-menu-\(capture.id.uuidString)")
+            _ = try menuItem(menu, title: "Move to Recently Deleted")
+            try expect(menu.items.contains { $0.title == "File to project" && $0.isEnabled && !$0.isHidden && $0.submenu != nil },
+                "The same narrow More menu retains its native project-assignment submenu")
             try expect(capture.isPinned && capture.taskPlanning?.priority == .high
                 && capture.taskPlanning?.focusSession == previousPlanning.focusSession,
                 "Narrow reflow preserves pin, priority and the exact paused focus session")

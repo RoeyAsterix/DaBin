@@ -50,6 +50,16 @@ import SwiftUI
         [value("accessibilityLabel"), value("accessibilityTitle"), value("accessibilityDescription")]
             .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
     }
+    var identifier: String? { value("accessibilityIdentifier") as? String }
+    var frame: NSRect {
+        if let cell = object as? NSCell, let control = cell.controlView, let window = control.window {
+            return window.convertToScreen(control.convert(control.bounds, to: nil))
+        }
+        let selector = NSSelectorFromString("accessibilityFrame")
+        guard object.responds(to: selector) else { return .zero }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> NSRect
+        return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
+    }
     var children: [Any] {
         var result: [Any] = []
         for name in ["accessibilityChildren", "accessibilityChildrenInNavigationOrder", "accessibilityContents"] {
@@ -129,7 +139,7 @@ import SwiftUI
         try expect(NSApp.isActive && NSApp.keyWindow === controller.board && controller.board.isKeyWindow,
                    "\(context) owns real native keyboard focus; active=\(NSApp.isActive), firstResponder=\(String(describing: controller.board.firstResponder))")
     }
-    private static func key(_ window: NSWindow, text: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) async {
+    private static func sendKey(_ window: NSWindow, text: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) {
         timestamp += 1
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
@@ -138,13 +148,134 @@ import SwiftUI
             if type == .keyDown { lastKeyDown = event }
             NSApp.sendEvent(event)
         }
+    }
+    private static func key(_ window: NSWindow, text: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) async {
+        sendKey(window, text: text, code: code, modifiers: modifiers)
         await settle(45)
     }
-    private static func type(_ text: String, in controller: CornerController) async {
+    private static func type(_ text: String, in controller: CornerController) async throws {
         // Character events exercise AppKit's text-input path and SwiftUI's
         // binding; no AppState query assignment or direct insertText shortcut.
-        for character in text { await key(controller.board, text: String(character), code: 0) }
+        let codes: [Character: UInt16] = [
+            "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7,
+            "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15,
+            "y": 16, "t": 17, "o": 31, "u": 32, "i": 34, "p": 35,
+            "l": 37, "j": 38, "k": 40, "n": 45, "m": 46, " ": 49
+        ]
+        for character in text {
+            guard let code = codes[character] else { throw failure("No real ANSI key code for fixture character \(character)") }
+            await key(controller.board, text: String(character), code: code)
+        }
         await settle()
+    }
+    private static func nodes(in root: NSView) -> [SearchInputAX] {
+        root.layoutSubtreeIfNeeded()
+        var result: [SearchInputAX] = []
+        var seen = Set<ObjectIdentifier>()
+        func visit(_ candidate: Any, depth: Int) {
+            guard depth < 40, let object = candidate as? NSObject,
+                  seen.insert(ObjectIdentifier(object)).inserted else { return }
+            let node = SearchInputAX(object: object)
+            result.append(node)
+            for child in node.children { visit(child, depth: depth + 1) }
+        }
+        visit(root, depth: 0)
+        return result
+    }
+    private static func control(_ identifier: String, in controller: CornerController) async throws -> SearchInputAX {
+        var match: SearchInputAX?
+        try await wait("\(identifier) mounts a visible native interaction target") {
+            match = nodes(in: controller.captureHostingView).first {
+                $0.identifier == identifier && $0.frame.width > 0 && $0.frame.height > 0
+                    && controller.board.frame.intersects($0.frame)
+            }
+            return match != nil
+        }
+        guard let match else { throw failure("No visible native target for \(identifier)") }
+        return match
+    }
+    /// Dispatch through the production window and its complete content-view
+    /// hit path. A tracking button can dequeue this own-window mouse-up itself.
+    private static func click(_ screenPoint: NSPoint, in controller: CornerController,
+                              context: String, queryField: NSTextField? = nil) async throws {
+        let window = controller.board
+        guard let root = window.contentView else { throw failure("\(context) has no window content view") }
+        let point = window.convertPoint(fromScreen: screenPoint)
+        let local = root.convert(point, from: nil)
+        try expect(root.bounds.contains(local), "\(context) click remains inside its own fixture window")
+        let parentPoint = root.superview.map { $0.convert(point, from: nil) } ?? point
+        guard let recipient = root.hitTest(parentPoint) else { throw failure("\(context) has no native hit-test recipient") }
+        try expect(recipient.window === window, "\(context) resolves a hit recipient in the production panel")
+        if let queryField {
+            let currentEditor = queryField.currentEditor()
+            try expect(recipient === queryField || recipient.isDescendant(of: queryField)
+                       || recipient === currentEditor,
+                       "\(context) reaches the native query field/editor rather than chrome: \(Swift.type(of: recipient))")
+        }
+        timestamp += 1
+        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+            timestamp: timestamp, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 1),
+              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [],
+            timestamp: timestamp + 0.02, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 2, clickCount: 1, pressure: 0) else { throw failure("Could not create \(context) click") }
+        NSApp.postEvent(up, atStart: true)
+        window.sendEvent(down)
+        if let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
+            try expect(remaining.windowNumber == window.windowNumber, "\(context) drains only its own mouse-up")
+            window.sendEvent(remaining)
+        }
+        await settle(150)
+    }
+    private static func clickControl(_ identifier: String, in controller: CornerController) async throws {
+        let node = try await control(identifier, in: controller)
+        try await click(NSPoint(x: node.frame.midX, y: node.frame.midY), in: controller, context: identifier)
+    }
+    private static func clickQuery(_ controller: CornerController, context: String) async throws {
+        let field = try searchField(controller)
+        let frame = controller.board.convertToScreen(field.convert(field.bounds, to: nil))
+        try await click(NSPoint(x: frame.midX, y: frame.midY), in: controller, context: context, queryField: field)
+        try await requireSearchFocus(controller, context)
+    }
+    private static func expectMatches(_ controller: CornerController, query: String, capture: Capture,
+                                      context: String) throws {
+        let matches = Set(controller.state.searchDateGroups.flatMap(\.captureEntries).filter(\.isMatch).map(\.id))
+        try expect(controller.state.query == query && matches == [capture.id],
+                   "\(context) updates real Search text and returns exactly its fictional capture; query=\(String(reflecting: controller.state.query)), matches=\(matches)")
+    }
+    private static func replaceQuery(_ text: String, in controller: CornerController) async throws {
+        await key(controller.board, text: "a", code: 0, modifiers: .command)
+        try await type(text, in: controller)
+    }
+    /// Human typing can arrive before an asynchronous focus handoff finishes.
+    /// Keep the first key immediately adjacent to Command-K, then let pending
+    /// focus work run before the remaining characters. Per-key settling would
+    /// mask a handoff that selects or overwrites that first character.
+    private static func checkRapidSearchCommandTyping(_ controller: CornerController, atlas: Capture) async throws {
+        func editorDiagnostic() -> String {
+            guard let editor = (try? searchField(controller))?.currentEditor() as? NSTextView else { return "no query editor" }
+            return "text=\(String(reflecting: editor.string)), selection=\(NSStringFromRange(editor.selectedRange()))"
+        }
+        for delay in [0, 1, 10] {
+            try await clear(controller)
+            try await requireSearchFocus(controller, "Rapid Command-K fixture at \(delay) ms")
+            let revision = controller.state.globalSearchFocusRequest
+            sendKey(controller.board, text: "k", code: 40, modifiers: .command)
+            sendKey(controller.board, text: "a", code: 0)
+            let afterFirst = editorDiagnostic()
+            await Task.yield()
+            if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+            let beforeRemainder = editorDiagnostic()
+            let remainder: [(String, UInt16)] = [("t", 17), ("l", 37), ("a", 0), ("s", 1)]
+            for (text, code) in remainder {
+                sendKey(controller.board, text: text, code: code)
+            }
+            await settle(150)
+            try expect(controller.state.globalSearchFocusRequest > revision,
+                       "Rapid Command-K at \(delay) ms invokes the real production Search command")
+            try expectMatches(controller, query: "atlas", capture: atlas,
+                context: "Rapid Command-K typing at \(delay) ms retains every character; first: \(afterFirst); before remaining keys: \(beforeRemainder); final: \(editorDiagnostic())")
+        }
     }
     private static func clear(_ controller: CornerController) async throws {
         var seen = Set<ObjectIdentifier>()
@@ -166,6 +297,398 @@ import SwiftUI
         try expect(!hasSearchEditor(controller), "Paste regression starts without an active Search editor")
     }
 
+    /// The focus request is made while AppKit cannot grant this panel keyboard
+    /// ownership. A later native show/key transition must complete that same
+    /// request even after its SwiftUI task has already finished while hidden.
+    private static func checkDeferredSearchFocus(_ controller: CornerController, atlas: Capture) async throws {
+        let state = controller.state
+        let helper = DaBinPanel(contentRect: NSRect(x: controller.board.frame.minX + 20,
+            y: controller.board.frame.minY + 20, width: 220, height: 90),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        helper.isReleasedWhenClosed = false
+        helper.level = .floating
+        let helperField = NSTextField(string: "")
+        helperField.frame = NSRect(x: 12, y: 25, width: 190, height: 24)
+        helper.contentView?.addSubview(helperField)
+        defer { helper.close() }
+
+        controller.board.orderOut(nil)
+        helper.makeKeyAndOrderFront(nil)
+        try expect(helper.makeFirstResponder(helperField), "Hidden Search fixture gives its helper real native editor focus")
+        await settle(100)
+        try expect(!controller.board.isVisible && NSApp.keyWindow === helper && helper.isKeyWindow,
+                   "Deferred Search focus starts with its production panel hidden and another native window key")
+        let beforeRequest = state.globalSearchFocusRequest
+        state.performSearchCommand()
+        await settle(250)
+        try expect(state.globalSearchFocusRequest == beforeRequest + 1 && state.route == .search,
+                   "Hidden Search receives exactly one explicit production focus request")
+        try expect(!controller.board.isVisible && !controller.board.isKeyWindow
+                   && NSApp.keyWindow === helper && helper.isKeyWindow,
+                   "A hidden Search focus request does not show the panel or take the helper's keyboard ownership")
+        // AppKit can discard a stale field editor while a window is detached.
+        // Do this only after the initial request's queued SwiftUI work settles.
+        try expect(controller.board.makeFirstResponder(nil), "Hidden panel releases its stale native responder")
+        try expect(!hasSearchEditor(controller), "Hidden Search has no attached query editor before the key-ready transition")
+        let consumedRequest = state.globalSearchFocusRequest
+        controller.board.orderFront(nil)
+        await settle(80)
+        try expect(controller.board.isVisible && !controller.board.isKeyWindow
+                   && NSApp.keyWindow === helper,
+                   "Showing the existing Search panel alone does not take keyboard ownership")
+        controller.board.makeKey()
+        try await requireSearchFocus(controller, "Deferred hidden Search request when its native panel becomes key")
+        try expect(state.globalSearchFocusRequest == consumedRequest,
+                   "Native key readiness completes the original Search request without reopening or issuing another one")
+        try await replaceQuery("atlas", in: controller)
+        try expectMatches(controller, query: "atlas", capture: atlas, context: "Typing after deferred native Search focus")
+
+        // A fulfilled request must not remain armed and steal another editor
+        // when the host later lays out or its panel regains key status.
+        let unrelated = NSTextView(frame: NSRect(x: 20, y: 20, width: 200, height: 40))
+        unrelated.isEditable = true
+        unrelated.string = "fixture"
+        controller.captureHostingView.addSubview(unrelated)
+        defer { unrelated.removeFromSuperview() }
+        try expect(controller.board.makeFirstResponder(unrelated), "A different native editor takes focus after Search fulfillment")
+        unrelated.setSelectedRange(NSRange(location: (unrelated.string as NSString).length, length: 0))
+        controller.captureHostingView.needsLayout = true
+        controller.captureHostingView.layoutSubtreeIfNeeded()
+        await settle(150)
+        try expect(controller.board.firstResponder === unrelated && !hasSearchEditor(controller),
+                   "Ordinary host layout does not replay a fulfilled Search focus request")
+        helper.makeKeyAndOrderFront(nil)
+        try expect(helper.makeFirstResponder(helperField), "The helper retakes native key ownership after Search fulfillment")
+        await settle(80)
+        try expect(NSApp.keyWindow === helper && !controller.board.isKeyWindow,
+                   "No pending Search request steals a later helper key transition")
+        controller.board.makeKey()
+        await settle(150)
+        try expect(NSApp.keyWindow === controller.board && controller.board.firstResponder === unrelated,
+                   "Returning key ownership preserves the unrelated native editor after Search fulfillment")
+        await key(controller.board, text: "x", code: 7)
+        try expect(unrelated.string == "fixturex" && state.query == "atlas",
+                   "Real character input remains with the unrelated editor rather than a replayed Search request")
+        try expect(state.globalSearchFocusRequest == consumedRequest,
+                   "Layout and key-window changes create no extra Search focus commands")
+        unrelated.removeFromSuperview()
+    }
+
+    private static func checkNativeClickAndMatching(_ controller: CornerController,
+                                                     atlas: Capture, nebula: Capture) async throws {
+        let state = controller.state
+        for route in [BoardRoute.inbox, .reminders, .library] {
+            switch route {
+            case .inbox: state.openInbox()
+            case .reminders: state.showReminders()
+            default: state.openLibrary()
+            }
+            controller.openDaily()
+            await settle(200)
+            try expect(state.route == route, "Native Search entry starts in \(route)")
+            if route == .inbox {
+                try await clickQuery(controller, context: "Permanent Inbox query entry")
+                await key(controller.board, text: "\r", code: 36)
+            } else {
+                try await clickControl("board-search", in: controller)
+            }
+            try expect(state.route == .search, "Native Search entry opens Search from \(route)")
+            try await requireSearchFocus(controller, "Clicked Search from \(route)")
+            try await replaceQuery("atlas", in: controller)
+            try expectMatches(controller, query: "atlas", capture: atlas, context: "Typing from \(route)")
+            try loseFocus(controller)
+            try await clickQuery(controller, context: "Query click after blur from \(route)")
+            try await replaceQuery("nebula", in: controller)
+            try expectMatches(controller, query: "nebula", capture: nebula, context: "Selection replacement from \(route)")
+            await key(controller.board, text: "\u{7f}", code: 51)
+            try expectMatches(controller, query: "nebul", capture: nebula, context: "Native Backspace from \(route)")
+            try await type("a", in: controller)
+            await key(controller.board, text: "\r", code: 36)
+            try await requireSearchFocus(controller, "Return from \(route)")
+            try expectMatches(controller, query: "nebula", capture: nebula, context: "Return preserves live matches from \(route)")
+        }
+
+        let result = try await control("search-select-\(nebula.id.uuidString)", in: controller)
+        try expect(result.press(), "The exact live match exposes its native Open action")
+        await settle(150)
+        try expect(state.route == .detail && state.selectedCapture?.id == nebula.id,
+                   "The exact live match's native Open action opens its production capture detail")
+        try await clickControl("board-back", in: controller)
+        try expect(state.route == .search, "Native Back returns from the matched capture to Search")
+        try await clickQuery(controller, context: "Query click after Back from the matched capture")
+        try expectMatches(controller, query: "nebula", capture: nebula, context: "Back restores the exact matching query")
+
+        let originalZoom = state.workspaceZoom.factor
+        defer { state.workspaceZoom.setFactor(originalZoom) }
+        for factor in [CGFloat(0.75), 1, 1.5] {
+            state.workspaceZoom.setFactor(factor)
+            await settle(180)
+            try expect(abs(state.workspaceZoom.factor - factor) < 0.000_001,
+                       "Search click regression uses actual workspace scale \(factor)")
+            try loseFocus(controller)
+            try await clickQuery(controller, context: "Search field at workspace scale \(factor)")
+            try await replaceQuery("atlas", in: controller)
+            try expectMatches(controller, query: "atlas", capture: atlas, context: "Search at workspace scale \(factor)")
+        }
+
+        let helper = DaBinPanel(contentRect: NSRect(x: controller.board.frame.minX + 20,
+            y: controller.board.frame.minY + 20, width: 220, height: 90),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        helper.isReleasedWhenClosed = false
+        helper.level = .floating
+        let helperField = NSTextField(string: "")
+        helperField.frame = NSRect(x: 12, y: 25, width: 190, height: 24)
+        helper.contentView?.addSubview(helperField)
+        defer { helper.close() }
+        state.openInbox()
+        await settle(150)
+        helper.makeKeyAndOrderFront(nil)
+        try expect(helper.makeFirstResponder(helperField), "A separate native helper field can own focus")
+        await settle(100)
+        try expect(NSApp.keyWindow === helper && helper.isKeyWindow && !controller.board.isKeyWindow,
+                   "Search reentry starts with verified keyboard ownership in another native window")
+        await key(helper, text: "x", code: 7)
+        try expect((helperField.currentEditor() as? NSTextView)?.string == "x" && state.query == "atlas",
+                   "Actual ordinary input reaches only the key helper window")
+        try await clickQuery(controller, context: "Permanent Inbox query after another key window")
+        try expect(state.route == .inbox, "Clicking the non-key Inbox query focuses its blank field without navigation")
+        try await replaceQuery("atlas", in: controller)
+        try expect(state.route == .search, "Typing into the non-key board's permanent field enters Search")
+        try await requireSearchFocus(controller, "Permanent Search after another key window")
+        try expectMatches(controller, query: "atlas", capture: atlas, context: "Permanent Search after native key-window reentry")
+        helper.makeKeyAndOrderFront(nil)
+        try expect(helper.makeFirstResponder(helperField), "The native helper retakes editable focus before a query click")
+        await settle(100)
+        try expect(NSApp.keyWindow === helper && helper.isKeyWindow && !controller.board.isKeyWindow,
+                   "Direct query reentry starts with the other native window key")
+        try await clickQuery(controller, context: "Search click after another key window")
+        try await replaceQuery("nebula", in: controller)
+        try expectMatches(controller, query: "nebula", capture: nebula, context: "Search after native key-window reentry")
+        helper.close()
+
+        let displays = NSScreen.screens
+        if displays.count > 1 {
+            func displayID(_ screen: NSScreen?) -> UInt32? {
+                (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+            }
+            func moveBoard(to frame: NSRect, pointer: NSPoint) {
+                // Use the same synchronous lifecycle as the real header drag.
+                // It cancels pending layout and commits the destination before
+                // the release watchdog or a delayed layout can restore it.
+                controller.beginBoardDrag(pointer: NSPoint(x: controller.board.frame.midX,
+                                                           y: controller.board.frame.maxY - 20))
+                controller.board.setFrame(frame, display: true)
+                controller.finishBoardDragIfReleased(pressedMouseButtons: 0, pointer: pointer)
+            }
+            let originalFrame = controller.board.frame
+            guard let originalDisplayID = displayID(controller.board.screen),
+                  let destination = displays.first(where: { displayID($0).map { $0 != originalDisplayID } == true }),
+                  let destinationID = displayID(destination) else {
+                throw failure("Cross-display Search requires distinct attached source and destination display IDs")
+            }
+            defer {
+                moveBoard(to: originalFrame, pointer: NSPoint(x: originalFrame.midX, y: originalFrame.maxY - 20))
+            }
+            let fitted = BoardResizeGeometry.fitted(controller.board.frame, visible: destination.visibleFrame)
+            moveBoard(to: fitted, pointer: NSPoint(x: fitted.midX, y: fitted.maxY - 20))
+            var stableFrame: NSRect?
+            var stableSince = ProcessInfo.processInfo.systemUptime
+            try await wait("Search's real header drag settles on the other attached display with its correct frame and backing scale") {
+                let frame = controller.board.frame
+                let now = ProcessInfo.processInfo.systemUptime
+                guard displayID(controller.board.screen) == destinationID,
+                      destination.visibleFrame.contains(frame),
+                      abs(controller.board.backingScaleFactor - destination.backingScaleFactor) < 0.01 else {
+                    stableFrame = nil; stableSince = now
+                    return false
+                }
+                if stableFrame != frame { stableFrame = frame; stableSince = now }
+                // Observe stability through delayed native layout, rather than
+                // accepting only the immediate setFrame result.
+                return now - stableSince >= 0.5
+            }
+            print("DISPLAY: Search header drag source=\(originalDisplayID), destination=\(destinationID), frame=\(controller.board.frame), backingScale=\(controller.board.backingScaleFactor); stable for 0.5s")
+            try loseFocus(controller)
+            try await clickQuery(controller, context: "Search field after cross-display frame movement")
+            try await replaceQuery("atlas", in: controller)
+            try expectMatches(controller, query: "atlas", capture: atlas, context: "Search after cross-display frame movement")
+        } else {
+            print("NOT VERIFIED: Search click after cross-display movement requires a second attached display.")
+        }
+    }
+
+    /// Captions/Inbox, Day and Week keep a real query editor before Search starts.
+    /// The first character changes routes, so it must retain that same native
+    /// field and its active editor while immediately following keys arrive.
+    /// The displayed dates deliberately exclude both fictional matches: this
+    /// remains global Search, with Back restoring the exact calendar context.
+    private static func checkPermanentTimelineSearch(_ controller: CornerController,
+                                                     atlas: Capture, nebula: Capture) async throws {
+        let state = controller.state
+        let originalProject = state.libraryProject
+        let originalDraft = state.newNoteText
+        let originalCaptureIDs = Set(state.store.captures.map(\.id))
+        let historicalDay = Calendar.current.startOfDay(for:
+            Calendar.current.date(byAdding: .day, value: -30, to: Date())!)
+        let otherHistoricalDay = Calendar.current.date(byAdding: .day, value: -2, to: historicalDay)!
+        defer {
+            state.libraryProject = originalProject
+            if originalDraft.isEmpty { state.clearNewNoteDraft() }
+            else { state.newNoteText = originalDraft }
+        }
+        state.libraryProject = "Southbank"
+
+        func requireVisibleField(_ context: String) throws -> NSTextField {
+            let field = try searchField(controller)
+            let fieldRect = field.convert(field.bounds, to: controller.captureHostingView)
+            let bounds = controller.captureHostingView.bounds.insetBy(dx: -1, dy: -1)
+            try expect(field.isEditable && !field.isHiddenOrHasHiddenAncestor
+                       && fieldRect.width >= 120 && fieldRect.height >= 12 && bounds.contains(fieldRect),
+                       "\(context) permanently mounts an editable, fully visible native Search field; field=\(fieldRect), host=\(bounds)")
+            let identifiers = nodes(in: controller.captureHostingView).compactMap(\.identifier)
+            try expect(identifiers.filter { $0 == "global-search" }.count == 1
+                       && !identifiers.contains("board-search"),
+                       "\(context) exposes one permanent query field without a duplicate launch-Search button")
+            try expect(identifiers.filter { $0 == "board-back" }.count == 1
+                       && identifiers.filter { $0 == "board-forward" }.count == 1,
+                       "\(context) exposes exactly one Back/Forward pair beside permanent Search")
+            return field
+        }
+
+        for contentSize in [NSSize(width: 380, height: 430), NSSize(width: 760, height: 600)] {
+            for route in [BoardRoute.inbox, .daily, .weekly] {
+                for delay in [0, 1, 10] {
+                    state.openDaily()
+                    state.selectedDay = historicalDay
+                    try expect(state.setWeeklyDays([otherHistoricalDay, historicalDay]),
+                               "Permanent timeline Search starts with a real historical two-date selection")
+                    if route == .weekly {
+                        state.openWeekly()
+                    } else if route == .inbox {
+                        // Exercise both user entry points; assigning route alone
+                        // previously missed the installed Captions/Inbox gap.
+                        state.openLibrary()
+                        controller.openDaily()
+                        await settle(120)
+                        let entry = delay == 1 ? "board-logo" : "primary-inbox"
+                        try await clickControl(entry, in: controller)
+                        try expect(state.route == .inbox, "Native \(entry) opens Captions/Inbox")
+                    }
+                    state.filter = .files
+                    controller.openDaily()
+                    await settle(200)
+                    let outerSize = RobotAppFrameView.outerSize(forContentSize: contentSize)
+                    let oldFrame = controller.board.frame
+                    // The real resize-start callback cancels Week's opening
+                    // animation before its native corner changes the frame.
+                    controller.appFrame.onResizeStarted?()
+                    controller.resizeBoardFromUser(to: NSRect(x: oldFrame.minX, y: oldFrame.maxY - outerSize.height,
+                                                              width: outerSize.width, height: outerSize.height))
+                    controller.finishBoardResize()
+                    await settle(180)
+                    let context = "Permanent \(route) Search at \(Int(contentSize.width))×\(Int(contentSize.height)), \(delay) ms"
+                    try expect(state.route == route
+                               && abs(controller.captureHostingView.bounds.width - contentSize.width) <= 1
+                               && abs(controller.captureHostingView.bounds.height - contentSize.height) <= 1,
+                               "\(context) uses the requested real native content size; frame=\(controller.board.frame), host=\(controller.captureHostingView.bounds)")
+                    let dates = state.weeklyDays
+                    try expect(CaptureCalendar.dayString(historicalDay) != atlas.captureDay
+                               && !dates.contains(where: { CaptureCalendar.dayString($0) == atlas.captureDay }),
+                               "\(context) deliberately starts outside the matching capture's displayed dates")
+                    let field = try requireVisibleField(context)
+                    try expect(field.stringValue.isEmpty,
+                               "\(context) displays a blank entry while retaining earlier global words in the model")
+                    var inboxDraftProject: String?
+                    if route == .inbox {
+                        let queryBeforeCapture = state.query
+                        try await clickControl("inbox-quick-text", in: controller)
+                        await key(controller.board, text: "a", code: 0, modifiers: .command)
+                        try await type("draft", in: controller)
+                        inboxDraftProject = state.newNoteProject
+                        try expect(state.route == .inbox && state.newNoteText == "draft"
+                                   && state.query == queryBeforeCapture
+                                   && Set(state.store.captures.map(\.id)) == originalCaptureIDs,
+                                   "\(context) Quick Capture edits only its unsaved draft, without searching or saving")
+                        let afterDraft = try requireVisibleField("\(context) after Quick Capture editing")
+                        try expect(afterDraft === field, "\(context) Quick Capture edits retain the permanent native query field")
+                    }
+                    let retainedQuery = state.query
+                    let focusRequest = state.globalSearchFocusRequest
+                    try await clickQuery(controller, context: context)
+                    try expect(state.route == route && state.query == retainedQuery
+                               && state.globalSearchFocusRequest == focusRequest,
+                               "\(context) clicking the blank field focuses it without navigation or a new Search command")
+                    let initialEditor = field.currentEditor()
+                    sendKey(controller.board, text: "a", code: 0)
+                    await Task.yield()
+                    if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                    for (text, code) in [("t", UInt16(17)), ("l", 37), ("a", 0), ("s", 1)] {
+                        sendKey(controller.board, text: text, code: code)
+                    }
+                    await settle(150)
+                    try expect(state.route == .search && state.searchScope == .all && state.filter == .all
+                               && state.searchProject == nil && state.searchSource == nil,
+                               "\(context) first-character entry starts archive-wide Search instead of inheriting date, type or project filters")
+                    let activeField = try searchField(controller)
+                    try expect(activeField === field && field.currentEditor() === initialEditor,
+                               "\(context) preserves the exact native query field and editor through first-character navigation")
+                    try await requireSearchFocus(controller, context)
+                    try expectMatches(controller, query: "atlas", capture: atlas, context: context)
+                    _ = try await control("search-select-\(atlas.id.uuidString)", in: controller)
+                    try await clickControl("board-back", in: controller)
+                    try expect(state.route == route && state.selectedDay == historicalDay && state.filter == .files
+                               && state.libraryProject == "Southbank" && state.weeklyDays == dates,
+                               "\(context) native Back restores its exact calendar, custom dates, type and project context")
+                    let returnedField = try requireVisibleField("\(context) after Back")
+                    try expect(returnedField === field && returnedField.stringValue.isEmpty && state.query == "atlas",
+                               "\(context) Back retains global words without displaying them in the permanent blank calendar entry")
+                    if route == .inbox {
+                        _ = try await control("inbox-quick-text", in: controller)
+                        try expect(state.newNoteText == "draft" && state.newNoteProject == inboxDraftProject
+                                   && Set(state.store.captures.map(\.id)) == originalCaptureIDs,
+                                   "\(context) Search and native Back preserve the Quick Capture draft, destination and archive")
+                    }
+                }
+            }
+        }
+
+        // An explicit Day/Week switch must also retain the permanent field and
+        // calendar state without accidentally submitting the retained query.
+        let field = try requireVisibleField("Week before the native Day/Week switches")
+        let selectedDates = state.weeklyDays
+        for (identifier, route) in [("timeline-mode-daily", BoardRoute.daily), ("timeline-mode-weekly", .weekly)] {
+            try await clickControl(identifier, in: controller)
+            try expect(state.route == route && state.selectedDay == historicalDay && state.filter == .files
+                       && state.weeklyDays == selectedDates && state.query == "atlas",
+                       "Native \(identifier) preserves calendar selections, filter and the retained global query")
+            let switchedField = try requireVisibleField("After native \(identifier)")
+            try expect(switchedField === field && switchedField.stringValue.isEmpty,
+                       "Native \(identifier) keeps the same permanent blank field without starting Search")
+        }
+        try await clickQuery(controller, context: "Week Search after switching Day and Week")
+        try await type("nebula", in: controller)
+        try expectMatches(controller, query: "nebula", capture: nebula,
+                          context: "Reusing the permanent field after Day/Week navigation")
+        try await clear(controller)
+        try await requireSearchFocus(controller, "Clearing Search entered directly from Week")
+        try await type("atlas", in: controller)
+        try expectMatches(controller, query: "atlas", capture: atlas,
+                          context: "Typing again after clearing Search entered directly from Week")
+        try await clickControl("board-back", in: controller)
+        try expect(state.route == .weekly && state.weeklyDays == selectedDates && state.filter == .files,
+                   "Clear and subsequent real typing retain the originating custom Week for native Back")
+        _ = try requireVisibleField("Week after clear, retyping and Back")
+        try await clickQuery(controller, context: "Return from the permanent Week search field")
+        await key(controller.board, text: "\r", code: 36)
+        try await requireSearchFocus(controller, "Return opens global Search from Week")
+        try expect(state.route == .search && state.searchScope == .all,
+                   "Return in the permanent field explicitly opens global Search without typing")
+        try await clickControl("board-back", in: controller)
+        try expect(state.route == .weekly && state.weeklyDays == selectedDates && state.filter == .files,
+                   "Return-only Search also preserves the originating Week for Back")
+        _ = try requireVisibleField("Week after Return-only Search and Back")
+    }
+
     private static func run() async throws {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinSearchInputQA-\(UUID().uuidString)")
         let suite = "DaBinSearchInputQA.\(UUID().uuidString)"
@@ -178,7 +701,8 @@ import SwiftUI
             try? FileManager.default.removeItem(at: scratch)
         }
         let store = try CaptureStore(root: scratch)
-        _ = try store.createNote(text: "atlas northstar fictional search content", projectName: "Northstar")
+        let atlas = try store.createNote(text: "atlas northstar fictional search content", projectName: "Northstar")
+        let nebula = try store.createNote(text: "nebula southbank distinctive fictional search content", projectName: "Southbank")
         let originalIDs = Set(store.captures.map(\.id))
         let previews = PreviewService(store: store, defaults: defaults)
         let input = InputService(store: store)
@@ -208,8 +732,10 @@ import SwiftUI
         }.value
         try expect(accessibilityActivation == .success, "Own-process accessibility activates the production Clear search action")
         try await requireSearchFocus(controller, "Initial Search entry")
-        await type("atlas", in: controller)
+        try await type("atlas", in: controller)
         try expect(state.query == "atlas", "Real character key events update the query immediately")
+        try await checkRapidSearchCommandTyping(controller, atlas: atlas)
+        try await checkDeferredSearchFocus(controller, atlas: atlas)
 
         try loseFocus(controller)
         await key(controller.board, text: "k", code: 40, modifiers: .command)
@@ -217,7 +743,7 @@ import SwiftUI
         try expect(state.query == "atlas", "Refocusing Search preserves the existing query")
         try await clear(controller)
         try await requireSearchFocus(controller, "Clear search")
-        await type("north", in: controller)
+        try await type("north", in: controller)
         try expect(state.query == "north", "Typing after Clear does not require clicking the field")
 
         state.selectSearchProject("Northstar"); state.filter = .text
@@ -229,7 +755,7 @@ import SwiftUI
         try expect(state.query == retained.0 && state.searchProject == retained.1 && state.filter == retained.2 && state.searchScope == retained.3,
                    "Immediate hide/reopen retains the query and deliberate search refinements")
         try await clear(controller)
-        await type("resume", in: controller)
+        try await type("resume", in: controller)
         try expect(state.query == "resume", "Resumed Search receives actual typing without a manual focus repair")
 
         try await clear(controller)
@@ -297,6 +823,8 @@ import SwiftUI
         try expect(state.query == beforeOther.0 && privateReads == beforeOther.1 && capturePastes == beforeOther.2,
                    "Other-editor Paste never reads Search text or creates a capture")
         otherEditor.removeFromSuperview()
+        try await checkPermanentTimelineSearch(controller, atlas: atlas, nebula: nebula)
+        try await checkNativeClickAndMatching(controller, atlas: atlas, nebula: nebula)
         controller.shutdown()
 
         let animated = CornerController(state: state, input: input, placementDefaults: defaults,
@@ -317,7 +845,7 @@ import SwiftUI
         try expect(state.query == beforeAnimated.0 && state.searchProject == beforeAnimated.1 && state.filter == beforeAnimated.2 && state.searchScope == beforeAnimated.3,
                    "Animated hide/reopen retains the query and deliberate search refinements")
         try await clear(animated)
-        await type("animated", in: animated)
+        try await type("animated", in: animated)
         try expect(state.query == "animated", "Actual character events still type after the native transition stage is removed")
         try await clear(animated)
         privateBoard.clearContents(); _ = privateBoard.setString("animated private paste", forType: .string)
@@ -326,6 +854,6 @@ import SwiftUI
         try expect(state.query == "animated private paste", "Command V also routes to Search after animated reopen and focus loss")
         try expect(capturePastes == 0 && Set(store.captures.map(\.id)) == originalIDs,
                    "Every typing and paste scenario leaves the capture archive unchanged")
-        print("PASS: \(checks) production Search typing, focus, clear, private direct/Cmd V paste, unrelated-editor and immediate/animated reopen checks")
+        print("PASS: \(checks) production Search permanent Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste and immediate/animated reopen checks")
     }
 }

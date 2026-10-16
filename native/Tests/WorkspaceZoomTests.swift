@@ -27,7 +27,70 @@ import Foundation
     @MainActor private static func settle() {
         RunLoop.main.run(until: Date().addingTimeInterval(0.13))
     }
+    @MainActor private static func checkZoomAvailability() throws {
+        let name = "DaBin.WorkspaceZoomAvailability.\(UUID())"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zoom = WorkspaceZoomSettings(defaults: defaults)
+        try expect(zoom.isEnabled && zoom.canZoomIn && zoom.canZoomOut,
+            "A missing workspace zoom preference preserves the enabled default")
+        zoom.setFactor(1.25)
+        zoom.trackpadNavigationEnabled = false
+        zoom.resizeWindowWithZoom = false
+        var callbacks: [String] = []
+        zoom.onInteractionBegan = { callbacks.append("begin"); return true }
+        zoom.onWillChangeFactor = { _ in callbacks.append("before") }
+        zoom.onFactorChanged = { _ in callbacks.append("geometry") }
+        zoom.onFactorApplied = { _ in callbacks.append("after") }
+        zoom.onInteractionEnded = { [weak zoom] in callbacks.append("end"); zoom?.anchorInWindow = nil }
+        let savedWrites = zoom.persistenceCount
+        zoom.isEnabled = false
+        try expect(!zoom.isEnabled && !zoom.canZoomIn && !zoom.canZoomOut && zoom.factor == 1.25,
+            "Disabling workspace zoom locks the current nondefault scale without resetting it")
+        try expect(callbacks.isEmpty && zoom.persistenceCount == savedWrites,
+            "Disabling an idle zoom does not invoke geometry or save a redundant scale")
+        try expect(defaults.object(forKey: WorkspaceZoomSettings.enabledKey) as? Bool == false,
+            "The disabled preference is persisted locally")
+        try expect(!zoom.beginInteraction(), "A disabled model rejects an interaction before calling its begin hook")
+        zoom.update(to: 1.75); zoom.setFactor(1.75); zoom.stepIn(); zoom.stepOut(); zoom.reset()
+        zoom.finishInteraction()
+        try expect(zoom.factor == 1.25 && callbacks.isEmpty && zoom.persistenceCount == savedWrites,
+            "Every direct workspace mutation remains inert while disabled, including Reset")
+        let restored = WorkspaceZoomSettings(defaults: defaults)
+        try expect(!restored.isEnabled && restored.factor == 1.25
+            && !restored.trackpadNavigationEnabled && !restored.resizeWindowWithZoom,
+            "Relaunch restores the disabled flag, scale and independent navigation/coupling preferences")
+        zoom.isEnabled = true
+        try expect(zoom.factor == 1.25 && callbacks.isEmpty && zoom.canZoomIn && zoom.canZoomOut,
+            "Reenabling restores commands without changing scale or invoking geometry")
+        zoom.anchorInWindow = CGPoint(x: 42, y: 63)
+        try expect(zoom.beginInteraction(), "Reenabled workspace accepts a fresh interaction")
+        zoom.update(to: 1.4)
+        let beforeFinishWrites = zoom.persistenceCount
+        zoom.isEnabled = false
+        try expect(zoom.factor == 1.4 && !zoom.isInteracting && zoom.anchorInWindow == nil,
+            "Disabling an active interaction retains the visible scale and releases its anchor")
+        try expect(callbacks == ["begin", "before", "geometry", "after", "end"]
+            && zoom.persistenceCount == beforeFinishWrites + 1,
+            "Disable completes one active session and persists its last applied scale exactly once")
+        zoom.isEnabled = false; zoom.update(to: 1.9); zoom.finishInteraction()
+        try expect(callbacks.count == 5 && zoom.persistenceCount == beforeFinishWrites + 1 && zoom.factor == 1.4,
+            "Repeated disable and delayed ticks cannot apply or complete another session")
+        zoom.isEnabled = true
+        zoom.stepOut()
+        try expect(zoom.factor == 1.25 && !zoom.isInteracting,
+            "A fresh command works after a disabled interaction without replaying its pending scale")
+        try expect(defaults.object(forKey: WorkspaceZoomSettings.enabledKey) as? Bool == true,
+            "Reenabled workspace zoom is persisted")
+        let malformedValues: [Any] = ["broken", [true], Data([0, 1])]
+        for malformed in malformedValues {
+            defaults.set(malformed, forKey: WorkspaceZoomSettings.enabledKey)
+            try expect(WorkspaceZoomSettings(defaults: defaults).isEnabled,
+                "A malformed workspace zoom preference recovers the enabled default")
+        }
+    }
     @MainActor static func main() throws {
+        try checkZoomAvailability()
         let suite = "DaBin.WorkspaceZoomTests.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -152,6 +215,14 @@ import Foundation
         nativeZoom.setFactor(1.1); settle()
         try expect(controller.board.frame.height >= min(BoardResizeGeometry.minimumSize.height, screen.visibleFrame.height),
                    "First actual coupled change adopts a usable manual minimum")
+        let lockedFrame = controller.board.frame
+        nativeZoom.isEnabled = false
+        nativeZoom.stepIn(); nativeZoom.stepOut(); nativeZoom.reset(); settle()
+        try expect(nativeZoom.factor == 1.1 && near(controller.board.frame, lockedFrame),
+                   "Disabling workspace zoom preserves the native frame and nondefault content scale")
+        nativeZoom.isEnabled = true
+        try expect(nativeZoom.factor == 1.1 && near(controller.board.frame, lockedFrame),
+                   "Reenabling workspace zoom does not resize the native window")
         try expect(defaults.bool(forKey: CornerController.boardZoomSizeKey), "Completed coupled zoom preserves explicit normal sizing")
         let normal = controller.board.frame
         controller.toggleExpandedWindow(); let expanded = controller.board.frame

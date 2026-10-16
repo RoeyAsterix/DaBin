@@ -62,7 +62,7 @@ import Foundation
     }
     private static func percentile(_ values: [Double], _ fraction: Double) -> Double {
         let ordered = values.sorted()
-        return ordered.isEmpty ? 0 : ordered[min(ordered.count - 1, Int(Double(ordered.count - 1) * fraction))]
+        return ordered.isEmpty ? 0 : ordered[min(ordered.count - 1, max(0, Int(ceil(Double(ordered.count) * fraction)) - 1))]
     }
     private static func residentBytes() -> UInt64 {
         var info = mach_task_basic_info()
@@ -109,6 +109,9 @@ import Foundation
     }
 
     private static func run() async throws {
+        try expect(percentile((1...30).map(Double.init), 0.95) == 29
+                   && percentile([], 0.95) == 0,
+                   "p95 uses the declared nearest-rank statistic, including small samples")
         let environment = ProcessInfo.processInfo.environment
         // Optional retention experiment; the default stress workload and its
         // capture/latency gates remain unchanged. Never label this a burst run.
@@ -405,6 +408,7 @@ import Foundation
         let inputStageCapacityBytes = MemoryLayout<Double>.stride * inputStages.values.reduce(0) { $0 + $1.capacity }
         let displayStageCapacityBytes = MemoryLayout<Double>.stride * nativeDisplayStages.values.reduce(0) { $0 + $1.capacity }
         let report: [String: Any] = [
+            "percentileMethod": "nearest-rank: ceil(p * count) - 1",
             "workload": fixedData ? "fixed-data retention experiment" : "durable arrivals and burst stress",
             "fixedData": fixedData, "retainedTimerCapacityBytes": timerCapacityBytes,
             "retainedInputStageCapacityBytes": inputStageCapacityBytes,

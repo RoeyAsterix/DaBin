@@ -105,6 +105,7 @@ import SwiftUI
     @MainActor private struct Fixture {
         let hosting: NSHostingView<AnyView>
         let window: NSWindow
+        let selection: CaptionSelection
         func close() { window.orderOut(nil); window.contentView = nil; window.close() }
     }
 
@@ -163,8 +164,10 @@ import SwiftUI
         throw failure("Missing Today card control \(id): \(nodes(view).map { $0.identifier ?? $0.label }.joined(separator: "; "))")
     }
     private static func fixture<V: View>(_ root: V, size: NSSize, dark: Bool = false) async throws -> Fixture {
+        let selection = CaptionSelection()
         let content = root.frame(width: size.width, height: size.height, alignment: .topLeading)
             .background(Palette.background).environment(\.displayScale, 2)
+            .environment(\.captionSelection, selection)
             .environment(\.daBinTooltipsEnabled, false).preferredColorScheme(dark ? .dark : .light)
             .transaction { $0.animation = nil; $0.disablesAnimations = true }
         let hosting = NSHostingView(rootView: AnyView(content))
@@ -188,7 +191,7 @@ import SwiftUI
         }
         await settle(hosting)
         try expect(window.frame.maxX < 0 && !window.isKeyWindow, "Today fixtures remain offscreen and non-key")
-        return Fixture(hosting: hosting, window: window)
+        return Fixture(hosting: hosting, window: window, selection: selection)
     }
     private static func bitmap(_ view: NSView, rect: NSRect) throws -> NSBitmapImageRep {
         let bounds = rect.intersection(view.bounds).integral
@@ -316,8 +319,7 @@ import SwiftUI
         owner.performActionForItem(at: owner.index(of: item)); await settle(fixture.hosting)
     }
     private static func assertGeometry(_ task: Capture, fixture: Fixture, width: CGFloat, factor: CGFloat) async throws {
-        let ids = ["capture-task-status", "today-plan-task", "capture-more", "task-focus-duration", "task-focus-play",
-                   "today-plan-day", "today-task-checklist"].map { $0 + "-" + task.id.uuidString }
+        let ids = ["capture-task-status", "today-plan-task", "capture-more", "caption-select"].map { $0 + "-" + task.id.uuidString }
         var controls: [TodayCardAX] = []
         for id in ids {
             let node = try await find(fixture.hosting, id: id), target = node.interactionFrame
@@ -334,8 +336,8 @@ import SwiftUI
         } }
         let title = controls[1]
         try expect(title.readableText.contains(task.title), "The clickable title retains its complete accessible text")
-        try expect(title.interactionFrame.height <= 2 * WorkspaceZoomLayout(factor: factor).fontSize(16) * 1.6 + 4,
-                   "Long task title is bounded to two readable lines")
+        try expect(title.interactionFrame.height <= 220,
+                   "Task title and actual checklist share a bounded readable content surface")
         let visible = nodes(fixture.hosting)
         for id in ["today-move-up-", "today-move-down-", "capture-collapse-", "capture-trash-"].map({ $0 + task.id.uuidString })
             + [CaptureCopyButton.accessibilityIdentifier(for: [task])] {
@@ -359,10 +361,25 @@ import SwiftUI
         try expect(plannedTime.frame.width > 0 && plannedTime.frame.height > 0
                    && fixture.window.frame.insetBy(dx: -1, dy: -1).contains(plannedTime.frame),
                    "Explicit planned-today time remains fully readable inside every viewport")
-        try expect(title.label.contains(prettyDay(task.captureDay)) && title.label.contains(captureClock(task)),
-                   "Open title retains the original receipt date and time in accessibility")
+        try expect(title.readableText.contains(captureClock(task)),
+                   "Open content retains the original receipt time in accessibility")
         let container = try await find(fixture.hosting, id: "today-task-card-\(task.id.uuidString)")
-        let budget: CGFloat = factor <= 1 ? 245 : 330
+        let choose = controls[3]
+        try expect(choose.frame.minX <= container.frame.minX + 13
+            && choose.frame.maxY >= container.frame.maxY - 13
+            && choose.frame.minY >= title.interactionFrame.maxY - 1,
+            "Task selection remains visible at the upper-left before any hover or content activation")
+        try expect(abs(choose.frame.midY - controls[2].interactionFrame.midY) <= 1
+            && choose.frame.maxX <= controls[2].interactionFrame.minX,
+            "Task selection and overflow retain independent upper corners")
+        try expect(choose.press(), "The permanent Task selection target is actionable")
+        await settle(fixture.hosting)
+        try expect(fixture.selection.selectedIDs == [task.id], "Task selection enters the bulk-action scope")
+        let deselect = try await find(fixture.hosting, id: "caption-select-\(task.id.uuidString)")
+        try expect(deselect.press(), "A selected Task remains directly deselectable")
+        await settle(fixture.hosting)
+        try expect(fixture.selection.selectedIDs.isEmpty, "Task deselection clears its bulk-action scope")
+        let budget: CGFloat = factor <= 1 ? 310 : 420
         try expect(container.frame.height > 0 && container.frame.height <= budget,
                    "Populated task card stays within its \(Int(budget))-point density budget: \(container.frame)")
         geometry.append(["width": width, "zoom": factor, "card": NSStringFromRect(container.frame),
@@ -543,17 +560,13 @@ import SwiftUI
         let unknown = try await fixture(TodayTaskCard(state: state, capture: second).padding(14)
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: 2)), size: NSSize(width: 320, height: 380), dark: true)
         do {
-            let duration = try await find(unknown.hosting, id: "task-focus-duration-\(second.id.uuidString)")
-            try expect(duration.label == "Set focus time" && duration.role == "AXButton"
-                && duration.object.responds(to: NSSelectorFromString("accessibilityPerformPress")),
-                       "Unconfigured focus has one clearly labeled accessible native duration action")
-            try expect(duration.interactionFrame.width >= 31.5 && duration.interactionFrame.height >= 31.5
-                && unknown.window.frame.insetBy(dx: -1, dy: -1).contains(duration.interactionFrame),
-                       "Set focus time remains reachable within the 320-point card at200%")
+            let menu = try await nativeMenu(unknown, id: "capture-more-\(second.id.uuidString)", containing: "Set focus time")
+            try expect(menuItems(menu).contains { $0.title == "Set focus time" && $0.isEnabled },
+                       "Unconfigured focus remains explicitly accessible through overflow")
             try expect(!nodes(unknown.hosting).contains { $0.identifier == "task-focus-play-\(second.id.uuidString)" },
-                       "Unconfigured task avoids a second play action for the same duration editor")
+                       "A task with no duration does not add a redundant play control above its content")
             try expect(second.taskPlanning?.effortMinutes == nil && second.taskPlanning?.focusSession == nil,
-                       "Rendering Set focus time never configures or starts a focus session")
+                       "Rendering and opening overflow never configure or start a focus session")
             try snapshot(unknown.hosting, at: evidence.appendingPathComponent("task-card-unconfigured-320-zoom200-dark@2x.png"))
             unknown.close()
         } catch { unknown.close(); throw error }
@@ -561,25 +574,21 @@ import SwiftUI
         let actions = try await fixture(TodayTaskCard(state: state, capture: task).padding(14), size: NSSize(width: 380, height: 640))
         defer { actions.close() }
         let moreID = "capture-more-\(task.id.uuidString)"
-        let reschedule = try await find(actions.hosting, id: "today-plan-day-\(task.id.uuidString)")
-        try expect(reschedule.label == "Tomorrow" && reschedule.press(), "Today’s task keeps direct one-click rescheduling")
-        await settle(actions.hosting)
-        try expect(task.taskPlanning?.plannedDay == tomorrow && task.taskPlanning?.plannedTime == "09:30", "Rescheduling preserves local work time")
+        try await selectMenu(actions, id: moreID, title: "Move to tomorrow")
+        try expect(task.taskPlanning?.plannedDay == tomorrow && task.taskPlanning?.plannedTime == "09:30", "Overflow rescheduling preserves local work time")
         try expect(task.taskPlanning?.deadline == deadline && task.taskPlanning?.priority == .high, "Workday change preserves deadline and priority")
         let planned = try await find(actions.hosting, id: "today-task-planned-day-\(task.id.uuidString)")
         try expect(planned.readableText.contains("Planned") && !planned.readableText.contains("Due"), "Future workday stays distinct from a deadline")
-        let bringBack = try await find(actions.hosting, id: "today-plan-day-\(task.id.uuidString)")
-        try expect(bringBack.label == "Today" && bringBack.press(), "A future task can be brought back to Today directly")
-        await settle(actions.hosting)
-        try expect(task.taskPlanning?.plannedDay == today, "The Today action persists its workday")
+        try await selectMenu(actions, id: moreID, title: "Plan for today")
+        try expect(task.taskPlanning?.plannedDay == today, "The Today menu action persists its workday")
         let title = try await find(actions.hosting, id: "today-plan-task-\(task.id.uuidString)")
-        try expect(title.press(), "The actual title opens the task editor")
+        try expect(title.press(), "The actual task content opens in DaBin")
         await settle(actions.hosting)
-        try expect(state.route == .detail && state.selectedCapture?.id == task.id && state.detailFocus == "task", "Title enters the selected Task pane")
-        let checklist = try await find(actions.hosting, id: "today-task-checklist-\(task.id.uuidString)")
-        try expect(checklist.press(), "Checklist progress supports direct native activation")
-        await settle(actions.hosting)
-        try expect(state.selectedCapture?.id == task.id && state.detailFocus == "task", "Checklist progress opens this same retained task editor")
+        try expect(state.route == .detail && state.selectedCapture?.id == task.id && state.detailFocus == nil,
+                   "Ordinary task opening starts at content without focusing planning controls")
+        try await selectMenu(actions, id: moreID, title: "Focus and schedule task")
+        try expect(state.selectedCapture?.id == task.id && state.detailFocus == "task",
+                   "The explicit planning action still focuses this same task's inspector")
         let archiveMenu = try await nativeMenu(actions, id: moreID, containing: "Copy task")
         let receiptText = "Captured \(captureReceiptText(task)) · Task"
         try expect(menuItems(archiveMenu).contains { $0.title == receiptText }, "More preserves the immutable capture receipt and Task category")
@@ -589,27 +598,21 @@ import SwiftUI
         try expect(copy.isEnabled && !copy.isHidden && copy.action != nil, "Copy task stays actionable in More")
         copyOwner.performActionForItem(at: copyOwner.index(of: copy)); await settle(actions.hosting)
         try expect(copied.count == 1 && copied[0].items == [.text(task.originalText!)], "More copies the saved task through the private writer exactly once")
-        let play = try await find(actions.hosting, id: "task-focus-play-\(task.id.uuidString)")
-        try expect(play.readableText.contains("Start") && play.press(), "Idle task has a labeled native Start action")
-        await settle(actions.hosting)
-        try expect(task.taskPlanning?.focusSession?.isRunning == true && !task.isCompleted, "Starting focus keeps the task open")
+        try await selectMenu(actions, id: moreID, title: "Start focus")
+        try expect(task.taskPlanning?.focusSession?.isRunning == true && !task.isCompleted, "Starting focus through overflow keeps the task open")
         try await selectMenu(actions, id: moreID, title: "Minimize capture")
         try expect(task.isMinimized, "More preserves saved capture minimization")
-        for prefix in ["today-plan-task", "capture-more", "capture-project-picker", "task-focus-duration", "task-focus-play"] {
+        for prefix in ["today-plan-task", "capture-more", "capture-project-picker"] {
             let node = try await find(actions.hosting, id: prefix + "-" + task.id.uuidString)
             try expect(node.interactionFrame.width > 0 && node.interactionFrame.height > 0, "Minimized running task retains \(prefix)")
         }
-        let pause = try await find(actions.hosting, id: "task-focus-play-\(task.id.uuidString)")
-        try expect(pause.readableText.contains("Pause") && pause.press(), "Minimized running task retains an explicit Pause action")
-        await settle(actions.hosting)
+        try await selectMenu(actions, id: moreID, title: "Pause focus")
         let paused = task.taskPlanning?.focusSession?.remainingSeconds ?? 0
         try expect(task.taskPlanning?.focusSession?.isRunning == false && paused > 0 && paused < 1500,
-                   "Pausing the minimized task retains its remaining time without completing it")
+                   "Pausing the minimized task retains remaining time without completing it")
         try await selectMenu(actions, id: moreID, title: "Expand capture")
         try expect(!task.isMinimized, "More expands this same saved task")
-        let resume = try await find(actions.hosting, id: "task-focus-play-\(task.id.uuidString)")
-        try expect(resume.readableText.contains("Resume") && resume.press(), "Expanded paused task exposes a labeled Resume action")
-        await settle(actions.hosting)
+        try await selectMenu(actions, id: moreID, title: "Resume focus")
         try expect(task.taskPlanning?.focusSession?.isRunning == true && !task.isCompleted,
                    "Resuming continues the saved focus without completing the task")
         try await selectMenu(actions, id: moreID, title: "Reset focus")
@@ -625,6 +628,30 @@ import SwiftUI
         try expect(reopen.press(), "Completed task can be reopened through its original control")
         await settle(actions.hosting)
         try expect(!task.isCompleted, "Reopening restores its active task state")
+
+        let attachmentParent = try store.createTask(text: "Review both fictional source attachments", at: captured)
+        let firstAttachment = try await store.importData(Data("First exact attachment".utf8), filename: "first-source.bin", at: captured, parentTask: attachmentParent)
+        let secondAttachment = try await store.importData(Data("Second exact attachment".utf8), filename: "second-source.bin", at: captured, parentTask: attachmentParent)
+        let attached = try await fixture(TodayTaskCard(state: state, capture: attachmentParent).padding(14),
+                                         size: NSSize(width: 380, height: 700))
+        do {
+            let attachmentID = "card-attachments-\(attachmentParent.id.uuidString)"
+            let menu = try await nativeMenu(attached, id: attachmentID, containing: "second-source.bin")
+            try expect(menuItems(menu).filter { ["first-source.bin", "second-source.bin"].contains($0.title) }.count == 2,
+                       "The real attachment menu retains every child, including the non-primary one")
+            try await selectMenu(attached, id: attachmentID, title: "second-source.bin")
+            try expect(state.selectedCapture?.id == secondAttachment.id && state.detailFocus == nil,
+                       "An explicit non-primary attachment opens its own in-app content page")
+            try await selectMenu(attached, id: attachmentID, title: "first-source.bin")
+            try expect(state.selectedCapture?.id == firstAttachment.id,
+                       "Each attachment has its own native destination")
+            let primary = try await find(attached.hosting, id: "card-media-open-\(attachmentParent.id.uuidString)")
+            try expect(primary.press(), "The task's primary attachment preview activates")
+            await settle(attached.hosting)
+            try expect(state.selectedCapture?.id == attachmentParent.id && state.detailFocus == nil,
+                       "Ordinary primary-preview opening retains task context and starts at its content")
+            attached.close()
+        } catch { attached.close(); throw error }
 
         // Remove today's receipt duplicates from this fixture by anchoring these
         // synthetic tasks to yesterday; planning remains today's explicit date.

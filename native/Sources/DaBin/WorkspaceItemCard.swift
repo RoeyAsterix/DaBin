@@ -21,82 +21,42 @@ struct WorkspaceItemCard: View {
     private var projectName: String? { ExplorerQuery.project(of: capture, in: state.store.captures) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            CaptureProjectPriorityHeader(state: state, capture: capture)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            CaptureCardHeaderLayout(minimumLeadingWidth: 120 + (capture.isTask ? 38 : 0) + (capture.isPinned ? 16 : 0)) {
-                HStack(alignment: .top, spacing: 4) {
-                    if capture.isTask { TaskStatusButton(state: state, capture: capture) }
-                    Button {
-                        workspace.selectedCaptureID = capture.id
-                        state.openCapture(capture.id)
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Text(alias ?? CaptureCardPreviewPolicy.title(capture))
-                                .font(.system(size: zoom.fontSize(15), weight: .semibold))
-                                .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
-                                .strikethrough(capture.isTask && capture.isCompleted).lineLimit(2)
-                            if capture.isPinned {
-                                Image(systemName: "pin.fill").font(.system(size: zoom.fontSize(10)))
-                                    .foregroundStyle(accent).accessibilityLabel("Pinned")
-                            }
-                        }.padding(.top, max(0, (32 - zoom.fontSize(15) * 1.2) / 2))
-                            .frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading)
-                            .multilineTextAlignment(.leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("Open \(alias ?? capture.title)")
-                        .accessibilityIdentifier("workspace-item-\(capture.id.uuidString)")
-                        .captureDragSource(state: state, capture: capture)
-                }
-                HStack(alignment: .top, spacing: 4) {
-                    BuddyIconButton(symbol: copied ? "checkmark" : "doc.on.doc", title: copied ? "Copied" : "Copy \(capture.title)") { copy() }
-                        .accessibilityIdentifier("workspace-copy-\(capture.id.uuidString)")
-                    CaptureTrashButton(state: state, capture: capture)
-                    Menu { itemActions(includesRemoval: false, includesCardButtons: false) } label: {
-                        Image(systemName: "ellipsis").font(.system(size: 14, weight: .medium))
-                            .frame(width: 32, height: 32).contentShape(Rectangle())
-                    }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-                        .foregroundStyle(Palette.muted).accessibilityLabel("Actions for \(capture.title)")
-                        .accessibilityIdentifier("workspace-more-\(capture.id.uuidString)").buddyHelp("Item actions")
-                }
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                CaptionSelectionButton(state: state, captures: [capture])
+                Spacer(minLength: 0)
+                Menu { itemActions(includesRemoval: true, includesCardButtons: true) } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 14, weight: .medium))
+                        .frame(width: 32, height: 32).contentShape(Rectangle())
+                }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                    .foregroundStyle(Palette.muted).accessibilityLabel("Actions for \(capture.title)")
+                    .accessibilityIdentifier("workspace-more-\(capture.id.uuidString)").buddyHelp("Item actions")
             }
-            ExplorerCaptureActionsLayout {
+            CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized,
+                titleOverride: alias, openIdentifier: "workspace-item-\(capture.id.uuidString)",
+                open: openContent, select: { workspace.selectedCaptureID = capture.id })
+            HStack(alignment: .center, spacing: 6) {
+                if capture.isTask { TaskStatusButton(state: state, capture: capture) }
                 CaptureReceiptView(capture: capture, category: capture.isTask ? (capture.isCompleted ? "Completed" : "Task") : captureTypeLabel(capture.kind))
-                CaptureTrailView(state: state, capture: capture)
+                    .frame(maxWidth: .infinity, alignment: .leading).allowsHitTesting(false)
             }
-            if let alias, alias != capture.title, !CaptureCardPreviewPolicy.isFilenameTitle(capture) {
-                Label(capture.title, systemImage: "text.badge.star")
-                    .font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted).lineLimit(1)
-            }
-            CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized)
-            if !capture.isMinimized {
-                if !capture.isTask, capture.kind == .text,
-                   let content = capture.originalText, content.count > capture.title.count {
-                    Text(content).font(.system(size: zoom.fontSize(12))).foregroundStyle(Palette.muted)
-                        .lineSpacing(zoom.lineSpacing(2)).lineLimit(3)
-                        .captureDragSource(state: state, capture: capture)
-                }
-            }
-            if capture.isTask, !capture.isMinimized || capture.taskPlanning?.focusSession?.isRunning == true {
-                TaskFocusControls(state: state, capture: capture, taskCardStyle: true)
-            }
+            CaptureProjectPriorityHeader(state: state, capture: capture)
             CaptureConversionUndo(state: state, capture: capture)
-            BuddyActionFlow(spacing: 6) {
-                if !capture.isTask { CaptureTaskConversionButton(state: state, capture: capture) }
-                BuddyIconButton(symbol: onShelf ? "tray.full.fill" : "tray.and.arrow.down",
-                    title: onShelf ? "Remove from shelf; keep capture" : "Add to shelf",
-                    visualLabel: onShelf ? "On shelf" : "Keep", isActive: onShelf) { toggleShelf() }
-            }
         }.padding(12)
+            .captureCardOpenBackground(state: state, capture: capture, open: openContent,
+                                      select: { workspace.selectedCaptureID = capture.id })
             .workspaceZoomItem("capture:" + capture.id.uuidString)
             .projectCardBackground(workspace: workspace, projectName: projectName, cornerRadius: 12)
             .projectCardFrame(workspace: workspace, projectName: projectName, activeProject: state.libraryProject,
                               cornerRadius: 12, fallbackColor: isSelected ? accent.opacity(0.55) : Palette.line,
                               fallbackWidth: isSelected ? 1 : 0.7)
             .contextMenu { itemActions(includesRemoval: true, includesCardButtons: true) }
-            .sheet(isPresented: $namingSnippet, onDismiss: resetSnippetNaming) {
-                snippetNamingForm
-            }
+            .sheet(isPresented: $namingSnippet, onDismiss: resetSnippetNaming) { snippetNamingForm }
+    }
+
+    private func openContent() {
+        workspace.selectedCaptureID = capture.id
+        state.openCapture(capture.id)
     }
 
     @ViewBuilder private func itemActions(includesRemoval: Bool, includesCardButtons: Bool) -> some View {
@@ -121,6 +81,7 @@ struct WorkspaceItemCard: View {
                 catch { state.reportFailure(error.localizedDescription) }
             }
         }
+        if capture.isTask { CaptureTaskFocusMenuItems(state: state, capture: capture) }
         CaptureReturnToInboxMenuItem(state: state, capture: capture)
         if includesCardButtons {
             Button(onShelf ? "Remove from shelf; keep capture" : "Add to shelf", systemImage: onShelf ? "tray" : "tray.and.arrow.down") { toggleShelf() }
@@ -143,9 +104,11 @@ struct WorkspaceItemCard: View {
                 .disabled(!state.store.captures.contains { $0.isTask && !$0.isCompleted })
             }
         }
-        if hasFile {
+        if hasFile || capture.kind == .link {
             Divider()
-            Button("Open saved file", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
+            Button("Open in default app", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
+        }
+        if hasFile {
             Button("Reveal saved file", systemImage: "folder") {
                 guard let url = state.store.managedURL(for: capture) else { state.reportFailure("The saved original is unavailable. Your capture details are still kept."); return }
                 NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -157,6 +120,7 @@ struct WorkspaceItemCard: View {
         }
         Divider()
         Button(capture.isMinimized ? "Expand capture" : "Minimize capture", systemImage: capture.isMinimized ? "chevron.down" : "chevron.up") { state.toggleMinimized(capture) }
+        Button("Source and file details", systemImage: "info.circle") { state.openCapture(capture.id, focus: "details") }
         Button("Comment", systemImage: "text.bubble") { state.openCapture(capture.id, focus: "comment") }
         Button("Reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
         if includesRemoval {

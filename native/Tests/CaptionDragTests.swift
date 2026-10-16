@@ -221,19 +221,6 @@ import SwiftUI
         }
     }
 
-    private static func checkComment(_ source: NativeContentDragView, exactText: String) throws {
-        let writers = try source.items()
-        defer { source.onEnd() }
-        let pasteboard = NSPasteboard(name: .init("DaBin.CaptionCommentQA.\(UUID().uuidString)"))
-        defer { pasteboard.releaseGlobally() }
-        try expect(writers.count == 1 && writers.first is NSString, "Static comments emit one NSString rather than their capture's file writer")
-        try expect(pasteboard.writeObjects(writers), "Private pasteboard accepts the actual comment writer")
-        let items = pasteboard.pasteboardItems ?? []
-        try expect(items.count == 1 && items[0].string(forType: .string) == exactText, "Comment drag preserves full whitespace and multilingual text despite visible line limits")
-        try expect(items[0].string(forType: .fileURL) == nil && items[0].data(forType: ExplorerTransfer.pasteboardType) == nil,
-                   "Comment drag carries neither the file original nor an internal whole-capture identity")
-    }
-
     private static func run() async throws {
         let clipboardRevision = NSPasteboard.general.changeCount
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinCaptionDragQA-\(UUID().uuidString)")
@@ -288,11 +275,14 @@ import SwiftUI
         let snapshots = try Dictionary(uniqueKeysWithValues: store.captures.map { ($0.id, try encoder.encode(CaptureSnapshot($0))) })
         let fileBytes = try Data(contentsOf: store.managedURL(for: file)!)
 
+        state.openCapture(note.id)
         try await withView(DetailScreen(state: state, capture: note, draft: CaptureDraft(capture: note))) { host, window in
-            let title = try await find("detail-title", in: host)
-            try checkCapture(source(label: note.title, anchor: title, in: host, window: window), expected: [note], store: store)
-            let preview = try await find("detail-preview-open-extended", in: host)
-            try checkCapture(source(label: note.title, anchor: preview, in: host, window: window), expected: [note], store: store)
+            let caption = try await find("detail-content-label", in: host)
+            try checkCapture(source(label: note.title, anchor: caption, in: host, window: window), expected: [note], store: store)
+            let reader = try await find("capture-preview-text-body", in: host)
+            try expect(reader.text == body, "The native reader exposes the entire saved text rather than a clipped card excerpt")
+            try outsideSources(reader, in: host, window: window,
+                               reason: "The native preview keeps text selection separate from the secondary caption drag handle")
             let comments = try await find("detail-section-comments", in: host)
             try expect(comments.press(), "Detail Comments opens through its real native section action")
             try await settle(host)
@@ -300,9 +290,14 @@ import SwiftUI
             let editor = try await find("capture-comment-composer", in: host)
             try outsideSources(editor, in: host, window: window, reason: "Detail comment editor retains editing gestures outside all native sources")
         }
+        state.openCapture(task.id)
         try await withView(DetailScreen(state: state, capture: task, draft: CaptureDraft(capture: task))) { host, window in
             let caption = try await find("detail-task-caption", in: host)
             try checkCapture(source(label: task.title, anchor: caption, in: host, window: window), expected: [task], store: store)
+            let taskSection = try await find("detail-section-task", in: host)
+            try expect(taskSection.press(), "The task inspector opens after checking the visible preview caption")
+            try await settle(host)
+            try expect(state.detailFocus == "task", "The task editor drag check uses the explicitly opened inspector")
             let editor = try await find("detail-title", in: host)
             try outsideSources(editor, in: host, window: window, reason: "Editable task title stays outside the static task-caption drag source")
         }
@@ -313,26 +308,19 @@ import SwiftUI
             try outsideSources(text, in: host, window: window, reason: "Inspector's selectable task body is independent of its draggable static title")
         }
         try await withView(CaptureRow(state: state, capture: task, featured: false)) { host, window in
-            let title = try await find(in: host, description: "static task card title", where: {
-                $0.label.hasPrefix("Open \(task.title), task, saved ")
-            })
+            let title = try await find("capture-open-\(task.id.uuidString)", in: host)
             try checkCapture(source(label: task.title, anchor: title, in: host, window: window), expected: [task], store: store)
             let completion = try await find("capture-task-status-\(task.id.uuidString)", in: host)
             try outsideSources(completion, in: host, window: window, reason: "Static task title drags leave the completion control independent")
         }
         try await withView(CaptureRow(state: state, capture: file, featured: false, indexedTextMatch: "A short recognized excerpt")) { host, window in
-            let comment = try await find("capture-comment-\(file.id.uuidString)", in: host)
-            try checkComment(source(label: "Comment for \(file.title)", anchor: comment, in: host, window: window), exactText: file.comment)
-            let originalComment = file.comment
-            file.comment = "  Updated fictional comment: café שלום.\nKeep this exact new text.  "
-            try await settle(host)
-            try checkComment(source(label: "Comment for \(file.title)", in: host, window: window), exactText: file.comment)
-            file.comment = originalComment
-            try await settle(host)
-            let excerpt = try await find("capture-indexed-match-\(file.id.uuidString)", in: host)
-            try checkCapture(source(label: file.title, anchor: excerpt, in: host, window: window), expected: [file], store: store)
-            let copy = try await find(CaptureCopyButton.accessibilityIdentifier(for: [file]), in: host)
-            try outsideSources(copy, in: host, window: window, reason: "CaptureRow copy remains an independent control outside comment and excerpt drag sources")
+            for identifier in ["capture-open-", "card-media-open-"] {
+                let content = try await find(identifier + file.id.uuidString, in: host)
+                try checkCapture(source(label: file.title, anchor: content, in: host, window: window), expected: [file], store: store)
+            }
+            let more = try await find("capture-more-\(file.id.uuidString)", in: host)
+            try outsideSources(more, in: host, window: window,
+                               reason: "Overflow actions remain independent of the file's content and preview drag surfaces")
         }
         state.filter = .tasks; state.weekEndingDay = at
         for width: CGFloat in [420, 1024] {
@@ -348,25 +336,44 @@ import SwiftUI
                     scroll.reflectScrolledClipView(scroll.contentView)
                 }
                 try await settle(host)
-                let comment = try await find("capture-comment-\(task.id.uuidString)", in: host)
-                try checkComment(source(label: "Comment for \(task.title)", anchor: comment, in: host, window: window), exactText: task.comment)
-                let copy = try await find(CaptureCopyButton.accessibilityIdentifier(for: [task]), in: host)
-                try outsideSources(copy, in: host, window: window, reason: "Weekly copy button remains outside the static comment source at \(width) points")
+                let content = try await find("capture-open-\(task.id.uuidString)", in: host)
+                try checkCapture(source(label: task.title, anchor: content, in: host, window: window), expected: [task], store: store)
+                for prefix in ["capture-more-", "capture-task-status-"] {
+                    let control = try await find(prefix + task.id.uuidString, in: host)
+                    try outsideSources(control, in: host, window: window,
+                                       reason: "Weekly \(prefix) remains outside the content drag source at \(width) points")
+                }
             }
         }
         state.filter = .all
         for compact in [false, true] {
             try await withView(GroupedCaptureCard(state: state, group: batchGroup, compact: compact), size: CGSize(width: compact ? 300 : 760, height: 1_000)) { host, window in
-                for identifier in ["collection-batch-title", "collection-batch-caption"] {
-                    let caption = try await find(identifier, in: host)
-                    try checkCapture(source(label: "\(batch.count) captures", anchor: caption, in: host, window: window), expected: batch, store: store)
+                for capture in batch {
+                    let prefix = compact ? "capture-compact-open-" : "capture-open-"
+                    let content = try await find(prefix + capture.id.uuidString, in: host)
+                    try checkCapture(source(label: capture.title, anchor: content, in: host, window: window), expected: [capture], store: store)
                 }
-                let comment = try await find("capture-comment-\(firstBatch.id.uuidString)", in: host)
-                try checkComment(source(label: "Comment for \(firstBatch.title)", anchor: comment, in: host, window: window), exactText: firstBatch.comment)
-                let copy = try await find(CaptureCopyButton.accessibilityIdentifier(for: batch), in: host)
-                try outsideSources(copy, in: host, window: window, reason: "Expanded batch copy is outside both title and summary drag sources")
-                let collapse = try await find(in: host, description: "batch collapse control", where: { $0.label == "Collapse batch items" })
-                try outsideSources(collapse, in: host, window: window, reason: "Expanded batch collapse retains its independent control gesture")
+                for identifier in ["capture-more-batch-\(batchGroup.primary.id.uuidString)", "capture-more-\(firstBatch.id.uuidString)"] {
+                    let more = try await find(identifier, in: host)
+                    try outsideSources(more, in: host, window: window,
+                                       reason: "Batch and child overflow controls remain independent of each child's full-content drag")
+                }
+            }
+            // Mount the collapsed presentation without invoking a persisted
+            // resize action; the payload checks themselves must not save data.
+            let minimized = batch.map(\.isMinimized)
+            do {
+                defer { for (capture, original) in zip(batch, minimized) { capture.isMinimized = original } }
+                batch.forEach { $0.isMinimized = true }
+                try await withView(GroupedCaptureCard(state: state, group: batchGroup, compact: compact),
+                                   size: CGSize(width: compact ? 300 : 760, height: 1_000)) { host, window in
+                    let summary = try await find("collection-batch-summary", in: host)
+                    try checkCapture(source(label: "\(batch.count) captures", anchor: summary, in: host, window: window),
+                                     expected: batch, store: store)
+                    let more = try await find("capture-more-batch-\(batchGroup.primary.id.uuidString)", in: host)
+                    try outsideSources(more, in: host, window: window,
+                                       reason: "Collapsed batch overflow remains separate from its whole-collection preview drag")
+                }
             }
         }
         state.toggleHourlyGroup(hour.id)
@@ -376,14 +383,14 @@ import SwiftUI
             try checkCapture(source(label: label, anchor: count, in: host, window: window), expected: hour.captures, store: store)
             let collapse = try await find(in: host, description: "hour collapse control", where: { $0.label == "Collapse actions" })
             try outsideSources(collapse, in: host, window: window, reason: "Expanded hour collapse remains outside whole-collection metadata drag source")
-            let copy = try await find(CaptureCopyButton.accessibilityIdentifier(for: hour.actions[0].captures), in: host)
-            try outsideSources(copy, in: host, window: window, reason: "Per-action copy remains independent of the expanded hour summary source")
+            let more = try await find("capture-more-action-\(hour.actions[0].id.uuidString)", in: host)
+            try outsideSources(more, in: host, window: window, reason: "Per-action overflow remains independent of the expanded hour summary source")
         }
         for capture in store.captures {
             try expect(try encoder.encode(CaptureSnapshot(capture)) == snapshots[capture.id], "Resolving production caption writers never modifies source records")
         }
         try expect(try Data(contentsOf: store.managedURL(for: file)!) == fileBytes, "Caption payload inspection preserves the saved original bytes")
         try expect(NSPasteboard.general.changeCount == clipboardRevision, "Production caption inspection never replaces the general clipboard")
-        print("PASS: \(checks) production caption drag checks; full capture/collection payloads, exact comment text, independent controls and editors.")
+        print("PASS: \(checks) production caption drag checks; full capture/collection payloads, native text reading, independent controls and editors.")
     }
 }

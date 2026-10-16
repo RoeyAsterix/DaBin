@@ -85,29 +85,37 @@ struct LibraryScreen: View {
             .padding(3).background(Palette.soft, in: RoundedRectangle(cornerRadius: 9))
             .daBinTutorialAnchor(.projectModes)
             if workspace.mode != .scratchpad {
-                HStack(spacing: 4) {
-                    ForEach(CaptureFilter.allCases) { filter in
-                        BuddyIconButton(symbol: filter.buddySymbol,
-                            title: filter.title,
-                            isActive: state.filter == filter) { state.filter = filter }
-                            .accessibilityIdentifier("capture-filter-\(filter.rawValue)")
-                            .accessibilityAddTraits(state.filter == filter ? .isSelected : [])
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        CaptureFilterStrip(selection: $state.filter, spacing: 2)
+                        Spacer(minLength: 0)
+                        metadataFilterControls
                     }
-                    Spacer(minLength: 0)
-                    filtersMenu.labelStyle(.iconOnly).menuIndicator(.hidden)
-                        .frame(width: 32, height: 32)
-                        .background(hasMetadataFilters ? accent.opacity(0.13) : .clear, in: Circle())
-                        .buddyHelp("Filter by date, source or capture origin")
-                    if workspace.mode == .clipboard {
-                        BuddyIconButton(symbol: workspace.snippetsOnly ? "text.badge.star" : "clock.arrow.circlepath",
-                            title: workspace.snippetsOnly ? "Show recent clipboard items" : "Show named snippets",
-                            isActive: workspace.snippetsOnly) { workspace.snippetsOnly.toggle() }
-                            .accessibilityIdentifier("workspace-snippets-toggle")
+                    VStack(alignment: .leading, spacing: 4) {
+                        CaptureFilterStrip(selection: $state.filter, spacing: 2)
+                        HStack(spacing: 4) { metadataFilterControls; Spacer(minLength: 0) }
                     }
-                    BuddyIconButton(symbol: "pin", title: "Show pinned captures", isActive: state.libraryPinnedOnly) { state.libraryPinnedOnly.toggle() }
                 }
             }
         }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
+    }
+
+    private var metadataFilterControls: some View {
+        HStack(spacing: 4) {
+            filtersMenu.labelStyle(.iconOnly).menuIndicator(.hidden)
+                .frame(width: 32, height: 32)
+                .background(hasMetadataFilters ? accent.opacity(0.13) : .clear, in: Circle())
+                .buddyHelp("Filter by date, source or capture origin")
+            if workspace.mode == .clipboard {
+                BuddyIconButton(symbol: workspace.snippetsOnly ? "text.badge.star" : "clock.arrow.circlepath",
+                    title: workspace.snippetsOnly ? "Show recent clipboard items" : "Show named snippets",
+                    isActive: workspace.snippetsOnly) { workspace.snippetsOnly.toggle() }
+                    .accessibilityIdentifier("workspace-snippets-toggle")
+            }
+            BuddyIconButton(symbol: "pin", title: "Show pinned captures", isActive: state.libraryPinnedOnly) {
+                state.libraryPinnedOnly.toggle()
+            }
+        }.fixedSize(horizontal: true, vertical: false)
     }
 
     private var filtersMenu: some View {
@@ -180,6 +188,8 @@ struct LibraryScreen: View {
     }
 
     private var itemList: some View {
+        CaptionSelectionScope(state: state, captures: items,
+            contextID: "workspace-" + workspace.mode.rawValue + "-" + (state.libraryProject ?? "all")) {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
@@ -212,6 +222,7 @@ struct LibraryScreen: View {
                 }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
     private var emptyTitle: String {

@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Combine
 import Darwin
 import Foundation
 import SwiftUI
@@ -278,34 +279,63 @@ import SwiftUI
         }
         throw failure("Missing actual alert button \(title)")
     }
+    private static func attachedSheets(to window: NSWindow) -> [NSWindow] {
+        var result: [NSWindow] = []
+        var current = window.attachedSheet
+        while let sheet = current { result.append(sheet); current = sheet.attachedSheet }
+        return result
+    }
+
+    private static func nativeAlertButton(_ node: DeletionAX, title: String, window: NSWindow) -> NSButton? {
+        if let button = node.object as? NSButton { return button }
+        if let cell = node.object as? NSCell, let button = cell.controlView as? NSButton,
+           button.cell === cell { return button }
+        // SwiftUI/AppKit may enumerate only the cell in AX. Fall back solely
+        // to native NSButtons inside this fixture's current nested sheets.
+        func find(in view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == title { return button }
+            return view.subviews.lazy.compactMap { find(in: $0) }.first
+        }
+        return attachedSheets(to: window).reversed().compactMap { $0.contentView.flatMap(find) }.first
+    }
+
     private static func answer(_ title: String, host: NSView) async throws {
         guard let window = host.window else { throw failure("Missing owned alert window") }
-        let button = try await alertButton(title, window: window)
-        if let native = button.object as? NSButton {
-            try expect(native.isEnabled && !native.isHiddenOrHasHiddenAncestor, "Native alert button is available")
-            native.performClick(nil)
-        } else {
-            // SwiftUI's alert proxy can advertise AXPress while returning false.
-            // Send normal mouse events solely to this fixture's actual sheet.
-            let frame = button.frame
-            let candidates = (window.attachedSheet.map { [$0] } ?? []) + [window]
-            guard let owner = candidates.first(where: { candidate in
-                candidate.contentView.map { candidate.convertToScreen($0.convert($0.bounds, to: nil)).contains(frame) } == true
-            }) else { throw failure("Alert control must belong to the fixture window or its sheet") }
-            let point = owner.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
-            let stamp = ProcessInfo.processInfo.systemUptime
-            guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
-                timestamp: stamp, windowNumber: owner.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
-                let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [],
-                timestamp: stamp + 0.02, windowNumber: owner.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0)
-            else { throw failure("Missing native alert event") }
-            NSApp.postEvent(up, atStart: true); owner.sendEvent(down)
-            if let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
-                try expect(remaining.windowNumber == owner.windowNumber, "Alert release belongs solely to this fixture")
-                owner.sendEvent(remaining)
+        let node = try await alertButton(title, window: window)
+        let deadline = ContinuousClock.now + .seconds(3)
+        var eligible: NSButton?
+        while ContinuousClock.now < deadline {
+            if let button = nativeAlertButton(node, title: title, window: window),
+               let owner = button.window, attachedSheets(to: window).contains(where: { $0 === owner }),
+               button.isEnabled, button.cell?.isEnabled != false, button.action != nil,
+               !button.isHiddenOrHasHiddenAncestor, !button.visibleRect.isEmpty {
+                eligible = button
+                break
             }
+            try await Task.sleep(for: .milliseconds(35))
         }
-        print("ALERT action: \(title)")
+        guard let button = eligible, let owner = button.window, let content = owner.contentView else {
+            let native = nativeAlertButton(node, title: title, window: window)
+            throw failure("Alert \(title) did not expose an enabled owning NSButton: AX=\(type(of: node.object)), native=\(String(describing: native)), enabled=\(String(describing: native?.isEnabled)), cellEnabled=\(String(describing: native?.cell?.isEnabled)), action=\(String(describing: native?.action)), sheets=\(attachedSheets(to: window).map(\.windowNumber))")
+        }
+        let frame = owner.convertToScreen(button.convert(button.bounds, to: nil))
+        let visibleContent = owner.convertToScreen(content.convert(content.bounds, to: nil))
+        try expect(visibleContent.insetBy(dx: -1, dy: -1).contains(frame)
+            && button.isDescendant(of: content) && button.title == title,
+            "The requested alert button belongs to and fits the actual owned sheet")
+        fputs("ALERT_NATIVE title=\(title) AX=\(type(of: node.object)) cellFrame=\(String(describing: node.frame)) control=\(type(of: button)) controlFrame=\(String(describing: frame)) enabled=\(button.isEnabled) cellEnabled=\(String(describing: button.cell?.isEnabled)) action=\(String(describing: button.action)) target=\(String(describing: button.target)) owner=\(owner.windowNumber) key=\(owner.isKeyWindow) visible=\(owner.isVisible)\n", stderr)
+        // Perform the owning control's standard action exactly once. A cell's
+        // AX frame/press acceptance is not proof that its NSButton dispatched.
+        // Never call AppState confirmation or a storage mutation from here.
+        button.performClick(nil)
+        let dismissalDeadline = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < dismissalDeadline {
+            if !attachedSheets(to: window).contains(where: { $0 === owner }) && !owner.isVisible { break }
+            try await Task.sleep(for: .milliseconds(35))
+        }
+        try expect(!attachedSheets(to: window).contains(where: { $0 === owner }) && !owner.isVisible,
+            "Native alert action \(title) must dismiss its exact sheet after one owning-button click; sheet=\(owner.windowNumber), visible=\(owner.isVisible), attached=\(attachedSheets(to: window).map(\.windowNumber)), enabled=\(button.isEnabled), action=\(String(describing: button.action)), key=\(owner.isKeyWindow)")
+        print("ALERT action delivered: \(title)")
         try await settle(host)
     }
     private static func mount<V: View>(_ view: V, in host: NSHostingView<AnyView>) async throws {
@@ -376,12 +406,28 @@ import SwiftUI
 
         state.openLibrary()
         try await mount(BoardView(state: state, theme: ThemeSettings(defaults: defaults)), in: host)
+        func noteState(_ stage: String) {
+            let pending = state.pendingScratchpadRemoval
+            fputs("NOTE_STATE stage=\(stage) pendingProject=\(pending?.projectName ?? "nil") pendingBytes=\(pending?.text.utf8.count ?? -1) pendingUpdated=\(String(describing: pending?.updatedAt)) liveBytes=\(state.workspace.scratchpad(project: project).utf8.count) deleted=\(state.workspace.deletedScratchpads.count) blocked=\(state.isNavigationBlocked) sheet=\(String(describing: window.attachedSheet?.windowNumber)) status=\(state.status?.text ?? "nil") workspaceError=\(state.workspace.error ?? "nil")\n", stderr)
+        }
+        let pendingObservation = state.$pendingScratchpadRemoval.sink { pending in
+            fputs("NOTE_PENDING publishedProject=\(pending?.projectName ?? "nil") publishedBytes=\(pending?.text.utf8.count ?? -1) publishedUpdated=\(String(describing: pending?.updatedAt))\n", stderr)
+        }
+        defer { pendingObservation.cancel() }
+        noteState("before-cancel-request")
         state.requestScratchpadRemoval(note); try await settle(host)
+        noteState("after-cancel-request")
         try await answer("Cancel", host: host)
+        noteState("after-cancel-action")
         try expect(state.workspace.scratchpad(project: project) == text && state.workspace.deletedScratchpads.isEmpty,
             "Note confirmation Cancel preserves exact note")
+        noteState("before-delete-request")
         state.requestScratchpadRemoval(note); try await settle(host)
+        noteState("after-delete-request")
         try await answer("Delete notes", host: host)
+        noteState("after-delete-action")
+        try snapshot(host, name: "note-confirmation-after-delete")
+        if let sheetView = window.attachedSheet?.contentView { try snapshot(sheetView, name: "note-confirmation-remaining-sheet") }
         try expect(state.workspace.scratchpad(project: project).isEmpty && state.workspace.deletedScratchpads.count == 1,
             "Note confirmation moves exact live note to persisted trash")
         try await press("card-delete-undo", in: host)
@@ -411,10 +457,10 @@ import SwiftUI
         }
         guard let sheetView else { throw failure("Project notes must open its actual native sheet") }
         try await settle(sheetView)
-        try await press("scratchpad-delete", in: sheetView)
+        try await selectMenu(sheetView, id: "note-options", title: "Delete notes…")
         try await answer("Cancel", host: sheetView)
         try expect(state.workspace.scratchpad(project: project) == text, "Project note editor Cancel preserves autosaved content")
-        try await press("scratchpad-delete", in: sheetView)
+        try await selectMenu(sheetView, id: "note-options", title: "Delete notes…")
         try await answer("Delete notes", host: sheetView)
         let receipt = state.workspace.deletedScratchpads[0]
         try expect(store.captures.contains { $0 === capture }, "Project note sheet Delete keeps saved captures")

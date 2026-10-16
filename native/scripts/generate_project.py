@@ -77,7 +77,7 @@ for owner in ['project','app','test']:
         if name == 'Debug': settings.update(SWIFT_OPTIMIZATION_LEVEL='-Onone', SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG', ENABLE_TESTABILITY='YES', DEBUG_INFORMATION_FORMAT='dwarf')
         else: settings.update(SWIFT_OPTIMIZATION_LEVEL='-O', SWIFT_COMPILATION_MODE='wholemodule', DEBUG_INFORMATION_FORMAT='dwarf-with-dsym')
         if owner == 'app':
-            settings.update(PRODUCT_NAME='DaBin', PRODUCT_BUNDLE_IDENTIFIER=bundle_identifier, INFOPLIST_FILE='Resources/Info.plist', CODE_SIGN_ENTITLEMENTS='Resources/DaBin.entitlements', ENABLE_APP_SANDBOX='YES', COMBINE_HIDPI_IMAGES='YES', SKIP_INSTALL='NO')
+            settings.update(PRODUCT_NAME='DaBin', PRODUCT_BUNDLE_IDENTIFIER=bundle_identifier, INFOPLIST_FILE='Resources/Info.plist', CODE_SIGN_ENTITLEMENTS='Resources/DaBin.entitlements', ENABLE_APP_SANDBOX='YES', COMBINE_HIDPI_IMAGES='YES', SKIP_INSTALL='NO', OTHER_LDFLAGS='$(inherited) -framework AVKit')
             if name == 'Debug':
                 settings.update(CODE_SIGN_IDENTITY='-', CODE_SIGN_STYLE='Manual')
             else:

@@ -561,7 +561,11 @@ import SwiftUI
                                "Narrow Full Detail restores the recognized-text section through its deep-link focus")
                 }
                 await settle(host)
-                try expect(state.detailFocus == "recognized-text", "Full Detail selects the recognized-text reading pane")
+                try expect(state.detailFocus == "recognized-text", "Full Detail selects the recognized-text inspector")
+                _ = try await find(host, id: "capture-extended-canvas")
+                _ = try await find(host, id: "detail-pane-preview")
+                try expect(nodes(host).contains { $0.identifier == "detail-pane-text" },
+                           "Recognized-text inspection keeps the primary content canvas available alongside it")
                 let body = try await find(host, id: "recognized-text-body")
                 guard let reader = body.object as? NSTextView, let scroll = reader.enclosingScrollView else {
                     throw NSError(domain: "CaptureDetailReadabilityTests", code: 10)
@@ -653,7 +657,7 @@ import SwiftUI
         // its working directory is the stable native repository location.
         let repository = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).deletingLastPathComponent()
         let output = ProcessInfo.processInfo.environment["DABIN_CAPTURE_DETAIL_READABILITY_QA_OUTPUT"].map { URL(fileURLWithPath: $0) }
-            ?? repository.appendingPathComponent("docs/qa/capture-detail-fix-2026-10-04")
+            ?? repository.appendingPathComponent("docs/qa/preview-first-2026-10-16/readability")
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         let paragraph = "Fictional recognized text. Keep the original wording readable. שלום · 日本語 · Résumé · مرحبا.\n"
         let tail = "\nEND OF COMPLETE RECOGNIZED TEXT · שלום · 日本語"

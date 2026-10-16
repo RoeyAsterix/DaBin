@@ -68,11 +68,20 @@ import SwiftUI
     }
     func press() -> Bool {
         let selector = NSSelectorFromString("accessibilityPerformPress")
-        guard object.responds(to: selector) else { return false }
-        typealias Action = @convention(c) (AnyObject, Selector) -> Bool
-        return unsafeBitCast(object.method(for: selector), to: Action.self)(object, selector)
+        if object.responds(to: selector) {
+            typealias Action = @convention(c) (AnyObject, Selector) -> Bool
+            return unsafeBitCast(object.method(for: selector), to: Action.self)(object, selector)
+        }
+        let legacy = NSSelectorFromString("accessibilityPerformAction:")
+        guard actions.contains("AXPress"), object.responds(to: legacy) else { return false }
+        _ = object.perform(legacy, with: "AXPress" as NSString)
+        return true
     }
     var actions: [String] { (value("accessibilityActionNames") as? [String]) ?? [] }
+    var supportsAccessiblePress: Bool {
+        object.responds(to: NSSelectorFromString("accessibilityPerformPress"))
+            || (actions.contains("AXPress") && object.responds(to: NSSelectorFromString("accessibilityPerformAction:")))
+    }
     func showMenu() -> Bool {
         let selector = NSSelectorFromString("accessibilityPerformShowMenu")
         guard object.responds(to: selector) else { return false }
@@ -233,6 +242,20 @@ import SwiftUI
         fputs("Workspace controls at failure: \(nodes(view).compactMap { $0.identifier ?? $0.label }.joined(separator: "; "))\n", stderr)
         throw NSError(domain: "WorkspaceWindowTests", code: 2, userInfo: [NSLocalizedDescriptionKey: "Missing workspace control \(id)"])
     }
+    @MainActor private static func checkProjectOpenTarget(in view: NSView, viewport: NSRect, message: String) throws {
+        let candidates = nodes(view).filter {
+            $0.identifier?.hasPrefix("project-preview-") == true || $0.identifier?.hasPrefix("project-details-") == true
+        }
+        let reachable = candidates.contains {
+            $0.isEnabled && $0.supportsAccessiblePress && $0.interactionFrame.width >= 32
+                && $0.interactionFrame.height >= 32
+                && viewport.insetBy(dx: -1, dy: -1).contains($0.interactionFrame)
+        }
+        let diagnostic = reachable ? "" : "; viewport=\(viewport); candidates=" + candidates.map {
+            "\($0.identifier ?? "nil")[\($0.role)] enabled=\($0.isEnabled), frame=\($0.frame), hit=\($0.interactionFrame), legacyActions=\($0.actions), modernPress=\($0.object.responds(to: NSSelectorFromString("accessibilityPerformPress")))"
+        }.joined(separator: "; ")
+        try expect(reachable, message + diagnostic)
+    }
     @MainActor private static func menuItems(_ menu: NSMenu) -> [NSMenuItem] {
         menu.items.flatMap { [$0] + ($0.submenu.map(menuItems) ?? []) }
     }
@@ -316,7 +339,7 @@ import SwiftUI
     @MainActor private static func selectProjectFilter(_ title: String, in host: NSView, message: String) async throws {
         if nodes(host).contains(where: { $0.identifier == "project-filter-menu" && $0.frame.width > 0 && $0.frame.height > 0 }) {
             let menu = try await nativeWorkspaceMenu(host, containing: title)
-            let identifier = "project-filter-" + title
+            let identifier = title == "Clear type filter" ? "project-filter-clear" : "project-filter-" + title
             guard let item = menuItems(menu).first(where: {
                 $0.identifier?.rawValue == identifier || WorkspaceAXNode(object: $0).identifier == identifier
             }), let owner = item.menu else {
@@ -454,7 +477,7 @@ import SwiftUI
         state.selectedDay = Date()
         state.setWeekEndingDay(Date())
         let rowIDs = ["timeline-mode-daily", "timeline-mode-weekly"]
-            + CaptureFilter.allCases.map { "capture-filter-" + $0.rawValue }
+            + CaptureFilter.selectableTypes.map { "capture-filter-" + $0.rawValue }
         for dark in [false, true] {
             theme.setDarkMode(dark)
             for width in [CGFloat(320), 380, 760] {
@@ -481,8 +504,14 @@ import SwiftUI
                     }
                     if route != .inbox {
                         let date = try find(hosting, id: "timeline-date")
-                        try expect(viewport.contains(date.frame) && date.frame.minY >= row.frame.maxY - 1,
-                            "Date navigation remains above the shared caption control row")
+                        try expect(viewport.contains(date.frame), "Date navigation remains wholly visible")
+                        if width == 760 {
+                            try expect(abs(date.frame.midY - controls[0].frame.midY) <= 2 && row.frame.height <= 38,
+                                "Normal-width date, Day/Week and type controls share one compact timeline row")
+                        } else {
+                            try expect(date.frame.minY >= controls[0].frame.maxY - 1 && row.frame.height <= 74,
+                                "Narrow timelines use a compact second row without shrinking controls")
+                        }
                     } else {
                         let available = nodes(hosting)
                         try expect(!available.contains { $0.frame.width > 0 && $0.frame.height > 0
@@ -493,7 +522,7 @@ import SwiftUI
                     }
                     try saveImage(hosting, to: evidence.appendingPathComponent("captions-\(route)-\(Int(width))x680-\(dark ? "dark" : "light").png"))
                     if !dark && width == 760 {
-                        for filter in CaptureFilter.allCases {
+                        for filter in CaptureFilter.selectableTypes {
                             try expect(try find(hosting, id: "capture-filter-" + filter.rawValue).press(),
                                 "The real \(filter.title) caption filter activates on \(route)")
                             await settleNavigation()
@@ -509,7 +538,16 @@ import SwiftUI
                                     "Weekly content obeys its selected native caption filter")
                             }
                         }
-                        state.filter = .all
+                        let dayBeforeClear = state.selectedDay, weekBeforeClear = state.weeklyDays
+                        let queryBeforeClear = state.query, projectBeforeClear = state.libraryProject
+                        let sourceBeforeClear = state.workspace.sourceApplication
+                        try expect(try find(hosting, id: "capture-filter-clear").press(),
+                            "Clear type filter remains an explicit native button only while filtered")
+                        await settleNavigation()
+                        try expect(state.filter == .all && state.selectedDay == dayBeforeClear && state.weeklyDays == weekBeforeClear
+                            && state.query == queryBeforeClear && state.libraryProject == projectBeforeClear
+                            && state.workspace.sourceApplication == sourceBeforeClear,
+                            "Clearing a type preserves project, words, day/week and source scope")
                     }
                 }
             }
@@ -547,8 +585,11 @@ import SwiftUI
         try expect(try find(hosting, id: "explorer-search").frame.width > 100, "Explorer search is available in its project")
         try expect(try find(hosting, id: "workspace-item-\(first.id.uuidString)").press(), "Explorer row accessible action activates")
         await settleNavigation()
+        try expect(state.route == .detail && state.selectedCapture?.id == first.id && state.workspace.selectedCaptureID == first.id,
+            "An ordinary Explorer card action opens its content inside DaBin")
+        state.back(); await settleNavigation()
         try expect(state.route == .library && state.workspace.selectedCaptureID == first.id,
-            "Expanded selection previews in place without leaving the project")
+            "Back restores the Explorer selection and its retained inspector")
         try expect(try find(hosting, id: "explorer-open-details").isEnabled, "Inspector exposes full details")
         try expect(try find(hosting, id: "explorer-inspector").frame.width > 400, "Expanded preview uses available width")
         try expect(try find(hosting, id: "explorer-search").press(), "Explorer search opens through its accessible button")
@@ -718,14 +759,28 @@ import SwiftUI
         await settleNavigation()
         var compactPreview = NSRect.zero
         var expandedPreview = NSRect.zero
+        let retainedZoom = state.captureZoomState(for: capture)
+        var retainedImage: NSObject?
         for size in [compactSize, expandedSize, shortSize, compactSize] {
             window.setContentSize(size)
             await settleNavigation()
-            let preview = try find(hosting, id: "detail-preview").frame
+            // Detail mounts the shared native canvas directly. The former
+            // detail-preview identifier belongs to the separate legacy tile.
+            let imageNode = try find(hosting, id: "capture-extended-image")
+            let preview = imageNode.frame
+            let canvas = try find(hosting, id: "capture-extended-canvas").frame
+            if let retainedImage {
+                try expect(imageNode.object === retainedImage,
+                    "Resizing retains the same native image reader across inspector column changes")
+            } else { retainedImage = imageNode.object }
+            try expect(imageNode.object is CaptureImageViewportView
+                && state.captureZoomState(for: capture) === retainedZoom && retainedZoom.mode == .fit,
+                "The real image surface retains its reading-state owner and Fit mode")
             let visible = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
             let save = try find(hosting, id: "detail-save").frame
-            try expect(preview.width > 0 && preview.height > 0,
-                "Image preview has real native geometry at \(Int(size.width))×\(Int(size.height))")
+            try expect(preview.width > 0 && preview.height > 0
+                && canvas.insetBy(dx: -1, dy: -1).contains(preview),
+                "Image preview has real native geometry inside its canvas at \(Int(size.width))×\(Int(size.height))")
             try expect(save.width > 0 && save.height > 0 && visible.insetBy(dx: -1, dy: -1).contains(save),
                 "Save remains in the viewport at \(Int(size.width))×\(Int(size.height))")
             if size == compactSize {
@@ -887,10 +942,8 @@ import SwiftUI
         try expect(try find(hosting, id: "project-workspace").frame.width > 0,
             "A named project opens the new unified workspace")
         let initialProjectViewport = try find(hosting, id: "project-items").frame
-        try expect(nodes(hosting).contains {
-            $0.identifier?.hasPrefix("project-preview-") == true && $0.frame.width >= 32 && $0.frame.height >= 32
-                && initialProjectViewport.insetBy(dx: -1, dy: -1).contains($0.frame)
-        }, "The named-project workspace exposes a reachable 32-point native content-opening target")
+        try checkProjectOpenTarget(in: hosting, viewport: initialProjectViewport,
+            message: "The named-project workspace exposes a reachable 32-point native content-opening target")
         // Project view intentionally removes redundant mode tabs. Enter an
         // auxiliary view, then retain real accessible tab coverage there.
         state.workspace.mode = .clipboard; settle()
@@ -975,10 +1028,8 @@ import SwiftUI
                         "Project header has no duplicate name or tagline; cards may show their project")
                     try expect(try find(hosting, id: "project-workspace").frame.width > 0,
                         "Named-project workspace is available at \(Int(size.width))-point width")
-                    try expect(nodes(hosting).contains {
-                        $0.identifier?.hasPrefix("project-preview-") == true && $0.frame.width >= 32 && $0.frame.height >= 32
-                            && projectItems.frame.insetBy(dx: -1, dy: -1).contains($0.frame)
-                    }, "Project content retains a fully visible 32-point open target at \(Int(size.width))-point width")
+                    try checkProjectOpenTarget(in: hosting, viewport: projectItems.frame,
+                        message: "Project content retains a fully visible 32-point open target at \(Int(size.width))-point width")
                     for id in ["board-search", "project-export", "project-actions"] {
                         let action = try find(hosting, id: id)
                         try expect(action.frame.width > 0 && visibleContent.insetBy(dx: -1, dy: -1).contains(action.frame),
@@ -997,9 +1048,16 @@ import SwiftUI
                         "The real Files filter action updates the current project's visible type scope")
                     try expect(try find(hosting, id: "workspace-project-picker").valueText == "4 items",
                         "Filtering the grid never changes the dropdown's whole-project total")
-                    try await selectProjectFilter("All", in: hosting, message: "Restore all project items")
+                    if size.width == 380 {
+                        let more = try await nativeWorkspaceMenu(hosting, id: "board-more", containing: "Settings")
+                        let compactActions = menuItems(more)
+                        try expect(["New task", "Toggle Auto Capture", "Settings", "Expand or restore window"].allSatisfy { title in
+                            compactActions.contains { $0.title == title && $0.isEnabled && $0.action != nil }
+                        }, "Compact Projects keeps secondary app actions in its real accessible More menu")
+                    }
+                    try await selectProjectFilter("Clear type filter", in: hosting, message: "Restore all project items")
                     try expect(state.projectPresentation["Client A"]?.filterRawValue == "All",
-                        "The real All filter action restores the complete project's visible type scope")
+                        "Clear type filter restores the complete project's visible type scope")
                 } else {
                     for modeButton in WorkspaceMode.allCases {
                         let frame = try find(hosting, id: "workspace-mode-\(modeButton.rawValue)").frame
@@ -1008,7 +1066,7 @@ import SwiftUI
                     }
                 }
                 if mode == .clipboard || mode == .shelf {
-                    for filter in CaptureFilter.allCases {
+                    for filter in CaptureFilter.selectableTypes {
                         let frame = try find(hosting, id: "capture-filter-\(filter.rawValue)").frame
                         try expect(frame.width >= 28 && frame.height >= 28 && visibleContent.contains(frame),
                             "\(filter.title) filter remains visible and usable at \(Int(size.width))×\(Int(size.height))")

@@ -1,9 +1,29 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Document surfaces opt out before the window's workspace dispatcher chooses
 /// an owner. This also covers passive overlays whose hitTest intentionally is nil.
 @MainActor protocol DaBinDocumentGestureOwner: AnyObject {}
+
+/// Preview interceptors ask the window's existing input owner before consuming
+/// an event. Ordinary native scrolling and system accessibility keep their
+/// normal AppKit path; a competing owner or blocker consumes only zoom input.
+@MainActor enum CapturePreviewGestureAdmission: Equatable {
+    case preview, consumed, native
+
+    static func resolve(_ event: NSEvent, in view: NSView) -> Self {
+        guard let window = view.window, event.window === window,
+              window.isVisible, !view.isHiddenOrHasHiddenAncestor else { return .native }
+        if let panel = window as? DailyCapturePanel, let admission = panel.admitPreviewGesture(event) { return admission }
+        // Standalone extended canvases have no workspace dispatcher to consult.
+        // Keep their native behavior without bypassing system zoom or a modal.
+        if event.modifierFlags.contains(.control) { return .native }
+        if window.attachedSheet != nil || NSApp.modalWindow != nil { return .consumed }
+        if event.phase.contains(.mayBegin) || event.phase.contains(.cancelled) { return .consumed }
+        return .preview
+    }
+}
 
 @MainActor struct WorkspaceInputRegion: NSViewRepresentable {
     func makeNSView(context: Context) -> WorkspaceInputRegionView { WorkspaceInputRegionView() }
@@ -14,6 +34,7 @@ import SwiftUI
 }
 
 enum WorkspaceCommand: Equatable { case back, forward, zoomIn, zoomOut, resetZoom }
+enum WorkspaceCommandTarget: Equatable { case automatic, workspace }
 
 /// Pure input classification keeps driver-specific button mapping small and
 /// leaves every unrecognized input to AppKit. Never infer navigation from
@@ -57,11 +78,16 @@ enum WorkspaceInputPolicy {
     private var receivedBegan = false
     private var beganOverHorizontalScroller = false
     private var consumesZoomMomentum = false
+    private weak var routedGestureEvent: NSEvent?
+    private var routedGestureConsumed = false
+    private var routedGestureBelongsToDocument = false
+    private weak var admittedPreviewEvent: NSEvent?
     private var checkingFirstResponder = false
     private var lastCommandEvent: EventIdentity?
     private var handledAuxiliaryButtons = Set<Int>()
     private var cancelledAuxiliaryButtons = Set<Int>()
     private var observers: [NSObjectProtocol] = []
+    private var zoomAvailabilitySubscription: AnyCancellable?
     var swipePreference: () -> Bool = { NSEvent.isSwipeTrackingFromScrollEventsEnabled }
     /// The real recognizer owns completion/cancellation and semantic direction.
     /// Injection lets native fixtures verify callbacks without global gestures.
@@ -83,7 +109,21 @@ enum WorkspaceInputPolicy {
             characters = event.type == .keyDown ? event.charactersIgnoringModifiers : nil
         }
     }
-    init(state: AppState, host: NSView) { self.state = state; self.host = host }
+    init(state: AppState, host: NSView) {
+        self.state = state; self.host = host
+        zoomAvailabilitySubscription = state.workspaceZoom.$isEnabled.dropFirst().sink { [weak self] enabled in
+            guard !enabled, let self else { return }
+            // @Published emits before the new value is stored. Discard the
+            // queued frame before ending its owner so disabling cannot apply
+            // one last zoom tick or leave a gesture blocking navigation.
+            self.pendingFactor = nil
+            self.displayTimer?.invalidate(); self.displayTimer = nil
+            self.wheelTimer?.invalidate(); self.wheelTimer = nil
+            self.consumesZoomMomentum = false
+            if self.owner == .zoom { self.cancel() }
+            self.state?.workspaceZoom.anchorInWindow = nil
+        }
+    }
     func attach(to window: NSWindow?) {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
@@ -112,25 +152,42 @@ enum WorkspaceInputPolicy {
             || (window.firstResponder as? NSTextView)?.hasMarkedText() == true
             || NSEvent.pressedMouseButtons & 1 != 0
     }
-    func enabled(_ command: WorkspaceCommand) -> Bool {
+    func enabled(_ command: WorkspaceCommand, target: WorkspaceCommandTarget = .automatic) -> Bool {
         guard let state, !blocked else { return false }
+        if target == .automatic, let preview = state.activeCapturePreviewZoom {
+            switch command {
+            case .zoomIn: return preview.canZoomIn
+            case .zoomOut: return preview.canZoomOut
+            case .resetZoom: return preview.mode != .fit || preview.pdfPage != 0 || preview.textFontSize != CaptureZoomState.defaultTextFontSize
+            default: break
+            }
+        }
         switch command {
         case .back: return !state.workspaceZoom.isInteracting && state.canGoBack
         case .forward: return !state.workspaceZoom.isInteracting && state.canGoForward
         case .zoomIn: return state.route != .settings && state.workspaceZoom.canZoomIn
         case .zoomOut: return state.route != .settings && state.workspaceZoom.canZoomOut
-        case .resetZoom: return state.route != .settings && state.workspaceZoom.factor != 1
+        case .resetZoom: return state.route != .settings && state.workspaceZoom.isEnabled && state.workspaceZoom.factor != 1
         }
     }
-    @discardableResult func perform(_ command: WorkspaceCommand, event: NSEvent? = nil) -> Bool {
+    @discardableResult func perform(_ command: WorkspaceCommand, event: NSEvent? = nil,
+                                   target: WorkspaceCommandTarget = .automatic) -> Bool {
         if let event, lastCommandEvent == EventIdentity(event) { return true }
-        guard enabled(command), let state else { return false }
+        guard enabled(command, target: target), let state else { return false }
         if let event { lastCommandEvent = EventIdentity(event) }
         switch command {
         case .back: state.back()
         case .forward: state.forward()
         case .zoomIn, .zoomOut, .resetZoom:
             cancel()
+            if target == .automatic, let preview = state.activeCapturePreviewZoom {
+                switch command {
+                case .zoomIn: preview.zoomIn()
+                case .zoomOut: preview.zoomOut()
+                default: preview.reset()
+                }
+                return true
+            }
             state.workspaceZoom.anchorInWindow = nil
             switch command {
             case .zoomIn: state.workspaceZoom.stepIn()
@@ -149,7 +206,13 @@ enum WorkspaceInputPolicy {
         // Child responders get first refusal without recursing back through the
         // hosting view. Document commands keep their native responder chain.
         if let responder = window?.firstResponder as? NSView {
-            if isDocument(responder) { return false }
+            if isDocument(responder) {
+                if state?.activeCapturePreviewZoom != nil,
+                   command == .zoomIn || command == .zoomOut || command == .resetZoom {
+                    return perform(command, event: event)
+                }
+                return false
+            }
             if responder !== host, responder !== window?.contentView {
                 checkingFirstResponder = true
                 let handled = responder.performKeyEquivalent(with: event)
@@ -160,7 +223,35 @@ enum WorkspaceInputPolicy {
         guard !event.isARepeat else { return true }
         return perform(command, event: event)
     }
+    /// A local document monitor runs before NSWindow.sendEvent. Both stages
+    /// share this exact-event result so began/end cannot reset or apply twice.
     func handle(_ event: NSEvent) -> Bool {
+        guard [.scrollWheel, .magnify, .swipe].contains(event.type) else { return handleUncached(event) }
+        if routedGestureEvent === event { return routedGestureConsumed }
+        let wasDocument = owner == .child
+        let consumed = handleUncached(event)
+        routedGestureEvent = event
+        routedGestureConsumed = consumed
+        routedGestureBelongsToDocument = owner == .child
+            || (wasDocument && (event.phase.contains(.ended) || event.phase.contains(.cancelled)))
+        // A wheel/pinch without a phase is one discrete pulse, not an owner
+        // that may reserve every future event until a nonexistent end arrives.
+        if owner == .child && event.phase.isEmpty && event.momentumPhase.isEmpty { clearOwner() }
+        return consumed
+    }
+    func admitPreviewGesture(_ event: NSEvent) -> CapturePreviewGestureAdmission {
+        let consumed = handle(event)
+        if event.modifierFlags.contains(.control) { return .native }
+        guard let window, event.window === window, window.isKeyWindow, window.isVisible, !blocked else { return .consumed }
+        guard !consumed, routedGestureEvent === event, routedGestureBelongsToDocument else { return .consumed }
+        // The preface reserves ownership but is not a zoom action; cancelled
+        // terminal deltas must not alter the last visible preview either.
+        if event.phase.contains(.mayBegin) || event.phase.contains(.cancelled) { return .consumed }
+        guard admittedPreviewEvent !== event else { return .consumed }
+        admittedPreviewEvent = event
+        return .preview
+    }
+    private func handleUncached(_ event: NSEvent) -> Bool {
         guard let window, let state, event.windowNumber == window.windowNumber,
               window.isKeyWindow, window.isVisible else { return false }
         if (event.type == .otherMouseDown || event.type == .otherMouseUp),
@@ -221,6 +312,16 @@ enum WorkspaceInputPolicy {
         if owner == .child {
             if ended || event.type == .swipe { clearOwner() }
             return false
+        }
+        // Capture previews retain their independent zoom owner above. Only
+        // workspace magnification is locked; scrolling, history and Control's
+        // system accessibility path keep their existing behavior.
+        if !state.workspaceZoom.isEnabled,
+           event.type == .magnify || (event.type == .scrollWheel && WorkspaceInputPolicy.qualifiesForWheelZoom(
+               modifiers: event.modifierFlags, momentum: event.momentumPhase)) {
+            if owner == .zoom { cancel() }
+            else if owner == .undecided { clearOwner() }
+            return true
         }
         // An ended/cancelled zero event only finishes its existing owner. It
         // never starts magnification or commits page navigation by itself.
@@ -330,7 +431,12 @@ enum WorkspaceInputPolicy {
         state?.workspaceZoom.finishInteraction(); clearOwner()
     }
     private func clearOwner() { owner = nil; receivedBegan = false; beganOverHorizontalScroller = false }
-    func cancel() { gestureGeneration &+= 1; finish() }
+    func cancel() {
+        gestureGeneration &+= 1
+        routedGestureEvent = nil; routedGestureBelongsToDocument = false
+        admittedPreviewEvent = nil
+        finish()
+    }
     private func isDocument(_ view: NSView) -> Bool {
         var candidate: NSView? = view
         while let value = candidate {
@@ -339,8 +445,13 @@ enum WorkspaceInputPolicy {
         return false
     }
     private func matchingSurface(in view: NSView, at point: CGPoint, matches: (NSView) -> Bool) -> Bool {
-        guard !view.isHiddenOrHasHiddenAncestor, view.visibleRect.contains(view.convert(point, from: nil)) else { return false }
-        return matches(view) || view.subviews.contains { matchingSurface(in: $0, at: point, matches: matches) }
+        let localPoint = view.convert(point, from: nil)
+        guard !view.isHiddenOrHasHiddenAncestor, view.visibleRect.contains(localPoint) else { return false }
+        // A non-clipping NSView can report a visibleRect larger than its own
+        // bounds. Bound the matching surface, while still visiting genuinely
+        // visible children that extend beyond a non-clipping ancestor.
+        if matches(view), view.visibleRect.intersection(view.bounds).contains(localPoint) { return true }
+        return view.subviews.contains { matchingSurface(in: $0, at: point, matches: matches) }
     }
     private func insideWorkspace(_ point: CGPoint) -> Bool {
         guard let host else { return false }

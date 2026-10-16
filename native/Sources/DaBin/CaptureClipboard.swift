@@ -3,6 +3,7 @@ import Foundation
 
 enum CaptureClipboardItem: Equatable {
     case text(String)
+    case richText(text: String, rtfd: Data)
     case webURL(String)
     case file(URL)
 }
@@ -86,6 +87,15 @@ final class CaptureClipboardService {
         guard writer(CaptureClipboardPayload(items: [.text(text)])) else { throw CaptureClipboardError.writeFailed }
     }
 
+    func copyNote(_ note: WorkspaceScratchpad) throws {
+        guard let rich = note.richTextRTFD else { try copyText(note.text); return }
+        guard !note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              rich.count <= WorkspaceScratchpad.maximumRichTextBytes else { throw CaptureClipboardError.noContent }
+        guard writer(CaptureClipboardPayload(items: [.richText(text: note.text, rtfd: rich)])) else {
+            throw CaptureClipboardError.writeFailed
+        }
+    }
+
     private func firstNonempty(_ values: String?...) -> String? {
         values.first { value in
             guard let value else { return false }
@@ -103,6 +113,11 @@ final class CaptureClipboardService {
                 switch item {
                 case .text(let value):
                     return value as NSString
+                case .richText(let text, let data):
+                    let item = NSPasteboardItem()
+                    item.setString(text, forType: .string)
+                    item.setData(data, forType: .rtfd)
+                    return item
                 case .webURL(let value):
                     let item = NSPasteboardItem()
                     item.setString(value, forType: .URL)

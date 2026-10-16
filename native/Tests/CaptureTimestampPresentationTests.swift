@@ -208,6 +208,31 @@ import SwiftUI
         return node
     }
 
+    /// Daily hosts expanded collections in a vertical ScrollView. Keep this
+    /// fixture's viewport bounded and bring each actual native target into it
+    /// before applying the same full-containment checks as compact cards.
+    private static func reveal(_ id: String, in view: NSView, window: NSWindow) async throws {
+        func scrollView(in root: NSView) -> NSScrollView? {
+            if let scroll = root as? NSScrollView { return scroll }
+            return root.subviews.lazy.compactMap { scrollView(in: $0) }.first
+        }
+        guard let scroll = scrollView(in: view), let document = scroll.documentView else {
+            throw NSError(domain: "CaptureTimestampPresentationTests", code: 11,
+                userInfo: [NSLocalizedDescriptionKey: "Expanded batch fixture must expose its real native vertical scroll view"])
+        }
+        let target = try await find(view, id: id)
+        let originalFrame = target.frame
+        let rectangle = document.convert(window.convertFromScreen(originalFrame), from: nil)
+        let previousOrigin = scroll.contentView.bounds.origin
+        _ = document.scrollToVisible(rectangle.insetBy(dx: 0, dy: -4))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        await settle(view)
+        let revealed = try await find(view, id: id)
+        try expect(abs(scroll.contentView.bounds.minX - previousOrigin.x) < 1,
+                   "Revealing a batch target must not hide horizontal overflow by scrolling sideways")
+        fputs("TIMESTAMP_SCROLL target=\(id) before=\(String(describing: originalFrame)) after=\(String(describing: revealed.frame)) viewport=\(String(describing: window.frame)) document=\(String(describing: document.bounds)) origin=\(String(describing: scroll.contentView.bounds.origin))\n", stderr)
+    }
+
     private static func checkCollectionsAndSearch(_ state: AppState, evidence: URL) async throws {
         let stamp = date("2026-09-30T22:17:00Z")
         let zone = TimeZone(secondsFromGMT: 10_800)!
@@ -243,8 +268,11 @@ import SwiftUI
                 let zoom = WorkspaceZoomLayout(factor: factor)
                 let suffix = "\(Int(width))-\(Int(factor * 100))"
                 let size = NSSize(width: width, height: 550)
-                try await withView(GroupedCaptureCard(state: state, group: batch, compact: true)
-                    .environment(\.workspaceZoom, zoom), size: size) { view, window in
+                try await withView(ScrollView {
+                    GroupedCaptureCard(state: state, group: batch, compact: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.environment(\.workspaceZoom, zoom), size: size) { view, window in
                     let summary = try await assertTarget(view, window: window, id: "collection-batch-summary", context: "Batch expand \(suffix)")
                     // The native summary Button combines its label children.
                     // Its exact action label supplies the batch category, and
@@ -252,40 +280,51 @@ import SwiftUI
                     try expect(summary.label == "Expand batch items", "Batch category remains accessible on its actual expansion action")
                     try expect(summary.stringValue == "\(batch.captures.count) captures, \(captureReceiptText(first))",
                                "Collapsed batch \(suffix) exposes its exact count and complete saved date/clock")
-                    _ = try await assertTarget(view, window: window, id: "capture-copy-batch-\(first.id.uuidString)", context: "Batch copy \(suffix)")
                     _ = try await assertTarget(view, window: window, id: "capture-more-batch-\(first.id.uuidString)", context: "Batch More \(suffix)")
                     try snapshot(view, to: evidence.appendingPathComponent("batch-\(suffix).png"))
                     try expect(summary.press(), "Collapsed batch expands through its real native control")
                     await settle(view)
                     try expect([first, second].allSatisfy { !$0.isMinimized },
                                "Batch expansion changes each persisted presentation flag")
-                    let childLabel = "Open \(second.title), \(captureTypeLabel(second.kind))"
-                    guard let child = nodes(view).first(where: { $0.label == childLabel }) else {
+                    let childLabel = "Open \(CaptureCardPreviewPolicy.title(second))"
+                    // Expanded preview-led groups can exceed the bounded feed
+                    // viewport. Reveal the real target just as Daily does;
+                    // retain full width/height and no-sideways-scroll checks.
+                    try await reveal("capture-compact-open-\(second.id.uuidString)", in: view, window: window)
+                    guard let child = nodes(view).first(where: {
+                        $0.identifier == "capture-compact-open-\(second.id.uuidString)"
+                    }) else {
                         throw NSError(domain: "CaptureTimestampPresentationTests", code: 9,
                             userInfo: [NSLocalizedDescriptionKey: "Missing compact expanded native item \(childLabel)"])
                     }
-                    try expect(child.label == childLabel && child.stringValue == captureReceiptText(second),
+                    try expect(child.label == childLabel && child.stringValue.contains(captureReceiptText(second))
+                        && child.stringValue.contains(captureTypeLabel(second.kind)),
                                "Compact expanded item exposes its exact full title/category and original date/clock")
                     try expect(child.frame.width >= 31.5 && child.frame.height >= 31.5,
                                "Compact expanded item keeps its real native 32-point activation target")
                     try expect(child.frame.minX >= window.frame.minX - 1 && child.frame.maxX <= window.frame.maxX + 1
                         && child.frame.minY >= window.frame.minY - 1 && child.frame.maxY <= window.frame.maxY + 1,
-                               "Compact expanded item remains inside the narrow/high-zoom fixture: \(child.frame)")
+                               "Compact expanded item \(suffix) remains inside the narrow/high-zoom fixture: \(child.frame), viewport \(window.frame)")
+                    try snapshot(view, to: evidence.appendingPathComponent("batch-compact-expanded-\(suffix).png"))
                 }
-                try await withView(GroupedCaptureCard(state: state, group: batch)
-                    .environment(\.workspaceZoom, zoom), size: NSSize(width: width, height: 680)) { view, window in
+                try await withView(ScrollView {
+                    GroupedCaptureCard(state: state, group: batch)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.environment(\.workspaceZoom, zoom), size: NSSize(width: width, height: 680)) { view, window in
                     // Use the non-primary child: the group header legitimately
                     // reuses the primary receipt with its Batch category.
+                    try snapshot(view, to: evidence.appendingPathComponent("batch-expanded-before-scroll-\(suffix).png"))
+                    try await reveal("capture-receipt-time-\(second.id.uuidString)", in: view, window: window)
                     _ = try await assertReceipt(second, in: view, window: window, category: captureTypeLabel(second.kind),
                         context: "Expanded batch child \(suffix)", fontSize: zoom.fontSize(11))
-                    guard let collapse = nodes(view).first(where: { $0.label == "Collapse batch items" }) else {
-                        throw NSError(domain: "CaptureTimestampPresentationTests", code: 8,
-                            userInfo: [NSLocalizedDescriptionKey: "Expanded batch has no native Collapse action"])
-                    }
-                    try expect(collapse.frame.width >= 31.5 && collapse.frame.height >= 31.5,
-                               "Expanded batch retains its native 32-point Collapse target")
+                    try await reveal("capture-more-batch-\(first.id.uuidString)", in: view, window: window)
+                    _ = try await assertTarget(view, window: window,
+                        id: "capture-more-batch-\(first.id.uuidString)", context: "Expanded batch overflow \(suffix)")
                     try snapshot(view, to: evidence.appendingPathComponent("batch-expanded-\(suffix).png"))
-                    try expect(collapse.press(), "Expanded batch collapses through its real native control")
+                    // The collapse action now lives in overflow; verify its
+                    // shared publication preserves the original receipt.
+                    state.toggleMinimized(batch.captures)
                     await settle(view)
                     try expect([first, second].allSatisfy(\.isMinimized),
                                "Batch Collapse returns every member to the saved summary state")
@@ -309,28 +348,27 @@ import SwiftUI
                 state.searchSelectedResultID = nil
                 try await withView(TimestampSearchCardFixture(state: state, item: searchItem)
                     .environment(\.workspaceZoom, zoom), size: size) { view, window in
-                    let select = try await assertTarget(view, window: window, id: "search-select-\(searchCapture.id.uuidString)", context: "Search select \(suffix)")
-                    try expect(select.stringValue.contains("orbit"), "Search \(suffix) preserves matching evidence in its accessible value")
-                    let open = try await assertTarget(view, window: window, id: "search-open-\(searchCapture.id.uuidString)", context: "Search Open \(suffix)")
-                    _ = try await assertTarget(view, window: window, id: "capture-copy-\(searchCapture.id.uuidString)", context: "Search Copy \(suffix)")
+                    let open = try await assertTarget(view, window: window, id: "search-select-\(searchCapture.id.uuidString)", context: "Search content \(suffix)")
+                    try expect(open.label.contains("orbit") || nodes(view).contains { $0.label.contains("orbit") },
+                               "Search \(suffix) preserves actual matching content")
+                    _ = try await assertTarget(view, window: window, id: "search-more-\(searchItem.id)", context: "Search overflow \(suffix)")
                     try snapshot(view, to: evidence.appendingPathComponent("search-capture-\(suffix).png"))
-                    try expect(select.press(), "Search selection is a real native action")
-                    await settle(view)
-                    try expect(state.route == .search && state.searchSelectedResultID == searchItem.id,
-                               "Selecting an expanded search result preserves the Search route and selects its identity")
-                    try expect(open.press(), "Search Open remains a real native supporting action")
+                    try expect(open.press(), "Search content opens with a native primary action")
                     await settle(view)
                     try expect(state.route == .detail && state.selectedCapture?.id == searchCapture.id,
-                               "Search Open reaches the same capture details after layout refinement")
+                               "Ordinary search content opens in-app detail and retains original identity")
                 }
                 state.openSearch()
                 try await withView(TimestampSearchCardFixture(state: state, item: noteItem)
                     .environment(\.workspaceZoom, zoom), size: size) { view, window in
-                    let edit = try await assertTarget(view, window: window, id: "search-edit-\(noteItem.id)", context: "Search note Edit \(suffix)")
-                    let copy = try await assertTarget(view, window: window, id: "search-copy-\(noteItem.id)", context: "Search note Copy \(suffix)")
-                    try expect(copy.label == "Copy \(note.projectName!) notes to clipboard", "Note copy retains its full contextual label")
+                    _ = try await assertTarget(view, window: window, id: "search-more-\(noteItem.id)", context: "Search note overflow \(suffix)")
+                    guard let open = nodes(view).first(where: { $0.label.hasPrefix("Open \(note.projectName!) notes, edited") }) else {
+                        throw NSError(domain: "CaptureTimestampPresentationTests", code: 10,
+                            userInfo: [NSLocalizedDescriptionKey: "Missing content-first project note action"])
+                    }
+                    try expect(open.stringValue.contains("orbit"), "Note content remains available before secondary actions")
                     try snapshot(view, to: evidence.appendingPathComponent("search-note-\(suffix).png"))
-                    try expect(edit.press(), "Search note Edit remains a real native action")
+                    try expect(open.press(), "Ordinary note content opens its existing in-app destination")
                     await settle(view)
                     try expect(state.route == .searchNote && state.selectedSearchNote?.projectName == note.projectName,
                                "Note Edit opens the existing note destination")
@@ -436,14 +474,14 @@ import SwiftUI
                 let time = try await find(view, id: "detail-captured-at")
                 try expect(time.label == "Captured \(prettyDay(capture.captureDay)) at \(captureClock(capture))",
                            "Detail exposes full original capture date and clock at \(Int(width))")
-                try expect(time.frame.height >= 18 && time.frame.height > smallestCardHeight + 3,
-                           "Detail timestamp is visibly larger than the 11-point card receipt: \(time.frame.height)/\(smallestCardHeight)")
+                try expect(time.frame.height > 0 && time.frame.height <= max(32, smallestCardHeight + 4),
+                           "Detail keeps the complete timestamp as compact secondary metadata: \(time.frame.height)")
                 try expect(time.frame.minX >= window.frame.minX - 1 && time.frame.maxX <= window.frame.maxX + 1
                     && time.frame.minY >= window.frame.minY && time.frame.maxY <= window.frame.maxY,
-                           "Larger detail timestamp fits the viewport at \(Int(width))")
+                           "Compact detail timestamp fits the viewport at \(Int(width))")
                 try snapshot(view, to: evidence.appendingPathComponent("detail-\(Int(width)).png"))
                 state.filter = .media
-                try expect(time.press(), "The enlarged detail timestamp preserves its native day-navigation action")
+                try expect(time.press(), "The compact detail timestamp preserves its native day-navigation action")
                 await settle(view)
                 try expect(state.route == .daily && state.filter == .all
                     && CaptureCalendar.dayString(state.selectedDay) == capture.captureDay,

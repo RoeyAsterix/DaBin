@@ -180,6 +180,58 @@ struct CaptureZoomStateTests {
         try expect(state.viewportSize == .zero && state.contentSize == .zero,
                    "Non-finite geometry is safely normalized")
 
+        try checkFirstCoupledLetterboxAnchor()
         print("PASS: \(checks) capture extended-canvas zoom, fit, pan, resize, PDF, text and native-input checks")
     }
+    @MainActor private static func checkFirstCoupledLetterboxAnchor() throws {
+        @MainActor func source(_ zoom: CaptureZoomState, at point: CGPoint) -> CGPoint {
+            CGPoint(x: (point.x - zoom.viewportSize.width / 2 - zoom.pan.width) / zoom.scale + zoom.contentSize.width / 2,
+                    y: (point.y - zoom.viewportSize.height / 2 - zoom.pan.height) / zoom.scale + zoom.contentSize.height / 2)
+        }
+        let content = CGSize(width: 800, height: 600)
+        let initialViewport = CGSize(width: 400, height: 500)
+        let pointer = CGPoint(x: 300, y: 300)
+        let zoom = CaptureZoomState()
+        zoom.updateGeometry(viewport: initialViewport, content: content)
+        zoom.updateViewportScreenOrigin(CGPoint(x: 100, y: 100))
+        try expect(close(zoom.scale, 0.5) && zoom.scaledContentSize.height < initialViewport.height,
+                   "The first coupled pinch begins on a real vertically letterboxed Fit")
+        let before = source(zoom, at: pointer)
+        var callbacks = 0
+        zoom.onUserZoom = { _ in
+            callbacks += 1
+            zoom.preservePointDuringViewportResize()
+            // Match the real controller's synchronous owner opt-in. Geometry
+            // and display-edge origin changes can arrive inside this callback.
+            zoom.updateGeometry(viewport: CGSize(width: 440, height: 550), content: content)
+            zoom.updateViewportScreenOrigin(CGPoint(x: 80, y: 70))
+        }
+        zoom.zoom(by: 1.1, anchor: pointer)
+        let movedPointer = CGPoint(x: pointer.x + 20, y: pointer.y + 30)
+        let after = source(zoom, at: movedPointer)
+        try expect(callbacks == 1 && close(zoom.scale, 0.55) && zoom.mode == .custom,
+                   "One coupled pinch publishes exactly one owner callback and retains its requested scale")
+        try expect(close(before.x, after.x) && close(before.y, after.y),
+                   "First coupled letterbox zoom preserves both source axes through synchronous viewport and screen-origin changes")
+        try expect(close(zoom.pan.width, -10) && close(zoom.pan.height, 0),
+                   "Recovering initial anchor pan adds only the lost delta and preserves the callback's geometry compensation")
+        zoom.releaseViewportPreservation()
+        try expect(close(zoom.pan.width, 0, tolerance: 0.000_000_001)
+            && close(zoom.pan.height, 0, tolerance: 0.000_000_001),
+                   "Releasing coupled preservation restores ordinary strict pan bounds; pan=\(zoom.pan), scaled=\(zoom.scaledContentSize), viewport=\(zoom.viewportSize)")
+
+        let uncoupled = CaptureZoomState()
+        uncoupled.updateGeometry(viewport: initialViewport, content: content)
+        var uncoupledCallbacks = 0
+        uncoupled.onUserZoom = { _ in uncoupledCallbacks += 1 }
+        uncoupled.zoom(by: 1.1, anchor: pointer)
+        try expect(uncoupledCallbacks == 1 && close(uncoupled.pan.height, 0)
+                   && abs(uncoupled.pan.width) <= (uncoupled.scaledContentSize.width - initialViewport.width) / 2,
+                   "An uncoupled first pinch still publishes once and keeps strict letterbox pan bounds")
+        uncoupled.updateGeometry(viewport: CGSize(width: 440, height: 550), content: content)
+        try expect(close(uncoupled.pan.width, 0, tolerance: 0.000_000_001)
+            && close(uncoupled.pan.height, 0, tolerance: 0.000_000_001),
+                   "An ordinary uncoupled viewport refresh cannot retain temporary anchor overscroll; pan=\(uncoupled.pan), scaled=\(uncoupled.scaledContentSize), viewport=\(uncoupled.viewportSize)")
+    }
+
 }

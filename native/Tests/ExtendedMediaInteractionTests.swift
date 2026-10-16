@@ -5,8 +5,9 @@ import PDFKit
 import QuickLookUI
 import SwiftUI
 
-/// End-to-end media canvas coverage using only synthetic files and events inside
-/// this process. No external application, network request, or global input is used.
+/// Native canvas/state coverage with fictional files, genuine native buttons
+/// and mouse events, and scoped synthetic production-handler input. Full OS
+/// gesture classification and physical pinch retain an explicit manual gate.
 private final class SyntheticCanvasEvent: NSEvent {
     private let eventType: NSEvent.EventType
     private weak var targetWindow: NSWindow?
@@ -19,11 +20,15 @@ private final class SyntheticCanvasEvent: NSEvent {
     private let movementX: CGFloat
     private let movementY: CGFloat
     private let flags: NSEvent.ModifierFlags
+    private let eventPhase: NSEvent.Phase
+    private let eventMomentum: NSEvent.Phase
+    private let eventTimestamp = ProcessInfo.processInfo.systemUptime
 
     init(type: NSEvent.EventType, window: NSWindow?, location: NSPoint,
          magnification: CGFloat = 0, scrollX: CGFloat = 0, scrollY: CGFloat = 0,
          precise: Bool = false, clickCount: Int = 0, deltaX: CGFloat = 0,
-         deltaY: CGFloat = 0, flags: NSEvent.ModifierFlags = []) {
+         deltaY: CGFloat = 0, flags: NSEvent.ModifierFlags = [],
+         phase: NSEvent.Phase = [], momentum: NSEvent.Phase = []) {
         eventType = type
         targetWindow = window
         point = location
@@ -35,6 +40,8 @@ private final class SyntheticCanvasEvent: NSEvent {
         movementX = deltaX
         movementY = deltaY
         self.flags = flags
+        eventPhase = phase
+        eventMomentum = momentum
         super.init()
     }
 
@@ -42,7 +49,9 @@ private final class SyntheticCanvasEvent: NSEvent {
     override var type: NSEvent.EventType { eventType }
     override var window: NSWindow? { targetWindow }
     override var windowNumber: Int { targetWindow?.windowNumber ?? 0 }
-    override var timestamp: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    override var timestamp: TimeInterval { eventTimestamp }
+    override var phase: NSEvent.Phase { eventPhase }
+    override var momentumPhase: NSEvent.Phase { eventMomentum }
     override var locationInWindow: NSPoint { point }
     override var magnification: CGFloat { zoomDelta }
     override var scrollingDeltaX: CGFloat { scrollX }
@@ -52,6 +61,13 @@ private final class SyntheticCanvasEvent: NSEvent {
     override var deltaX: CGFloat { movementX }
     override var deltaY: CGFloat { movementY }
     override var modifierFlags: NSEvent.ModifierFlags { flags }
+}
+
+/// Borderless fixture chrome still needs real native key eligibility for PDFKit.
+/// The live key/active state is verified separately; neither property is faked.
+@MainActor private final class MediaKeyWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 }
 
 @MainActor
@@ -76,9 +92,13 @@ private struct MediaAXNode {
     }
 
     var label: String {
-        [value("accessibilityLabel"), value("accessibilityTitle"), attribute("AXTitle"),
-         attribute("AXDescription"), attribute("AXValue")]
+        [value("accessibilityLabel"), value("accessibilityTitle"), value("accessibilityValue"),
+         attribute("AXTitle"), attribute("AXDescription"), attribute("AXValue")]
             .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
+    }
+
+    var textValue: String {
+        (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String) ?? ""
     }
 
     var children: [Any] {
@@ -96,6 +116,36 @@ private struct MediaAXNode {
         guard object.responds(to: selector) else { return false }
         typealias Action = @convention(c) (AnyObject, Selector) -> Bool
         return unsafeBitCast(object.method(for: selector), to: Action.self)(object, selector)
+    }
+}
+
+@MainActor private final class ReaderReuseProbe: NSObject, NSLayoutManagerDelegate, NSTextStorageDelegate {
+    var layouts = 0
+    var edits = 0
+    nonisolated func layoutManager(_ layoutManager: NSLayoutManager, didCompleteLayoutFor textContainer: NSTextContainer?, atEnd layoutFinishedFlag: Bool) {
+        MainActor.assumeIsolated { layouts += 1 }
+    }
+    nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions, range editedRange: NSRange, changeInLength delta: Int) {
+        MainActor.assumeIsolated { edits += 1 }
+    }
+}
+
+@MainActor private final class ReaderReuseContent: ObservableObject {
+    @Published var capture = Capture(kind: .text, originalText: "Fictional reader", title: "Fictional reader reuse")
+    @Published var text: String
+    init(text: String) { self.text = text }
+}
+
+@MainActor private struct ReaderReuseHarness: View {
+    let store: CaptureStore
+    @ObservedObject var content: ReaderReuseContent
+    @ObservedObject var zoom: CaptureZoomState
+    var body: some View {
+        VStack(spacing: 8) {
+            CaptureZoomControls(zoom: zoom)
+            ExtendedCaptureCanvas(store: store, capture: content.capture, zoom: zoom, textContentOverride: content.text)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(8)
     }
 }
 
@@ -195,20 +245,44 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
 
     private static func withCanvas(store: CaptureStore, capture: Capture, zoom: CaptureZoomState,
                                    size: CGSize = CGSize(width: 680, height: 520),
+                                   resizesWithWindow: Bool = false,
+                                   requiresNativeKey: Bool = false,
+                                   onOpenOriginal: (() -> Void)? = nil,
                                    body: (NSHostingView<AnyView>, NSWindow) async throws -> Void) async throws {
         let root = AnyView(VStack(spacing: 8) {
             CaptureZoomControls(zoom: zoom)
-            ExtendedCaptureCanvas(store: store, capture: capture, zoom: zoom)
+            ExtendedCaptureCanvas(store: store, capture: capture, zoom: zoom, onOpenOriginal: onOpenOriginal)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(8)
-        .frame(width: size.width, height: size.height))
+        .frame(width: resizesWithWindow ? nil : size.width,
+               height: resizesWithWindow ? nil : size.height))
         let hosting = NSHostingView(rootView: root)
         hosting.frame = CGRect(origin: .zero, size: size)
+        if resizesWithWindow {
+            hosting.sizingOptions = []
+            hosting.autoresizingMask = [.width, .height]
+        }
         hosting.wantsLayer = true
-        let window = NSWindow(contentRect: CGRect(x: -9_000, y: -9_000,
-                                                  width: size.width, height: size.height),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let window: NSWindow
+        if requiresNativeKey {
+            guard let screen = NSScreen.screens.first(where: {
+                $0.visibleFrame.width >= size.width + 160 && $0.visibleFrame.height >= size.height + 120
+            }) else {
+                throw NSError(domain: "ExtendedMediaInteractionTests", code: 118,
+                    userInfo: [NSLocalizedDescriptionKey: "Native PDF input requires an attached display that fits its visible fixture and coupled resize"])
+            }
+            let visible = screen.visibleFrame
+            let frame = CGRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
+                               width: size.width, height: size.height)
+            window = MediaKeyWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.title = "DaBin isolated PDF gesture QA"
+            window.sharingType = .none
+        } else {
+            window = NSWindow(contentRect: CGRect(x: -9_000, y: -9_000,
+                                                   width: size.width, height: size.height),
+                               styleMask: [.borderless], backing: .buffered, defer: false)
+        }
         window.isReleasedWhenClosed = false
         window.contentView = hosting
         window.orderFront(nil)
@@ -229,7 +303,25 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         try expect(accessibility == .success,
                    "The ordered fixture exposes its own native accessibility hierarchy")
         await settle(hosting)
+        if requiresNativeKey {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            try await requireNativeKey(window, context: "Visible PDF fixture")
+        }
         try await body(hosting, window)
+    }
+
+    private static func requireNativeKey(_ window: NSWindow, context: String) async throws {
+        for _ in 0..<200 {
+            if NSApp.isActive && !NSApp.isHidden && NSApp.keyWindow === window
+                && window.isKeyWindow && window.isVisible { break }
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try expect(NSApp.isActive && !NSApp.isHidden && NSApp.keyWindow === window
+            && window.isKeyWindow && window.isVisible && window.canBecomeKey
+            && window.screen?.visibleFrame.contains(window.frame) == true,
+            "\(context) requires an active app and real visible own-process key window; active=\(NSApp.isActive), key=\(window.isKeyWindow), appKeyMatches=\(NSApp.keyWindow === window), canBecomeKey=\(window.canBecomeKey), visible=\(window.isVisible), frame=\(window.frame)")
     }
 
     private static func fixture(store: CaptureStore, kind: CaptureKind, filename: String,
@@ -431,8 +523,9 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
             try expect(zoom.scale > beforeWheel && zoom.mode == .custom,
                        "A native mouse wheel event zooms the image")
             let beforePinch = zoom.scale
-            interaction.magnify(with: SyntheticCanvasEvent(type: .magnify, window: window,
-                location: center, magnification: 0.2))
+            sendMagnify(window: window, location: center, magnification: 0.2) {
+                interaction.magnify(with: $0)
+            }
             try expect(zoom.scale > beforePinch, "A native magnify event zooms around the pointer")
 
             interaction.mouseDown(with: SyntheticCanvasEvent(type: .leftMouseDown, window: window,
@@ -457,7 +550,8 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
 
     private static func checkPDF(store: CaptureStore, capture: Capture) async throws {
         let zoom = CaptureZoomState()
-        try await withCanvas(store: store, capture: capture, zoom: zoom) { hosting, _ in
+        try await withCanvas(store: store, capture: capture, zoom: zoom,
+                             resizesWithWindow: true, requiresNativeKey: true) { hosting, window in
             let pdfLoaded = await waitUntil(hosting) {
                 zoom.pdfPageCount == 2 && descendants(of: PDFView.self, in: hosting).first?.document?.pageCount == 2
             }
@@ -488,18 +582,229 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
                 throw NSError(domain: "ExtendedMediaInteractionTests", code: 114,
                               userInfo: [NSLocalizedDescriptionKey: "Missing PDF zoom control"])
             }
+            var toolbarCallbacks = 0
+            zoom.onUserZoom = { _ in toolbarCallbacks += 1 }
             try expect(zoomIn.press(), "The PDF zoom control is a native actionable button")
             await settle(hosting, rounds: 2)
+            zoom.onUserZoom = nil
+            try expect(toolbarCallbacks == 1,
+                "Applying toolbar zoom to native PDFKit does not feed back a second user callback")
             try expect(!pdf.autoScales && pdf.scaleFactor > beforeZoom && zoom.mode == .custom,
                        "Native PDF zoom leaves Fit and increases the rendered page scale")
             try expect(close(zoom.scale, pdf.scaleFactor, tolerance: 0.03),
                        "The durable zoom state follows PDFKit magnification")
             _ = try render(hosting, name: "pdf-page-2-native-zoom")
+
+            // Use a scrollable page in both dimensions so the requested point
+            // can remain fixed without hitting the native scroll limits.
+            zoom.showNative100()
+            await settle(hosting)
+            try expect(zoom.mode == .native100 && close(pdf.scaleFactor, 1),
+                "Model-driven native 100 percent remains native100 instead of feeding back as custom zoom")
+            zoom.zoom(by: 2)
+            await settle(hosting)
+            @MainActor func pagePoint(at screenPoint: CGPoint, on page: PDFPage) -> CGPoint {
+                pdf.convert(pdf.convert(window.convertPoint(fromScreen: screenPoint), from: nil), to: page)
+            }
+            @MainActor func anchor() throws -> (PDFPage, CGPoint, CGPoint) {
+                let local = CGPoint(x: pdf.bounds.width * 0.67, y: pdf.bounds.height * 0.38)
+                guard let page = pdf.page(for: local, nearest: false) else {
+                    throw NSError(domain: "ExtendedMediaInteractionTests", code: 117,
+                                  userInfo: [NSLocalizedDescriptionKey: "Noncentral PDF anchor must land on its actual page"])
+                }
+                let screen = window.convertPoint(toScreen: pdf.convert(local, to: nil))
+                return (page, pdf.convert(local, to: page), screen)
+            }
+            @MainActor func expectAnchor(_ target: (PDFPage, CGPoint, CGPoint), message: String) throws {
+                let after = pagePoint(at: target.2, on: target.0)
+                try expect(close(after.x, target.1.x, tolerance: 1.5)
+                    && close(after.y, target.1.y, tolerance: 1.5),
+                    "\(message): before=\(target.1), after=\(after)")
+            }
+            let wheelAnchor = try anchor()
+            let wheelScale = zoom.scale
+            try sendPassivePolicy(SyntheticCanvasEvent(type: .scrollWheel, window: window,
+                location: window.convertPoint(fromScreen: wheelAnchor.2), scrollY: 2, precise: false), in: hosting)
+            await settle(hosting)
+            try expect(zoom.scale > wheelScale && zoom.pdfPage == 1,
+                       "The production PDF wheel handler has one zoom owner and preserves its current page")
+            try expectAnchor(wheelAnchor, message: "Off-center PDF wheel zoom keeps the same page point under the pointer")
+
+            let coupledAnchor = try anchor()
+            let beforeFrame = window.frame
+            let beforeViewport = pdf.bounds.size
+            var resizeRequests = 0
+            zoom.onUserZoom = { change in
+                guard !change.isFit else { return }
+                resizeRequests += 1
+                window.setFrame(NSRect(x: beforeFrame.minX - 25, y: beforeFrame.minY - 35,
+                    width: beforeFrame.width + 80, height: beforeFrame.height + 60), display: true)
+            }
+            try sendPassivePolicy(SyntheticCanvasEvent(type: .scrollWheel, window: window,
+                location: window.convertPoint(fromScreen: coupledAnchor.2), scrollY: 2, precise: false), in: hosting)
+            await settle(hosting)
+            zoom.onUserZoom = nil
+            try expect(resizeRequests == 1 && window.frame != beforeFrame
+                && pdf.bounds.width > beforeViewport.width && pdf.bounds.height > beforeViewport.height,
+                "One PDF wheel zoom request resizes and moves the responsive fixture viewport")
+            try expectAnchor(coupledAnchor, message: "Coupled PDF wheel zoom preserves its page point through window movement and resize")
+
+            // PDFView inherits magnify(with:) from NSResponder on this host;
+            // a bare synthetic event sent directly to that parent is not a
+            // valid test of PDFKit's internal native gesture recipient. Test
+            // its public zoom action independently of the app's wheel adapter.
+            try await requireNativeKey(window, context: "Native PDFKit zoom command")
+            let commandCenter = CGPoint(x: pdf.bounds.midX, y: pdf.bounds.midY)
+            guard let commandPage = pdf.page(for: commandCenter, nearest: false) else {
+                throw NSError(domain: "ExtendedMediaInteractionTests", code: 119,
+                    userInfo: [NSLocalizedDescriptionKey: "Native PDF command center must land on its actual page"])
+            }
+            let commandAnchor = (commandPage, pdf.convert(commandCenter, to: commandPage),
+                window.convertPoint(toScreen: pdf.convert(commandCenter, to: nil)))
+            let beforeCommand = pdf.scaleFactor
+            let commandFrame = window.frame
+            let commandViewport = pdf.bounds.size
+            var commandCallbacks = 0
+            zoom.onUserZoom = { change in
+                guard !change.isFit else { return }
+                commandCallbacks += 1
+                window.setFrame(NSRect(x: commandFrame.minX - 15, y: commandFrame.minY - 20,
+                    width: commandFrame.width + 40, height: commandFrame.height + 30), display: true)
+            }
+            defer { zoom.onUserZoom = nil }
+            try expect(zoom.mode == .custom && !pdf.autoScales && pdf.canZoomIn,
+                "Native PDFKit command starts eligible in custom mode")
+            pdf.zoomIn(nil)
+            try expect(pdf.scaleFactor > beforeCommand && commandCallbacks == 1
+                && close(pdf.scaleFactor, zoom.scale, tolerance: 0.03),
+                "Native PDFKit zoomIn synchronously updates shared scale with exactly one owner callback")
+            await settle(hosting)
+            zoom.onUserZoom = nil
+            try expect(commandCallbacks == 1 && pdf.scaleFactor > beforeCommand
+                && close(pdf.scaleFactor, zoom.scale, tolerance: 0.03)
+                && zoom.mode == .custom && zoom.pdfPage == 1 && pdf.currentPage === commandPage,
+                "Native PDFKit command retains one callback, shared scale and current page after settling")
+            try expect(window.frame != commandFrame && pdf.bounds.width > commandViewport.width
+                && pdf.bounds.height > commandViewport.height,
+                "Native PDFKit command couples to one responsive window and viewport resize")
+            try expectAnchor(commandAnchor,
+                message: "Coupled native PDFKit command preserves its center page point through window movement and resize")
+            var fitCallbacks = 0
+            zoom.onUserZoom = { _ in fitCallbacks += 1 }
+            zoom.fitToScreen()
+            await settle(hosting)
+            zoom.onUserZoom = nil
+            try expect(fitCallbacks == 1 && zoom.mode == .fit && pdf.autoScales
+                && close(zoom.scale, pdf.scaleFactor, tolerance: 0.03) && zoom.pdfPage == 1,
+                "Native fitted-scale observation keeps Fit and the current page without an extra user callback")
+            print("UNVERIFIED MANUAL GATE: physical off-center PDF trackpad pinch, with window coupling off/on, must retain the page point and one native owner; public-command and wheel checks do not satisfy this gate")
         }
     }
 
-    private static func sendPassive(_ event: NSEvent) {
-        NSApplication.shared.sendEvent(event)
+    /// Invoke the same mounted callbacks used by the production local monitors.
+    /// Bare NSEvent subclasses must not enter NSApplication's private gesture
+    /// classifier. This qualifies handler policy, not OS gesture delivery.
+    private static func sendPassivePolicy(_ event: NSEvent, in host: NSView) throws {
+        guard let window = host.window, event.window === window,
+              event.windowNumber == window.windowNumber, window.isVisible,
+              event.type == .scrollWheel || event.type == .magnify else {
+            throw NSError(domain: "ExtendedMediaInteractionTests", code: 140,
+                userInfo: [NSLocalizedDescriptionKey: "Passive policy fixture requires its visible owned window and a zoom event"])
+        }
+        func contains(_ view: NSView) -> Bool {
+            view.window === window && !view.isHiddenOrHasHiddenAncestor
+                && view.bounds.contains(view.convert(event.locationInWindow, from: nil))
+        }
+        let passives = descendants(of: CaptureZoomPassiveInputView.self, in: host).filter { contains($0) }
+        let pdfs = descendants(of: ExtendedNativePDFView.self, in: host).filter { contains($0) }
+        try expect(passives.count == 1 && pdfs.count <= 1,
+            "The zoom fixture targets exactly one mounted passive monitor and at most one real PDF monitor")
+        // PDF includes a passive surface with zoom handling disabled. Its
+        // unchanged handler forwards to the existing PDF wheel callback.
+        var forwarded = passives[0].handle(event)
+        if let remaining = forwarded, let pdf = pdfs.first {
+            forwarded = pdf.handleZoomWheel(remaining) ? nil : remaining
+        }
+        try expect(forwarded == nil,
+            "The exact mounted production monitor consumes this zoom input once; no direct model or native-dispatch fallback")
+    }
+
+    /// Scoped handler sequences retain beginning/change/release semantics.
+    /// Synthetic phases do not certify AppKit's hardware gesture classifier.
+    private static func sendMagnify(window: NSWindow, location: NSPoint, magnification: CGFloat,
+                                    deliver: (NSEvent) throws -> Void) rethrows {
+        let phases: [(NSEvent.Phase, CGFloat)] = [(.began, 0), (.changed, magnification), (.ended, 0)]
+        for (phase, delta) in phases {
+            try deliver(SyntheticCanvasEvent(type: .magnify, window: window, location: location,
+                                         magnification: delta, phase: phase))
+        }
+    }
+
+    /// A stationary screen pointer acquires new window coordinates when the
+    /// coupled native callback moves the fixture between gesture phases.
+    private static func sendMagnifyAtScreenPoint(window: NSWindow, screenPoint: NSPoint,
+                                                magnification: CGFloat, deliver: (NSEvent) -> Void) {
+        let phases: [(NSEvent.Phase, CGFloat)] = [(.began, 0), (.changed, magnification), (.ended, 0)]
+        for (phase, delta) in phases {
+            deliver(SyntheticCanvasEvent(type: .magnify, window: window,
+                location: window.convertPoint(fromScreen: screenPoint), magnification: delta, phase: phase))
+        }
+    }
+
+    private static func checkFailedVideo(store: CaptureStore) async throws {
+        let original = Data("Fictional corrupt local movie: no playable media is present.".utf8)
+        let capture = try fixture(store: store, kind: .video, filename: "fictional-corrupt.mov",
+            data: original, contentType: "video/quicktime")
+        let zoom = CaptureZoomState()
+        var opens = 0
+        try await withCanvas(store: store, capture: capture, zoom: zoom, onOpenOriginal: { opens += 1 }) { hosting, _ in
+            @MainActor func failureArrives() async -> Bool {
+                for _ in 0..<100 {
+                    hosting.layoutSubtreeIfNeeded()
+                    let current = nodes(hosting)
+                    if current.contains(where: { $0.label == "This video could not be played." })
+                        && current.contains(where: { $0.identifier == "capture-preview-retry" })
+                        && current.contains(where: { $0.identifier == "capture-preview-open-original" }) {
+                        return true
+                    }
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                return false
+            }
+            let failed = await failureArrives()
+            try expect(failed && nodes(hosting).contains { $0.label.contains("This video could not be played") },
+                "An actual corrupt local AVPlayerItem ends loading with a truthful video failure")
+            guard let retry = await node("capture-preview-retry", in: hosting),
+                  await node("capture-preview-open-original", in: hosting) != nil else {
+                throw NSError(domain: "ExtendedMediaInteractionTests", code: 118,
+                    userInfo: [NSLocalizedDescriptionKey: "A failed video must retain Retry and explicit Open actions"])
+            }
+            zoom.zoom(by: 1.25)
+            let scale = zoom.scale, pan = zoom.pan
+            try expect(retry.press(), "Video Retry exposes its real native action")
+            await settle(hosting, rounds: 2)
+            let retryFailed = await failureArrives()
+            try expect(retryFailed && zoom.scale == scale && zoom.pan == pan && opens == 0,
+                "Retry rechecks the failed item without resetting preview state or opening externally")
+            let currentOpen = await node("capture-preview-open-original", in: hosting)
+            let opened = currentOpen?.press()
+            await settle(hosting, rounds: 1)
+            try expect(opened == true && opens == 1,
+                "Only the explicit failed-video Open action invokes its injected local opener once")
+            let retainedBytes = try Data(contentsOf: store.managedURL(for: capture)!)
+            try expect(retainedBytes == original,
+                "Video failure, retry and explicit opening preserve the original bytes")
+        }
+        try FileManager.default.removeItem(at: store.managedURL(for: capture)!)
+        try await withCanvas(store: store, capture: capture, zoom: CaptureZoomState(), onOpenOriginal: { opens += 1 }) { hosting, _ in
+            try expect(nodes(hosting).contains { $0.label.contains("The saved file is unavailable") },
+                "A missing video ends with the managed-file failure instead of a blank player")
+            let open = await node("capture-preview-open-original", in: hosting)
+            let opened = open?.press()
+            await settle(hosting, rounds: 1)
+            try expect(opened == true && opens == 2,
+                "A missing video's explicit Open action remains available without an implicit external launch")
+        }
     }
 
     private static func checkText(store: CaptureStore) async throws {
@@ -521,16 +826,18 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
             }
             let center = centerInWindow(passive)
             let beforeWheel = zoom.scale
-            sendPassive(SyntheticCanvasEvent(type: .scrollWheel, window: window, location: center,
-                                             scrollY: 2, precise: false))
+            try sendPassivePolicy(SyntheticCanvasEvent(type: .scrollWheel, window: window, location: center,
+                                             scrollY: 2, precise: false), in: hosting)
             await settle(hosting, rounds: 1)
             try expect(zoom.scale > beforeWheel && zoom.mode == .custom,
-                       "A native wheel event zooms reflowed text")
+                       "The mounted text monitor wheel policy zooms reflowed text")
             let beforePinch = zoom.scale
-            sendPassive(SyntheticCanvasEvent(type: .magnify, window: window, location: center,
-                                             magnification: 0.15))
+            try sendMagnify(window: window, location: center, magnification: 0.15) {
+                try sendPassivePolicy($0, in: hosting)
+            }
             await settle(hosting, rounds: 1)
-            try expect(zoom.scale > beforePinch, "A native pinch event zooms text without a screenshot")
+            try expect(zoom.scale > beforePinch, "The mounted text monitor pinch policy zooms text without a screenshot")
+            let beforeSelectionScale = zoom.scale
             let clickTime = ProcessInfo.processInfo.systemUptime
             guard let doubleClick = NSEvent.mouseEvent(with: .leftMouseDown, location: center,
                 modifierFlags: [], timestamp: clickTime,
@@ -546,7 +853,9 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
             // double-click. Queue its matching release before dispatching the
             // down event so that loop cannot block the fixture run.
             NSApplication.shared.postEvent(mouseUp, atStart: true)
-            sendPassive(doubleClick)
+            // This event is factory-created and natively backed. Keep the real
+            // application/native text selection path, independent of policy fixtures.
+            NSApplication.shared.sendEvent(doubleClick)
             if let remaining = NSApplication.shared.nextEvent(matching: .leftMouseUp, until: Date(),
                                                                inMode: .default, dequeue: true) {
                 try expect(remaining.windowNumber == window.windowNumber,
@@ -554,21 +863,231 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
                 window.sendEvent(remaining)
             }
             await settle(hosting, rounds: 1)
-            try expect(zoom.mode == .fit && close(zoom.scale, 1),
-                       "Double-click returns vector text to Fit")
+            try expect(zoom.mode == .custom && close(zoom.scale, beforeSelectionScale),
+                       "Native text double-click selection keeps the preview zoom unchanged")
+            try expect(descendants(of: NSTextView.self, in: hosting).contains { $0.selectedRange().length > 0 },
+                       "The forwarded double-click selects native text rather than triggering another zoom action")
 
-            guard let largerText = await node("capture-text-size-increase", in: hosting) else {
+            guard let largerText = await node("capture-zoom-in", in: hosting) else {
                 throw NSError(domain: "ExtendedMediaInteractionTests", code: 111,
-                              userInfo: [NSLocalizedDescriptionKey: "Missing text-size control"])
+                              userInfo: [NSLocalizedDescriptionKey: "Missing visible text zoom control"])
             }
-            let beforeFont = zoom.textFontSize
-            try expect(largerText.press(), "The native A+ text-size control is actionable")
+            let beforeFont = zoom.textFontSize * zoom.scale
+            try expect(largerText.press(), "The compact native zoom-in control is actionable for text")
             await settle(hosting, rounds: 1)
-            try expect(zoom.textFontSize == beforeFont + 1,
-                       "Text size changes native font metrics independently of image pixels")
-            try expect(nodes(hosting).contains { $0.label.contains(sentinel) || $0.label.contains("Native vector text") },
+            try expect(zoom.textFontSize * zoom.scale > beforeFont,
+                       "Text zoom changes native font metrics independently of image pixels")
+            try expect(descendants(of: NSTextView.self, in: hosting).contains { $0.string.contains(sentinel) && $0.isSelectable },
+                       "The complete capture is a native selectable text reader")
+            try expect(nodes(hosting).contains {
+                $0.identifier == "capture-preview-text-body" &&
+                    $0.textValue.contains(sentinel)
+            },
                        "The complete text remains represented in the native accessibility tree")
             _ = try render(hosting, name: "text-native-font-and-zoom")
+        }
+    }
+
+    private static func checkTextReaderReuse(store: CaptureStore) async throws {
+        let tail = "FICTIONAL COMPLETE READER TAIL 8197"
+        let paragraph = "Fictional line keeps exact selection and a stable visible character through font and width reflow.\n"
+        let text = String(String(repeating: paragraph, count: 1_400).prefix(128 * 1_024 - tail.utf8.count - 1)) + "\n" + tail
+        try expect(text.utf8.count == 128 * 1_024, "The fictional complete-text regression uses exactly128KiB")
+        let content = ReaderReuseContent(text: text), zoom = CaptureZoomState()
+        let host = NSHostingView(rootView: ReaderReuseHarness(store: store, content: content, zoom: zoom))
+        host.sizingOptions = []; host.autoresizingMask = [.width, .height]
+        let window = NSWindow(contentRect: CGRect(x: -9_000, y: -9_000, width: 680, height: 520),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.sharingType = .none
+        window.contentView = host; window.orderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        let ready = await waitUntil(host) {
+            descendants(of: NSTextView.self, in: host).contains { $0.accessibilityIdentifier() == "capture-preview-text-body" && $0.string == text }
+        }
+        try expect(ready, "The production reader mounts the full128KiB fictional text and tail before reuse checks")
+        guard let reader = descendants(of: NSTextView.self, in: host).first(where: { $0.accessibilityIdentifier() == "capture-preview-text-body" }),
+              let scroll = reader.enclosingScrollView, let manager = reader.layoutManager,
+              let container = reader.textContainer, let storage = reader.textStorage else {
+            throw NSError(domain: "ExtendedMediaInteractionTests", code: 130,
+                          userInfo: [NSLocalizedDescriptionKey: "Missing actual native reader/layout manager/storage"])
+        }
+        let nativeIdentity = ObjectIdentifier(reader), storageIdentity = ObjectIdentifier(storage)
+        let oldLayoutDelegate = manager.delegate, oldStorageDelegate = storage.delegate
+        let probe = ReaderReuseProbe()
+        manager.delegate = probe; storage.delegate = probe
+        defer { manager.delegate = oldLayoutDelegate; storage.delegate = oldStorageDelegate }
+        @MainActor func retained() -> Bool {
+            descendants(of: NSTextView.self, in: host).contains { ObjectIdentifier($0) == nativeIdentity }
+                && reader.textStorage.map(ObjectIdentifier.init) == storageIdentity
+        }
+        @MainActor func scrollTo(_ y: CGFloat) {
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: y)); scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        @MainActor func anchor(_ character: Int? = nil) -> (Int, CGFloat) {
+            let glyph = character.map { manager.glyphIndexForCharacter(at: min(max(0, storage.length - 1), max(0, $0))) }
+                ?? manager.glyphIndex(for: CGPoint(x: 0, y: max(0, scroll.contentView.bounds.minY - reader.textContainerInset.height)), in: container)
+            let safeGlyph = min(max(0, manager.numberOfGlyphs - 1), glyph)
+            return (manager.characterIndexForGlyph(at: safeGlyph),
+                    manager.lineFragmentRect(forGlyphAt: safeGlyph, effectiveRange: nil).minY
+                        + reader.textContainerInset.height - scroll.contentView.bounds.minY)
+        }
+        await settle(host, rounds: 2)
+        reader.setSelectedRange(NSRange(location: 4, length: 13))
+        await settle(host, rounds: 1)
+        let unchangedLayouts = probe.layouts, unchangedEdits = probe.edits
+        for _ in 0..<5 { zoom.objectWillChange.send(); await settle(host, rounds: 1) }
+        try expect(retained() && reader.string == text && reader.selectedRange() == NSRange(location: 4, length: 13),
+                   "No-op state deliveries retain the actual reader/storage, complete text and selected range")
+        try expect(probe.layouts == unchangedLayouts && probe.edits == unchangedEdits,
+                   "No-op production reader updates neither rewrite attributes nor reflow native text")
+
+        let originalWidth = container.containerSize.width, originalHeight = reader.frame.height
+        let heightLayouts = probe.layouts, heightEdits = probe.edits
+        window.setContentSize(CGSize(width: 680, height: 580)); await settle(host, rounds: 2)
+        try expect(retained() && close(container.containerSize.width, originalWidth)
+            && close(reader.frame.height, originalHeight) && reader.string == text,
+                   "A height-only viewport change retains the measured long-text extent and native identities")
+        try expect(probe.layouts == heightLayouts && probe.edits == heightEdits,
+                   "A height-only change reuses native line layout without replacing text attributes")
+
+        for y in [CGFloat(0), 8, 19] {
+            scrollTo(y); await settle(host, rounds: 1)
+            let selected = reader.selectedRange(), before = scroll.contentView.bounds.minY
+            zoom.increaseTextSize(); await settle(host, rounds: 2)
+            try expect(retained() && close(scroll.contentView.bounds.minY, before, tolerance: 0.5)
+                && reader.selectedRange() == selected,
+                       "Font reflow preserves top-inset offset\(y) without a spurious20pt scroll jump")
+            try expect(close(reader.font?.pointSize ?? 0, zoom.textFontSize * zoom.scale),
+                       "The requested native font metrics are actually applied at top-inset offset\(y)")
+        }
+        reader.setSelectedRange(NSRange(location: storage.length / 2, length: 24))
+        reader.scrollRangeToVisible(NSRange(location: storage.length / 2, length: 1))
+        await settle(host, rounds: 2)
+        let selectedGlyphRange = manager.glyphRange(forCharacterRange: reader.selectedRange(), actualCharacterRange: nil)
+        let selectedGlyphRect = manager.boundingRect(forGlyphRange: selectedGlyphRange, in: container)
+        let selectedReaderRect = selectedGlyphRect.offsetBy(dx: reader.textContainerOrigin.x, dy: reader.textContainerOrigin.y)
+        let selectedClipRect = scroll.contentView.convert(selectedReaderRect, from: reader)
+        let nativeReadingOrigin = scroll.contentView.bounds.origin
+        try expect(selectedGlyphRange.length > 0 && !selectedClipRect.isEmpty
+            && selectedClipRect.intersects(scroll.contentView.bounds) && nativeReadingOrigin.y > 0
+            && close(zoom.textReadingOrigin.x, nativeReadingOrigin.x, tolerance: 0.5)
+            && close(zoom.textReadingOrigin.y, nativeReadingOrigin.y, tolerance: 0.5),
+                   "Native scrollRangeToVisible reveals the selected glyphs and records its actual nonzero reading origin; selected=\(NSStringFromRect(selectedClipRect)), clip=\(NSStringFromRect(scroll.contentView.bounds)), model=\(NSStringFromPoint(zoom.textReadingOrigin))")
+        let beforeAnchor = anchor(), selected = reader.selectedRange(), beforeWidthLayouts = probe.layouts
+        window.setContentSize(CGSize(width: 560, height: 580)); await settle(host, rounds: 2)
+        let afterAnchor = anchor(beforeAnchor.0)
+        try expect(retained() && reader.string == text && reader.selectedRange() == selected
+            && abs(afterAnchor.1 - beforeAnchor.1) <= 2,
+                   "Width reflow retains complete text, native identity, selected words and the visible character anchor")
+        try expect(container.containerSize.width < originalWidth && probe.layouts > beforeWidthLayouts,
+                   "Real native width changes invalidate and complete line layout instead of reusing stale cached heights")
+        scrollTo(max(0, reader.frame.height - scroll.contentView.bounds.height)); await settle(host, rounds: 1)
+        window.setContentSize(CGSize(width: 560, height: 640)); await settle(host, rounds: 2)
+        try expect(scroll.contentView.bounds.minY >= 0
+            && scroll.contentView.bounds.maxY <= reader.frame.maxY + 1 && reader.string.hasSuffix(tail),
+                   "A taller viewport clamps a bottom-of-document reading origin without losing the complete tail")
+
+        let fontBeforeTheme = reader.font?.pointSize, heightBeforeTheme = reader.frame.height
+        var colors: [NSColor] = []
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = NSAppearance(named: name)!
+            window.appearance = appearance; host.appearance = appearance
+            zoom.objectWillChange.send(); await settle(host, rounds: 2)
+            var resolved: NSColor?
+            appearance.performAsCurrentDrawingAppearance {
+                resolved = (storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)?.usingColorSpace(.sRGB)
+            }
+            if let resolved { colors.append(resolved) }
+            try expect(retained() && reader.font?.pointSize == fontBeforeTheme
+                && close(reader.frame.height, heightBeforeTheme) && reader.string == text,
+                       "Theme changes retain native text metrics and all content while adaptive color resolves")
+        }
+        try expect(colors.count == 2 && abs(colors[0].redComponent - colors[1].redComponent) > 0.4,
+                   "The actual native attributed foreground adapts between light and dark appearances")
+
+        let firstURL = URL(string: "https://example.invalid/reader-first")!
+        let secondURL = URL(string: "https://example.invalid/reader-second")!
+        let linkedText = firstURL.absoluteString + "\n" + secondURL.absoluteString + "\nFICTIONAL LINK TAIL"
+        reader.setSelectedRange(NSRange(location: 4, length: 8))
+        content.text = linkedText
+        content.capture = Capture(kind: .link, originalURL: firstURL.absoluteString, title: "Fictional link")
+        await settle(host, rounds: 2)
+        let firstRange = (linkedText as NSString).range(of: firstURL.absoluteString)
+        let secondRange = (linkedText as NSString).range(of: secondURL.absoluteString)
+        let firstAttribute = storage.attribute(.link, at: firstRange.location, effectiveRange: nil)
+        try expect(retained() && reader.string == linkedText && firstAttribute != nil,
+                   "Replacing full text and link applies native attributes on the retained reader/storage")
+        content.capture = Capture(kind: .link, originalURL: secondURL.absoluteString, title: "Fictional replacement link")
+        await settle(host, rounds: 2)
+        try expect(retained() && reader.string == linkedText
+            && storage.attribute(.link, at: firstRange.location, effectiveRange: nil) == nil
+            && storage.attribute(.link, at: secondRange.location, effectiveRange: nil) != nil,
+                   "A same-text link change removes the old native link and installs the new target without stale cache reuse")
+        try expect(reader.selectedRange() == NSRange(location: 4, length: 8) && reader.isSelectable && !reader.isEditable,
+                   "Text/link invalidation preserves native selection and readonly selectable ownership")
+    }
+
+    private static func checkCoupledTextReadingAnchor(store: CaptureStore) async throws {
+        let tail = "FICTIONAL COUPLED READER TAIL"
+        let paragraph = "Fictional local reading paragraph keeps selected words and the visible line while its actual window resizes.\n"
+        let text = String(String(repeating: paragraph, count: 1_400).prefix(128 * 1_024 - tail.utf8.count - 1)) + "\n" + tail
+        try expect(text.utf8.count == 128 * 1_024, "The coupled native text regression retains the full128KiB workload")
+        let content = ReaderReuseContent(text: text), zoom = CaptureZoomState()
+        let host = NSHostingView(rootView: ReaderReuseHarness(store: store, content: content, zoom: zoom))
+        host.sizingOptions = []; host.autoresizingMask = [.width, .height]
+        let baseSize = CGSize(width: 400, height: 620)
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -9_000, y: -9_000), size: baseSize),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.sharingType = .none
+        window.contentView = host; window.orderFront(nil)
+        defer { zoom.onUserZoom = nil; window.orderOut(nil); window.contentView = nil; window.close() }
+        let ready = await waitUntil(host) {
+            descendants(of: NSTextView.self, in: host).contains { $0.accessibilityIdentifier() == "capture-preview-text-body" && $0.string == text }
+        }
+        try expect(ready, "The coupled fixture mounts the complete actual native reader")
+        guard let reader = descendants(of: NSTextView.self, in: host).first(where: { $0.accessibilityIdentifier() == "capture-preview-text-body" }),
+              let scroll = reader.enclosingScrollView, let manager = reader.layoutManager,
+              let container = reader.textContainer else {
+            throw NSError(domain: "ExtendedMediaInteractionTests", code: 131)
+        }
+        let identity = ObjectIdentifier(reader), selected = NSRange(location: text.utf16.count / 2, length: 24)
+        await settle(host, rounds: 2)
+        reader.setSelectedRange(selected); reader.scrollRangeToVisible(NSRange(location: selected.location, length: 1))
+        await settle(host, rounds: 2)
+        @MainActor func currentAnchor(_ character: Int? = nil) -> (Int, CGFloat) {
+            let glyph = character.map { manager.glyphIndexForCharacter(at: $0) }
+                ?? manager.glyphIndex(for: CGPoint(x: 0, y: max(0, scroll.contentView.bounds.minY - reader.textContainerInset.height)), in: container)
+            let safeGlyph = min(max(0, manager.numberOfGlyphs - 1), glyph)
+            return (manager.characterIndexForGlyph(at: safeGlyph),
+                manager.lineFragmentRect(forGlyphAt: safeGlyph, effectiveRange: nil).minY
+                    + reader.textContainerInset.height - scroll.contentView.bounds.minY)
+        }
+        var owners = 0
+        zoom.onUserZoom = { change in
+            owners += 1
+            window.setContentSize(CGSize(width: baseSize.width * change.relativeScale,
+                                         height: baseSize.height * change.relativeScale))
+            // Match the production owner: native window resizing can finish its
+            // child layout before the preview zoom callback returns.
+            host.layoutSubtreeIfNeeded()
+        }
+        for factor in [CGFloat(1.25), 0.8, 1.25, 0.8] {
+            let before = currentAnchor(), previousOwners = owners
+            zoom.zoom(by: factor)
+            await settle(host, rounds: 2)
+            let after = currentAnchor(before.0)
+            try expect(owners == previousOwners + 1
+                && descendants(of: NSTextView.self, in: host).contains { ObjectIdentifier($0) == identity }
+                && reader.string == text && reader.selectedRange() == selected,
+                       "Each coupled128KiB resize retains its single preview owner, reader, full text and selection")
+            let glyph = manager.glyphIndexForCharacter(at: before.0)
+            let lineY = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + reader.textContainerInset.height
+            let desiredOrigin = lineY - before.1
+            let maximumOrigin = max(0, reader.frame.height - scroll.contentView.bounds.height)
+            try expect(desiredOrigin >= 0 && desiredOrigin <= maximumOrigin
+                && abs(after.1 - before.1) <= 2
+                && close(zoom.textReadingOrigin.y, scroll.contentView.bounds.minY, tolerance: 0.5),
+                       "A reachable visible character stays within2pt through synchronous coupled window growth/shrink; factor=\(factor), character=\(before.0), before=\(before.1), after=\(after.1), desiredOrigin=\(desiredOrigin), maximumOrigin=\(maximumOrigin), clip=\(NSStringFromRect(scroll.contentView.bounds))")
         }
     }
 
@@ -590,10 +1109,27 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
                        "Quick Look redraws a larger native document surface when zooming")
             try expect(zoom.mode == .custom && zoom.scale > 1,
                        "Quick Look zoom is retained in the shared capture state")
+            zoom.fitToScreen(); await settle(hosting)
+            guard let passive = view(named: "CaptureZoomPassiveInputView", in: hosting) else {
+                throw NSError(domain: "ExtendedMediaInteractionTests", code: 114)
+            }
+            let local = CGPoint(x: passive.bounds.width * 0.75, y: passive.bounds.height * 0.25)
+            let anchor = passive.convert(local, to: nil)
+            let fitted = zoom.scale
+            try sendMagnify(window: passive.window!, location: anchor, magnification: 0.2) {
+                try sendPassivePolicy($0, in: hosting)
+            }
+            await settle(hosting)
+            let ratio = zoom.scale / fitted
+            try expect(passive.isFlipped && zoom.pan.width < 0 && zoom.pan.height > 0
+                && close(zoom.pan.width, (local.x - zoom.viewportSize.width / 2) * (1 - ratio), tolerance: 1)
+                && close(zoom.pan.height, (local.y - zoom.viewportSize.height / 2) * (1 - ratio), tolerance: 1),
+                "The mounted document monitor pinch policy uses top-left coordinates and retains the pointed content")
         }
     }
 
     private static func run() async throws {
+        fputs("UNVERIFIED MANUAL GATE: full NSApplication/local-monitor registration and physical trackpad gesture delivery. Synthetic zoom input below exercises the exact mounted production handler policy; real native mouse-selection and button paths remain separate.\n", stderr)
         fputs("Extended media QA: fixtures\n", stderr)
         let temporaryRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("DaBinExtendedMedia-\(UUID().uuidString)", isDirectory: true)
@@ -609,10 +1145,16 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
 
         fputs("Extended media QA: image\n", stderr)
         try await checkImage(store: store, capture: image)
+        fputs("Extended media QA: native text reuse\n", stderr)
+        try await checkTextReaderReuse(store: store)
+        fputs("Extended media QA: coupled text reading anchor\n", stderr)
+        try await checkCoupledTextReadingAnchor(store: store)
         fputs("Extended media QA: PDF\n", stderr)
         try await checkPDF(store: store, capture: pdf)
         fputs("Extended media QA: text\n", stderr)
         try await checkText(store: store)
+        fputs("Extended media QA: failed local video\n", stderr)
+        try await checkFailedVideo(store: store)
         fputs("Extended media QA: Quick Look\n", stderr)
         try await checkQuickLook(store: store, capture: rtf)
         print("Extended media interaction QA passed (\(checks) checks); renders: /private/tmp/dabin-extended-media-qa")

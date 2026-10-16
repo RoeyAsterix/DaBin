@@ -65,7 +65,10 @@ private struct ExplorerBrowserScope: Equatable {
 
     var body: some View {
         let presentation = presentation
-        return VStack(spacing: 0) {
+        return CaptionSelectionScope(state: state,
+            captures: workspace.explorerShowsDailyFiles ? [] : presentation.orderedItems,
+            contextID: "explorer-" + scopeKey) {
+        VStack(spacing: 0) {
             toolbar
             if let error = documentError {
                 HStack {
@@ -113,6 +116,7 @@ private struct ExplorerBrowserScope: Equatable {
         }
         .accessibilityElement(children: .contain).accessibilityLabel("Explorer")
         .accessibilityIdentifier("explorer-browser")
+        }
     }
 
     private var toolbar: some View {
@@ -184,7 +188,6 @@ private struct ExplorerBrowserScope: Equatable {
                                         // responder. Keep arrows/Return on the
                                         // chosen card instead of the window.
                                         keyboardSelection = capture.id
-                                        if !expanded { state.openCapture(capture.id) }
                                     }
                                         .onMoveCommand { direction in
                                             let ordered = presentation.orderedItems

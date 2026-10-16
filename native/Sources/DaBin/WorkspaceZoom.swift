@@ -2,9 +2,11 @@ import AppKit
 import Combine
 
 /// One local workspace preference. Document magnification and navigation
-/// snapshots deliberately have no connection to this model.
+/// snapshots deliberately have no connection to its scale. The resize policy
+/// also admits explicit preview-owner requests to the same window controller.
 @MainActor final class WorkspaceZoomSettings: ObservableObject {
     static let factorKey = "DaBin.workspaceZoom.factor.v1"
+    static let enabledKey = "DaBin.workspaceZoom.enabled.v1"
     static let trackpadKey = "DaBin.workspaceZoom.trackpadNavigation.v1"
     static let couplingKey = "DaBin.workspaceZoom.resizeWindow.v1"
     static let range: ClosedRange<CGFloat> = 0.75...2
@@ -12,6 +14,13 @@ import Combine
 
     @Published private(set) var factor: CGFloat
     @Published private(set) var isInteracting = false
+    @Published var isEnabled: Bool {
+        didSet {
+            guard oldValue != isEnabled else { return }
+            if !isEnabled { finishInteraction() }
+            defaults?.set(isEnabled, forKey: Self.enabledKey)
+        }
+    }
     @Published var trackpadNavigationEnabled: Bool {
         didSet {
             guard oldValue != trackpadNavigationEnabled else { return }
@@ -45,13 +54,14 @@ import Combine
         self.defaults = defaults
         let saved = defaults?.object(forKey: Self.factorKey) as? NSNumber
         factor = saved.map { CGFloat($0.doubleValue) }.flatMap(Self.validated) ?? 1
+        isEnabled = (defaults?.object(forKey: Self.enabledKey) as? Bool) ?? true
         trackpadNavigationEnabled = (defaults?.object(forKey: Self.trackpadKey) as? Bool) ?? true
         resizeWindowWithZoom = (defaults?.object(forKey: Self.couplingKey) as? Bool) ?? true
     }
 
     var percentage: Int { Int((factor * 100).rounded()) }
-    var canZoomIn: Bool { factor < Self.range.upperBound }
-    var canZoomOut: Bool { factor > Self.range.lowerBound }
+    var canZoomIn: Bool { isEnabled && factor < Self.range.upperBound }
+    var canZoomOut: Bool { isEnabled && factor > Self.range.lowerBound }
 
     static func validated(_ value: CGFloat) -> CGFloat? {
         guard value.isFinite, value > 0 else { return nil }
@@ -59,6 +69,7 @@ import Combine
     }
 
     @discardableResult func beginInteraction() -> Bool {
+        guard isEnabled else { return false }
         if isInteracting { return true }
         guard onInteractionBegan?() != false else { return false }
         changedDuringInteraction = false
@@ -69,7 +80,7 @@ import Combine
     /// Ignore nonfinite input rather than allowing a malformed event to reset
     /// the user's scale. Preferences are written only once on completion.
     func update(to proposed: CGFloat) {
-        guard isInteracting, let next = Self.validated(proposed), next != factor else { return }
+        guard isEnabled, isInteracting, let next = Self.validated(proposed), next != factor else { return }
         onWillChangeFactor?(next)
         factor = next
         changedDuringInteraction = true
@@ -93,7 +104,7 @@ import Combine
     func reset() { setFactor(1) }
 
     func setFactor(_ proposed: CGFloat) {
-        guard let next = Self.validated(proposed), next != factor else { return }
+        guard isEnabled, let next = Self.validated(proposed), next != factor else { return }
         finishInteraction()
         anchorInWindow = nil
         guard beginInteraction() else { return }
@@ -127,8 +138,14 @@ import Combine
     }
 
     func frame(at factor: CGFloat, visible: CGRect) -> CGRect? {
-        guard let factor = WorkspaceZoomSettings.validated(factor), Self.valid(visible) else { return nil }
-        let ratio = factor / referenceFactor
+        guard let factor = WorkspaceZoomSettings.validated(factor) else { return nil }
+        return frame(relativeScale: factor / referenceFactor, visible: visible)
+    }
+
+    /// Preview owners reuse the same chrome, screen and minimum-size fitting
+    /// without changing or clamping the independent workspace preference.
+    func frame(relativeScale ratio: CGFloat, visible: CGRect) -> CGRect? {
+        guard ratio.isFinite, ratio > 0, Self.valid(visible) else { return nil }
         let size = RobotAppFrameView.outerSize(forContentSize: CGSize(
             width: referenceContentSize.width * ratio, height: referenceContentSize.height * ratio))
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }

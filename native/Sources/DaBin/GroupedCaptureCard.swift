@@ -25,20 +25,14 @@ struct GroupedCaptureCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 6) {
-                if showsProject {
-                    ProjectChipLabel(name: hasMixedProjects ? "Multiple projects" : resolvedProject,
-                                     colorHex: hasMixedProjects ? nil : resolvedProjectColor)
-                }
-                Spacer(minLength: 0)
+            HStack(spacing: 6) {
                 CaptionSelectionButton(state: state, captures: group.captures, isGroup: true, groupID: "batch-" + primary.id.uuidString)
+                Spacer(minLength: 0)
+                cardActions
             }
-            cardActions
             if group.isMinimized {
                 collapsedOverview
-                CaptureCollectionOriginalFolders(state: state, captures: group.captures)
             } else {
-                cardHeader
                 VStack(spacing: 0) {
                     ForEach(Array(group.captures.enumerated()), id: \.element.id) { index, capture in
                         GroupedCaptureItem(state: state, capture: capture, compact: compact,
@@ -51,17 +45,13 @@ struct GroupedCaptureCard: View {
                 }
             }
 
-            if !primary.comment.isEmpty {
-                Text(primary.comment).font(.system(size: zoom.fontSize(compact ? 11 : 12)))
-                    .foregroundStyle(Palette.muted).lineLimit(2)
-                    .accessibilityIdentifier("capture-comment-\(primary.id.uuidString)")
-                    .readableTextDragSource(text: primary.comment, label: "Comment for \(primary.title)", state: state)
+            HStack(alignment: .center, spacing: 6) {
+                if showsProject {
+                    ProjectChipLabel(name: hasMixedProjects ? "Multiple projects" : resolvedProject,
+                                     colorHex: hasMixedProjects ? nil : resolvedProjectColor)
+                }
             }
 
-            if let reminder = primary.reminderAt {
-                Text("Remind \(reminder.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted)
-            }
         }
         .padding(compact ? 10 : 12)
         .projectCardBackground(workspace: state.workspace, projectName: resolvedProject, cornerRadius: 12)
@@ -82,34 +72,27 @@ struct GroupedCaptureCard: View {
     }
 
     private var cardActions: some View {
-        BuddyActionFlow(spacing: 6) {
+        Menu {
             if showsCopyButton {
-                CaptureCopyButton(state: state, captures: group.captures, compact: compact)
+                Button("Copy visible captures", systemImage: "doc.on.doc") { state.copyCapturesToClipboard(group.captures) }
             }
-            BuddyIconButton(symbol: "trash", title: "Move batch to Recently Deleted", action: requestRemoval)
+            Button(group.isMinimized ? "Expand batch items" : "Collapse batch items",
+                   systemImage: group.isMinimized ? "chevron.down" : "chevron.up") { state.toggleMinimized(group.captures) }
+            CaptureCollectionOriginalFolders(state: state, captures: group.captures)
+            Button("Archive visible captures…", systemImage: "archivebox") {
+                state.requestCardManagement(captures: group.captures, notes: [], action: .archive)
+            }.disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
+            Button(primary.comment.isEmpty ? "Add comment" : "Edit comment", systemImage: "text.bubble") { state.openCapture(primary.id, focus: "comment") }
+            Button(primary.reminderAt == nil ? "Add reminder" : "Edit reminder", systemImage: "clock") { state.openCapture(primary.id, focus: "reminder") }
+            Button("Move batch to Recently Deleted…", systemImage: "trash", role: .destructive, action: requestRemoval)
                 .accessibilityIdentifier("capture-trash-batch-\(primary.id.uuidString)")
                 .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
-            Menu {
-                Button("Archive visible captures…", systemImage: "archivebox") {
-                    state.requestCardManagement(captures: group.captures, notes: [], action: .archive)
-                }.disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
-                Button(primary.comment.isEmpty ? "Add comment" : "Edit comment", systemImage: "text.bubble") { state.openCapture(primary.id, focus: "comment") }
-                Button(primary.reminderAt == nil ? "Add reminder" : "Edit reminder", systemImage: "clock") { state.openCapture(primary.id, focus: "reminder") }
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold))
-                    .frame(width: 32, height: 32).contentShape(Rectangle())
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("More batch actions").buddyHelp("More batch actions")
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold))
+                .frame(width: 32, height: 32).contentShape(Rectangle())
+        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .foregroundStyle(accent).accessibilityLabel("More batch actions").buddyHelp("More batch actions")
             .accessibilityIdentifier("capture-more-batch-\(primary.id.uuidString)")
-            if !group.isMinimized {
-                Button { state.toggleMinimized(group.captures) } label: {
-                    Label("Collapse", systemImage: "minus")
-                        .padding(.horizontal, 6).frame(minWidth: 32, minHeight: 32)
-                        .contentShape(Rectangle())
-                }.accessibilityLabel("Collapse batch items")
-            }
-        }.font(.system(size: zoom.fontSize(11))).buttonStyle(.plain).foregroundStyle(accent)
     }
 
     private func requestRemoval() {
@@ -123,6 +106,7 @@ struct GroupedCaptureCard: View {
     private var collapsedOverview: some View {
         Button { state.toggleMinimized(group.captures) } label: {
             VStack(alignment: .leading, spacing: 8) {
+                CollectionPreviewMosaic(store: state.store, captures: group.captures, compact: compact)
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: compact ? 3 : 4) {
                         Text(title)
@@ -140,7 +124,6 @@ struct GroupedCaptureCard: View {
                         .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityHidden(true)
                 }
-                CollectionPreviewMosaic(store: state.store, captures: group.captures, compact: compact)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -154,53 +137,7 @@ struct GroupedCaptureCard: View {
         .buddyHelp("Open collection")
     }
 
-    @ViewBuilder
-    private var cardHeader: some View {
-        if compact {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 7) {
-                    Text(title)
-                        .font(.system(size: zoom.fontSize(13), weight: .semibold))
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                        .accessibilityIdentifier("collection-batch-title")
-                        .captureDragSource(state: state, captures: group.captures, label: title)
-                    Spacer(minLength: 2)
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(group.isMinimized
-                         ? group.captures.map(\.title).joined(separator: " · ")
-                         : "Saved together")
-                        .lineLimit(1)
-                        .accessibilityIdentifier("collection-batch-caption")
-                        .captureDragSource(state: state, captures: group.captures, label: title)
-                }
-                .font(.system(size: zoom.fontSize(9)))
-                .foregroundStyle(Palette.muted)
-                CaptureReceiptView(capture: primary, category: "Batch", fontSize: 9)
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .top, spacing: 9) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(title).font(.system(size: zoom.fontSize(14), weight: .semibold))
-                            .accessibilityIdentifier("collection-batch-title")
-                        if group.isMinimized {
-                            Text(group.captures.map(\.title).joined(separator: " · "))
-                                .font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted).lineLimit(1)
-                        } else {
-                            Text("Saved together")
-                                .font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted).lineLimit(1)
-                                .accessibilityIdentifier("collection-batch-caption")
-                        }
-                    }
-                    .captureDragSource(state: state, captures: group.captures, label: title)
-                    Spacer(minLength: 5)
-                }
-                CaptureReceiptView(capture: primary, category: "Batch")
-            }
-        }
-    }
+
 }
 
 @MainActor
@@ -226,52 +163,8 @@ private struct GroupedCaptureItem: View {
     }
 
     private var compactContent: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 6) {
-                CaptureTaskPriorityTag(capture: capture)
-                Spacer(minLength: 0)
-                CaptionSelectionButton(state: state, captures: [capture])
-            }
-            BuddyActionFlow(spacing: 6) {
-                if !capture.isTask {
-                    CaptureCopyButton(state: state, captures: [capture], compact: true)
-                }
-                CaptureTrashButton(state: state, capture: capture)
-                CaptureControls(state: state, capture: capture)
-            }
-            Button { state.openCapture(capture.id) } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(CaptureCardPreviewPolicy.title(capture))
-                            .font(.system(size: zoom.fontSize(11), weight: .medium)).lineLimit(2)
-                            .strikethrough(capture.isTask && capture.isCompleted, color: Palette.muted)
-                            .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: zoom.fontSize(9), weight: .semibold))
-                            .foregroundStyle(Palette.muted).accessibilityHidden(true)
-                    }
-                    CaptureReceiptView(capture: capture,
-                        category: capture.isTask ? (capture.isCompleted ? "Completed" : "Task") : captureTypeLabel(capture.kind),
-                        fontSize: 10)
-                }
-                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open \(capture.title.isEmpty ? "Untitled item" : capture.title), \(capture.isTask ? "Task" : captureTypeLabel(capture.kind))")
-            .accessibilityValue(captureReceiptText(capture))
-            .captureDragSource(state: state, capture: capture)
-            CaptureCardMedia(state: state, capture: capture, compact: true)
-            if capture.isTask {
-                TaskStatusButton(state: state, capture: capture)
-                TaskFocusControls(state: state, capture: capture)
-            } else {
-                CaptureTaskConversionButton(state: state, capture: capture)
-            }
-        }
-        .padding(6)
-        .contextMenu {
-            CaptureTaskConversionMenu(state: state, capture: capture)
-        }
+        CaptureRow(state: state, capture: capture, featured: false,
+                   embeddedInCard: true, showsProject: false, compactReceipt: true)
+            .padding(6)
     }
 }

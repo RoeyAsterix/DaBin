@@ -191,8 +191,7 @@ private struct CollectionPreviewCell: View {
         return "Untitled \(captureTypeLabel(capture.kind).lowercased())"
     }
     private var excerpt: String {
-        let content = capture.originalText ?? capture.previewDescription
-        return String(content.prefix(600)).trimmingCharacters(in: .whitespacesAndNewlines)
+        CaptureCardPreviewPolicy.contentText(capture, limit: 600)
     }
     private var hasMedia: Bool {
         !CaptureCardPreviewPolicy.requests(store: store, capture: capture).isEmpty
@@ -243,8 +242,8 @@ private struct CollectionPreviewCell: View {
                 Image(systemName: kindSymbol(capture.kind))
                     .font(.system(size: zoom.fontSize(11), weight: .medium))
                     .foregroundStyle(accent)
-                Text(title)
-                    .font(.system(size: fontSize, weight: .semibold))
+                Text(excerpt.isEmpty ? CaptureCardPreviewPolicy.title(capture) : excerpt)
+                    .font(.system(size: fontSize, weight: .regular))
                     .foregroundStyle(Palette.foreground)
                     .lineLimit(lines).truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -263,16 +262,13 @@ private struct CollectionPreviewCell: View {
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(accent)
-                Text(title)
-                    .font(.system(size: zoom.fontSize(small ? 10 : 13), weight: .semibold))
+                Text(excerpt.isEmpty ? CaptureCardPreviewPolicy.title(capture) : excerpt)
+                    .font(.system(size: zoom.fontSize(small ? 10 : 13)))
                     .foregroundStyle(Palette.foreground)
-                    .lineLimit(small ? 2 : 3).truncationMode(.middle)
-                if !small && !excerpt.isEmpty {
-                    Text(excerpt).font(.system(size: zoom.fontSize(compact ? 10 : 11)))
-                        .lineSpacing(zoom.lineSpacing(2)).foregroundStyle(Palette.muted)
-                        .lineLimit(size.height > 170 ? 7 : 3)
-                } else if !small, let url = capture.originalURL, !url.isEmpty {
-                    Text(url).font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted).lineLimit(3)
+                    .lineLimit(small ? 3 : 5)
+                if let filename = capture.originalFilename, !filename.isEmpty, !small {
+                    Text(filename).font(.system(size: zoom.fontSize(9))).foregroundStyle(Palette.muted)
+                        .lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
             }

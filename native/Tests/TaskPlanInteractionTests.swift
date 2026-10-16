@@ -587,7 +587,15 @@ import Darwin
         let draft = services.state.selectedDraft!
         try await withHost(AnyView(DetailScreen(state: services.state, capture: capture, draft: draft)),
             size: CGSize(width: 380, height: 680)) { host, window in
-            for id in ["detail-title", "detail-section-navigation", "detail-save", "task-checklist-new", "task-checklist-add"] {
+            for id in ["detail-title", "detail-section-navigation", "detail-save"] {
+                try contained(try await find(host, id: id), window: window)
+            }
+            let contentReader = try await find(host, id: "capture-preview-text-body")
+            try expect((contentReader.object as? NSTextView)?.string.contains(capture.title) == true,
+                "Explicit task editing keeps the task's primary content reader mounted")
+            let pendingField = try nativeControl(try await find(host, id: "task-checklist-new"), in: host, type: NSTextField.self)
+            _ = pendingField.scrollToVisible(pendingField.bounds); await settle(host)
+            for id in ["task-checklist-new", "task-checklist-add"] {
                 try contained(try await find(host, id: id), window: window)
             }
             try await enter("Fictional pending task title", id: "detail-title", in: host)
@@ -780,9 +788,13 @@ import Darwin
             let theme = ThemeSettings(defaults: services.defaults)
             theme.setShowTooltips(false); theme.setDarkMode(factor == 2)
             try await withHost(AnyView(BoardView(state: services.state, theme: theme)), size: CGSize(width: 380, height: 680), factor: factor) { host, window in
-                for id in ["detail-title", "detail-section-navigation", "detail-save", "detail-actions"] {
+                for id in ["detail-title", "detail-section-navigation", "detail-save", "detail-action-copy", "detail-actions-more"] {
                     try contained(try await find(host, id: id), window: window)
                 }
+                let mainReader = try await find(host, id: "capture-preview-text-body")
+                let mainIdentity = (mainReader.object as? NSTextView).map(ObjectIdentifier.init)
+                try expect((mainReader.object as? NSTextView)?.string.contains(capture.originalText!) == true,
+                    "The full task text remains mounted beside/before its planning inspector")
                 let pane = try await find(host, id: "detail-pane-task")
                 try expect(pane.frame.height >= 180, "Full narrow Board at \(Int(factor * 100))% leaves meaningful task-editing height")
                 for id in ["task-checklist-new", "task-checklist-add", "task-recurrence", "task-deadline-add"] {
@@ -830,6 +842,9 @@ import Darwin
                     "fontSize": titleField.font!.pointSize, "completeTitleRetained": true])
                 try await press(host, id: "detail-section-reminder")
                 try await press(host, id: "reminder-preset-15")
+                let reminderReader = try await find(host, id: "capture-preview-text-body")
+                try expect((reminderReader.object as? NSTextView).map(ObjectIdentifier.init) == mainIdentity,
+                    "Switching from task planning to reminder controls preserves the same native content reader")
                 for id in ["reminder-preset-15", "reminder-preset-60", "reminder-preset-tomorrow", "reminder-countdown-hours", "reminder-countdown-minutes", "capture-save-reminder", "detail-save"] {
                     try contained(try await find(host, id: id), window: window)
                 }

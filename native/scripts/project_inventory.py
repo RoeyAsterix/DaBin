@@ -25,7 +25,7 @@ def source_group(path):
     name = path.stem
     if name in {"DaBinMain", "AppDelegate", "AppComposition", "AppEnvironment", "AppDependencies", "StatusBarController"} or "Composition" in name or name.startswith("Application"):
         return "Application"
-    if name in {"Domain", "AppState", "CaptureDrafts", "AutoCaptureSettings", "HourlyCaptureFeed", "DayExport", "TaskPlanning", "CardArchiveVisibility", "SearchTextIndex", "SearchTextCache"}:
+    if name in {"Domain", "AppState", "CaptureDrafts", "CaptureZoom", "AutoCaptureSettings", "HourlyCaptureFeed", "DayExport", "TaskPlanning", "CardArchiveVisibility", "SearchTextIndex", "SearchTextCache"}:
         return "State and Domain"
     if name in {"CaptureStore", "CaptureRepository", "CaptureRemoval", "DailyArchive", "OriginalFileStorage", "WorkspaceStore", "DraftArchive", "ArchiveBackup", "ProjectManagement", "CardManagement", "ManagementTransaction"}:
         return "Storage"

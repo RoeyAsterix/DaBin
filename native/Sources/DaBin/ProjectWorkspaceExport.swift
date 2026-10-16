@@ -47,6 +47,7 @@ struct ProjectWorkspaceExportDocument: Sendable {
     let createdAt: Date
     let items: [ProjectWorkspaceExportItem]
     let notes: String?
+    let richNotesRTFD: Data?
     let orderedItemIDs: [String]
     fileprivate let notesItemID: String?
     fileprivate let sourceArchive: DailyArchive
@@ -113,12 +114,14 @@ enum ProjectWorkspaceExport {
         let items: [ProjectWorkspaceExportItem]
         let orderedItemIDs: [String]
         let notesPath: String?
+        let richNotesPath: String?
         let content: [VerifiedContent]
     }
 
     @MainActor static func document(project: String?, captures: [Capture], store: CaptureStore,
                                     notes: String? = nil, scope: ProjectWorkspaceExportScope = .project,
-                                    orderedItemIDs: [String]? = nil) throws -> ProjectWorkspaceExportDocument {
+                                    orderedItemIDs: [String]? = nil,
+                                    richNotes: WorkspaceScratchpad? = nil) throws -> ProjectWorkspaceExportDocument {
         let current = Dictionary(uniqueKeysWithValues: store.captures.map { ($0.id, $0) })
         // A parent with no project must not fall back to an attachment's former project.
         func projectOf(_ capture: Capture) -> String? {
@@ -133,7 +136,9 @@ enum ProjectWorkspaceExport {
             let projectIDs = Set(store.captures.filter { $0.deletedAt == nil && (project == nil || projectOf($0) == project) }.map(\.id))
             guard ids == projectIDs else { throw ProjectWorkspaceExportError.incompleteProject }
         }
-        let includedNotes = notes.flatMap { $0.isEmpty ? nil : $0 }
+        let includedNotes = (richNotes?.text ?? notes).flatMap { $0.isEmpty ? nil : $0 }
+        guard (richNotes?.richTextRTFD?.count ?? 0) <= WorkspaceScratchpad.maximumRichTextBytes,
+              richNotes == nil || richNotes?.projectName == project else { throw ProjectWorkspaceExportError.invalidSelection }
         guard !captures.isEmpty || includedNotes != nil else { throw WorkspaceError.emptyCollection }
         let noteID = includedNotes == nil ? nil : "note:" + WorkspaceSnapshot.projectKey(project)
         let orderedIDs = try validatedOrder(captureIDs: captures.map { "capture:" + $0.id.uuidString },
@@ -167,7 +172,8 @@ enum ProjectWorkspaceExport {
                 reminderTimeZoneID: capture.reminderTimeZoneID, contentPath: path)
         }
         return ProjectWorkspaceExportDocument(project: project, scope: scope, createdAt: Date(), items: items,
-            notes: includedNotes, orderedItemIDs: orderedIDs, notesItemID: noteID,
+            notes: includedNotes, richNotesRTFD: includedNotes == nil ? nil : richNotes?.richTextRTFD,
+            orderedItemIDs: orderedIDs, notesItemID: noteID,
             // Managed relative paths are based at the store root. archiveRoot
             // is only the dated receipt subtree, not the original-file base.
             sourceArchive: DailyArchive(root: store.root), originalPaths: originalPaths)
@@ -177,7 +183,8 @@ enum ProjectWorkspaceExport {
     /// notes in their workspace position. Preparation succeeds before clearing the
     /// pasteboard. Tests supply their own private pasteboard, never .general.
     @MainActor static func copyItems(captures: [Capture], store: CaptureStore, notes: String? = nil,
-                                     orderedItemIDs: [String]? = nil, pasteboard: NSPasteboard = .general) throws {
+                                     orderedItemIDs: [String]? = nil, pasteboard: NSPasteboard = .general,
+                                     richNotes: WorkspaceScratchpad? = nil) throws {
         let live = Dictionary(uniqueKeysWithValues: store.captures.map { ($0.id, $0) })
         guard Set(captures.map(\.id)).count == captures.count,
               captures.allSatisfy({ live[$0.id] === $0 && $0.deletedAt == nil }) else {
@@ -185,7 +192,7 @@ enum ProjectWorkspaceExport {
         }
         var objects: [String: NSPasteboardWriting] = [:]
         let captureIDs = captures.map { "capture:" + $0.id.uuidString }
-        let includedNotes = notes.flatMap { $0.isEmpty ? nil : $0 }
+        let includedNotes = (richNotes?.text ?? notes).flatMap { $0.isEmpty ? nil : $0 }
         let noteID = includedNotes == nil ? nil : orderedItemIDs?.first(where: { $0.hasPrefix("note:") }) ?? "note:inbox:"
         let order = try validatedOrder(captureIDs: captureIDs, noteID: noteID, requested: orderedItemIDs)
         if !captures.isEmpty {
@@ -193,6 +200,10 @@ enum ProjectWorkspaceExport {
             for (identity, item) in zip(captureIDs, payload.items) {
                 switch item {
                 case .text(let text): objects[identity] = text as NSString
+                case .richText(let text, let data):
+                    let item = NSPasteboardItem()
+                    item.setString(text, forType: .string); item.setData(data, forType: .rtfd)
+                    objects[identity] = item
                 case .file(let url): objects[identity] = url as NSURL
                 case .webURL(let url):
                     let item = NSPasteboardItem()
@@ -202,7 +213,16 @@ enum ProjectWorkspaceExport {
                 }
             }
         }
-        if let includedNotes, let noteID { objects[noteID] = includedNotes as NSString }
+        if let includedNotes, let noteID {
+            if let rich = richNotes?.richTextRTFD {
+                guard rich.count <= WorkspaceScratchpad.maximumRichTextBytes else { throw WorkspaceError.invalidArchive }
+                let item = NSPasteboardItem()
+                guard item.setString(includedNotes, forType: .string), item.setData(rich, forType: .rtfd) else {
+                    throw CaptureClipboardError.writeFailed
+                }
+                objects[noteID] = item
+            } else { objects[noteID] = includedNotes as NSString }
+        }
         guard !objects.isEmpty else { throw CaptureClipboardError.noContent }
         pasteboard.clearContents()
         guard pasteboard.writeObjects(order.compactMap { objects[$0] }) else { throw CaptureClipboardError.writeFailed }
@@ -256,9 +276,16 @@ enum ProjectWorkspaceExport {
         if let notes = document.notes {
             try Data(notes.utf8).write(to: contents.appendingPathComponent("Notes.md"), options: .withoutOverwriting)
         }
+        if let rich = document.richNotesRTFD {
+            guard let wrapper = FileWrapper(serializedRepresentation: rich) else { throw WorkspaceError.invalidArchive }
+            try validateRichNoteWrapper(wrapper)
+            try wrapper.write(to: contents.appendingPathComponent("Notes.rtfd", isDirectory: true),
+                              options: .atomic, originalContentsURL: nil)
+        }
         let manifest = Manifest(schemaVersion: 1, project: document.project, scope: document.scope, createdAt: document.createdAt,
             items: document.items, orderedItemIDs: document.orderedItemIDs,
-            notesPath: document.notes == nil ? nil : "Notes.md", content: verifications)
+            notesPath: document.notes == nil ? nil : "Notes.md",
+            richNotesPath: document.richNotesRTFD == nil ? nil : "Notes.rtfd", content: verifications)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
@@ -297,6 +324,32 @@ enum ProjectWorkspaceExport {
         while name.utf8.count > byteLimit { name.removeLast() }
         if name.isEmpty || name == "." || name == ".." { name = "Untitled" }
         return name
+    }
+
+    /// Imported rich data must not materialize links or caller-chosen paths in
+    /// an export package. Bound the expanded tree as well as the flat payload.
+    private static func validateRichNoteWrapper(_ wrapper: FileWrapper) throws {
+        var count = 0, bytes = 0
+        func safeLeaf(_ name: String) -> Bool {
+            !name.isEmpty && name != "." && name != ".." && name.utf8.count <= 255
+                && !name.contains("/") && !name.contains("\\")
+                && !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+        }
+        func visit(_ value: FileWrapper, depth: Int) throws {
+            count += 1
+            guard count <= 2_048, depth <= 16, !value.isSymbolicLink else { throw WorkspaceError.invalidArchive }
+            if value.isRegularFile {
+                guard let data = value.regularFileContents else { throw WorkspaceError.invalidArchive }
+                bytes += data.count
+                guard bytes <= WorkspaceScratchpad.maximumRichTextBytes else { throw WorkspaceError.invalidArchive }
+            } else if value.isDirectory, let children = value.fileWrappers {
+                for (name, child) in children {
+                    guard safeLeaf(name), child.preferredFilename.map(safeLeaf) != false else { throw WorkspaceError.invalidArchive }
+                    try visit(child, depth: depth + 1)
+                }
+            } else { throw WorkspaceError.invalidArchive }
+        }
+        try visit(wrapper, depth: 0)
     }
 
     private static func safeFileName(_ value: String) -> String {

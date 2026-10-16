@@ -28,50 +28,25 @@ struct TodayTaskCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            CaptureProjectPriorityHeader(state: state, capture: capture)
-            HStack(alignment: .top, spacing: 8) {
-                completion
-                Button { state.openCapture(capture.id, focus: capture.isTask ? "task" : nil) } label: {
-                    Text(title)
-                        .font(.system(size: zoom.fontSize(15), weight: .semibold))
-                        .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
-                        .strikethrough(capture.isCompleted, color: Palette.muted)
-                        .lineLimit(capture.isMinimized ? 1 : 2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, max(0, (32 - zoom.fontSize(15) * 1.2) / 2))
-                        .frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading)
-                        .multilineTextAlignment(.leading).contentShape(Rectangle())
-                }.buttonStyle(.plain).layoutPriority(1)
-                    .accessibilityLabel("Open \(title), saved \(prettyDay(capture.captureDay)) at \(captureClock(capture))")
-                    .accessibilityIdentifier("\(capture.isTask ? "today-plan-task" : "today-follow-up-open")-\(capture.id.uuidString)")
-                    .captureDragSource(state: state, capture: capture).buddyHelp(title)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
                 CaptionSelectionButton(state: state, captures: [capture])
+                Spacer(minLength: 0)
                 more
             }
-            CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized)
-            if !capture.isMinimized {
-                if hasSummary { summary }
-                if !capture.comment.isEmpty {
-                    Button { state.openCapture(capture.id, focus: "comment") } label: {
-                        Text(capture.comment).font(.system(size: zoom.fontSize(11)))
-                            .foregroundStyle(Palette.muted).lineLimit(1)
-                            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                        .accessibilityLabel("Comment: \(capture.comment)")
-                        .accessibilityIdentifier("capture-comment-\(capture.id.uuidString)")
-                        .readableTextDragSource(text: capture.comment, label: "Comment for \(title)", state: state)
-                }
-                CaptureConversionUndo(state: state, capture: capture)
+            CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized,
+                openIdentifier: "\(capture.isTask ? "today-plan-task" : "today-follow-up-open")-\(capture.id.uuidString)")
+            HStack(alignment: .center, spacing: 6) {
+                completion
+                CaptureReceiptView(capture: capture, category: capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind))
+                    .frame(maxWidth: .infinity, alignment: .leading).allowsHitTesting(false)
             }
-            if !capture.isCompleted && (!capture.isMinimized || running || !capture.isTask) {
-                actionRail
-                    .padding(.top, 6)
-                    .overlay(alignment: .top) { Rectangle().fill(Palette.line.opacity(0.7)).frame(height: 0.5) }
-            }
+            CaptureProjectPriorityHeader(state: state, capture: capture)
+            if !capture.isMinimized && hasSummary { summary }
+            CaptureConversionUndo(state: state, capture: capture)
         }
         .padding(12)
+        .captureCardOpenBackground(state: state, capture: capture)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -128,62 +103,13 @@ struct TodayTaskCard: View {
                     .accessibilityLabel("Planned today at \(time)")
                     .accessibilityIdentifier("today-task-planned-time-\(capture.id.uuidString)")
             }
-            if !checklist.isEmpty {
-                summaryAction("\(checklist.filter(\.isCompleted).count)/\(checklist.count) steps", symbol: "checklist",
-                              identifier: "today-task-checklist") { state.openCapture(capture.id, focus: "task") }
-            }
             if let reminder = capture.reminderAt {
-                summaryAction(reminder.formatted(date: .abbreviated, time: .shortened), symbol: "bell",
-                              identifier: "today-task-reminder") { state.openCapture(capture.id, focus: "reminder") }
-            }
-            if !attachments.isEmpty {
-                summaryAction("\(attachments.count) \(attachments.count == 1 ? "file" : "files")", symbol: "paperclip",
-                              identifier: "today-task-attachments") { state.openCapture(capture.id, focus: "task") }
+                Label(reminder.formatted(date: .abbreviated, time: .shortened), systemImage: "bell")
+                    .lineLimit(1).accessibilityLabel("Reminder, \(reminder.formatted(date: .complete, time: .shortened))")
             }
         }.font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("today-planning-metadata-\(capture.id.uuidString)")
-    }
-
-    private func summaryAction(_ text: String, symbol: String, identifier: String,
-                               perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            HStack(spacing: 4) {
-                Image(systemName: symbol).frame(width: 13)
-                Text(text).lineLimit(1)
-            }.frame(minHeight: 32).contentShape(Rectangle())
-        }.buttonStyle(.plain).fixedSize(horizontal: true, vertical: false)
-            .accessibilityLabel("\(symbol == "bell" ? "Reminder, " : "")\(text)")
-            .accessibilityIdentifier("\(identifier)-\(capture.id.uuidString)")
-    }
-
-    private var actionRail: some View {
-        ExplorerCaptureActionsLayout { focus; dayAction }.accessibilityElement(children: .contain)
-            .accessibilityIdentifier("today-task-action-rail-\(capture.id.uuidString)")
-    }
-
-    @ViewBuilder private var focus: some View {
-        if capture.isTask {
-            TaskFocusControls(state: state, capture: capture, showsSchedule: false, taskCardStyle: true)
-        }
-    }
-
-    private var dayAction: some View {
-        Button {
-            if capture.isTask { schedule(offset: plannedToday ? 1 : 0) }
-            else { state.snoozeFollowUp(capture) }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "calendar").font(.system(size: 12)).frame(width: 14)
-                Text(capture.isTask && !plannedToday ? "Today" : "Tomorrow")
-                    .font(.system(size: zoom.fontSize(12), weight: .medium)).lineLimit(1)
-            }.padding(.horizontal, 8).frame(height: 32)
-                .background(Palette.soft.opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
-                .contentShape(RoundedRectangle(cornerRadius: 8))
-        }.buttonStyle(.plain).foregroundStyle(Palette.muted).fixedSize()
-            .accessibilityLabel(capture.isTask && !plannedToday ? "Today" : "Tomorrow")
-            .accessibilityHint(capture.isTask ? "Change the planned workday, keeping deadline and reminder" : "Snooze this follow-up until tomorrow")
-            .accessibilityIdentifier("\(capture.isTask ? "today-plan-day" : "today-follow-up-tomorrow")-\(capture.id.uuidString)")
     }
 
     private var more: some View {
@@ -226,7 +152,7 @@ struct TodayTaskCard: View {
             Divider()
         }
         CaptureActionMenuItems(state: state, capture: capture, includesRemoval: true,
-                               openingLabel: capture.isTask ? "Edit task plan" : "Open capture")
+                               openingLabel: "Open capture", includesCopy: false)
     }
 
     private func schedule(offset: Int) {

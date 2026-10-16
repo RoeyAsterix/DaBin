@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Stable identities belong to the production editor, independently of its
@@ -97,13 +98,21 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
     private var lastPasteEvent: NSEvent?
     private var lastSearchPasteEvent: NSEvent?
     private var navigationFocusRequestRevision: UInt = 0
+    private var searchFocusSubscription: AnyCancellable?
+    private var searchKeyWindowSubscription: AnyCancellable?
+    private var pendingSearchFocus = false
+    private var searchFocusQueued = false
 
-    init(state: AppState, theme: ThemeSettings? = nil) {
+    init(state: AppState, theme: ThemeSettings? = nil, dayExportController: DayExportActionController? = nil) {
         self.state = state
-        super.init(rootView: BoardView(state: state, theme: theme))
+        super.init(rootView: BoardView(state: state, theme: theme, dayExportController: dayExportController))
         workspaceInput = WorkspaceInputController(state: state, host: self)
         sizingOptions = []
         registerForDraggedTypes(InputService.dragTypes)
+        searchFocusSubscription = state.$globalSearchFocusRequest.dropFirst()
+            .receive(on: RunLoop.main).sink { [weak self] _ in
+                self?.requestSearchEditorFocus()
+            }
     }
 
     @MainActor required init(rootView: BoardView) { fatalError("Use init(state:)") }
@@ -139,6 +148,51 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
         return find(in: self)
     }
 
+    /// A search command can arrive before SwiftUI mounts its field or while
+    /// this nonactivating panel is waiting for keyboard ownership. Retain the
+    /// request until both are ready; do not refocus on ordinary redraws.
+    private func requestSearchEditorFocus() {
+        guard state?.route == .search, state?.isTutorialPresented == false, NSApp.modalWindow == nil else { return }
+        pendingSearchFocus = true
+        if let window, window.isVisible, window.attachedSheet == nil {
+            if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+            if !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
+        }
+        queueSearchEditorFocus()
+    }
+
+    private func queueSearchEditorFocus() {
+        guard pendingSearchFocus, !searchFocusQueued else { return }
+        searchFocusQueued = true
+        // SwiftUI must finish mounting/reparenting the native field first.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.searchFocusQueued = false
+            guard self.pendingSearchFocus else { return }
+            guard self.state?.route == .search, self.state?.isTutorialPresented == false else {
+                self.pendingSearchFocus = false
+                return
+            }
+            guard let window = self.window, window.isVisible, window.isKeyWindow else { return }
+            guard window.attachedSheet == nil, NSApp.modalWindow == nil else {
+                self.pendingSearchFocus = false
+                return
+            }
+            guard self.state?.isNavigationBlocked == false,
+                  let field = self.searchTextField, !field.isHiddenOrHasHiddenAncestor else { return }
+            if let editor = field.currentEditor(), window.firstResponder === editor {
+                self.pendingSearchFocus = false
+            } else {
+                self.pendingSearchFocus = !window.makeFirstResponder(field)
+            }
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        queueSearchEditorFocus()
+    }
+
     /// Recover the query editor when a result or header control owns focus.
     /// Native editors keep their normal selection-aware responder-chain paste.
     @discardableResult
@@ -168,6 +222,14 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        searchKeyWindowSubscription = window.map { target in
+            NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+                .sink { [weak self, weak target] notification in
+                    guard let target, notification.object as? NSWindow === target else { return }
+                    self?.queueSearchEditorFocus()
+                }
+        }
+        queueSearchEditorFocus()
         navigationFocusRequestRevision &+= 1
         workspaceInput?.attach(to: window)
         state?.onCaptureNavigationFocus = { [weak self] in
@@ -302,6 +364,10 @@ final class DailyCapturePanel: DaBinPanel {
         super.sendEvent(event)
     }
 
+    func admitPreviewGesture(_ event: NSEvent) -> CapturePreviewGestureAdmission? {
+        captureView?.workspaceInput.admitPreviewGesture(event)
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
         if event.type == .keyDown, modifiers == .command,
@@ -334,9 +400,13 @@ final class DailyCapturePanel: DaBinPanel {
         let event = NSApp.currentEvent
         let commandEvent = event?.type == .keyDown && WorkspaceInputPolicy.command(
             characters: event?.charactersIgnoringModifiers ?? "", modifiers: event?.modifierFlags ?? []) == command ? event : nil
-        _ = captureView?.workspaceInput.perform(command, event: commandEvent)
+        // These explicit View-menu commands always name the workspace. Generic
+        // keyboard zoom is dispatched separately and can target the preview.
+        _ = captureView?.workspaceInput.perform(command, event: commandEvent, target: .workspace)
     }
-    func canPerformWorkspaceCommand(_ command: WorkspaceCommand) -> Bool { captureView?.workspaceInput.enabled(command) == true }
+    func canPerformWorkspaceCommand(_ command: WorkspaceCommand) -> Bool {
+        captureView?.workspaceInput.enabled(command, target: .workspace) == true
+    }
     private func command(for action: Selector?) -> WorkspaceCommand? {
         switch action {
         case #selector(navigateBack(_:)): return .back
@@ -353,7 +423,7 @@ final class DailyCapturePanel: DaBinPanel {
     }
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
-        if let command = command(for: item.action) { return captureView?.workspaceInput.enabled(command) == true }
+        if let command = command(for: item.action) { return canPerformWorkspaceCommand(command) }
         if item.action == #selector(paste(_:)) {
             return captureView?.canPasteSearch == true || captureView?.canPasteCapture == true
         }

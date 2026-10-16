@@ -395,16 +395,28 @@ import SwiftUI
         let appearance: NSAppearance.Name = dark ? .darkAqua : .aqua
         try expect(hosting.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearance,
                    "Actual nested production content uses the intended appearance")
-        let baseline = try render(hosting)
-        try save(baseline, name: "board-\(name)-baseline", output: output)
         let initialSettings = try await node(hosting, id: "board-settings")
         let settingsHelp = initialSettings.help
         try expect(!settingsHelp.isEmpty, "The actual Settings icon exposes useful accessibility help independently of the bubble")
+        for mode in [BoardTimelineMode.daily, .weekly] {
+            state.selectTimelineMode(mode)
+            await settle(hosting)
+            let search = try await node(hosting, id: "global-search")
+            try expect(search.role == "AXTextField" && search.label.hasPrefix("Search everything saved in DaBin")
+                && search.frame.width > 0 && search.frame.height > 0,
+                       "Day and Week retain their visible native global search field")
+            try expect(!nodes(in: hosting).contains { $0.identifier == "board-search" },
+                       "A permanent timeline search field does not require a duplicate Search icon")
+        }
+        state.openDaily()
+        await settle(hosting)
+        let baseline = try render(hosting)
+        try save(baseline, name: "board-\(name)-baseline", output: output)
         let cases = [("board-settings", "board-settings-tooltip", "Settings"),
-                     ("board-search", "board-search-tooltip", "Search all captures"),
                      ("window-expand", "window-expand-tooltip", "Expand or restore window"),
                      ("capture-filter-tasks", "filter-tooltip-tasks", "Tasks")]
-        for (controlID, tooltipID, text) in cases {
+        func checkTooltip(controlID: String, tooltipID: String, text: String,
+                          baseline: NSBitmapImageRep, context: String) async throws {
             let control = try await node(hosting, id: controlID)
             try expect(!control.label.isEmpty && control.frame.width > 0 && control.frame.height > 0,
                        "\(controlID) keeps its accessible name and usable target")
@@ -419,12 +431,16 @@ import SwiftUI
             try expect(changed.0 > 80, "\(tooltipID) produces actual visible tooltip pixels, not just controller metadata")
             try expect(layout.frame.insetBy(dx: -9, dy: -9).contains(changed.1),
                        "\(tooltipID) renders beside its real control rather than an obsolete header position (\(changed.1), expected \(layout.frame))")
-            try save(shown, name: "board-\(name)-\(tooltipID)", output: output)
-            evidence.append(["fixture": name, "controlID": controlID, "tooltipID": tooltipID,
+            try save(shown, name: "board-\(context)-\(tooltipID)", output: output)
+            evidence.append(["fixture": context, "controlID": controlID, "tooltipID": tooltipID,
                 "actualAnchor": NSStringFromRect(anchor), "expectedTooltip": NSStringFromRect(layout.frame),
                 "changedPixels": changed.0, "changedRegion": NSStringFromRect(changed.1)])
             controller.dismiss()
             await settle(hosting)
+        }
+        for (controlID, tooltipID, text) in cases {
+            try await checkTooltip(controlID: controlID, tooltipID: tooltipID, text: text,
+                                   baseline: baseline, context: name)
         }
 
         let longText = "Tooltip-only sentinel: " + Array(repeating: "A longer explanation of this icon and its behavior", count: 8).joined(separator: " ")
@@ -492,6 +508,21 @@ import SwiftUI
         state.isBoardVisible = false
         await settle(hosting)
         try expect(controller.visible == nil, "Hiding a still-mounted board dismisses its tooltip")
+
+        // Projects has the real Search icon; Day and Week keep a mounted text
+        // field instead. Compare tooltip pixels against this route's baseline.
+        state.isBoardVisible = true
+        state.openLibrary()
+        await settle(hosting)
+        let projectBaseline = try render(hosting)
+        try await checkTooltip(controlID: "board-search", tooltipID: "board-search-tooltip", text: "Search captures",
+                               baseline: projectBaseline, context: name + "-projects")
+        let projectSearch = try await node(hosting, id: "board-search")
+        try expect(projectSearch.press(), "The real Projects Search icon accepts its native primary action")
+        await settle(hosting)
+        try expect(state.route == .search, "The Projects Search icon opens global search")
+        _ = try await node(hosting, id: "global-search")
+
     }
 
     private static func focusedNativeChecks(output: URL) async throws {

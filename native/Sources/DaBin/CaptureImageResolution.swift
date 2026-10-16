@@ -30,6 +30,7 @@ final class CaptureProgressiveImageLoader: ObservableObject {
     @Published private(set) var contentSize = CGSize.zero
     @Published private(set) var image: NSImage?
     @Published private(set) var region: DecodedCaptureImageRegion?
+    @Published private(set) var loadError: String?
     private(set) var decodedPixelSize = CGSize.zero
     private(set) var fileStamp: String?
 
@@ -52,6 +53,7 @@ final class CaptureProgressiveImageLoader: ObservableObject {
         generation &+= 1
         let expectedGeneration = generation
         self.file = file
+        loadError = nil
         fileStamp = nil
         activeRequest = nil
         activeRegionRequest = nil
@@ -59,8 +61,12 @@ final class CaptureProgressiveImageLoader: ObservableObject {
         image = nil
         decodedPixelSize = .zero
         contentSize = .zero
-        guard let metadata = await metadataLoader(file), !Task.isCancelled,
-              generation == expectedGeneration, self.file == file else { return }
+        let metadata = await metadataLoader(file)
+        guard !Task.isCancelled, generation == expectedGeneration, self.file == file else { return }
+        guard let metadata else {
+            loadError = "The saved image could not be read."
+            return
+        }
         install(metadata, zoom: zoom)
     }
 
@@ -81,6 +87,7 @@ final class CaptureProgressiveImageLoader: ObservableObject {
         guard !Task.isCancelled, generation == expectedGeneration,
               activeRequest == request, request.file == file else { return }
         guard let decoded else {
+            if image == nil { loadError = "The image preview could not be loaded." }
             // An atomic replacement must not put new pixels into old geometry.
             // Refresh only after a failed request; never add an idle file scan.
             guard let metadata = await metadataLoader(request.file), !Task.isCancelled,
@@ -95,6 +102,7 @@ final class CaptureProgressiveImageLoader: ObservableObject {
             install(metadata, zoom: zoom)
             return
         }
+        loadError = nil
         decodedPixelSize = CGSize(width: decoded.image.width, height: decoded.image.height)
         image = NSImage(cgImage: decoded.image, size: decodedPixelSize)
     }
@@ -127,7 +135,11 @@ final class CaptureProgressiveImageLoader: ObservableObject {
 
     private func install(_ metadata: CapturePreviewImageMetadata, zoom: CaptureZoomState) {
         let size = metadata.size
-        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return }
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else {
+            loadError = "The saved image has no readable dimensions."
+            return
+        }
+        loadError = nil
         // Publish geometry only after Fit is correct, avoiding a speculative
         // maximum-resolution first request at the old scale.
         zoom.updateGeometry(viewport: zoom.viewportSize, content: size)

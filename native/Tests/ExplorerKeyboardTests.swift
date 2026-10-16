@@ -129,21 +129,21 @@ import SwiftUI
         return viewport.intersects(control.frame)
     }
 
-    private static func click(_ control: ExplorerKeyboardAX, in window: NSWindow) throws {
+    private static func click(_ control: ExplorerKeyboardAX, in window: NSWindow,
+                              modifiers: NSEvent.ModifierFlags = []) throws {
         let point = window.convertPoint(fromScreen: NSPoint(x: control.frame.midX, y: control.frame.midY))
         let now = ProcessInfo.processInfo.systemUptime
-        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: modifiers,
             timestamp: now, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
-              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [],
+              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: modifiers,
             timestamp: now + 0.01, windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0) else {
             throw NSError(domain: "ExplorerKeyboardTests", code: 900)
         }
-        // Native button tracking may consume mouse-up synchronously.
-        NSApp.postEvent(up, atStart: true)
-        NSApp.sendEvent(down)
-        if let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
-            NSApp.sendEvent(remaining)
-        }
+        // Let NSApplication dispatch both owned events, including its current
+        // event and local-monitor provenance. The queued release is available
+        // if native button tracking consumes it in a nested event loop.
+        NSApp.postEvent(down, atStart: false)
+        NSApp.postEvent(up, atStart: false)
     }
 
     private static func key(_ characters: String, code: UInt16, in window: NSWindow) throws {
@@ -235,10 +235,29 @@ import SwiftUI
                           userInfo: [NSLocalizedDescriptionKey: "Project restoration did not materialize its selected capture in the native List"])
         }
         try expect(visible(restored.id, in: table, window: window), "Restored project selection is visible")
-        try click(initialControl, in: window)
+        guard let restoredControl = control(for: restored.id, in: table) else {
+            throw NSError(domain: "ExplorerKeyboardTests", code: 903,
+                userInfo: [NSLocalizedDescriptionKey: "The visible restored row has no native content-opening target"])
+        }
+        let project = state.libraryProject
+        let filter = state.filter
+        let historyIndex = state.navigationHistory.index
+        try click(restoredControl, in: window)
+        try await settle(hosting)
+        try expect(state.route == .detail && state.selectedCapture?.id == restored.id
+            && state.workspace.selectedCaptureID == restored.id,
+            "An ordinary native content click opens that capture inside DaBin")
+        state.back()
+        try await settle(hosting)
+        try expect(state.route == .library && state.libraryProject == project && state.filter == filter
+            && state.workspace.selectedCaptureID == restored.id && state.navigationHistory.index == historyIndex,
+            "Back restores the Explorer scope and selected capture after an ordinary content open")
+        try expect(findTable(in: hosting) === table && visible(restored.id, in: table, window: window),
+            "The restored Explorer retains its native virtualized table and visible selected row")
+        try click(initialControl, in: window, modifiers: .command)
         try await settle(hosting)
         try expect(state.workspace.selectedCaptureID == initial.id && state.route == .library,
-                   "Clicking the expanded row selects it without opening details")
+                   "A real Command-click selects the expanded row without opening details; route=\(state.route), selected=\(state.workspace.selectedCaptureID?.uuidString ?? "none")")
         print("FOCUS after click: \(String(describing: window.firstResponder)); active \(NSApp.isActive); native selection \(table.selectedRowIndexes); selected \(state.workspace.selectedCaptureID?.uuidString ?? "none")")
 
         for index in 40...59 {
@@ -292,6 +311,6 @@ import SwiftUI
         table.enumerateAvailableRowViews { _, _ in availableRows += 1 }
         try expect(availableRows < 30 && table.numberOfRows >= 97,
                    "Keyboard traversal keeps native rows bounded while preserving every logical item")
-        print("PASS: \(checks) native Explorer keyboard checks; 45 Up/Down transitions, recycled rows, project restoration, incoming capture, viewport-guard cancellation, and Return. Available rows: \(availableRows).")
+        print("PASS: \(checks) native Explorer keyboard checks; ordinary content open/Back, Command-click selection, 45 Up/Down transitions, recycled rows, project restoration, incoming capture, viewport-guard cancellation, and Return. Available rows: \(availableRows).")
     }
 }

@@ -47,6 +47,7 @@ import SwiftUI
 
     var body: some View {
         let captures = captures, notes = notes, projects = projects
+        CaptionSelectionScope(state: state, captures: captures, contextID: "archived-cards", archivedItems: true) {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Archived cards").font(.system(size: 21, weight: .semibold, design: .rounded))
@@ -84,19 +85,25 @@ import SwiftUI
                             }.padding(12).background(Palette.surface, in: RoundedRectangle(cornerRadius: 11))
                         }
                         ForEach(captures) { capture in
-                            HStack(alignment: .center, spacing: 12) {
-                                if let media = CaptureCardPreviewPolicy.primaryCapture(store: store, capture: capture) {
-                                    CaptureCardThumbnail(store: store, capture: media, compactFallback: true)
-                                        .frame(width: 88, height: 72).clipShape(RoundedRectangle(cornerRadius: 7))
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    CaptionSelectionButton(state: state, captures: [capture])
+                                    Spacer(minLength: 0)
+                                    Button("Restore") { Task { await restore(captures: [capture]) } }
+                                        .accessibilityIdentifier("archived-card-restore-" + capture.id.uuidString)
                                 }
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(CaptureCardPreviewPolicy.title(capture)).font(.system(size: 14, weight: .medium)).lineLimit(2)
-                                    Text(ExplorerQuery.project(of: capture, in: store.captures) ?? "Unfiled")
-                                        .font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
+                                HStack(alignment: .center, spacing: 12) {
+                                    if let media = CaptureCardPreviewPolicy.primaryCapture(store: store, capture: capture) {
+                                        CaptureCardThumbnail(store: store, capture: media, compactFallback: true)
+                                            .frame(width: 88, height: 72).clipShape(RoundedRectangle(cornerRadius: 7))
+                                    }
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(CaptureCardPreviewPolicy.title(capture)).font(.system(size: 14, weight: .medium)).lineLimit(2)
+                                        Text(ExplorerQuery.project(of: capture, in: store.captures) ?? "Unfiled")
+                                            .font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
                                 }
-                                Spacer(minLength: 0)
-                                Button("Restore") { Task { await restore(captures: [capture]) } }
-                                    .accessibilityIdentifier("archived-card-restore-" + capture.id.uuidString)
                             }.padding(12).background(Palette.surface, in: RoundedRectangle(cornerRadius: 11))
                         }
                         ForEach(notes, id: \.projectName) { note in
@@ -124,5 +131,6 @@ import SwiftUI
             .disabled(state.isArchiveOperationRunning).interactiveDismissDisabled(state.isArchiveOperationRunning)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("archived-cards-sheet")
+        }
     }
 }

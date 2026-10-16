@@ -159,6 +159,37 @@ import SwiftUI
             defaults.removePersistentDomain(forName: preferencesName)
             try? FileManager.default.removeItem(at: root)
         }
+        static func imageData() throws -> Data {
+            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 320, pixelsHigh: 180,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
+                throw NSError(domain: "CaptureDetailNavigationTests", code: 20)
+            }
+            // Named system colors cannot be written directly into a device-RGB
+            // bitmap. Use explicit opaque RGBA pixels so the fixture itself is
+            // valid independently of appearance and color-space conversion.
+            guard let bytes = bitmap.bitmapData else { throw NSError(domain: "CaptureDetailNavigationTests", code: 25) }
+            for y in 0..<180 { for x in 0..<320 {
+                let pixel = bytes.advanced(by: y * bitmap.bytesPerRow + x * 4)
+                pixel[0] = x < 160 ? 20 : 249
+                pixel[1] = x < 160 ? 184 : 115
+                pixel[2] = x < 160 ? 166 : 22
+                pixel[3] = 255
+            } }
+            guard let data = bitmap.representation(using: .png, properties: [:]) else {
+                throw NSError(domain: "CaptureDetailNavigationTests", code: 21)
+            }
+            guard let decoded = NSBitmapImageRep(data: data),
+                  let left = decoded.colorAt(x: 80, y: 90)?.usingColorSpace(.deviceRGB),
+                  let right = decoded.colorAt(x: 240, y: 90)?.usingColorSpace(.deviceRGB),
+                  left.alphaComponent > 0.99, right.alphaComponent > 0.99,
+                  left.greenComponent > 0.6, left.redComponent < 0.2,
+                  right.redComponent > 0.9, right.blueComponent < 0.2 else {
+                throw NSError(domain: "CaptureDetailNavigationTests", code: 26,
+                    userInfo: [NSLocalizedDescriptionKey: "Synthetic PNG must retain opaque teal and orange content"])
+            }
+            return data
+        }
         func image(task: Bool) throws -> Capture {
             let id = UUID()
             let capture = Capture(id: id, capturedAt: Date(timeIntervalSince1970: 1_791_108_660),
@@ -173,7 +204,7 @@ import SwiftUI
             // not produce an unrelated archive-error banner in visual fixtures.
             let original = root.appendingPathComponent(capture.attachmentRelativePath!)
             try FileManager.default.createDirectory(at: original.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data("Fictional synthetic image bytes".utf8).write(to: original)
+            try Self.imageData().write(to: original)
             try CaptureRepository(root: root).save([capture]); try store.refresh()
             let current = store.captures.first { $0.id == id }!
             if task { try store.convertToTask(current) }
@@ -320,6 +351,9 @@ import SwiftUI
                 return items.contains { $0.title == "Preview" } && items.contains { $0.title == "Comments" }
                     && items.contains { $0.title == "Reminder" }
             }
+            if id == "detail-attachments-menu" {
+                return items.contains { (DetailNavigationAXNode(object: $0).identifier ?? $0.identifier?.rawValue ?? "").hasPrefix("detail-attachment-") }
+            }
             return items.contains { $0.title == "Saved folder" || $0.title == "Show saved folder" }
                 && items.contains { $0.title == "Trash" || $0.title.contains("Recently Deleted") }
         }
@@ -336,6 +370,13 @@ import SwiftUI
         try expect(node.frame.width > 0 && node.frame.height > 0 && window.frame.contains(screenPoint),
                    "Menu label click targets only the fixture's visible native label")
         let point = window.convertPoint(fromScreen: screenPoint)
+        if let content = window.contentView {
+            let hitPoint = content.convert(point, from: nil)
+            var hit = content.hitTest(hitPoint)
+            var ancestry: [String] = []
+            while let view = hit { ancestry.append(String(describing: type(of: view))); hit = view.superview }
+            fputs("MENU own-window hit ancestry: \(ancestry.joined(separator: " -> "))\n", stderr)
+        }
         let timestamp = ProcessInfo.processInfo.systemUptime
         guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
             timestamp: timestamp, windowNumber: window.windowNumber, context: nil,
@@ -374,7 +415,10 @@ import SwiftUI
         await settle(host)
         _ = try await find(host, id: "detail-pane-" + section)
         let exposed = Set(nodes(host).compactMap(\.identifier).filter { $0.hasPrefix("detail-pane-") })
-        try expect(exposed == ["detail-pane-" + section], "Only selected \(section) pane is exposed to accessibility")
+        let inspector = section == "preview"
+            ? (nodes(host).contains { $0.identifier == "task-workspace" } ? "task" : "details") : section
+        try expect(exposed == ["detail-pane-preview", "detail-pane-" + inspector],
+                   "Preview remains accessible alongside the selected \(inspector) inspector")
     }
     private static func contained(_ node: DetailNavigationAXNode, in viewport: NSRect, context: String) throws {
         try expect(node.frame.width > 0 && node.frame.height > 0
@@ -384,7 +428,7 @@ import SwiftUI
     private static func fixedControls(_ host: NSView, window: NSWindow, context: String) async throws -> [String: NSRect] {
         let viewport = window.convertToScreen(host.convert(host.bounds, to: nil))
         var frames: [String: NSRect] = [:]
-        for id in ["detail-title", "detail-section-navigation", "detail-actions-more", "detail-save"] {
+        for id in ["detail-context-bar", "detail-section-navigation", "detail-actions-more", "detail-save"] {
             let node = try await find(host, id: id)
             try contained(node, in: viewport, context: context); frames[id] = node.frame
         }
@@ -399,7 +443,8 @@ import SwiftUI
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(CaptureSnapshot(capture))
     }
-    private static func render(_ view: NSView, name: String, output: URL) throws {
+    @discardableResult
+    private static func render(_ view: NSView, name: String, output: URL) throws -> NSBitmapImageRep {
         let size = view.bounds.size
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
             pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
@@ -411,6 +456,30 @@ import SwiftUI
             throw NSError(domain: "CaptureDetailNavigationTests", code: 8)
         }
         try data.write(to: output.appendingPathComponent(name + "@2x.png"))
+        return bitmap
+    }
+    private static func assertRenderedCreative(_ host: NSView, name: String, output: URL) async throws {
+        _ = try await find(host, id: "capture-extended-image")
+        var teal = 0, orange = 0
+        for _ in 0..<8 {
+            await settle(host)
+            let bitmap = try render(host, name: name, output: output)
+            teal = 0; orange = 0
+            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
+                for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                          color.alphaComponent > 0.9 else { continue }
+                    if color.redComponent < 0.2 && color.greenComponent > 0.55 && color.blueComponent > 0.45 { teal += 1 }
+                    if color.redComponent > 0.85 && color.greenComponent > 0.25
+                        && color.greenComponent < 0.65 && color.blueComponent < 0.2 { orange += 1 }
+                }
+            }
+            if teal > 100 && orange > 100 { break }
+        }
+        try expect(teal > 100 && orange > 100,
+                   "\(name): the visible native preview renders both fixture colors, not a blank area or dimensions-only placeholder (teal \(teal), orange \(orange))")
+        evidence.append(["context": name, "renderedTealSamples": teal, "renderedOrangeSamples": orange,
+                         "sampleStride": 4, "file": name + "@2x.png"])
     }
     private static func layoutMatrix(output: URL) async throws {
         for width in [CGFloat(380), 600, 1_200] {
@@ -421,11 +490,30 @@ import SwiftUI
                 let context = "navigation-\(Int(width))-zoom\(Int(factor * 100))"
                 try await withFixture(services, capture: capture, size: CGSize(width: width, height: 680), factor: factor) { host, window, _ in
                     let initial = try await fixedControls(host, window: window, context: context)
-                    if width == 380 { try render(host, name: context + "-before-menu", output: output) }
+                    let viewport = window.convertToScreen(host.convert(host.bounds, to: nil))
+                    let canvas = try await find(host, id: "capture-extended-canvas")
+                    let owner = services.state.captureZoomState(for: capture)
+                    for _ in 0..<10 where owner.contentSize.width == 0 { await settle(host) }
+                    try expect(owner.contentSize == CGSize(width: 320, height: 180) && owner.mode == .fit,
+                               "The first fold resolves the real synthetic creative at fitted image dimensions")
+                    try contained(canvas, in: viewport, context: context + "-first-fold")
+                    try expect(canvas.frame.height >= 180 && services.state.detailFocus == nil,
+                               "A fresh task open immediately shows a substantial content canvas before planning controls")
+                    let reader = try await find(host, id: "detail-pane-preview")
+                    let inspector = try await find(host, id: "detail-inspector")
+                    let metrics = DetailLayout(viewport: host.bounds.size, factor: factor)
+                    if metrics.usesInspectorColumn {
+                        try expect(inspector.frame.minX >= reader.frame.maxX,
+                                   "Wide Detail puts management beside the main content")
+                    } else {
+                        try expect(inspector.frame.maxY <= reader.frame.minY,
+                                   "Narrow Detail puts management below the main content")
+                    }
+                    try await assertRenderedCreative(host, name: context + "-before-menu", output: output)
                     for section in sections {
                         try await select(section, in: host)
                         let current = try await fixedControls(host, window: window, context: context + "-" + section)
-                        let fixed = ["detail-title", "detail-actions-more", "detail-save", "copy"]
+                        let fixed = ["detail-context-bar", "detail-actions-more", "detail-save", "copy"]
                         try expect(fixed.allSatisfy { current[$0] == initial[$0] },
                                    "\(context): changing to \(section) keeps header, actions and Save fixed: \(current.mapValues(NSStringFromRect)) versus \(initial.mapValues(NSStringFromRect))")
                         let navigation = current["detail-section-navigation"]!, previous = initial["detail-section-navigation"]!
@@ -505,7 +593,8 @@ import SwiftUI
                 services.state.detailFocus = focus; await settle(host)
                 _ = try await find(host, id: "detail-pane-" + section)
                 let exposed = Set(nodes(host).compactMap(\.identifier).filter { $0.hasPrefix("detail-pane-") })
-                try expect(exposed == ["detail-pane-" + section], "Existing detail route \(focus) directly reveals only its destination")
+                try expect(exposed == ["detail-pane-preview", "detail-pane-" + section],
+                           "Existing detail route \(focus) reveals its inspector while keeping content available")
             }
             for section in ["details", "preview", "task", "reminder", "comments"] { try await select(section, in: host) }
             try expect(ObjectIdentifier(composer) == composerID && composer.string == pendingComment
@@ -584,7 +673,7 @@ import SwiftUI
             try perform(original!); await settle(host)
             try expect(services.state.status?.severity == .error && capture.attachmentRelativePath != nil,
                        "Open original's safe missing-file error preserves the capture's original metadata")
-            try Data("Fictional synthetic image bytes".utf8).write(to: originalURL)
+            try Services.imageData().write(to: originalURL)
             try perform(trash!); await settle(host)
             try expect(services.state.pendingRemoval?.id == capture.id && services.store.trashedCaptures.isEmpty,
                        "Trash menu action requests confirmation without deleting the fixture")
@@ -606,6 +695,218 @@ import SwiftUI
         try expect(services.notifications.requests == 0 && services.notifications.additions == 0,
                    "Capture actions and navigation never request notification permissions")
     }
+    private static func completeReadingAndTaskContent() async throws {
+        let services = try Services(); defer { services.close() }
+        let fullText = "Fictional opening line\n\n" + String(repeating: "Selectable source line · שלום · 日本語\n", count: 180)
+            + "EXACT FINAL CAPTURE LINE"
+        let capture = try services.store.createNote(text: fullText)
+        let before = try captureData(capture)
+        try await withFixture(services, capture: capture, size: CGSize(width: 600, height: 680), factor: 1) { host, window, draft in
+            let node = try await find(host, id: "capture-preview-text-body")
+            guard let reader = node.object as? NSTextView, let scroll = reader.enclosingScrollView else {
+                throw NSError(domain: "CaptureDetailNavigationTests", code: 22,
+                    userInfo: [NSLocalizedDescriptionKey: "Detail must expose a complete native selectable capture reader"])
+            }
+            let identity = ObjectIdentifier(reader)
+            try expect(reader.string == fullText && reader.isSelectable && !reader.isEditable,
+                       "Fresh Detail contains every original character, including the final line, without an expansion click")
+            let canvas = try await find(host, id: "capture-extended-canvas")
+            try contained(canvas, in: window.convertToScreen(host.convert(host.bounds, to: nil)), context: "complete-note-first-fold")
+            let selected = NSRange(location: 48, length: 23)
+            reader.setSelectedRange(selected)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 110)); scroll.reflectScrolledClipView(scroll.contentView)
+            await settle(host)
+            let origin = scroll.contentView.bounds.origin
+            let owner = services.state.captureZoomState(for: capture)
+            owner.zoomIn(); await settle(host)
+            try expect(owner.mode == .custom && services.state.captureZoomState(for: capture) === owner,
+                       "Detail immediately uses the retained per-item preview zoom owner")
+            for section in ["comments", "reminder", "details", "preview"] {
+                try await select(section, in: host)
+                let current = try await find(host, id: "capture-preview-text-body")
+                try expect((current.object as? NSTextView).map(ObjectIdentifier.init) == identity
+                    && reader.string == fullText && reader.selectedRange() == selected && owner.mode == .custom,
+                           "Switching to \(section) keeps the original native reader, selection and preview zoom")
+            }
+            try expect(origin.y > 0 && scroll.contentView.bounds.origin.y > 0,
+                       "Inspector navigation retains a nonzero reading position in the long capture")
+            for width in [CGFloat(1_200), 380, 600] {
+                window.setContentSize(CGSize(width: width, height: 680)); host.frame.size = CGSize(width: width, height: 680)
+                await settle(host)
+                let current = try await find(host, id: "capture-preview-text-body")
+                try expect((current.object as? NSTextView).map(ObjectIdentifier.init) == identity
+                    && reader.selectedRange() == selected && reader.string == fullText,
+                           "Moving the same inspector beside/below content preserves native text identity and selection")
+            }
+            let reloadMenu = try await nativeMenu(host, id: "detail-actions-more")
+            guard let reload = menuItems(reloadMenu).first(where: { $0.title == "Reload preview" }) else {
+                throw NSError(domain: "CaptureDetailNavigationTests", code: 27,
+                    userInfo: [NSLocalizedDescriptionKey: "Detail More must expose explicit preview reload"])
+            }
+            let savedSelection = reader.selectedRange(), savedReadingOrigin = owner.textReadingOrigin
+            try perform(reload); await settle(host)
+            let reloadedNode = try await find(host, id: "capture-preview-text-body")
+            guard let reloaded = reloadedNode.object as? NSTextView else { throw NSError(domain: "CaptureDetailNavigationTests", code: 28) }
+            try expect(ObjectIdentifier(reloaded) != identity && reloaded.string == fullText
+                && reloaded.selectedRange() == savedSelection && owner.mode == .custom
+                && services.state.captureZoomState(for: capture) === owner
+                && abs(owner.textReadingOrigin.y - savedReadingOrigin.y) < 1,
+                       "Explicit native Reload recreates the reader while preserving per-item zoom, selection and reading position")
+            draft.commentComposer = "Unposted fictional reply retained on fresh open"
+            try await select("comments", in: host)
+            services.state.openCapture(capture.id); await settle(host)
+            try expect(services.state.detailFocus == nil && services.state.selectedDraft === draft
+                && draft.commentComposer == "Unposted fictional reply retained on fresh open" && owner.mode == .fit,
+                       "A fresh same-item card open returns to Preview/Fit without losing its draft")
+            let freshCanvas = try await find(host, id: "capture-extended-canvas")
+            try contained(freshCanvas, in: window.convertToScreen(host.convert(host.bounds, to: nil)), context: "fresh-note-after-comments")
+        }
+        let after = try captureData(capture)
+        try expect(before == after, "Reading, selecting and preview zoom never mutate the captured text or receipt")
+
+        let task = try services.store.createTask(text: "Fictional task title", planning: TaskPlanning(checklist: [
+            TaskChecklistItem(text: "Original visible next step"), TaskChecklistItem(text: "Finished step", isCompleted: true)]))
+        try await withFixture(services, capture: task, size: CGSize(width: 600, height: 680), factor: 1) { host, _, draft in
+            draft.title = "Live unsaved task title"; draft.comment = "Live task description"
+            draft.pendingChecklistText = "Uncommitted next step"
+            await settle(host)
+            let node = try await find(host, id: "capture-preview-text-body")
+            guard let reader = node.object as? NSTextView else { throw NSError(domain: "CaptureDetailNavigationTests", code: 23) }
+            try expect(reader.string == DetailTaskReadingContent.text(capture: task, draft: draft)
+                && reader.string.contains(draft.title) && reader.string.contains(draft.comment)
+                && reader.string.contains("☐ Original visible next step") && reader.string.contains("☑ Finished step")
+                && reader.string.contains(draft.pendingChecklistText),
+                       "A text-only task opens its live title, description and complete checklist as its primary content")
+            try expect(task.title == "Fictional task title" && task.comment.isEmpty && task.taskPlanning?.checklist.count == 2,
+                       "Primary task reading does not commit its recoverable edits")
+        }
+        try expect(services.notifications.requests == 0 && services.notifications.additions == 0
+            && services.copies.isEmpty && services.openedFolders.isEmpty,
+                   "Immediate reading and inspector focus have no clipboard, external-file or notification side effects")
+    }
+
+    private static func readableTaskAttachments(output: URL) async throws {
+        let services = try Services(); defer { services.close() }
+        for kind in [CaptureKind.text, .link] {
+            let task = try services.store.createTask(text: "Fictional parent task for \(kind.rawValue)",
+                planning: TaskPlanning(checklist: [TaskChecklistItem(text: "Parent-only next step")]))
+            let fullText = kind == .text
+                ? "Fictional attached opening paragraph\n\n"
+                    + String(repeating: "Complete attached source · שלום · 日本語\n", count: 180)
+                    + "EXACT FINAL ATTACHED LINE"
+                : "https://example.invalid/fictional-attached-reference"
+            guard let child = try services.store.capture(text: fullText, parentTask: task).first else {
+                throw NSError(domain: "CaptureDetailNavigationTests", code: 29)
+            }
+            try expect(child.kind == kind && child.parentTaskID == task.id,
+                "Readable attachment fixture retains its actual content kind and parent ownership")
+            let expected = kind == .link ? [child.title, child.originalURL].compactMap { $0 }.joined(separator: "\n\n") : fullText
+            let parentBefore = try captureData(task), childBefore = try captureData(child)
+            for width in [CGFloat(380), 1_060] {
+                try await withFixture(services, capture: task, size: CGSize(width: width, height: 680), factor: 1) { host, window, draft in
+                    let node = try await find(host, id: "capture-preview-text-body")
+                    guard let reader = node.object as? NSTextView, let scroll = reader.enclosingScrollView else {
+                        throw NSError(domain: "CaptureDetailNavigationTests", code: 30,
+                            userInfo: [NSLocalizedDescriptionKey: "The task's attached text must own a complete native reader"])
+                    }
+                    let identity = ObjectIdentifier(reader)
+                    let canvas = try await find(host, id: "capture-extended-canvas")
+                    let viewport = window.convertToScreen(host.convert(host.bounds, to: nil))
+                    try contained(canvas, in: viewport, context: "attached-\(kind.rawValue)-first-fold-\(Int(width))")
+                    try expect(scroll.contentView.bounds.origin.y < 1 && reader.string == expected
+                        && reader.isSelectable && !reader.isEditable && canvas.label.contains(child.title),
+                        "Fresh parent Detail immediately displays the complete attached \(kind.rawValue) at \(Int(width)) points")
+                    try expect(services.state.selectedCapture === task && services.state.selectedDraft === draft
+                        && services.state.detailFocus == nil && services.state.captureZoomState(for: task).isTextContent,
+                        "Reading the attachment retains the parent task route, draft and preview zoom owner")
+                    if kind == .text {
+                        try expect(reader.string.hasSuffix("EXACT FINAL ATTACHED LINE") && reader.string.count > 6_000,
+                            "Attached text beyond the card excerpt is already present without another open or expansion action")
+                    } else {
+                        let range = (reader.string as NSString).range(of: fullText)
+                        try expect(range.location != NSNotFound, "Attached link retains its exact saved URL")
+                        let link = reader.textStorage?.attribute(.link, at: range.location, effectiveRange: nil) as? URL
+                        try expect(link?.absoluteString == fullText,
+                            "The attached URL remains a deliberately activatable native link; opening its task does not activate it")
+                    }
+                    let count = try await find(host, id: "detail-attachments-menu")
+                    try expect(count.label == "1 task attachments", "The primary readable attachment keeps its explicit attachment count")
+                    try render(host, name: "task-attached-\(kind.rawValue)-\(Int(width))-first-fold", output: output)
+                    let selected = NSRange(location: 0, length: min(24, reader.string.utf16.count))
+                    reader.setSelectedRange(selected); await settle(host)
+                    draft.title = "Uncommitted parent task edit for \(kind.rawValue)"
+                    draft.commentComposer = "Unposted parent reply remains owned by its task"
+                    try await select("task", in: host)
+                    _ = try await find(host, id: "capture-task-status-" + task.id.uuidString)
+                    _ = try await find(host, id: "task-checklist-new")
+                    _ = try await find(host, id: "detail-title")
+                    guard let parentTitle = nodes(host, includeSubviews: true).first(where: {
+                        $0.identifier == "detail-title" && $0.object is NSTextField
+                    })?.object as? NSTextField else {
+                        throw NSError(domain: "CaptureDetailNavigationTests", code: 31,
+                            userInfo: [NSLocalizedDescriptionKey: "Parent Task inspector must retain its native title editor"])
+                    }
+                    try expect(parentTitle.stringValue == draft.title
+                        && services.state.selectedCapture === task && services.state.selectedDraft === draft
+                        && draft.planning.checklist.first?.text == "Parent-only next step",
+                        "The Task inspector edits the parent title/checklist while displaying its attachment")
+                    let retainedReader = try await find(host, id: "capture-preview-text-body")
+                    try expect((retainedReader.object as? NSTextView).map(ObjectIdentifier.init) == identity
+                        && reader.string == expected && reader.selectedRange() == selected,
+                        "Parent inspector focus preserves the mounted attachment reader and its selection")
+                    try await select("preview", in: host)
+                    services.state.openCapture(task.id); await settle(host)
+                    try expect(services.state.selectedCapture === task && services.state.selectedDraft === draft
+                        && draft.commentComposer == "Unposted parent reply remains owned by its task"
+                        && reader.string == expected && services.state.detailFocus == nil,
+                        "Fresh reopening keeps the attachment first and retains the uncommitted parent draft")
+                    evidence.append(["context": "task-readable-attachment", "kind": kind.rawValue,
+                        "width": width, "characters": reader.string.utf16.count, "parentInspectorRetained": true])
+                }
+            }
+            let parentAfter = try captureData(task), childAfter = try captureData(child)
+            try expect(parentBefore == parentAfter && childBefore == childAfter,
+                "Reading an attachment and editing its parent's draft leave both committed records untouched")
+        }
+        try expect(!services.previews.enabled && services.copies.isEmpty && services.openedFolders.isEmpty
+            && services.notifications.requests == 0 && services.notifications.additions == 0,
+            "Readable task attachments require no remote-preview consent, external opening, clipboard or notifications")
+    }
+
+    private static func multipleTaskAttachments(output: URL) async throws {
+        let services = try Services(); defer { services.close() }
+        let task = try services.store.createTask(text: "Fictional task with two creatives")
+        let first = try await services.store.importData(Services.imageData(), filename: "fictional-first.png", parentTask: task)
+        let second = try await services.store.importData(Services.imageData(), filename: "fictional-second.png", parentTask: task)
+        let primary = CaptureCardPreviewPolicy.primaryCapture(store: services.store, capture: task)!
+        try await withFixture(services, capture: task, size: CGSize(width: 600, height: 680), factor: 1) { host, window, draft in
+            let canvas = try await find(host, id: "capture-extended-canvas")
+            try expect(canvas.label.contains(primary.title), "Task detail and card agree on the primary creative")
+            try contained(canvas, in: window.convertToScreen(host.convert(host.bounds, to: nil)), context: "task-media-first-fold")
+            let count = try await find(host, id: "detail-attachments-menu")
+            try expect(count.label == "2 task attachments", "Primary task creative retains a visible attachment count")
+            try contained(count, in: window.convertToScreen(host.convert(host.bounds, to: nil)), context: "task-attachments-click-target")
+            try expect(count.frame.width >= 32 && count.frame.height >= 32,
+                       "Task attachments expose a visible 32-point native menu target")
+            try await assertRenderedCreative(host, name: "task-two-attachments-before-menu", output: output)
+            let menu = try await nativeMenu(host, id: "detail-attachments-menu")
+            let attachments = menuItems(menu)
+            for child in [first, second] {
+                try expect(attachments.contains { $0.title == child.originalFilename },
+                           "Every child remains an explicit attachment-menu destination")
+            }
+            draft.commentComposer = "Parent draft retained while opening a child"
+            let child = primary.id == first.id ? second : first
+            guard let action = attachments.first(where: { $0.title == child.originalFilename }) else {
+                throw NSError(domain: "CaptureDetailNavigationTests", code: 24)
+            }
+            try perform(action); await settle(host)
+            try expect(services.state.selectedCapture?.id == child.id
+                && draft.commentComposer == "Parent draft retained while opening a child",
+                       "Opening a secondary attachment uses its own in-app detail and keeps the parent draft")
+        }
+    }
+
     private static func explicitSectionHistory() throws {
         let services = try Services(); defer { services.close() }
         let first = try services.image(task: true)
@@ -719,12 +1020,15 @@ import SwiftUI
     private static func run() async throws {
         let repository = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).deletingLastPathComponent()
         let output = ProcessInfo.processInfo.environment["DABIN_CAPTURE_DETAIL_NAVIGATION_QA_OUTPUT"].map { URL(fileURLWithPath: $0) }
-            ?? repository.appendingPathComponent("docs/qa/capture-detail-redesign-2026-10-04/navigation")
+            ?? repository.appendingPathComponent("docs/qa/preview-first-2026-10-16/navigation")
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         try await boardBudgetAndValidation(output: output)
         try await layoutMatrix(output: output)
         try await persistenceAndRoutes(output: output)
         try await actionsAndConditionalSections()
+        try await completeReadingAndTaskContent()
+        try await readableTaskAttachments(output: output)
+        try await multipleTaskAttachments(output: output)
         try explicitSectionHistory()
         let report: [String: Any] = ["suite": "CaptureDetailNavigationTests", "checks": checks, "fixtures": evidence,
             "privacy": "Synthetic metadata, private preferences, own-process accessibility and native menu-item actions; no personal archive, general clipboard, Finder, external app or notification permission access."]

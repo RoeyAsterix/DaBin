@@ -49,6 +49,10 @@ enum ExplorerTransfer {
             let base: NSPasteboardWriting
             switch item {
             case .text(let text): base = text as NSString
+            case .richText(let text, let data):
+                let item = NSPasteboardItem()
+                item.setString(text, forType: .string); item.setData(data, forType: .rtfd)
+                base = item
             case .webURL(let value):
                 guard let url = URL(string: value), ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
                     throw CaptureClipboardError.noContent

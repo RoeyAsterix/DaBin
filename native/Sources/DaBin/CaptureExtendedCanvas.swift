@@ -4,312 +4,35 @@ import PDFKit
 import QuickLookUI
 import SwiftUI
 
-enum CaptureZoomMode: String, Sendable {
-    case fit
-    case native100
-    case custom
-}
-
-/// Durable, content-independent state for the extended capture canvas. The owner
-/// keeps one instance for as long as the capture tab should retain its position.
-@MainActor
-final class CaptureZoomState: ObservableObject {
-    static let minimumScale: CGFloat = 0.05
-    static let maximumScale: CGFloat = 16
-    static let defaultTextFontSize: CGFloat = 16
-    static let minimumTextFontSize: CGFloat = 11
-    static let maximumTextFontSize: CGFloat = 40
-
-    @Published private(set) var mode: CaptureZoomMode
-    @Published private(set) var scale: CGFloat
-    @Published private(set) var pan: CGSize = .zero
-    @Published private(set) var viewportSize: CGSize = .zero
-    @Published private(set) var contentSize: CGSize = .zero
-    @Published private(set) var pdfPage = 0
-    @Published private(set) var pdfPageCount = 0
-    @Published private(set) var textFontSize: CGFloat
-    @Published private(set) var isTextContent = false
-    var quickLookDisplayState: Any?
-
-    init(mode: CaptureZoomMode = .fit, textFontSize: CGFloat = 16) {
-        self.mode = mode
-        self.scale = 1
-        self.textFontSize = Self.clampTextFont(textFontSize)
-    }
-
-    var zoomPercent: Int { Int((scale * 100).rounded()) }
-    var canZoomIn: Bool { scale < Self.maximumScale }
-    var canZoomOut: Bool { scale > min(Self.minimumScale, fittedScale) }
-    var canPan: Bool {
-        scaledContentSize.width > viewportSize.width + 0.5 ||
-            scaledContentSize.height > viewportSize.height + 0.5
-    }
-    var scaledContentSize: CGSize {
-        CGSize(width: contentSize.width * scale, height: contentSize.height * scale)
-    }
-
-    /// Geometry can change while a tab is hidden or the board is resized. Fit
-    /// follows the new viewport; custom and 100% views retain their zoom and
-    /// clamp only the now-unreachable part of their pan.
-    func updateGeometry(viewport: CGSize, content: CGSize) {
-        viewportSize = Self.validSize(viewport)
-        contentSize = Self.validSize(content)
-        switch mode {
-        case .fit:
-            scale = fittedScale
-            pan = .zero
-        case .native100:
-            scale = 1
-            pan = clampedPan(pan)
-        case .custom:
-            scale = Self.clampScale(scale, minimum: min(Self.minimumScale, scale))
-            pan = clampedPan(pan)
-        }
-    }
-
-    func fitToScreen() {
-        mode = .fit
-        scale = fittedScale
-        pan = .zero
-    }
-
-    func showNative100() {
-        mode = .native100
-        scale = 1
-        pan = .zero
-    }
-
-    func reset() {
-        pdfPage = 0
-        textFontSize = Self.defaultTextFontSize
-        fitToScreen()
-    }
-
-    func toggleFitAnd100() {
-        if mode == .fit { showNative100() }
-        else { fitToScreen() }
-    }
-
-    func zoomIn(anchor: CGPoint? = nil) { zoom(by: 1.25, anchor: anchor) }
-    func zoomOut(anchor: CGPoint? = nil) { zoom(by: 0.8, anchor: anchor) }
-
-    /// `anchor` uses viewport coordinates with a top-left origin, matching AppKit
-    /// input events after their coordinate conversion. The content under that
-    /// point stays under the pointer while zoom changes.
-    func zoom(by factor: CGFloat, anchor: CGPoint? = nil) {
-        guard factor.isFinite, factor > 0 else { return }
-        let oldScale = max(CGFloat.leastNormalMagnitude, scale)
-        let minimum = min(Self.minimumScale, fittedScale, oldScale)
-        let nextScale = Self.clampScale(oldScale * factor, minimum: minimum)
-        mode = .custom
-        guard nextScale != oldScale else {
-            scale = nextScale
-            pan = clampedPan(pan)
-            return
-        }
-        if let anchor, viewportSize.width > 0, viewportSize.height > 0 {
-            let relative = CGPoint(x: anchor.x - viewportSize.width / 2,
-                                   y: anchor.y - viewportSize.height / 2)
-            let ratio = nextScale / oldScale
-            pan = CGSize(width: relative.x - (relative.x - pan.width) * ratio,
-                         height: relative.y - (relative.y - pan.height) * ratio)
-        }
-        scale = nextScale
-        pan = clampedPan(pan)
-    }
-
-    /// Keeps native PDFKit magnification in the same durable state as toolbar
-    /// and image-canvas zoom without replacing the user's current page.
-    func adoptNativeScale(_ value: CGFloat) {
-        guard value.isFinite, value > 0 else { return }
-        let next = Self.clampScale(value, minimum: min(Self.minimumScale, fittedScale, scale))
-        guard abs(next - scale) > 0.0001 || mode != .custom else { return }
-        mode = .custom
-        scale = next
-        pan = clampedPan(pan)
-    }
-
-    /// PDFKit computes fit using its own page insets. Keep that exact native
-    /// result visible in the toolbar without turning Fit into custom zoom.
-    func adoptFittedScale(_ value: CGFloat) {
-        guard mode == .fit, value.isFinite, value > 0 else { return }
-        let next = Self.clampScale(value, minimum: .leastNormalMagnitude)
-        guard abs(next - scale) > 0.0001 else { return }
-        scale = next
-        pan = .zero
-    }
-
-    func setPan(_ value: CGSize) {
-        guard value.width.isFinite, value.height.isFinite else { return }
-        pan = clampedPan(value)
-    }
-
-    func pan(by translation: CGSize) {
-        guard translation.width.isFinite, translation.height.isFinite else { return }
-        setPan(CGSize(width: pan.width + translation.width,
-                      height: pan.height + translation.height))
-    }
-
-    func setPDFPageCount(_ count: Int) {
-        pdfPageCount = max(0, count)
-        pdfPage = clampedPDFPage(pdfPage)
-    }
-
-    func showPDFPage(_ page: Int) { pdfPage = clampedPDFPage(page) }
-    func previousPDFPage() { showPDFPage(pdfPage - 1) }
-    func nextPDFPage() { showPDFPage(pdfPage + 1) }
-
-    func setTextFontSize(_ value: CGFloat) { textFontSize = Self.clampTextFont(value) }
-    func increaseTextSize() { setTextFontSize(textFontSize + 1) }
-    func decreaseTextSize() { setTextFontSize(textFontSize - 1) }
-    func setTextContent(_ value: Bool) { isTextContent = value }
-
-    private var fittedScale: CGFloat {
-        guard viewportSize.width > 0, viewportSize.height > 0,
-              contentSize.width > 0, contentSize.height > 0 else { return 1 }
-        return Self.clampScale(min(viewportSize.width / contentSize.width,
-                                   viewportSize.height / contentSize.height), minimum: .leastNormalMagnitude)
-    }
-
-    private func clampedPan(_ candidate: CGSize) -> CGSize {
-        let xLimit = max(0, (contentSize.width * scale - viewportSize.width) / 2)
-        let yLimit = max(0, (contentSize.height * scale - viewportSize.height) / 2)
-        return CGSize(width: min(xLimit, max(-xLimit, candidate.width)),
-                      height: min(yLimit, max(-yLimit, candidate.height)))
-    }
-
-    private func clampedPDFPage(_ page: Int) -> Int {
-        guard pdfPageCount > 0 else { return 0 }
-        return min(pdfPageCount - 1, max(0, page))
-    }
-
-    private static func validSize(_ size: CGSize) -> CGSize {
-        CGSize(width: size.width.isFinite ? max(0, size.width) : 0,
-               height: size.height.isFinite ? max(0, size.height) : 0)
-    }
-
-    private static func clampScale(_ value: CGFloat, minimum: CGFloat) -> CGFloat {
-        min(maximumScale, max(minimum, value.isFinite ? value : 1))
-    }
-
-    private static func clampTextFont(_ value: CGFloat) -> CGFloat {
-        min(maximumTextFontSize, max(minimumTextFontSize, value.isFinite ? value : defaultTextFontSize))
-    }
-}
-
-enum CaptureZoomWheelIntent: Equatable {
-    case zoom(CGFloat)
-    case pan(CGSize)
-}
-
-/// Pure mapping kept separate from NSEvent so both pointer behavior and bounds
-/// can be covered without synthesizing global input.
-struct CaptureZoomNativeInput {
-    static func wheelIntent(deltaX: CGFloat, deltaY: CGFloat, isPrecise: Bool,
-                            forceZoom: Bool = false) -> CaptureZoomWheelIntent {
-        if forceZoom || !isPrecise {
-            let exponent = min(4, max(-4, deltaY)) * 0.08
-            return .zoom(exp(exponent))
-        }
-        return .pan(CGSize(width: -deltaX, height: deltaY))
-    }
-}
-
-@MainActor
-struct CaptureZoomControls: View {
-    @ObservedObject var zoom: CaptureZoomState
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Button(action: { zoom.zoomOut() }) { Image(systemName: "minus") }
-                .disabled(!zoom.canZoomOut)
-                .accessibilityLabel("Zoom out")
-                .accessibilityIdentifier("capture-zoom-out")
-            Text("\(zoom.zoomPercent)%")
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .frame(minWidth: 44)
-                .accessibilityLabel("Zoom \(zoom.zoomPercent) percent")
-                .accessibilityIdentifier("capture-zoom-value")
-            Button(action: { zoom.zoomIn() }) { Image(systemName: "plus") }
-                .disabled(!zoom.canZoomIn)
-                .accessibilityLabel("Zoom in")
-                .accessibilityIdentifier("capture-zoom-in")
-            Divider().frame(height: 18)
-            Button { zoom.fitToScreen() } label: {
-                ViewThatFits(in: .horizontal) {
-                    Text("Fit to Screen")
-                    Text("Fit")
-                }
-            }
-                .accessibilityLabel("Fit to Screen")
-                .accessibilityIdentifier("capture-zoom-fit")
-            Button("100%") { zoom.showNative100() }
-                .accessibilityLabel("Show at 100 percent")
-                .accessibilityIdentifier("capture-zoom-100")
-            Button("Reset") { zoom.reset() }
-                .accessibilityLabel("Reset View")
-                .accessibilityIdentifier("capture-zoom-reset")
-            if zoom.isTextContent {
-                Divider().frame(height: 18)
-                Button(action: { zoom.decreaseTextSize() }) { Text("A−") }
-                    .disabled(zoom.textFontSize <= CaptureZoomState.minimumTextFontSize)
-                    .accessibilityLabel("Decrease text size")
-                    .accessibilityIdentifier("capture-text-size-decrease")
-                Button(action: { zoom.increaseTextSize() }) { Text("A+") }
-                    .disabled(zoom.textFontSize >= CaptureZoomState.maximumTextFontSize)
-                    .accessibilityLabel("Increase text size")
-                    .accessibilityIdentifier("capture-text-size-increase")
-            }
-            if zoom.pdfPageCount > 1 {
-                Divider().frame(height: 18)
-                Button(action: { zoom.previousPDFPage() }) { Image(systemName: "chevron.left") }
-                    .disabled(zoom.pdfPage == 0)
-                    .accessibilityLabel("Previous PDF page")
-                    .accessibilityIdentifier("capture-pdf-previous")
-                Text("\(zoom.pdfPage + 1) / \(zoom.pdfPageCount)")
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .accessibilityLabel("Page \(zoom.pdfPage + 1) of \(zoom.pdfPageCount)")
-                    .accessibilityIdentifier("capture-pdf-page")
-                Button(action: { zoom.nextPDFPage() }) { Image(systemName: "chevron.right") }
-                    .disabled(zoom.pdfPage + 1 >= zoom.pdfPageCount)
-                    .accessibilityLabel("Next PDF page")
-                    .accessibilityIdentifier("capture-pdf-next")
-            }
-        }
-        .buttonStyle(.borderless)
-        .controlSize(.small)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Capture zoom controls")
-    }
-}
-
 @MainActor
 struct ExtendedCaptureCanvas: View {
     let store: CaptureStore
     @ObservedObject var capture: Capture
     @ObservedObject var zoom: CaptureZoomState
+    var textContentOverride: String? = nil
+    var onOpenOriginal: (() -> Void)? = nil
 
     var body: some View {
         Group {
             switch capture.kind {
             case .image:
                 if let file = CapturePreviewFileReference.original(store: store, capture: capture) {
-                    ExtendedCaptureImage(file: file, title: capture.title, zoom: zoom)
+                    ExtendedCaptureImage(file: file, title: capture.title, zoom: zoom, onOpenOriginal: onOpenOriginal)
                 } else { unavailable }
             case .pdf:
                 if let url = store.managedURL(for: capture) {
-                    ExtendedCapturePDF(url: url, zoom: zoom)
+                    ExtendedCapturePDF(url: url, zoom: zoom, onOpenOriginal: onOpenOriginal)
                 } else { unavailable }
             case .video:
                 if let url = store.managedURL(for: capture) {
-                    ExtendedCaptureVideo(url: url, zoom: zoom)
+                    ExtendedCaptureVideo(url: url, zoom: zoom, onOpenOriginal: onOpenOriginal)
                 } else { unavailable }
             case .document, .ai, .file:
                 if let url = store.managedURL(for: capture) {
-                    ExtendedCaptureQuickLook(url: url, zoom: zoom)
+                    ExtendedCaptureQuickLook(url: url, zoom: zoom, onOpenOriginal: onOpenOriginal)
                 } else { unavailable }
             case .text, .task, .link:
-                ExtendedCaptureText(text: displayedText, zoom: zoom)
+                ExtendedCaptureText(text: displayedText, zoom: zoom, link: capture.kind == .link ? contentLink : nil)
             }
         }
         .background(Palette.surface)
@@ -317,13 +40,25 @@ struct ExtendedCaptureCanvas: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Extended capture: \(capture.title)")
         .accessibilityIdentifier("capture-extended-canvas")
-        .onAppear { zoom.setTextContent(isTextual) }
-        .onDisappear { zoom.setTextContent(false) }
+        .onAppear { configureContentKind() }
+        .onChange(of: capture.kind) { _, _ in configureContentKind() }
     }
 
     private var isTextual: Bool { capture.kind == .text || capture.kind == .task || capture.kind == .link }
 
+    private func configureContentKind() {
+        zoom.setTextContent(isTextual)
+        if capture.kind != .pdf { zoom.setPDFPageCount(0) }
+    }
+
+    private var contentLink: URL? {
+        guard let value = capture.originalURL, let url = URL(string: value),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+        return url
+    }
+
     private var displayedText: String {
+        if let textContentOverride { return textContentOverride }
         if capture.kind == .link {
             return [capture.title, capture.originalURL].compactMap { value in
                 guard let value, !value.isEmpty else { return nil }
@@ -336,8 +71,8 @@ struct ExtendedCaptureCanvas: View {
     }
 
     private var unavailable: some View {
-        ContentUnavailableView("Original unavailable", systemImage: "doc.questionmark",
-                               description: Text("The saved capture details are still available."))
+        CapturePreviewFailure(message: "The saved file is unavailable. Its capture details are still kept.",
+                              retry: nil, openOriginal: onOpenOriginal)
             .accessibilityIdentifier("capture-extended-unavailable")
     }
 }
@@ -347,6 +82,9 @@ private struct ExtendedCaptureImage: View {
     let file: CapturePreviewFileReference
     let title: String
     @ObservedObject var zoom: CaptureZoomState
+    var onOpenOriginal: (() -> Void)? = nil
+    @State private var retryRevision = 0
+    private struct LoadKey: Hashable { let file: CapturePreviewFileReference; let retry: Int }
     @Environment(\.displayScale) private var displayScale
     @StateObject private var loader = CaptureProgressiveImageLoader()
 
@@ -377,11 +115,13 @@ private struct ExtendedCaptureImage: View {
                     CaptureImageViewport(image: image, contentSize: loader.contentSize,
                         scale: zoom.scale, pan: zoom.pan, title: title, region: loader.region)
                         .frame(width: geometry.size.width, height: geometry.size.height)
+                } else if let error = loader.loadError {
+                    CapturePreviewFailure(message: error, retry: { retryRevision += 1 }, openOriginal: onOpenOriginal)
                 } else {
-                    ProgressView().controlSize(.small).accessibilityLabel("Loading full image")
+                    ProgressView().controlSize(.small).accessibilityLabel("Loading image")
                 }
-                CaptureZoomInteractionSurface(zoom: zoom)
-                    .accessibilityHidden(true)
+                if loader.image != nil { CaptureZoomInteractionSurface(zoom: zoom)
+                    .accessibilityHidden(true) }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .contentShape(Rectangle())
@@ -389,7 +129,7 @@ private struct ExtendedCaptureImage: View {
             .onAppear { updateGeometry(geometry.size) }
             .onChange(of: geometry.size) { _, size in updateGeometry(size) }
         }
-        .task(id: file) { await loader.prepare(file, zoom: zoom) }
+        .task(id: LoadKey(file: file, retry: retryRevision)) { await loader.prepare(file, zoom: zoom) }
         .task(id: request) {
             guard let request else { return }
             await loader.load(request, zoom: zoom)
@@ -406,6 +146,10 @@ private struct ExtendedCaptureImage: View {
 private struct ExtendedCapturePDF: View {
     let url: URL
     @ObservedObject var zoom: CaptureZoomState
+    var onOpenOriginal: (() -> Void)? = nil
+    @State private var loadFailed = false
+    @State private var retryRevision = 0
+    private struct LoadKey: Hashable { let url: URL; let retry: Int }
     @State private var document: PDFDocument?
     @State private var pageSize = CGSize.zero
 
@@ -414,21 +158,25 @@ private struct ExtendedCapturePDF: View {
             Group {
                 if let document {
                     ExtendedPDFView(document: document, zoom: zoom)
+                } else if loadFailed {
+                    CapturePreviewFailure(message: "This PDF could not be opened.",
+                        retry: { retryRevision += 1 }, openOriginal: onOpenOriginal)
                 } else {
                     ProgressView().controlSize(.small).accessibilityLabel("Loading PDF")
                 }
             }
             .background(CaptureZoomPassiveInputSurface(zoom: zoom,
-                handlesMagnification: false, preciseScrollPansState: false,
-                passesDoubleClickThrough: true))
+                handlesMagnification: false, preciseScrollPansState: false, handlesWheelZoom: false))
             .onAppear { updateGeometry(geometry.size) }
             .onChange(of: geometry.size) { _, size in updateGeometry(size) }
             .onChange(of: pageSize) { _, _ in updateGeometry(geometry.size) }
         }
-        .task(id: url) {
+        .task(id: LoadKey(url: url, retry: retryRevision)) {
+            loadFailed = false
             let loaded = PDFDocument(url: url)
             guard !Task.isCancelled else { return }
-            document = loaded
+            document = loaded.flatMap { $0.pageCount > 0 ? $0 : nil }
+            loadFailed = document == nil
             zoom.setPDFPageCount(loaded?.pageCount ?? 0)
             updatePageSize(loaded)
         }
@@ -466,48 +214,76 @@ private struct ExtendedPDFView: NSViewRepresentable {
         view.maxScaleFactor = CaptureZoomState.maximumScale
         view.document = document
         context.coordinator.connect(view)
-        apply(to: view)
+        apply(to: view, coordinator: context.coordinator)
         return view
     }
 
     func updateNSView(_ view: ExtendedNativePDFView, context: Context) {
         context.coordinator.zoom = zoom
         view.zoom = zoom
-        if view.document !== document { view.document = document }
-        apply(to: view)
+        apply(to: view, coordinator: context.coordinator)
     }
 
-    private func apply(to view: PDFView) {
+    static func dismantleNSView(_ view: ExtendedNativePDFView, coordinator: Coordinator) {
+        coordinator.stop()
+        view.stop()
+    }
+
+    private func apply(to view: ExtendedNativePDFView, coordinator: Coordinator) {
+        // PDFKit posts scale notifications synchronously from these setters.
+        // A model-driven update must not become another user zoom callback.
+        coordinator.applying = true
+        defer { coordinator.applying = false }
+        if view.document !== document {
+            view.clearZoomAnchor()
+            view.document = document
+        }
         if zoom.mode == .fit {
+            view.clearZoomAnchor()
             view.autoScales = true
         } else {
             view.autoScales = false
             if abs(view.scaleFactor - zoom.scale) > 0.001 { view.scaleFactor = zoom.scale }
         }
         guard let page = document.page(at: zoom.pdfPage), view.currentPage !== page else { return }
+        view.clearZoomAnchor()
         view.go(to: page)
     }
 
     @MainActor
     final class Coordinator: NSObject {
         var zoom: CaptureZoomState
-        private weak var view: PDFView?
+        var applying = false
+        private weak var view: ExtendedNativePDFView?
         private var observers: [NSObjectProtocol] = []
 
         init(zoom: CaptureZoomState) { self.zoom = zoom }
 
-        func connect(_ view: PDFView) {
+        func connect(_ view: ExtendedNativePDFView) {
             self.view = view
             let center = NotificationCenter.default
+            observers.append(center.addObserver(forName: .PDFViewScaleChanged, object: view, queue: .main) {
+                [weak self, weak view] _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.applying, let view, self.view === view else { return }
+                    view.nativeScaleDidChange()
+                }
+            })
             observers.append(center.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) {
                 [weak self, weak view] _ in
-                guard let self, let view else { return }
-                Task { @MainActor in
-                    guard let document = view.document, let page = view.currentPage else { return }
+                Task { @MainActor [weak self, weak view] in
+                    guard let self, let view, self.view === view,
+                          let document = view.document, let page = view.currentPage else { return }
                     let index = document.index(for: page)
                     if index != NSNotFound { self.zoom.showPDFPage(index) }
                 }
             })
+        }
+
+        func stop() {
+            view = nil
+            for observer in observers { NotificationCenter.default.removeObserver(observer) }
+            observers.removeAll()
         }
 
         deinit {
@@ -517,23 +293,160 @@ private struct ExtendedPDFView: NSViewRepresentable {
 }
 
 @MainActor
-private final class ExtendedNativePDFView: PDFView, DaBinDocumentGestureOwner {
+final class ExtendedNativePDFView: PDFView, DaBinDocumentGestureOwner {
     weak var zoom: CaptureZoomState?
     private var lastReportedFit: CGFloat = 0
+    private struct ZoomAnchor {
+        weak var page: PDFPage?
+        let pagePoint: CGPoint
+        let screenPoint: CGPoint
+    }
+    private var pendingAnchor: ZoomAnchor?
+    private var anchorGeneration = 0
+    private var wheelMonitor: Any?
+    private var stopped = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        removeWheelMonitor()
+        clearZoomAnchor()
+        guard window != nil, !stopped else { return }
+        // PDFKit's internal scroll view can consume wheel events before they
+        // reach PDFView. This monitor owns only zoom wheels over this PDF.
+        wheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            self?.handleZoomWheel(event) == true ? nil : event
+        }
+    }
+
+    func stop() {
+        guard !stopped else { return }
+        stopped = true
+        removeWheelMonitor()
+        clearZoomAnchor()
+        zoom = nil
+    }
+
+    private func removeWheelMonitor() {
+        if let wheelMonitor { NSEvent.removeMonitor(wheelMonitor) }
+        wheelMonitor = nil
+    }
+
+    func clearZoomAnchor() {
+        anchorGeneration &+= 1
+        pendingAnchor = nil
+    }
+
+    private func rememberZoomAnchor(_ event: NSEvent) {
+        clearZoomAnchor()
+        guard let window else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard let page = page(for: point, nearest: true) else { return }
+        pendingAnchor = ZoomAnchor(page: page, pagePoint: convert(point, to: page),
+            screenPoint: window.convertPoint(toScreen: event.locationInWindow))
+    }
+
+    /// Native PDFKit commands and its internal scroll view can change scale
+    /// without passing through PDFView.magnify(with:). Preserve PDFKit's current
+    /// center before the owner synchronously changes the surrounding window.
+    func nativeScaleDidChange() {
+        guard !stopped, let zoom, scaleFactor.isFinite, scaleFactor > 0 else { return }
+        // Fit notifications can occur inside PDFKit's layout. The existing
+        // guarded layout callback publishes its fitted scale on the next turn.
+        guard !autoScales else { return }
+        guard abs(scaleFactor - zoom.scale) > 0.0001 || zoom.mode != .custom else { return }
+        if pendingAnchor == nil, let window {
+            let point = CGPoint(x: bounds.midX, y: bounds.midY)
+            if let page = page(for: point, nearest: true) {
+                pendingAnchor = ZoomAnchor(page: page, pagePoint: convert(point, to: page),
+                    screenPoint: window.convertPoint(toScreen: convert(point, to: nil)))
+            }
+        }
+        zoom.adoptNativeScale(scaleFactor)
+        finishAnchoredZoom()
+    }
+
+    private func restoreZoomAnchor() {
+        guard !stopped, let anchor = pendingAnchor, let page = anchor.page,
+              page.document === document, let window,
+              let scroll = documentView?.enclosingScrollView else { return }
+        let clip = scroll.contentView
+        let current = clip.convert(convert(anchor.pagePoint, from: page), from: self)
+        let desired = clip.convert(window.convertPoint(fromScreen: anchor.screenPoint), from: nil)
+        let proposed = clip.bounds.offsetBy(dx: current.x - desired.x, dy: current.y - desired.y)
+        clip.scroll(to: clip.constrainBoundsRect(proposed).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    private func finishAnchoredZoom() {
+        let generation = anchorGeneration
+        // The preview callback can resize the host synchronously while SwiftUI
+        // lays out its new viewport on the next turn. Both native layout passes
+        // restore the same page point, then release the short-lived anchor.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.stopped, self.anchorGeneration == generation else { return }
+            self.layoutSubtreeIfNeeded()
+            self.layoutDocumentView()
+            self.restoreZoomAnchor()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.stopped, self.anchorGeneration == generation else { return }
+                self.layoutSubtreeIfNeeded()
+                self.restoreZoomAnchor()
+                self.clearZoomAnchor()
+            }
+        }
+    }
+
+    func handleZoomWheel(_ event: NSEvent) -> Bool {
+        guard !stopped, event.type == .scrollWheel, event.window === window,
+              window?.isVisible == true, !isHiddenOrHasHiddenAncestor,
+              !event.modifierFlags.contains(.control),
+              bounds.contains(convert(event.locationInWindow, from: nil)), let zoom else { return false }
+        let forceZoom = !event.modifierFlags.intersection([.command, .option]).isEmpty
+        guard case .zoom(let factor) = CaptureZoomNativeInput.wheelIntent(deltaX: event.scrollingDeltaX,
+            deltaY: event.scrollingDeltaY, isPrecise: event.hasPreciseScrollingDeltas, forceZoom: forceZoom) else {
+            clearZoomAnchor()
+            return false
+        }
+        switch CapturePreviewGestureAdmission.resolve(event, in: self) {
+        case .native: return false
+        case .consumed: return true
+        case .preview: break
+        }
+        rememberZoomAnchor(event)
+        zoom.zoom(by: factor, isContinuous: true)
+        autoScales = false
+        scaleFactor = zoom.scale
+        finishAnchoredZoom()
+        return true
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        if !handleZoomWheel(event) { super.scrollWheel(with: event) }
+    }
 
     override func layout() {
         super.layout()
         guard let zoom, zoom.mode == .fit, scaleFactor.isFinite, scaleFactor > 0,
               abs(scaleFactor - lastReportedFit) > 0.0001 else { return }
         lastReportedFit = scaleFactor
-        let fitted = scaleFactor
-        DispatchQueue.main.async { [weak zoom] in zoom?.adoptFittedScale(fitted) }
+        DispatchQueue.main.async { [weak self, weak zoom] in
+            guard let self, let zoom, !self.stopped, self.zoom === zoom,
+                  self.window != nil, self.document != nil else { return }
+            zoom.adoptFittedScale(self.scaleFactor)
+        }
     }
 
     override func magnify(with event: NSEvent) {
+        guard !stopped else { return }
+        switch CapturePreviewGestureAdmission.resolve(event, in: self) {
+        case .native, .consumed: return
+        case .preview: break
+        }
+        rememberZoomAnchor(event)
         autoScales = false
         super.magnify(with: event)
         zoom?.adoptNativeScale(scaleFactor)
+        finishAnchoredZoom()
     }
 }
 
@@ -541,20 +454,13 @@ private final class ExtendedNativePDFView: PDFView, DaBinDocumentGestureOwner {
 private struct ExtendedCaptureText: View {
     let text: String
     @ObservedObject var zoom: CaptureZoomState
+    var link: URL? = nil
 
     var body: some View {
         GeometryReader { geometry in
-            ScrollView {
-                Text(text)
-                    .font(.system(size: zoom.textFontSize * zoom.scale))
-                    .lineSpacing(max(3, zoom.textFontSize * zoom.scale * 0.28))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(24)
-            }
+            CaptureSelectableTextReader(text: text, link: link, zoom: zoom, viewport: geometry.size)
             .background(CaptureZoomPassiveInputSurface(zoom: zoom,
-                handlesMagnification: true, preciseScrollPansState: false,
-                passesDoubleClickThrough: true))
+                handlesMagnification: true, preciseScrollPansState: false))
             .onAppear { updateGeometry(geometry.size) }
             .onChange(of: geometry.size) { _, size in updateGeometry(size) }
         }
@@ -569,65 +475,110 @@ private struct ExtendedCaptureText: View {
     }
 }
 
-@MainActor
-private struct ExtendedCaptureVideo: View {
+/// One selected video's player and public readiness signal. Observation is
+/// local to this detail view and is invalidated before replacement or close.
+@MainActor private final class CaptureVideoPreviewModel: ObservableObject {
+    enum Phase { case loading, ready, failed }
+    @Published private(set) var player: AVPlayer?
+    @Published private(set) var phase = Phase.loading
+    private var statusObservation: NSKeyValueObservation?
+    private var generation = 0
+
+    func load(_ url: URL) {
+        stop()
+        phase = .loading
+        let request = generation
+        let item = AVPlayerItem(url: url), identity = ObjectIdentifier(item)
+        player = AVPlayer(playerItem: item)
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observed, _ in
+            let status = observed.status.rawValue
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == request,
+                      self.player?.currentItem.map(ObjectIdentifier.init) == identity else { return }
+                switch AVPlayerItem.Status(rawValue: status) {
+                case .readyToPlay: self.phase = .ready
+                case .failed:
+                    self.player?.pause()
+                    self.phase = .failed
+                default: self.phase = .loading
+                }
+            }
+        }
+    }
+
+    func stop() {
+        generation &+= 1
+        statusObservation?.invalidate()
+        statusObservation = nil
+        player?.pause()
+        player = nil
+    }
+}
+
+@MainActor private struct ExtendedCaptureVideo: View {
     let url: URL
     @ObservedObject var zoom: CaptureZoomState
-    @State private var player: AVPlayer?
-    @State private var dragStart: CGSize?
+    var onOpenOriginal: (() -> Void)? = nil
+    @StateObject private var model = CaptureVideoPreviewModel()
 
     var body: some View {
         GeometryReader { geometry in
-            VideoPlayer(player: player)
-                .scaleEffect(zoom.scale)
-                .offset(zoom.pan)
-                .clipped()
-                .simultaneousGesture(panGesture)
+            ZStack {
+                if model.phase == .failed {
+                    CapturePreviewFailure(message: "This video could not be played.",
+                        retry: { model.load(url) }, openOriginal: onOpenOriginal)
+                } else {
+                    VideoPlayer(player: model.player)
+                        .scaleEffect(zoom.scale).offset(zoom.pan).clipped()
+                    if model.phase == .loading {
+                        ProgressView().controlSize(.small).accessibilityLabel("Loading video")
+                    }
+                }
+            }
                 .background(CaptureZoomPassiveInputSurface(zoom: zoom,
-                    handlesMagnification: true, preciseScrollPansState: true,
-                    passesDoubleClickThrough: false))
+                    handlesMagnification: true, preciseScrollPansState: true))
                 .onAppear {
-                    player = AVPlayer(url: url)
+                    model.load(url)
                     zoom.updateGeometry(viewport: geometry.size, content: geometry.size)
                 }
+                .onChange(of: url) { _, current in model.load(current) }
                 .onChange(of: geometry.size) { _, size in
                     zoom.updateGeometry(viewport: size, content: size)
                 }
-                .onDisappear {
-                    player?.pause()
-                    player = nil
-                }
+                .onDisappear { model.stop() }
         }
         .accessibilityLabel("Video capture")
         .accessibilityIdentifier("capture-extended-video")
     }
 
-    private var panGesture: some Gesture {
-        DragGesture(minimumDistance: 2)
-            .onChanged { value in
-                if dragStart == nil { dragStart = zoom.pan }
-                guard let start = dragStart else { return }
-                zoom.setPan(CGSize(width: start.width + value.translation.width,
-                                   height: start.height + value.translation.height))
-            }
-            .onEnded { _ in dragStart = nil }
-    }
 }
 
 @MainActor
 private struct ExtendedCaptureQuickLook: View {
     let url: URL
     @ObservedObject var zoom: CaptureZoomState
+    var onOpenOriginal: (() -> Void)? = nil
+    @State private var loadFailed = false
+    @State private var retryRevision = 0
 
     var body: some View {
         GeometryReader { geometry in
-            QuickLookCaptureView(url: url, viewport: geometry.size, zoom: zoom)
+            Group {
+                if loadFailed {
+                    CapturePreviewFailure(message: "A document preview is unavailable.", retry: {
+                        loadFailed = false; retryRevision += 1
+                    }, openOriginal: onOpenOriginal)
+                } else {
+                    QuickLookCaptureView(url: url, viewport: geometry.size, zoom: zoom,
+                                         onUnavailable: { loadFailed = true })
+                        .id(retryRevision)
+                }
+            }
                 // The local monitor only consumes zoom gestures. Precise
                 // scrolling still reaches the native scroll view and text
                 // selection remains owned by Quick Look.
                 .background(CaptureZoomPassiveInputSurface(zoom: zoom,
-                    handlesMagnification: true, preciseScrollPansState: false,
-                    passesDoubleClickThrough: false))
+                    handlesMagnification: true, preciseScrollPansState: false))
                 .onAppear { zoom.updateGeometry(viewport: geometry.size, content: geometry.size) }
                 .onChange(of: geometry.size) { _, size in
                     zoom.updateGeometry(viewport: size, content: size)
@@ -643,9 +594,11 @@ private struct QuickLookCaptureView: NSViewRepresentable {
     let url: URL
     let viewport: CGSize
     @ObservedObject var zoom: CaptureZoomState
+    let onUnavailable: () -> Void
 
     func makeNSView(context: Context) -> ExtendedQuickLookScrollView {
         let view = ExtendedQuickLookScrollView()
+        if !view.hasPreview { DispatchQueue.main.async { onUnavailable() } }
         view.configure(url: url, viewport: viewport, zoom: zoom)
         return view
     }
@@ -665,7 +618,8 @@ private struct QuickLookCaptureView: NSViewRepresentable {
 @MainActor
 private final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGestureOwner {
     private let documentHost = NSView()
-    private let preview: QLPreviewView
+    private let preview: QLPreviewView?
+    var hasPreview: Bool { preview != nil }
     private weak var zoom: CaptureZoomState?
     private var loadedURL: URL?
     private var viewport = CGSize.zero
@@ -673,10 +627,7 @@ private final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGest
     private var stopped = false
 
     override init(frame frameRect: NSRect) {
-        guard let preview = QLPreviewView(frame: .zero, style: .normal) else {
-            fatalError("Quick Look preview is unavailable")
-        }
-        self.preview = preview
+        preview = QLPreviewView(frame: .zero, style: .normal)
         super.init(frame: frameRect)
         drawsBackground = false
         borderType = .noBorder
@@ -686,9 +637,11 @@ private final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGest
         scrollerStyle = .overlay
         contentView.postsBoundsChangedNotifications = true
         documentView = documentHost
-        documentHost.addSubview(preview)
-        preview.autostarts = false
-        preview.shouldCloseWithWindow = false
+        if let preview {
+            documentHost.addSubview(preview)
+            preview.autostarts = false
+            preview.shouldCloseWithWindow = false
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged),
             name: NSView.boundsDidChangeNotification, object: contentView)
     }
@@ -698,7 +651,7 @@ private final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGest
     deinit { NotificationCenter.default.removeObserver(self) }
 
     func configure(url: URL, viewport: CGSize, zoom: CaptureZoomState) {
-        guard !stopped else { return }
+        guard !stopped, let preview else { return }
         self.zoom = zoom
         self.viewport = CGSize(width: max(0, viewport.width), height: max(0, viewport.height))
         if loadedURL != url {
@@ -717,14 +670,14 @@ private final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGest
     func stop() {
         guard !stopped else { return }
         stopped = true
-        zoom?.quickLookDisplayState = preview.displayState
+        zoom?.quickLookDisplayState = preview?.displayState
         NotificationCenter.default.removeObserver(self)
-        preview.close()
+        preview?.close()
         zoom = nil
     }
 
     private func layoutDocument() {
-        guard !stopped, let zoom, viewport.width > 0, viewport.height > 0 else { return }
+        guard !stopped, let preview, let zoom, viewport.width > 0, viewport.height > 0 else { return }
         let scaled = CGSize(width: max(1, viewport.width * zoom.scale),
                             height: max(1, viewport.height * zoom.scale))
         let hostSize = CGSize(width: max(viewport.width, scaled.width),
@@ -764,48 +717,47 @@ private struct CaptureZoomPassiveInputSurface: NSViewRepresentable {
     @ObservedObject var zoom: CaptureZoomState
     let handlesMagnification: Bool
     let preciseScrollPansState: Bool
-    let passesDoubleClickThrough: Bool
+    var handlesWheelZoom = true
 
     func makeNSView(context: Context) -> CaptureZoomPassiveInputView {
         let view = CaptureZoomPassiveInputView()
         view.configure(zoom: zoom, handlesMagnification: handlesMagnification,
-                       preciseScrollPansState: preciseScrollPansState,
-                       passesDoubleClickThrough: passesDoubleClickThrough)
+                       preciseScrollPansState: preciseScrollPansState, handlesWheelZoom: handlesWheelZoom)
         return view
     }
 
     func updateNSView(_ view: CaptureZoomPassiveInputView, context: Context) {
         view.configure(zoom: zoom, handlesMagnification: handlesMagnification,
-                       preciseScrollPansState: preciseScrollPansState,
-                       passesDoubleClickThrough: passesDoubleClickThrough)
+                       preciseScrollPansState: preciseScrollPansState, handlesWheelZoom: handlesWheelZoom)
     }
 
     static func dismantleNSView(_ view: CaptureZoomPassiveInputView, coordinator: ()) { view.stop() }
 }
 
 @MainActor
-private final class CaptureZoomPassiveInputView: NSView, DaBinDocumentGestureOwner {
+final class CaptureZoomPassiveInputView: NSView, DaBinDocumentGestureOwner {
     private weak var zoom: CaptureZoomState?
     private var handlesMagnification = true
     private var preciseScrollPansState = false
-    private var passesDoubleClickThrough = true
+    private var handlesWheelZoom = true
     private var monitor: Any?
     private var stopped = false
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override var isFlipped: Bool { true }
 
     func configure(zoom: CaptureZoomState, handlesMagnification: Bool,
-                   preciseScrollPansState: Bool, passesDoubleClickThrough: Bool) {
+                   preciseScrollPansState: Bool, handlesWheelZoom: Bool) {
         self.zoom = zoom
         self.handlesMagnification = handlesMagnification
         self.preciseScrollPansState = preciseScrollPansState
-        self.passesDoubleClickThrough = passesDoubleClickThrough
+        self.handlesWheelZoom = handlesWheelZoom
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         removeMonitor()
         guard window != nil, !stopped else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify, .leftMouseDown]) {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) {
             [weak self] event in
             guard let self else { return event }
             return self.handle(event)
@@ -823,32 +775,44 @@ private final class CaptureZoomPassiveInputView: NSView, DaBinDocumentGestureOwn
         monitor = nil
     }
 
-    private func handle(_ event: NSEvent) -> NSEvent? {
+    func handle(_ event: NSEvent) -> NSEvent? {
         guard !stopped, event.window === window, window?.isVisible == true,
               bounds.width > 0, bounds.height > 0, !hasHiddenAncestor,
               bounds.contains(convert(event.locationInWindow, from: nil)), let zoom else { return event }
         switch event.type {
-        case .scrollWheel:
+        case .scrollWheel where handlesWheelZoom:
             let forceZoom = !event.modifierFlags.intersection([.command, .option]).isEmpty
             switch CaptureZoomNativeInput.wheelIntent(deltaX: event.scrollingDeltaX,
                                                       deltaY: event.scrollingDeltaY,
                                                       isPrecise: event.hasPreciseScrollingDeltas,
                                                       forceZoom: forceZoom) {
             case .zoom(let factor):
+                switch CapturePreviewGestureAdmission.resolve(event, in: self) {
+                case .native: return event
+                case .consumed: return nil
+                case .preview: break
+                }
                 zoom.zoom(by: factor, anchor: convert(event.locationInWindow, from: nil))
                 return nil
             case .pan(let translation):
                 guard preciseScrollPansState else { return event }
+                switch CapturePreviewGestureAdmission.resolve(event, in: self) {
+                case .native: return event
+                case .consumed: return nil
+                case .preview: break
+                }
                 zoom.pan(by: translation)
                 return nil
             }
         case .magnify where handlesMagnification:
+            switch CapturePreviewGestureAdmission.resolve(event, in: self) {
+            case .native: return event
+            case .consumed: return nil
+            case .preview: break
+            }
             zoom.zoom(by: max(0.05, 1 + event.magnification),
                       anchor: convert(event.locationInWindow, from: nil))
             return nil
-        case .leftMouseDown where event.clickCount == 2:
-            zoom.toggleFitAnd100()
-            return passesDoubleClickThrough ? event : nil
         default:
             return event
         }
@@ -875,18 +839,80 @@ private struct CaptureZoomInteractionSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: CaptureZoomInteractionView, context: Context) { view.zoom = zoom }
+
+    static func dismantleNSView(_ view: CaptureZoomInteractionView, coordinator: ()) { view.stop() }
 }
 
 @MainActor
 final class CaptureZoomInteractionView: NSView, DaBinDocumentGestureOwner {
     weak var zoom: CaptureZoomState?
     private var dragStart: CGSize?
+    private var windowObservers: [NSObjectProtocol] = []
+    private var originUpdateQueued = false
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var isFlipped: Bool { true }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        removeWindowObservers()
+        zoom?.updateViewportScreenOrigin(nil)
+        guard let window else { return }
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            windowObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) {
+                [weak self] _ in MainActor.assumeIsolated { self?.queueOriginUpdate() }
+            })
+        }
+        queueOriginUpdate()
+    }
+
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        super.setFrameOrigin(newOrigin)
+        queueOriginUpdate()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        queueOriginUpdate()
+    }
+
+    func stop() {
+        removeWindowObservers()
+        zoom?.updateViewportScreenOrigin(nil)
+        zoom = nil
+    }
+
+    deinit { for observer in windowObservers { NotificationCenter.default.removeObserver(observer) } }
+
+    private func removeWindowObservers() {
+        for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
+        windowObservers.removeAll()
+    }
+
+    private func queueOriginUpdate() {
+        guard !originUpdateQueued else { return }
+        originUpdateQueued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.originUpdateQueued = false
+            self.updateScreenOrigin()
+        }
+    }
+
+    private func updateScreenOrigin() {
+        guard let window, bounds.width > 0, bounds.height > 0 else { return }
+        let point = window.convertPoint(toScreen: convert(.zero, to: nil))
+        zoom?.updateViewportScreenOrigin(CGPoint(x: point.x, y: -point.y))
+    }
+
     override func scrollWheel(with event: NSEvent) {
         guard let zoom else { return }
+        switch CapturePreviewGestureAdmission.resolve(event, in: self) {
+        case .native: super.scrollWheel(with: event); return
+        case .consumed: return
+        case .preview: break
+        }
+        updateScreenOrigin()
         let forceZoom = !event.modifierFlags.intersection([.command, .option]).isEmpty
         switch CaptureZoomNativeInput.wheelIntent(deltaX: event.scrollingDeltaX,
                                                   deltaY: event.scrollingDeltaY,
@@ -901,6 +927,12 @@ final class CaptureZoomInteractionView: NSView, DaBinDocumentGestureOwner {
 
     override func magnify(with event: NSEvent) {
         guard let zoom else { return }
+        switch CapturePreviewGestureAdmission.resolve(event, in: self) {
+        case .native: super.magnify(with: event); return
+        case .consumed: return
+        case .preview: break
+        }
+        updateScreenOrigin()
         zoom.zoom(by: max(0.05, 1 + event.magnification),
                   anchor: convert(event.locationInWindow, from: nil))
     }
@@ -926,4 +958,355 @@ final class CaptureZoomInteractionView: NSView, DaBinDocumentGestureOwner {
     }
 
     override func mouseUp(with event: NSEvent) { dragStart = nil }
+}
+
+@MainActor
+private struct CapturePreviewFailure: View {
+    let message: String
+    let retry: (() -> Void)?
+    let openOriginal: (() -> Void)?
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "doc.questionmark").font(.system(size: 24)).foregroundStyle(Palette.muted)
+            Text(message).font(.system(size: 13)).multilineTextAlignment(.center)
+            HStack(spacing: 12) {
+                if let retry { Button("Retry", action: retry).accessibilityIdentifier("capture-preview-retry") }
+                if let openOriginal {
+                    Button("Open in default app", action: openOriginal)
+                        .accessibilityIdentifier("capture-preview-open-original")
+                }
+            }.buttonStyle(.bordered).controlSize(.small)
+        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("capture-preview-failure")
+    }
+}
+
+/// Native selectable text reflows at a real font size. Its visible character,
+/// selection and scroll state survive zoom and layout changes independently of
+/// the inspector's editors, with no truncated "extended" reading gate.
+@MainActor
+private struct CaptureSelectableTextReader: NSViewRepresentable {
+    let text: String
+    let link: URL?
+    @ObservedObject var zoom: CaptureZoomState
+    let viewport: CGSize
+
+    func makeCoordinator() -> Coordinator { Coordinator(zoom: zoom) }
+    func makeNSView(context: Context) -> CaptureTextScrollView {
+        // Establish the clip geometry before mounting an autoresizing text
+        // document. A zero-sized clip would add its first width delta to an
+        // already viewport-sized reader and trigger native caret autoscroll.
+        let scroll = CaptureTextScrollView(frame: CGRect(origin: .zero, size: viewport))
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        let content = scroll.contentSize
+        let readerSize = NSSize(width: max(1, content.width), height: max(1, content.height))
+        let reader = NSTextView(frame: CGRect(origin: .zero, size: readerSize))
+        reader.isEditable = false; reader.isSelectable = true; reader.isRichText = false
+        reader.drawsBackground = false
+        reader.isVerticallyResizable = true; reader.isHorizontallyResizable = false
+        // The coordinator owns document geometry. Native clip autoresizing
+        // would otherwise resize NSTextView outside the reading-state guard.
+        reader.autoresizingMask = []
+        reader.textContainerInset = NSSize(width: 20, height: 20)
+        reader.textContainer?.lineFragmentPadding = 0
+        reader.textContainer?.widthTracksTextView = true
+        reader.textContainer?.heightTracksTextView = false
+        reader.setAccessibilityIdentifier("capture-preview-text-body")
+        reader.setAccessibilityLabel("Complete capture text")
+        scroll.documentView = reader
+        scroll.contentView.postsBoundsChangedNotifications = true
+        context.coordinator.connect(scroll, reader: reader)
+        return scroll
+    }
+
+    func updateNSView(_ scroll: CaptureTextScrollView, context: Context) {
+        context.coordinator.update(scroll, text: text, link: link, viewport: viewport, zoom: zoom)
+    }
+
+    static func dismantleNSView(_ view: CaptureTextScrollView, coordinator: Coordinator) { coordinator.stop() }
+
+    @MainActor final class Coordinator {
+        var zoom: CaptureZoomState
+        var applying = false
+        var renderedText: String?
+        var renderedFontSize: CGFloat?
+        var renderedLink: URL?
+        var renderedViewport: CGSize?
+        var measuredContainerWidth: CGFloat?
+        var measuredTextHeight: CGFloat?
+        private struct Request {
+            let text: String
+            let link: URL?
+            let viewport: CGSize
+        }
+        private struct ReadingAnchor {
+            let character: Int
+            let lineOffset: CGFloat
+        }
+        private struct ReadingIntent {
+            let anchor: ReadingAnchor
+            let fontSize: CGFloat
+            let origin: CGPoint
+        }
+        private var request: Request?
+        private var nativeReadingAnchor: ReadingIntent?
+        private var logicalReadingAnchor: ReadingIntent?
+        private weak var scroll: CaptureTextScrollView?
+        private var nativeGeometryDepth = 0
+        private var applyingBeforeNativeGeometry = false
+        private var tokens: [NSObjectProtocol] = []
+        init(zoom: CaptureZoomState) { self.zoom = zoom }
+
+        func update(_ scroll: CaptureTextScrollView, text: String, link: URL?, viewport: CGSize, zoom: CaptureZoomState) {
+            if self.zoom !== zoom || request?.text != text { clearReadingAnchors() }
+            self.zoom = zoom
+            request = Request(text: text, link: link, viewport: viewport)
+            applyCurrentRequest(to: scroll)
+        }
+
+        private var effectiveFontSize: CGFloat {
+            min(CaptureZoomState.maximumTextFontSize,
+                max(CaptureZoomState.minimumTextFontSize, zoom.textFontSize * zoom.scale))
+        }
+
+        private func clearReadingAnchors() {
+            nativeReadingAnchor = nil
+            logicalReadingAnchor = nil
+        }
+
+        private func discardInvalidReadingAnchors(for fontSize: CGFloat) {
+            // New font input and explicit model resets start a new reading
+            // intent; a prior line's character must not override either one.
+            if let value = nativeReadingAnchor,
+               value.fontSize != fontSize || value.origin != zoom.textReadingOrigin { nativeReadingAnchor = nil }
+            if let value = logicalReadingAnchor,
+               value.fontSize != fontSize || value.origin != zoom.textReadingOrigin { logicalReadingAnchor = nil }
+        }
+
+        private func readingAnchorBeforeNativeGeometry() -> ReadingIntent? {
+            guard let request, renderedText == request.text,
+                  let reader = scroll?.documentView as? NSTextView,
+                  zoom.textReadingOrigin.y >= reader.textContainerInset.height,
+                  let manager = reader.layoutManager, let container = reader.textContainer,
+                  manager.numberOfGlyphs > 0 else { return nil }
+            let fontSize = effectiveFontSize
+            discardInvalidReadingAnchors(for: fontSize)
+            // Font and width may settle in separate synchronous native steps.
+            // Keep the same character, even if an intermediate line now starts
+            // earlier and would yield a different leftmost glyph.
+            if let logicalReadingAnchor { return logicalReadingAnchor }
+            let point = CGPoint(x: 0, y: max(0, zoom.textReadingOrigin.y - reader.textContainerInset.height))
+            let glyph = manager.glyphIndex(for: point, in: container)
+            guard glyph < manager.numberOfGlyphs else { return nil }
+            return ReadingIntent(anchor: ReadingAnchor(character: manager.characterIndexForGlyph(at: glyph),
+                lineOffset: point.y - manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY),
+                fontSize: fontSize, origin: zoom.textReadingOrigin)
+        }
+
+        private func beginNativeGeometry() {
+            if nativeGeometryDepth == 0 {
+                // Native clip sizing can reflow NSTextView before our next
+                // render. Capture its current character before calling super.
+                if !applying { nativeReadingAnchor = readingAnchorBeforeNativeGeometry() }
+                applyingBeforeNativeGeometry = applying
+                applying = true
+            }
+            nativeGeometryDepth += 1
+        }
+
+        private func endNativeGeometry(in scroll: CaptureTextScrollView) {
+            guard nativeGeometryDepth > 0 else { return }
+            nativeGeometryDepth -= 1
+            guard nativeGeometryDepth == 0 else { return }
+            applying = applyingBeforeNativeGeometry
+            // Native tiling can finish before the clip actually resizes. Keep
+            // its reading anchor until the final viewport, avoiding two full
+            // text reflows for one resize/zoom input.
+            if !applying, renderedViewport != scroll.contentSize {
+                applyCurrentRequest(to: scroll)
+            }
+        }
+
+        private func applyCurrentRequest(to scroll: CaptureTextScrollView) {
+            guard !applying, let request else { return }
+            // A legacy scroller can appear while the document's height is set.
+            // Finish that bounded native-width feedback now, rather than on an
+            // unrelated state delivery. Nested native layout never re-enters.
+            for _ in 0..<3 {
+                apply(request, to: scroll)
+                guard let reader = scroll.documentView as? NSTextView else { return }
+                let content = scroll.contentSize
+                let width = max(1, content.width.isFinite && content.width > 0 ? content.width : request.viewport.width)
+                let height = max(1, content.height.isFinite && content.height > 0 ? content.height : request.viewport.height)
+                if measuredContainerWidth == max(1, width - reader.textContainerInset.width * 2),
+                   renderedViewport == CGSize(width: width, height: height) { break }
+            }
+        }
+
+        private func apply(_ request: Request, to scroll: CaptureTextScrollView) {
+            let text = request.text, link = request.link, viewport = request.viewport
+            guard let reader = scroll.documentView as? NSTextView else { return }
+            let fontSize = effectiveFontSize
+            // The reader is noneditable. Retaining its last requested Swift String
+            // avoids bridging the complete native text on unrelated state updates.
+            let sameText = renderedText == text
+            let fontChanged = renderedFontSize != fontSize
+            let attributesChanged = !sameText || fontChanged || renderedLink != link
+            // AppKit owns the scroller style. A legacy vertical scroller takes
+            // width from the clip, so measure the native content width rather than
+            // repeatedly imposing the representable's wider outer viewport.
+            let contentWidth = scroll.contentSize.width
+            let width = max(1, contentWidth.isFinite && contentWidth > 0 ? contentWidth : viewport.width)
+            let containerSize = NSSize(width: max(1, width - reader.textContainerInset.width * 2),
+                                       height: .greatestFiniteMagnitude)
+            let widthChanged = measuredContainerWidth != containerSize.width
+            let contentHeight = scroll.contentSize.height
+            let height = max(1, contentHeight.isFinite && contentHeight > 0 ? contentHeight : viewport.height)
+            let nativeViewport = CGSize(width: width, height: height)
+            let viewportChanged = renderedViewport != nativeViewport
+            let oldOrigin = zoom.textReadingOrigin
+            discardInvalidReadingAnchors(for: fontSize)
+            let preservedAnchor = sameText ? (nativeReadingAnchor ?? logicalReadingAnchor)?.anchor : nil
+            nativeReadingAnchor = nil
+            var anchor = preservedAnchor?.character
+            var lineOffset = preservedAnchor?.lineOffset ?? 0
+            // A viewport still inside the top inset has no scrolled text anchor.
+            // Preserve that inset offset instead of adding it back as a new scroll.
+            if anchor == nil, sameText, oldOrigin.y >= reader.textContainerInset.height,
+               fontChanged || widthChanged, let manager = reader.layoutManager, let container = reader.textContainer,
+               manager.numberOfGlyphs > 0 {
+                let point = NSPoint(x: 0, y: max(0, oldOrigin.y - reader.textContainerInset.height))
+                let glyph = manager.glyphIndex(for: point, in: container)
+                if glyph < manager.numberOfGlyphs {
+                    anchor = manager.characterIndexForGlyph(at: glyph)
+                    lineOffset = point.y - manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+                }
+            }
+            applying = true
+            defer { applying = false }
+            let selections = zoom.textSelections
+            let foreground = NSColor(Palette.foreground)
+            if attributesChanged {
+                let paragraph = NSMutableParagraphStyle(); paragraph.lineSpacing = fontSize * 0.25
+                let attributed = NSMutableAttributedString(string: text, attributes: [
+                    .font: NSFont.systemFont(ofSize: fontSize),
+                    .foregroundColor: foreground, .paragraphStyle: paragraph])
+                if let link {
+                    let range = (text as NSString).range(of: link.absoluteString)
+                    if range.location != NSNotFound { attributed.addAttribute(.link, value: link, range: range) }
+                }
+                reader.textStorage?.setAttributedString(attributed)
+                renderedText = text
+                renderedFontSize = fontSize
+                renderedLink = link
+            }
+            // Keep the adaptive NSColor itself, so appearance changes still redraw
+            // text without rewriting its font or invalidating line layout.
+            if reader.textColor?.isEqual(foreground) != true { reader.textColor = foreground }
+            let count = reader.textStorage?.length ?? 0
+            let desiredSelections = selections.isEmpty ? [NSValue(range: NSRange(location: 0, length: 0))] : selections.map {
+                let range = $0.rangeValue, location = min(count, $0.rangeValue.location)
+                return NSValue(range: NSRange(location: location, length: min(range.length, count - location)))
+            }
+            if reader.selectedRanges != desiredSelections { reader.selectedRanges = desiredSelections }
+            var geometryChanged = false
+            let widthFrame = NSSize(width: width, height: max(1, reader.frame.height))
+            if reader.frame.size != widthFrame { reader.setFrameSize(widthFrame); geometryChanged = true }
+            if let container = reader.textContainer, let manager = reader.layoutManager {
+                let containerChanged = container.containerSize != containerSize
+                if containerChanged { container.containerSize = containerSize }
+                // Font/text/width changes require real reflow of the complete text.
+                // Height-only, selection-only and no-op updates reuse that extent.
+                if attributesChanged || widthChanged || containerChanged || measuredTextHeight == nil {
+                    manager.ensureLayout(for: container)
+                    measuredTextHeight = manager.usedRect(for: container).height + reader.textContainerInset.height * 2
+                    measuredContainerWidth = containerSize.width
+                }
+            }
+            let documentHeight = max(1, max(height, measuredTextHeight ?? reader.frame.height))
+            let documentSize = NSSize(width: width, height: documentHeight)
+            if reader.frame.size != documentSize { reader.setFrameSize(documentSize); geometryChanged = true }
+            var y = oldOrigin.y
+            if let anchor, let manager = reader.layoutManager, manager.numberOfGlyphs > 0 {
+                let glyph = manager.glyphIndexForCharacter(at: min(max(0, count - 1), anchor))
+                if glyph < manager.numberOfGlyphs {
+                    y = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + reader.textContainerInset.height + lineOffset
+                }
+            }
+            let origin = NSPoint(x: 0, y: max(0, min(y, reader.frame.height - height)))
+            let originChanged = scroll.contentView.bounds.origin != origin
+            if originChanged { scroll.contentView.scroll(to: origin) }
+            if geometryChanged || originChanged || viewportChanged { scroll.reflectScrolledClipView(scroll.contentView) }
+            if zoom.textReadingOrigin != origin { zoom.textReadingOrigin = origin }
+            if sameText, let anchor, origin.y == y {
+                logicalReadingAnchor = ReadingIntent(anchor: ReadingAnchor(character: anchor, lineOffset: lineOffset),
+                    fontSize: fontSize, origin: origin)
+            } else { logicalReadingAnchor = nil }
+            renderedViewport = nativeViewport
+        }
+
+        func connect(_ scroll: CaptureTextScrollView, reader: NSTextView) {
+            self.scroll = scroll
+            scroll.onNativeGeometryWillChange = { [weak self] in self?.beginNativeGeometry() }
+            scroll.onNativeGeometryDidChange = { [weak self, weak scroll] in
+                guard let self, let scroll else { return }
+                self.endNativeGeometry(in: scroll)
+            }
+            let center = NotificationCenter.default
+            tokens.append(center.addObserver(forName: NSView.boundsDidChangeNotification,
+                object: scroll.contentView, queue: .main) { [weak self, weak scroll] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, !self.applying, let scroll else { return }
+                        let origin = scroll.contentView.bounds.origin
+                        if self.zoom.textReadingOrigin != origin { self.clearReadingAnchors() }
+                        self.zoom.textReadingOrigin = origin
+                    }
+                })
+            tokens.append(center.addObserver(forName: NSTextView.didChangeSelectionNotification,
+                object: reader, queue: .main) { [weak self, weak reader] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, !self.applying, let reader else { return }
+                        let selections = reader.selectedRanges
+                        if self.zoom.textSelections != selections { self.clearReadingAnchors() }
+                        self.zoom.textSelections = selections
+                    }
+                })
+        }
+        func stop() {
+            scroll?.onNativeGeometryWillChange = nil
+            scroll?.onNativeGeometryDidChange = nil
+            scroll = nil; request = nil; clearReadingAnchors()
+            nativeGeometryDepth = 0; applyingBeforeNativeGeometry = false; applying = false
+            tokens.forEach(NotificationCenter.default.removeObserver); tokens = []
+        }
+        deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
+    }
+}
+
+@MainActor
+private final class CaptureTextScrollView: NSScrollView, DaBinDocumentGestureOwner {
+    var onNativeGeometryWillChange: (() -> Void)?
+    var onNativeGeometryDidChange: (() -> Void)?
+
+    // Only synchronous native geometry is guarded. Ordinary wheel, keyboard,
+    // link and selection scrolling keeps its normal bounds/selection observers.
+    override func layout() {
+        onNativeGeometryWillChange?()
+        super.layout()
+        onNativeGeometryDidChange?()
+    }
+
+    override func tile() {
+        onNativeGeometryWillChange?()
+        super.tile()
+        onNativeGeometryDidChange?()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        onNativeGeometryWillChange?()
+        super.setFrameSize(newSize)
+        onNativeGeometryDidChange?()
+    }
 }

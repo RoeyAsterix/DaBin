@@ -3,6 +3,7 @@
 import argparse
 import datetime
 import hashlib
+import inspect
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import plistlib
 import re
 import signal
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -29,6 +31,8 @@ WINDOW.append("CaptureDetailReadabilityTests")
 WINDOW.append("CaptureDetailNavigationTests")
 WINDOW.append("TaskPlanInteractionTests")
 WINDOW.append("CaptureExtendedInteractionTests")
+WINDOW.append("PreviewZoomOwnershipTests")
+WINDOW.append("PreviewReadingPerformanceTests")
 WINDOW.append("ExtendedMediaInteractionTests")
 NONFOCUS.append("CaptureZoomStateTests")
 WINDOW.append("CaptureTimestampPresentationTests")
@@ -77,18 +81,28 @@ WINDOW += ["WorkspaceZoomTests", "WorkspaceZoomLayoutTests", "WorkspaceInputTest
 WINDOW.append("NavigationGestureTests")
 NONFOCUS += ["DurabilityStressTests", "FlowActionStressTests"]
 NONFOCUS.append("MediaIntegrationTests")
+NONFOCUS.append("RichNoteStorageTests")
 WINDOW.append("VisualAnimationStressTests")
 WINDOW.append("VideoPlaybackIntegrationTests")
 WINDOW += ["ProjectBrowsingNavigationTests", "SnippetNamingInteractionTests"]
 WINDOW.append("CardDeletionInteractionTests")
+WINDOW.append("CaptionSelectionInteractionTests")
 NONFOCUS.append("OutgoingFileBatchTests")
 NONFOCUS.append("OutgoingFileSnapshotTests")
 NONFOCUS.append("UpdateArchiveSecurityTests")
+NONFOCUS += ["NativeBackingScaleTests", "WindowDraftDurabilityTests"]
+WINDOW.append("CrossDisplayStabilityTests")
+WINDOW.append("RichNoteEditorTests")
 
 
 # These native event loops can return before an async test finishes. A zero
 # exit status is accepted only with their post-fixture, post-cleanup marker.
 NATIVE_COMPLETION_MARKERS = {
+    "RichNoteEditorTests": "COMPLETE: RichNoteEditorTests finished every fixture and cleanup",
+    "CaptionSelectionInteractionTests": "COMPLETE: CaptionSelectionInteractionTests finished every fixture and cleanup",
+    "NativeBackingScaleTests": "COMPLETE: NativeBackingScaleTests finished every fixture and cleanup",
+    "WindowDraftDurabilityTests": "COMPLETE: WindowDraftDurabilityTests finished every fixture and cleanup",
+    "CrossDisplayStabilityTests": "COMPLETE: CrossDisplayStabilityTests finished every fixture and cleanup",
     "ApplicationLifecycleTests": "COMPLETE: ApplicationLifecycleTests finished every fixture and cleanup",
     "AutoCaptureExplorerResponsivenessTests": "COMPLETE: AutoCaptureExplorerResponsivenessTests finished every fixture and cleanup",
     "AutoRecordIndicatorTests": "COMPLETE: AutoRecordIndicatorTests finished every fixture and cleanup",
@@ -96,6 +110,8 @@ NATIVE_COMPLETION_MARKERS = {
     "CaptureDetailNavigationTests": "COMPLETE: CaptureDetailNavigationTests finished every fixture and cleanup",
     "CaptureDetailReadabilityTests": "COMPLETE: CaptureDetailReadabilityTests finished every fixture and cleanup",
     "CaptureExtendedInteractionTests": "COMPLETE: CaptureExtendedInteractionTests finished every fixture and cleanup",
+    "PreviewZoomOwnershipTests": "COMPLETE: PreviewZoomOwnershipTests finished every fixture and cleanup",
+    "PreviewReadingPerformanceTests": "COMPLETE: PreviewReadingPerformanceTests finished every fixture and cleanup",
     "CaptureTimestampPresentationTests": "COMPLETE: CaptureTimestampPresentationTests finished every fixture and cleanup",
     "CardDeletionInteractionTests": "COMPLETE: CardDeletionInteractionTests finished every fixture and cleanup",
     "CollectionCardPresentationTests": "COMPLETE: CollectionCardPresentationTests finished every fixture and cleanup",
@@ -138,6 +154,182 @@ NATIVE_COMPLETION_MARKERS = {
     "WorkspaceZoomPerformanceTests": "COMPLETE: WorkspaceZoomPerformanceTests finished every fixture and cleanup",
 }
 
+FIXTURE_ROOT_PARENT = Path("/private/tmp")
+FIXTURE_ROOT_ENV = "DABIN_QA_FIXTURE_ROOT"
+FIXTURE_ROOT_MARKER = "DABIN_QA_FIXTURE_ROOT: "
+FIXTURE_CANONICAL_ROOT_MARKER = "DABIN_QA_FIXTURE_CANONICAL_ROOT: "
+FIXTURE_ROOT_SWIFT = r'''
+import Darwin
+
+// Only the copied QA wrapper uses this explicit directory. Product storage and
+// the canonical test source keep Foundation's normal temporary-directory API.
+private enum DaBinQAFixtureDirectory {
+    static let url: URL = {
+        guard let path = ProcessInfo.processInfo.environment["DABIN_QA_FIXTURE_ROOT"] else {
+            fatalError("The explicit QA fixture root was not forwarded to this process")
+        }
+        let root = URL(fileURLWithPath: path, isDirectory: true)
+        let prefix = "/private/tmp/"
+        let leaf = path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : ""
+        let standardizedRoot = root.standardizedFileURL
+        let standardizedPath = standardizedRoot.path
+        var details = stat(), standardizedDetails = stat()
+        // Foundation can spell this physical directory as /tmp. Both URL forms
+        // must identify the same private leaf; aliases alone are not rejection.
+        guard path.hasPrefix(prefix), !leaf.isEmpty, leaf != ".", leaf != "..", !leaf.contains("/"),
+              root.path == path,
+              path.withCString({ Darwin.lstat($0, &details) }) == 0,
+              details.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR),
+              details.st_uid == geteuid(),
+              details.st_mode & 0o777 == 0o700,
+              standardizedPath.withCString({ Darwin.lstat($0, &standardizedDetails) }) == 0,
+              details.st_dev == standardizedDetails.st_dev,
+              details.st_ino == standardizedDetails.st_ino else {
+            fatalError("The explicit QA fixture root is no longer a private owned directory")
+        }
+        let markers = "DABIN_QA_FIXTURE_ROOT: " + root.path + "\n"
+            + "DABIN_QA_FIXTURE_CANONICAL_ROOT: " + standardizedPath + "\n"
+        FileHandle.standardOutput.write(Data(markers.utf8))
+        return standardizedRoot
+    }()
+}
+'''
+
+
+def create_fixture_root(path):
+    """Create one new private leaf under /private/tmp, never reuse or follow it."""
+    path = Path(path)
+    if not path.is_absolute() or ".." in path.parts or path.parent != FIXTURE_ROOT_PARENT:
+        raise ValueError("--fixture-root requires a new direct child of /private/tmp without traversal")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(FIXTURE_ROOT_PARENT, flags)
+    try:
+        try:
+            os.mkdir(path.name, 0o700, dir_fd=parent)
+        except FileExistsError as error:
+            raise ValueError("--fixture-root refuses an existing path, including symbolic links") from error
+        descriptor = os.open(path.name, flags, dir_fd=parent)
+        try:
+            details = os.fstat(descriptor)
+            if not stat.S_ISDIR(details.st_mode) or details.st_uid != os.geteuid():
+                raise ValueError("--fixture-root must be an owned directory")
+            os.fchmod(descriptor, 0o700)
+            details = os.fstat(descriptor)
+            return {"path": str(path), "createdByRunner": True, "uid": details.st_uid,
+                    "mode": stat.S_IMODE(details.st_mode), "device": details.st_dev,
+                    "inode": details.st_ino}
+        finally:
+            os.close(descriptor)
+    finally:
+        os.close(parent)
+
+
+def verify_fixture_root(root):
+    details = os.lstat(root["path"])
+    if (not stat.S_ISDIR(details.st_mode) or details.st_uid != os.geteuid()
+            or stat.S_IMODE(details.st_mode) != 0o700
+            or (details.st_dev, details.st_ino) != (root["device"], root["inode"])):
+        raise ValueError("The explicit fixture root changed ownership, permissions, identity, or type")
+
+
+def rewrite_fixture_roots(source):
+    """Adapt only known Swift expressions, leaving comments and literals intact."""
+    expression = re.compile(r"(?:FileManager\.default|files)\.temporaryDirectory\b")
+    string_literal = re.compile(r'(#{0,16})("""|")')
+    output, replacements, index = [], 0, 0
+    while index < len(source):
+        start = index
+        if source.startswith("//", index):
+            end = source.find("\n", index)
+            index = len(source) if end < 0 else end
+        elif source.startswith("/*", index):
+            depth, index = 1, index + 2
+            while index < len(source) and depth:
+                if source.startswith("/*", index): depth, index = depth + 1, index + 2
+                elif source.startswith("*/", index): depth, index = depth - 1, index + 2
+                else: index += 1
+        else:
+            literal = string_literal.match(source, index)
+            if literal:
+                hashes, quotes = literal.groups()
+                index += len(literal.group())
+                closing = quotes + hashes
+                while index < len(source):
+                    if source.startswith(closing, index): index += len(closing); break
+                    if not hashes and source[index] == "\\": index += 2
+                    else: index += 1
+            else:
+                match = expression.match(source, index)
+                if match and (index == 0 or not (source[index - 1].isalnum() or source[index - 1] in "_.")):
+                    output.append("DaBinQAFixtureDirectory.url")
+                    replacements += 1; index = match.end(); continue
+                index += 1
+        output.append(source[start:index])
+    return "".join(output), replacements
+
+
+def test_wrapper(source, fixture_root=None):
+    adapted, count = rewrite_fixture_roots(source) if fixture_root else (source, 0)
+    adapter_hash = hashlib.sha256((FIXTURE_ROOT_SWIFT + inspect.getsource(rewrite_fixture_roots)).encode()).hexdigest()
+    wrapper = f"@testable import {MODULE}\n" + (FIXTURE_ROOT_SWIFT if count else "") + adapted
+    identity = {"enabled": fixture_root is not None, "adapterSHA256": adapter_hash if fixture_root else None,
+                "replacementCount": count, "wrapperSHA256": hashlib.sha256(wrapper.encode()).hexdigest()}
+    return wrapper, identity
+
+
+def test_cache_name(name, test_hash, wrapper_identity):
+    suffix = "-fixture-" + fingerprint(wrapper_identity)[:16] if wrapper_identity["enabled"] else ""
+    return f"{name}-{test_hash[:16]}{suffix}"
+
+
+def verify_fixture_receipt(suite, output, root):
+    adapter = suite["fixtureAdapter"]
+    if not root or not adapter["replacementCount"]:
+        adapter["runtimeVerification"] = "not_required"
+        return
+    lines = output.splitlines()
+    adapter["configuredRoot"] = root["path"]
+    canonical = [line[len(FIXTURE_CANONICAL_ROOT_MARKER):] for line in lines
+                 if line.startswith(FIXTURE_CANONICAL_ROOT_MARKER)]
+    adapter["canonicalRoot"] = canonical[0] if len(canonical) == 1 else None
+    allowed = {root["path"]}
+    if Path(root["path"]).parent == Path("/private/tmp"):
+        allowed.add(str(Path("/tmp") / Path(root["path"]).name))
+    verified = False
+    if FIXTURE_ROOT_MARKER + root["path"] in lines and adapter["canonicalRoot"] in allowed:
+        try:
+            verify_fixture_root(root)
+            details = Path(adapter["canonicalRoot"]).lstat()
+            verified = (stat.S_ISDIR(details.st_mode)
+                        and details.st_dev == root["device"] and details.st_ino == root["inode"])
+        except (OSError, ValueError):
+            pass
+    adapter["actualRootVerified"] = verified
+    adapter["actualRoot"] = adapter["canonicalRoot"] if verified else None
+    if suite["status"] == "passed" and not adapter["actualRootVerified"]:
+        suite.update(status="fixture_root_unverified", failureReason="Copied fixture did not report using its explicit root")
+
+
+def checkpoint_report(report, run_dir, report_output=None, initial=False):
+    """Publish partial progress atomically; only the caller declares completion."""
+    finished = [suite for suite in report["suites"] if suite["status"] != "not_requested"]
+    report["passedSuites"] = sum(suite["status"] == "passed" for suite in finished)
+    report["failedSuites"] = len(finished) - report["passedSuites"]
+    completed = {suite["name"] for suite in finished}
+    report["pendingSuiteNames"] = [name for name in report["requestedSuiteNames"] if name not in completed]
+    payload = json.dumps(report, indent=2, sort_keys=True) + "\n"
+    destinations = [run_dir / "report.json", ROOT / f"build/qa/latest-run-{report['distribution']}.json",
+                    ROOT / "build/qa/latest-run.json"]
+    if report_output and initial:
+        with report_output.open("x") as stream: stream.write(payload)
+    elif report_output:
+        destinations.append(report_output)
+    for destination in destinations:
+        with tempfile.NamedTemporaryFile(mode="w", dir=destination.parent, prefix=".qa-report-", delete=False) as stream:
+            temporary = Path(stream.name); stream.write(payload)
+        try: os.replace(temporary, destination)
+        finally: temporary.unlink(missing_ok=True)
+
 
 def capture(arguments):
     try:
@@ -146,12 +338,12 @@ def capture(arguments):
         return str(error)
 
 
-def operation(arguments, log, timeout):
+def operation(arguments, log, timeout, environment=None):
     started = time.monotonic()
     with log.open("w") as stream:
         try:
             process = subprocess.run([str(arg) for arg in arguments], cwd=ROOT,
-                                     stdout=stream, stderr=subprocess.STDOUT, timeout=timeout)
+                                     stdout=stream, stderr=subprocess.STDOUT, timeout=timeout, env=environment)
             code, status = process.returncode, "passed" if process.returncode == 0 else "failed"
         except subprocess.TimeoutExpired:
             code, status = None, "timed_out"
@@ -201,18 +393,23 @@ def verify_native_completion(suite, output):
         suite["failureReason"] = "Native test exited without finishing every fixture and cleanup"
 
 
-def search_window_operation(executable, library, log, timeout, suite="SearchWindowTests"):
+def search_window_operation(executable, library, log, timeout, suite="SearchWindowTests", fixture_root=None):
     """Give native keyboard QA a Launch Services identity and a real app event loop.
 
     `open` does not forward the child's exit status. Require the test's unique
     result sentinel as well, so a crash or incomplete run cannot report success.
     """
     is_header = suite == "HeaderInteractionTests"
-    label = "Header" if is_header else "Search"
-    with tempfile.TemporaryDirectory(prefix=f"dabin-{label.lower()}-qa-") as staging:
+    is_workspace_input = suite == "WorkspaceInputTests"
+    is_preview_ownership = suite == "PreviewZoomOwnershipTests"
+    label = ("Header" if is_header else "Workspace Input" if is_workspace_input
+             else "Preview Ownership" if is_preview_ownership else "Search")
+    identifier = label.replace(" ", "").lower()
+    with tempfile.TemporaryDirectory(prefix=f"dabin-{identifier}-qa-",
+                                     dir=fixture_root["path"] if fixture_root else None) as staging:
         stage = Path(staging)
         app = stage / f"DaBin {label} QA.app"
-        binary = app / f"Contents/MacOS/DaBin{label}QA"
+        binary = app / f"Contents/MacOS/DaBin{label.replace(' ', '')}QA"
         asset_directory = app / "Contents/Resources"
         frameworks = app / "Contents/Frameworks"
         binary.parent.mkdir(parents=True)
@@ -228,22 +425,29 @@ def search_window_operation(executable, library, log, timeout, suite="SearchWind
                         "@executable_path/../Frameworks", str(binary)], check=True)
         for resource in resources():
             shutil.copyfile(resource, asset_directory / resource.name)
-        info = {"CFBundleIdentifier": f"com.dabin.qa.{label.lower()}window", "CFBundleName": f"DaBin {label} QA",
+        info = {"CFBundleIdentifier": f"com.dabin.qa.{identifier}window", "CFBundleName": f"DaBin {label} QA",
                 "CFBundleExecutable": binary.name, "CFBundlePackageType": "APPL", "CFBundleVersion": "1",
-                "NSPrincipalClass": "NSApplication", "NSHighResolutionCapable": True}
+                "NSPrincipalClass": "DaBinPreviewOwnershipApplication" if is_preview_ownership else "NSApplication",
+                "NSHighResolutionCapable": True}
         (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
         subprocess.run(["codesign", "--force", "--sign", "-", str(bundled_library)], check=True)
         subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
         sentinel = stage / "result.json"
         stdout, stderr = stage / "stdout.log", stage / "stderr.log"
-        evidence_env = "DABIN_HEADER_QA_DIR" if is_header else "DABIN_SEARCH_QA_DIR"
-        evidence_default = ROOT / "build/qa/inbox-calendar" if is_header else ROOT.parent / "docs/qa/global-date-search-2026-10-03"
+        evidence_env = ("DABIN_HEADER_QA_DIR" if is_header else "DABIN_WORKSPACE_INPUT_QA_OUTPUT"
+                        if is_workspace_input else "DABIN_PREVIEW_OWNERSHIP_QA_OUTPUT"
+                        if is_preview_ownership else "DABIN_SEARCH_QA_DIR")
+        evidence_default = (ROOT / "build/qa/inbox-calendar" if is_header else ROOT / "build/qa/workspace-input"
+                            if is_workspace_input else ROOT / "build/qa/preview-ownership"
+                            if is_preview_ownership else ROOT.parent / "docs/qa/global-date-search-2026-10-03")
         evidence = os.environ.get(evidence_env, str(evidence_default))
         fixture_evidence = stage / "evidence"
         arguments = ["/usr/bin/open", "-n", "-W", "--stdout", stdout, "--stderr", stderr,
                      "--env", f"DABIN_QA_RESULT_PATH={sentinel}", "--env", f"{evidence_env}={fixture_evidence}"]
-        if not is_header and os.environ.get("DABIN_SEARCH_QA_SKIP_KEYBOARD") == "1":
+        if suite == "SearchWindowTests" and os.environ.get("DABIN_SEARCH_QA_SKIP_KEYBOARD") == "1":
             arguments += ["--env", "DABIN_SEARCH_QA_SKIP_KEYBOARD=1"]
+        if fixture_root:
+            arguments += ["--env", FIXTURE_ROOT_ENV + "=" + fixture_root["path"]]
         arguments.append(app)
         result = operation(arguments, log, timeout)
         if result["status"] == "timed_out":
@@ -266,7 +470,11 @@ def search_window_operation(executable, library, log, timeout, suite="SearchWind
             completion = json.loads(sentinel.read_text())
         except (OSError, ValueError):
             completion = {"passed": False, "error": "The native test app did not write its completion receipt."}
-        if result["status"] == "passed" and not native_receipt_complete(completion):
+        receipt_complete = native_receipt_complete(completion)
+        if is_workspace_input or is_preview_ownership:
+            receipt_complete = (receipt_complete and completion.get("suite") == suite
+                                and type(completion.get("pid")) is int and completion["pid"] > 0)
+        if result["status"] == "passed" and not receipt_complete:
             result.update(status="failed", exitCode=1)
             reason = completion.get("error", "Incomplete test run") if isinstance(completion, dict) else "Malformed completion receipt"
             output += f"\nNative {label} QA failed: {reason}\n"
@@ -305,6 +513,10 @@ def main():
                         help="Compile production and tests for this channel; app-store does not sign or verify sandbox runtime")
     parser.add_argument("--only", action="append", choices=NONFOCUS + WINDOW, help="Run named suite(s); report is explicitly partial")
     parser.add_argument("--timeout", type=int, default=180, help="Seconds allowed per executable")
+    parser.add_argument("--report-output", type=Path,
+                        help="Also write this invocation's JSON report to a new file in an existing directory")
+    parser.add_argument("--fixture-root", type=Path,
+                        help="Create a new private direct child of /private/tmp; only copied test wrappers use it")
     parser.add_argument("--list", action="store_true")
     args = parser.parse_args()
     if args.list:
@@ -313,6 +525,18 @@ def main():
         parser.error("--timeout must be positive")
     if args.only and args.storage_only:
         parser.error("Choose --only or --storage-only, not both")
+    if args.report_output:
+        if args.report_output.is_symlink():
+            parser.error("--report-output refuses a symbolic link")
+        args.report_output = args.report_output.resolve()
+        if args.report_output.exists() or args.report_output.is_symlink() or not args.report_output.parent.is_dir():
+            parser.error("--report-output requires a new file in an existing directory")
+    fixture_root = None
+    if args.fixture_root:
+        try:
+            fixture_root = create_fixture_root(args.fixture_root)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     os.chdir(ROOT)
     selected = args.only or (NONFOCUS if args.storage_only else NONFOCUS + WINDOW)
     selected = list(dict.fromkeys(selected))
@@ -333,7 +557,11 @@ def main():
               "swiftVersion": compiler, "sdkVersion": sdk_version,
               "os": capture(["sw_vers"]), "architecture": platform.machine(),
               "guiSessionRequirement": "Window suites require an unlocked, logged-in macOS session; focus failures remain failures.",
-              "suites": []}
+              "fixtureRoot": fixture_root,
+              "fixtureScope": "Copied test-wrapper temporary roots only; not default product storage/resource qualification"
+                  if fixture_root else "Unmodified Foundation temporary-directory behavior",
+              "requestedSuiteNames": selected, "status": "running", "suites": []}
+    checkpoint_report(report, run_dir, args.report_output, initial=True)
     module_inputs = {"sources": hashes(sources(False)), "compiler": compiler,
                      "sdk": sdk_version, "target": TARGET, "configuration": args.configuration,
                      "distribution": args.distribution, "compileDefinitions": definitions,
@@ -349,6 +577,7 @@ def main():
     definition_flags = [flag for value in definitions for flag in ("-D", value)]
     common = ["xcrun", "swiftc", "-swift-version", "5", "-target", TARGET,
               "-module-cache-path", ROOT / "build/ModuleCache", "-warnings-as-errors",
+              "-framework", "AVKit",
               *definition_flags, "-parse-as-library", *optimization]
     if cache_valid(cache_stamp, [library, module], module_inputs):
         module_result = {"status": "passed", "cached": True, "seconds": 0}
@@ -365,6 +594,7 @@ def main():
             else:
                 module_result["status"] = "invalidated_by_source_changes"
     report["productionModule"] = module_result
+    checkpoint_report(report, run_dir, args.report_output)
     for name in NONFOCUS + WINDOW:
         if name not in selected:
             report["suites"].append({"name": name, "status": "not_requested"})
@@ -374,24 +604,28 @@ def main():
             suite["status"] = "blocked_by_compile_failure"
             report["suites"].append(suite)
             print(f"BLOCKED {name}: production module did not compile", flush=True)
+            checkpoint_report(report, run_dir, args.report_output)
             continue
         test = ROOT / f"Tests/{name}.swift"
         if not test.is_file():
             suite["status"] = "missing_test_source"
             report["suites"].append(suite)
             print(f"FAILED {name}: missing test source", flush=True)
+            checkpoint_report(report, run_dir, args.report_output)
             continue
         test_hash = hashlib.sha256(test.read_bytes()).hexdigest()
-        test_dir = cache / f"{name}-{test_hash[:16]}"
+        wrapper_source, wrapper_identity = test_wrapper(test.read_text(), fixture_root)
+        test_dir = cache / test_cache_name(name, test_hash, wrapper_identity)
         test_dir.mkdir(exist_ok=True)
         executable = test_dir / name
         wrapper = test_dir / f"{name}.swift"
         # @testable retains internal access without editing the source tests.
-        wrapper.write_text(f"@testable import {MODULE}\n" + test.read_text())
+        wrapper.write_text(wrapper_source)
+        suite["fixtureAdapter"] = dict(wrapper_identity)
         for resource in resources():
             shutil.copyfile(resource, test_dir / resource.name)
         test_stamp = test_dir / "executable-ready.json"
-        test_inputs = {"testSHA256": test_hash, "production": module_inputs}
+        test_inputs = {"testSHA256": test_hash, "production": module_inputs, "wrapper": wrapper_identity}
         if cache_valid(test_stamp, [executable], test_inputs):
             compiled = {"status": "passed", "cached": True, "seconds": 0}
         else:
@@ -410,15 +644,25 @@ def main():
         else:
             arguments = [executable]
             if name == "DomainTests": arguments.append(ROOT / "Handoff/implementation/search-cases.json")
-            result = (search_window_operation(executable, library, run_dir / f"{name}.log", args.timeout, suite=name)
-                      if name in ("SearchWindowTests", "HeaderInteractionTests")
-                      else operation(arguments, run_dir / f"{name}.log", args.timeout))
+            if fixture_root:
+                verify_fixture_root(fixture_root)
+            environment = {**os.environ, FIXTURE_ROOT_ENV: fixture_root["path"]} if fixture_root else None
+            log = run_dir / f"{name}.log"
+            if name in ("SearchWindowTests", "HeaderInteractionTests", "WorkspaceInputTests", "PreviewZoomOwnershipTests"):
+                result = search_window_operation(executable, library, log, args.timeout,
+                                                 suite=name, fixture_root=fixture_root)
+            elif fixture_root:
+                result = operation(arguments, log, args.timeout, environment=environment)
+            else:
+                result = operation(arguments, log, args.timeout)
             suite.update(result)
             output = (ROOT / result["log"]).read_text(errors="replace")
             verify_native_completion(suite, output)
+            verify_fixture_receipt(suite, output, fixture_root)
             suite["reportedSummary"] = next((line for line in reversed(output.splitlines())
                                              if re.search(r"(?:PASS:|checks? passed|checks?;|failed)", line)), "")
         report["suites"].append(suite)
+        checkpoint_report(report, run_dir, args.report_output)
         print(f"{suite['status'].upper()} {name}" + (": " + suite["reportedSummary"] if suite.get("reportedSummary") else ""), flush=True)
     current = input_snapshot(selected)
     report["sourceChangedDuringRun"] = current != inputs
@@ -427,10 +671,7 @@ def main():
     report["failedSuites"] = len(requested) - report["passedSuites"]
     report["finishedAtUTC"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     report["status"] = "invalidated_by_source_changes" if current != inputs else "failed" if report["failedSuites"] else "passed"
-    payload = json.dumps(report, indent=2, sort_keys=True) + "\n"
-    (run_dir / "report.json").write_text(payload)
-    (ROOT / f"build/qa/latest-run-{args.distribution}.json").write_text(payload)
-    (ROOT / "build/qa/latest-run.json").write_text(payload)
+    checkpoint_report(report, run_dir, args.report_output)
     print(f"QA {args.distribution} {report['status']}: {report['passedSuites']}/{len(requested)} requested suites passed. Report: {run_dir / 'report.json'}", flush=True)
     return 0 if report["status"] == "passed" else 1
 

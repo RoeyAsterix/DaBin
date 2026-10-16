@@ -68,7 +68,36 @@ struct SearchResultCard: View {
         let project = ExplorerQuery.project(of: capture, in: state.store.captures)
         let excerpt = SearchResultExcerpt.make(entry: entry, query: state.query)
         let selected = state.searchSelectedResultID == item.id
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                CaptionSelectionButton(state: state, captures: [capture])
+                Spacer(minLength: 0)
+                Menu { captureActions(capture) } label: { moreLabel }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .foregroundStyle(accent).accessibilityLabel("More actions for \(capture.title.isEmpty ? "Untitled capture" : capture.title)")
+                    .accessibilityIdentifier("search-more-\(item.id)")
+                    .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
+            }
+            CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized || !expanded,
+                openIdentifier: "search-select-\(capture.id.uuidString)",
+                open: { openContent(capture) }, select: { selectContent(capture) })
+                .focusable().focused(focus, equals: item.id)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            if let excerpt, excerpt.text != CaptureCardPreviewPolicy.contentText(capture) {
+                VStack(alignment: .leading, spacing: 3) {
+                    if let label = excerpt.label {
+                        Text(label).font(.system(size: zoom.fontSize(10), weight: .medium)).foregroundStyle(accent)
+                    }
+                    Text(excerpt.text).font(.system(size: zoom.fontSize(12))).lineSpacing(zoom.lineSpacing(2))
+                        .lineLimit(3).foregroundStyle(Palette.muted)
+                }.allowsHitTesting(false)
+            }
+            HStack(alignment: .center, spacing: 6) {
+                if capture.isTask { TaskStatusButton(state: state, capture: capture) }
+                CaptureReceiptView(capture: capture,
+                    category: capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind), fontSize: 10)
+                    .frame(maxWidth: .infinity, alignment: .leading).allowsHitTesting(false)
+            }
             BuddyActionFlow(spacing: 6) {
                 ProjectChipLabel(name: project, colorHex: project.flatMap { state.workspace.projectColorHex(for: $0) }, inherited: capture.parentTaskID != nil)
                 CaptureTaskPriorityTag(capture: capture)
@@ -76,70 +105,9 @@ struct SearchResultCard: View {
                     Label("Archived", systemImage: "archivebox").font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted)
                 }
             }
-            BuddyActionFlow(spacing: 6) {
-                BuddyIconButton(symbol: "arrow.up.forward.square", title: "Open details for \(capture.title.isEmpty ? "Untitled capture" : capture.title)",
-                                visualLabel: "Open") { state.openCapture(capture.id) }
-                    .accessibilityIdentifier("search-open-\(capture.id.uuidString)")
-                CaptureCopyButton(state: state, captures: [capture])
-                CaptureTrashButton(state: state, capture: capture)
-                Menu {
-                    captureActions(capture, includesInspectorButtons: false)
-                } label: { moreLabel }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                    .foregroundStyle(accent).accessibilityLabel("More actions for \(capture.title.isEmpty ? "Untitled capture" : capture.title)")
-                    .accessibilityIdentifier("search-more-\(item.id)")
-                    .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
-            }
-            Button {
-                focus.wrappedValue = item.id
-                state.searchSelectedResultID = item.id
-                if !expanded { state.openCapture(capture.id) }
-            } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(CaptureCardPreviewPolicy.title(capture))
-                        .font(.system(size: zoom.fontSize(14), weight: .semibold)).lineLimit(2)
-                        .strikethrough(capture.isTask && capture.isCompleted)
-                        .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
-                    CaptureReceiptView(capture: capture,
-                        category: capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind),
-                        fontSize: 10)
-                    if let alias = state.workspace.snippetName(for: capture.id) {
-                        Label(alias, systemImage: "text.badge.star").font(.system(size: zoom.fontSize(11), weight: .medium)).foregroundStyle(accent).lineLimit(1)
-                    }
-                    if let excerpt {
-                        VStack(alignment: .leading, spacing: 3) {
-                            if let label = excerpt.label { Text(label).font(.system(size: zoom.fontSize(10), weight: .medium)).foregroundStyle(accent) }
-                            Text(excerpt.text).font(.system(size: zoom.fontSize(12))).lineSpacing(zoom.lineSpacing(2)).lineLimit(3).foregroundStyle(Palette.muted)
-                        }
-                    }
-                    if let source = WorkspaceQuery.sourceName(capture) {
-                        HStack(spacing: 5) {
-                            CaptureApplicationMark(application: CaptureSourcePresentation.origin(for: capture), size: 16)
-                            Text(source).lineLimit(1)
-                        }.font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted)
-                    }
-                    if capture.contentIndexState == "indexing" {
-                        Label("Reading text locally…", systemImage: "text.viewfinder").font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted)
-                    } else if capture.contentIndexState == "unavailable" {
-                        Label("Metadata searchable · text unavailable", systemImage: "text.viewfinder")
-                            .font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted).lineLimit(2)
-                            .buddyHelp(capture.contentIndexError ?? "Text extraction is unavailable for this item. Saved metadata is searchable.")
-                    }
-                }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                    .contentShape(Rectangle()).multilineTextAlignment(.leading)
-            }.buttonStyle(.plain).focusable().focused(focus, equals: item.id)
-                .accessibilityIdentifier("search-select-\(capture.id.uuidString)")
-                .accessibilityLabel("\(expanded ? "Preview" : "Open") \(capture.title), \(project ?? "Unfiled"), saved \(captureReceiptText(capture))")
-                .accessibilityValue([excerpt?.label, excerpt?.text, WorkspaceQuery.sourceName(capture)].compactMap { $0 }.joined(separator: ". "))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .captureDragSource(state: state, capture: capture)
-            CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized || !expanded) { media in
-                focus.wrappedValue = item.id
-                state.searchSelectedResultID = item.id
-                if media.id != capture.id || !expanded { state.openCapture(media.id) }
-            }
-
         }.padding(10)
+            .captureCardOpenBackground(state: state, capture: capture,
+                                      open: { openContent(capture) }, select: { selectContent(capture) })
             .projectCardBackground(workspace: state.workspace, projectName: project, cornerRadius: 12,
                                    baseColor: selected ? Palette.soft : Palette.surface)
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? accent.opacity(0.7) : Palette.line, lineWidth: selected ? 1.2 : 0.7))
@@ -147,6 +115,16 @@ struct SearchResultCard: View {
             .popover(isPresented: $nearbyPresented, arrowEdge: .trailing) {
                 SearchNearbyCaptures(state: state, capture: capture).hoverTooltips()
             }
+    }
+
+    private func selectContent(_ capture: Capture) {
+        focus.wrappedValue = item.id
+        state.searchSelectedResultID = item.id
+    }
+
+    private func openContent(_ capture: Capture) {
+        selectContent(capture)
+        state.openCapture(capture.id)
     }
 
     @ViewBuilder private func captureActions(_ capture: Capture, includesInspectorButtons: Bool = true) -> some View {
@@ -159,41 +137,43 @@ struct SearchResultCard: View {
 
     private func noteCard(_ note: WorkspaceScratchpad) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { state.openSearchNote(note) } label: {
+            Button { CaptureCardInteraction.perform(select: selectNote, open: { openNote(note) }) } label: {
                 VStack(alignment: .leading, spacing: 7) {
+                    if note.richTextRTFD != nil {
+                        RichNotePreview(note: note).frame(height: expanded ? 168 : 104)
+                            .clipped().allowsHitTesting(false)
+                    } else {
+                        Text(SearchResultExcerpt.excerpt(note.text, words: state.query.split(whereSeparator: \.isWhitespace).map(String.init), requiresMatch: false) ?? "")
+                            .font(.system(size: zoom.fontSize(14))).foregroundStyle(Palette.foreground)
+                            .lineSpacing(zoom.lineSpacing(2)).lineLimit(6)
+                    }
                     BuddyActionFlow(spacing: 6) {
+                        Text("Edited \(note.updatedAt.formatted(date: .omitted, time: .shortened))")
                         Text("Project note")
                         if state.workspace.isNoteArchived(project: note.projectName) { Label("Archived", systemImage: "archivebox") }
-                        Text("Edited \(note.updatedAt.formatted(date: .omitted, time: .shortened))")
-                    }.font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted)
-                    Text(note.projectName.map { "\($0) notes" } ?? "Scratchpad")
-                        .font(.system(size: zoom.fontSize(14), weight: .semibold)).lineLimit(2)
-                    Text(SearchResultExcerpt.excerpt(note.text, words: state.query.split(whereSeparator: \.isWhitespace).map(String.init), requiresMatch: false) ?? "")
-                        .font(.system(size: zoom.fontSize(12))).foregroundStyle(Palette.muted).lineSpacing(zoom.lineSpacing(2)).lineLimit(4)
+                    }.font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted)
                 }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                     .contentShape(Rectangle()).multilineTextAlignment(.leading)
             }.buttonStyle(.plain).focusable().focused(focus, equals: item.id)
+                .accessibilityIdentifier("search-select-\(item.id)")
                 .accessibilityLabel("Open \(note.projectName ?? "Unfiled") notes, edited \(note.updatedAt.formatted(date: .complete, time: .shortened))")
                 .accessibilityValue(SearchResultExcerpt.excerpt(note.text, words: state.query.split(whereSeparator: \.isWhitespace).map(String.init), requiresMatch: false) ?? "")
                 .nativeContentDrag(label: "Project notes", items: { [note.text as NSString] },
                                    onError: { state.reportFailure($0.localizedDescription) })
             BuddyActionFlow(spacing: 6) {
                 ProjectChipLabel(name: note.projectName, colorHex: note.projectName.flatMap { state.workspace.projectColorHex(for: $0) })
-                BuddyIconButton(symbol: "square.and.pencil", title: "Edit \(note.projectName ?? "Unfiled") notes", visualLabel: "Edit") {
-                    state.openSearchNote(note)
-                }.accessibilityIdentifier("search-edit-\(item.id)")
-                BuddyIconButton(symbol: copiedNote ? "checkmark" : "doc.on.doc",
-                                title: copiedNote ? "\(note.projectName ?? "Unfiled") notes copied" : "Copy \(note.projectName ?? "Unfiled") notes to clipboard",
-                                visualLabel: copiedNote ? "Copied" : "Copy") {
-                    guard state.copySearchNote(note) else { return }
-                    copiedNote = true
-                }.accessibilityIdentifier("search-copy-\(item.id)")
                 Menu { noteRemovalItem(note) } label: { moreLabel }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .foregroundStyle(accent).accessibilityLabel("More actions for \(note.projectName ?? "Unfiled") notes")
                     .accessibilityIdentifier("search-more-\(item.id)")
             }
-        }.padding(10).projectCardBackground(workspace: state.workspace, projectName: note.projectName, cornerRadius: 12)
+        }.padding(10)
+            .background {
+                Button { CaptureCardInteraction.perform(select: selectNote, open: { openNote(note) }) } label: {
+                    Color.clear.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityHidden(true)
+            }
+            .projectCardBackground(workspace: state.workspace, projectName: note.projectName, cornerRadius: 12)
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.7))
             .contextMenu { noteRemovalItem(note) }
             .task(id: copiedNote) {
@@ -204,12 +184,29 @@ struct SearchResultCard: View {
             }
     }
 
+    private func selectNote() {
+        focus.wrappedValue = item.id
+        state.searchSelectedResultID = item.id
+    }
+
+    private func openNote(_ note: WorkspaceScratchpad) {
+        selectNote()
+        state.openSearchNote(note)
+    }
+
     private var moreLabel: some View {
-        Text("More").font(.system(size: zoom.fontSize(11)))
+        Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
             .padding(.horizontal, 6).frame(minWidth: 32, minHeight: 32).contentShape(Rectangle())
     }
 
     @ViewBuilder private func noteRemovalItem(_ note: WorkspaceScratchpad) -> some View {
+        Button("Edit notes", systemImage: "square.and.pencil") { state.openSearchNote(note) }
+            .accessibilityIdentifier("search-edit-\(item.id)")
+        Button(copiedNote ? "Copied" : "Copy notes", systemImage: "doc.on.doc") {
+            guard state.copySearchNote(note) else { return }
+            copiedNote = true
+        }.accessibilityIdentifier("search-copy-\(item.id)")
+        Divider()
         if state.workspace.isNoteArchived(project: note.projectName) {
             Button("Restore from archive…", systemImage: "archivebox") { state.presentArchivedCards() }
         } else {
@@ -247,12 +244,14 @@ private struct SearchNearbyCaptures: View {
             Text("Nearby captures").font(.system(size: zoom.fontSize(15), weight: .semibold, design: .rounded))
             Text("Context from \(prettyDay(capture.captureDay)). These items are not included in the match count.")
                 .font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    if neighbors.isEmpty { Text("No nearby captures on this saved day.").font(.system(size: zoom.fontSize(12))).foregroundStyle(Palette.muted) }
-                    ForEach(neighbors) { neighbor in CaptureRow(state: state, capture: neighbor, featured: false, isMatch: false) }
-                }
-            }.frame(maxHeight: 380)
+            CaptionSelectionScope(state: state, captures: neighbors, contextID: "nearby-" + capture.id.uuidString) {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        if neighbors.isEmpty { Text("No nearby captures on this saved day.").font(.system(size: zoom.fontSize(12))).foregroundStyle(Palette.muted) }
+                        ForEach(neighbors) { neighbor in CaptureRow(state: state, capture: neighbor, featured: false, isMatch: false) }
+                    }
+                }.frame(maxHeight: 380)
+            }
         }.padding(14).frame(width: 312).background(Palette.surface)
             .accessibilityElement(children: .contain).accessibilityLabel("Nearby capture context")
     }

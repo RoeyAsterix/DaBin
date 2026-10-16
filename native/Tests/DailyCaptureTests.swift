@@ -506,10 +506,20 @@ import Foundation
         hosting.draggingExited(textDrag)
         for route: BoardRoute in [.weekly, .search, .newTask, .detail, .settings] {
             state.route = route
+            try expect(!hosting.canPasteCapture, "\(route) cannot enable Daily capture intake")
             try expect(!hosting.handlePasteShortcut(shortcut(.control, time: 20, window: panel)), "\(route) never captures a Daily shortcut")
             try expect(hosting.draggingEntered(textDrag).isEmpty && !hosting.prepareForDragOperation(textDrag) && !hosting.performDragOperation(textDrag),
                        "\(route) never intercepts Daily drops")
-            try expect(!panel.validateUserInterfaceItem(pasteMenu), "\(route) cannot enable Daily Paste fallback")
+            // Search may enable native text Paste into its query field while
+            // capture intake remains disabled. Other excluded routes support
+            // neither background Paste path.
+            if route == .search {
+                try expect(panel.validateUserInterfaceItem(pasteMenu) == hosting.canPasteSearch,
+                           "Search native Paste availability matches only its query editor fallback")
+            } else {
+                try expect(!hosting.canPasteSearch && !panel.validateUserInterfaceItem(pasteMenu),
+                           "\(route) cannot enable either background Paste fallback")
+            }
             hosting.pasteCapture(nil)
             try expect(pasteCalls == 8, "\(route) explicit Paste cannot create a Daily capture")
         }

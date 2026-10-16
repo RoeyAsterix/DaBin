@@ -161,6 +161,7 @@ import SwiftUI
                                colorful: Bool, output: URL, factor: CGFloat = 1) async throws -> CGFloat {
         state.workspace.selectedCaptureID = nil
         let selection = ExplorerCardSelection()
+        let captionSelection = CaptionSelection()
         let size = CGSize(width: width + 24, height: 1_000)
         let root = VStack(alignment: .leading, spacing: 0) {
             ExplorerCardFixture(state: state, capture: capture, selection: selection)
@@ -168,6 +169,7 @@ import SwiftUI
                 .accessibilityElement(children: .contain).accessibilityIdentifier("fixture-explorer-card")
         }.padding(12).frame(width: size.width, height: size.height, alignment: .topLeading)
             .background(Palette.background).environment(\.displayScale, 2)
+            .environment(\.captionSelection, captionSelection)
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
             .environment(\.daBinTooltipsEnabled, false).preferredColorScheme(dark ? .dark : .light)
             .transaction { $0.animation = nil; $0.disablesAnimations = true }
@@ -192,38 +194,46 @@ import SwiftUI
         let card = try await find(hosting, id: "fixture-explorer-card")
         let open = try await find(hosting, id: "workspace-item-\(capture.id.uuidString)")
         let category = capture.isTask ? "Task" : captureTypeLabel(capture.kind)
+        let body = CaptureCardPreviewPolicy.contentText(capture,
+            attachments: capture.isTask ? state.store.attachments(for: capture) : [])
+        let spokenReceipt = [String(body.prefix(900)), captureReceiptText(capture), category]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
         try expect(open.label == "Open \(CaptureCardPreviewPolicy.title(capture))"
-            && open.valueText == captureReceiptText(capture) + ", " + category, "Single selection target preserves title, exact capture receipt and category")
+            && open.valueText == spokenReceipt,
+            "The single content action exposes its readable excerpt, exact capture receipt and category")
         try expect(abs(card.frame.width - width) < 1 && card.frame.height > 80
             && window.frame.insetBy(dx: -1, dy: -1).contains(card.frame), "Actual Explorer card fits its complete narrow/normal window")
-        let copy = try await find(hosting, id: "capture-copy-\(capture.id.uuidString)")
-        let trash = try await find(hosting, id: "capture-trash-\(capture.id.uuidString)")
         let project = try await find(hosting, label: capture.parentTaskID == nil ? "Project" : "Parent task project")
-        let trail = try await find(hosting, id: "capture-trail-\(capture.id.uuidString)")
         let more = try await find(hosting, id: "explorer-more-\(capture.id.uuidString)")
-        for control in [open, copy, trash, more, project, trail] {
+        let choose = try await find(hosting, id: "caption-select-\(capture.id.uuidString)")
+        try expect(choose.frame.minX <= card.frame.minX + 13
+            && choose.frame.maxY >= card.frame.maxY - 13
+            && choose.frame.minY >= open.frame.maxY - 1,
+            "Selection is always visible at the upper-left before content, without requiring hover")
+        try expect(abs(choose.frame.midY - more.frame.midY) <= 1
+            && choose.frame.maxX <= more.frame.minX,
+            "Selection and overflow have separate upper-corner controls")
+        try expect(choose.press(), "The always-visible selection target is actionable")
+        await settle(hosting)
+        try expect(captionSelection.selectedIDs == [capture.id] && selection.calls == 0,
+            "Choosing a card selects it for bulk work without opening it")
+        let deselect = try await find(hosting, id: "caption-select-\(capture.id.uuidString)")
+        try expect(deselect.press(), "The same upper-left selection target can deselect the card")
+        await settle(hosting)
+        try expect(captionSelection.selectedIDs.isEmpty, "Deselecting leaves no hidden selection")
+        for control in [open, more, project, choose] {
             try expect(control.frame.width > 0 && control.frame.height > 0 && card.frame.insetBy(dx: -1, dy: -1).contains(control.frame),
-                       "Explorer selection/header/trail controls remain visible and contained")
+                       "Content and compact footer controls remain visible and contained")
         }
-        for control in [open, copy, trash, more] {
+        for control in [open, more] {
             try expect(control.frame.width >= 31.5 && control.frame.height >= 31.5,
-                       "Title and primary actions retain 32-point native hit targets at every zoom")
+                       "Content and overflow retain 32-point native hit targets at every zoom")
         }
-        for controls in [[open, copy, trash, more]] {
-            for left in controls.indices {
-                for right in controls.indices where right > left {
-                    try expect(!controls[left].frame.intersects(controls[right].frame),
-                               "Title/Copy/Trash/More are independently clickable without overlapping")
-                }
-            }
-        }
-        let titleIconBudget: CGFloat = capture.isTask ? 36 : 0
-        try expect(open.frame.width >= card.frame.width - 24 - titleIconBudget - 1,
-                   "Caption uses the full card width after task status: width=\(open.frame.width), pinned=\(capture.isPinned)")
-        let stackedHeader = copy.frame.minY >= open.frame.maxY - 1
-        try expect(stackedHeader && abs(copy.frame.midY - trash.frame.midY) < 1 && abs(copy.frame.midY - more.frame.midY) < 1,
-                   "The action row is aligned above the full-width caption")
-        try expect(project.frame.maxY > open.frame.maxY, "The project leads the card's title and preview")
+        try expect(!open.frame.intersects(more.frame), "The open surface never covers overflow actions")
+        try expect(open.frame.width >= card.frame.width - 25,
+                   "Caption content uses the full card width independently of footer controls")
+        try expect(project.frame.maxY <= open.frame.minY + 1,
+                   "Project context follows content instead of leading the creative")
         let expectedProject = ExplorerQuery.project(of: capture, in: state.store.captures) ?? "Unfiled"
         if let parentID = capture.parentTaskID, project.valueText.isEmpty {
             // A readonly SwiftUI group does not expose AXValue through these
@@ -239,44 +249,33 @@ import SwiftUI
         let visible = nodes(hosting).filter {
             $0.frame.width > 0 && $0.frame.height > 0 && card.frame.insetBy(dx: -1, dy: -1).contains($0.frame)
         }
-        try expect(visible.filter { $0.identifier == "capture-trail-\(capture.id.uuidString)" }.count == 1,
-                   "The stable footer layout exposes only one visible content-trail action")
-        let quickLabel = capture.isTask ? "Complete task" : "Turn into task"
-        let quickCount = visible.filter { $0.label == quickLabel }.count
-        try expect(quickCount == (capture.isTask || capture.parentTaskID == nil ? 1 : 0),
-                   "Footer exposes one task checkbox/conversion action, and no conversion for an attachment")
-        if capture.isTask {
-            _ = try await find(hosting, label: "Complete task")
-            let duration = try await find(hosting, id: "task-focus-duration-\(capture.id.uuidString)")
-            try expect(duration.frame.height >= 31.5, "Focus duration remains a readable 32-point control")
-            if capture.taskPlanning?.effortMinutes == nil {
-                try expect(duration.label == "Set focus time" && !visible.contains { $0.identifier == "task-focus-play-\(capture.id.uuidString)" },
-                           "Unknown duration offers one clear setup action without a redundant play control")
-            } else {
-                let play = try await find(hosting, id: "task-focus-play-\(capture.id.uuidString)")
-                try expect(play.frame.height >= 31.5 && !play.frame.intersects(duration.frame),
-                           "Configured focus keeps distinct duration and labeled start controls")
-            }
-            if state.lastConvertedCaptureID == capture.id {
-                _ = try await find(hosting, id: "capture-conversion-undo-\(capture.id.uuidString)")
-            }
-        } else if capture.parentTaskID == nil { _ = try await find(hosting, label: "Turn into task") }
+        for prefix in ["capture-copy-", "capture-trash-", "capture-trail-", "task-focus-duration-", "task-focus-play-"] {
+            try expect(!visible.contains { $0.identifier == prefix + capture.id.uuidString },
+                       "Secondary actions are available in overflow rather than duplicated above content")
+        }
+        let quickCount = visible.filter { $0.label == "Complete task" }.count
+        try expect(quickCount == (capture.isTask ? 1 : 0),
+                   "Only actual tasks expose their independent completion control")
+        if state.lastConvertedCaptureID == capture.id {
+            _ = try await find(hosting, id: "capture-conversion-undo-\(capture.id.uuidString)")
+        }
         let large = ExplorerCaptureCardPresentation.hasLargePreview(capture: capture, store: state.store)
         let previewWidth = card.frame.width - 24
         var previewHeight: CGFloat = 0
         if large {
             let preview = try await find(hosting, id: "explorer-preview-\(capture.id.uuidString)")
             previewHeight = preview.frame.height
-            try expect((79.5...200.5).contains(previewHeight) && preview.frame.width >= previewWidth - 1,
+            try expect((99.5...300.5).contains(previewHeight) && preview.frame.width >= previewWidth - 1,
                        "Media and filename fallbacks have a bounded preview area across narrow widths and zoom levels")
             try expect(card.frame.insetBy(dx: -1, dy: -1).contains(preview.frame) && !open.frame.intersects(preview.frame),
-                       "Media preview is contained and independent from the title/action header")
+                       "Media preview is contained and independent from its supporting label")
+            try expect(preview.frame.minY >= open.frame.maxY - 1,
+                       "Available creative is the first card region, above the label and metadata")
         } else {
             try expect(!nodes(hosting).contains { $0.identifier == "explorer-preview-\(capture.id.uuidString)" },
                        "Missing local derivatives and text captures reserve no blank preview")
-            let readableHeaderRowBudget = stackedHeader ? copy.frame.height + 6 : 0
-            try expect(card.frame.height < (factor > 1 ? 265 : 230) + readableHeaderRowBudget,
-                       "Non-media Explorer cards remain compact, allowing only the readable action-row height when narrow")
+            try expect(card.frame.height < (factor > 1 ? 310 : 260),
+                       "Text cards grow only to their readable excerpt and compact footer")
         }
         let actual = hosting.convert(window.convertFromScreen(card.frame), from: nil)
         try expect(hosting.bounds.insetBy(dx: -1, dy: -1).contains(actual), "Actual card is fully contained before PNG crop")
@@ -305,16 +304,17 @@ import SwiftUI
         let filename = "\(name)-\(Int(width))-zoom\(Int(factor * 100))-\(dark ? "dark" : "light")@2x.png"
         try png.write(to: output.appendingPathComponent(filename), options: .atomic)
         try expect(bitmap.pixelsWide == Int(rect.width * 2), "Explorer PNG is rendered at native 2x")
-        try expect(open.press(), "Existing Explorer AX selection action activates")
+        try expect(open.press(), "The actual Explorer content action activates")
         await settle(hosting)
-        try expect(selection.calls == 1 && state.workspace.selectedCaptureID == capture.id,
-                   "Single full-card AX press selects exactly once without opening any external file")
+        try expect(selection.calls == 1 && state.workspace.selectedCaptureID == capture.id
+            && state.route == .detail && state.selectedCapture?.id == capture.id && state.detailFocus == nil,
+                   "Ordinary content opening records selection once and opens this capture's in-app preview")
         _ = try await find(hosting, id: "workspace-item-\(capture.id.uuidString)")
         reports.append(["file": filename, "widthPoints": width, "heightPoints": rect.height, "largePreview": large,
                         "previewHeightPoints": large ? previewHeight : 0, "zoomFactor": factor, "cornerMarkerSampleCounts": cornerCounts,
                         "receipt": open.valueText, "selectionCallbackCount": selection.calls,
-                        "titleWidthPoints": open.frame.width, "readableTitleWidthPoints": open.frame.width - titleIconBudget,
-                        "stackedHeaderActions": stackedHeader])
+                        "contentWidthPoints": open.frame.width, "contentBeforeProject": project.frame.maxY <= open.frame.minY + 1,
+                        "openedInApp": state.selectedCapture?.id == capture.id])
         return card.frame.height
     }
 

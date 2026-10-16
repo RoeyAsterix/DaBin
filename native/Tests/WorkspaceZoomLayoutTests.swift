@@ -119,6 +119,17 @@ import SwiftUI
     }
     var identifier: String? { value("accessibilityIdentifier") as? String }
     var role: String { value("accessibilityRole") as? String ?? "" }
+    var actions: [String] { value("accessibilityActionNames") as? [String] ?? [] }
+    var supportsAccessiblePress: Bool {
+        object.responds(to: NSSelectorFromString("accessibilityPerformPress"))
+            || (actions.contains("AXPress") && object.responds(to: NSSelectorFromString("accessibilityPerformAction:")))
+    }
+    func perform(_ name: String) -> Bool {
+        let selector = NSSelectorFromString(name)
+        guard object.responds(to: selector) else { return false }
+        typealias Action = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(object.method(for: selector), to: Action.self)(object, selector)
+    }
     var frame: CGRect {
         if let cell = object as? NSCell, let view = cell.controlView, let window = view.window {
             return window.convertToScreen(view.convert(view.bounds, to: nil))
@@ -131,6 +142,26 @@ import SwiftUI
     var children: [Any] {
         ["accessibilityChildren", "accessibilityChildrenInNavigationOrder", "accessibilityContents"]
             .flatMap { value($0) as? [Any] ?? [] }
+    }
+}
+
+@MainActor private final class ZoomLayoutMenuTracking {
+    private let deadline = ProcessInfo.processInfo.systemUptime + 2
+    private weak var window: NSWindow?
+    private(set) var menus: [NSMenu] = []
+    private(set) var ended = Set<ObjectIdentifier>()
+    private(set) var timedOut = false
+    init(window: NSWindow) { self.window = window }
+    func began(_ menu: NSMenu) { if !menus.contains(where: { $0 === menu }) { menus.append(menu) } }
+    func didEnd(_ menu: NSMenu) { ended.insert(ObjectIdentifier(menu)) }
+    func cancel() {
+        menus.forEach { $0.cancelTrackingWithoutAnimation() }
+        guard ProcessInfo.processInfo.systemUptime >= deadline else { return }
+        timedOut = true
+        guard let window, let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) else { return }
+        NSApp.postEvent(escape, atStart: true)
     }
 }
 
@@ -166,6 +197,54 @@ private struct ZoomCardContentRegion {
         guard condition() else { throw NSError(domain: "WorkspaceZoomLayoutTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
     }
     private static func settle() async { for _ in 0..<5 { try? await Task.sleep(for: .milliseconds(30)) } }
+    private static func menuItems(_ menu: NSMenu) -> [NSMenuItem] {
+        menu.items.flatMap { [$0] + ($0.submenu.map(menuItems) ?? []) }
+    }
+    private static func nativeMoreMenu(_ target: ZoomLayoutAX, window: NSWindow,
+                                       requiredTitles: [String]) async throws {
+        let tracking = ZoomLayoutMenuTracking(window: window), center = NotificationCenter.default
+        let began = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+            guard let menu = note.object as? NSMenu else { return }
+            MainActor.assumeIsolated { tracking.began(menu) }
+        }
+        let ended = center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { note in
+            guard let menu = note.object as? NSMenu else { return }
+            MainActor.assumeIsolated { tracking.didEnd(menu) }
+        }
+        let timer = Timer(timeInterval: 0.02, repeats: true) { _ in MainActor.assumeIsolated { tracking.cancel() } }
+        RunLoop.main.add(timer, forMode: .common); RunLoop.main.add(timer, forMode: .eventTracking)
+        defer { timer.invalidate(); center.removeObserver(began); center.removeObserver(ended) }
+        var accepted = target.actions.contains("AXShowMenu") ? target.perform("accessibilityPerformShowMenu") : false
+        if !accepted && tracking.menus.isEmpty && target.supportsAccessiblePress {
+            accepted = target.perform("accessibilityPerformPress")
+        }
+        if !accepted && tracking.menus.isEmpty {
+            try expect(window.frame.insetBy(dx: -1, dy: -1).contains(target.frame),
+                "Native More tracking starts inside the fixture's window")
+            let point = window.convertPoint(fromScreen: CGPoint(x: target.frame.midX, y: target.frame.midY))
+            let stamp = ProcessInfo.processInfo.systemUptime
+            guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: stamp,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
+                  let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: stamp + 0.02,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0) else {
+                throw NSError(domain: "WorkspaceZoomLayoutTests", code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "Cannot create the owned native More click"])
+            }
+            NSApp.postEvent(down, atStart: false); NSApp.postEvent(up, atStart: false)
+        }
+        await settle()
+        guard let menu = tracking.menus.first(where: { menuItems($0).contains { requiredTitles.contains($0.title) } }) else {
+            throw NSError(domain: "WorkspaceZoomLayoutTests", code: 3,
+                userInfo: [NSLocalizedDescriptionKey: "The real More target exposes no native menu; id=\(target.identifier ?? "nil"), role=\(target.role), frame=\(target.frame), legacyActions=\(target.actions)"])
+        }
+        try expect(!tracking.timedOut && tracking.ended.contains(ObjectIdentifier(menu)),
+            "The fixture's native More menu closes before subsequent controls are exercised")
+        let items = menuItems(menu)
+        for title in requiredTitles {
+            try expect(items.contains { $0.title == title && $0.isEnabled && !$0.isHidden && $0.action != nil },
+                "Secondary \(title) remains reachable through an enabled native More action")
+        }
+    }
     private static func run() async throws {
         try expect(WorkspaceZoomLayout(factor: .nan).factor == 1, "NaN scale is safe")
         try expect(WorkspaceZoomLayout(factor: -.infinity).factor == 1, "Infinite scale is safe")
@@ -378,7 +457,8 @@ private struct ZoomCardContentRegion {
             pasteboardProvider: { fatalError("Fixture must not read clipboard") }, sourceApplicationProvider: { nil })
         defer { auto.shutdown() }
         let state = AppState(store: store, previews: PreviewService(store: store, defaults: defaults),
-                            reminders: ReminderService(store: store, client: ZoomLayoutNotifications()), autoCapture: auto)
+                            reminders: ReminderService(store: store, client: ZoomLayoutNotifications()), autoCapture: auto,
+                            captureClipboard: CaptureClipboardService(writer: { _ in fatalError("Zoom layout QA must not write a clipboard") }))
         let task = try store.createTask(text: "Review the spring launch with Alex", planning: TaskPlanning(priority: .high))
         try store.setOrganization(task, pinned: false, projectName: "North Studio")
         let note = try store.createNote(text: "Client feedback\nKeep the opening clear. Preserve the original wording and the project context.", projectName: "North Studio")
@@ -416,19 +496,19 @@ private struct ZoomCardContentRegion {
             }
         }
         try await narrowFixture(AnyView(ZoomCompactProjectFixture(state: state, capture: task)),
-            identifiers: ["project-select-capture:" + task.id.uuidString, "project-preview-capture:" + task.id.uuidString,
+            identifiers: ["project-select-capture:" + task.id.uuidString, "project-details-capture:" + task.id.uuidString,
                           "project-task-toggle-capture:" + task.id.uuidString, "task-priority-tag-" + task.id.uuidString],
             name: "project-compact-380-200", height: 440, output: output)
         for width in [CGFloat(320), 380, 760] {
             try await narrowFixture(AnyView(TodayTaskCard(state: state, capture: task, reorderIndex: 1, reorderCount: 3)),
-                identifiers: ["capture-project-picker-", "task-priority-tag-", "capture-task-status-", "today-plan-day-", "today-plan-task-",
-                              "task-focus-duration-", "capture-more-"]
+                identifiers: ["capture-project-picker-", "task-priority-tag-", "capture-task-status-", "today-plan-task-",
+                              "capture-more-", "caption-select-", "capture-receipt-time-", "capture-receipt-category-"]
                     .map { $0 + task.id.uuidString }, name: "today-\(Int(width))-200", height: 720, output: output, width: width)
         }
     }
-    /// The shared card must fit its actual content rather than reserving a
-    /// large preview for a note or a file without a saved thumbnail. Inspect
-    /// real native targets and capture only the production card bounds.
+    /// The shared card keeps selection above its full-width content. Inspect
+    /// actual native actions and bounded unavailable content, preserving
+    /// the no-empty-slot check for short text cards.
     private static func renderCompactCaptureProfiles(state: AppState, output: URL) async throws {
         let compact = CGRect(x: 0, y: 0, width: 200, height: 94)
         let rows = [CGRect(x: 12, y: 14, width: 80, height: 32),
@@ -459,16 +539,17 @@ private struct ZoomCardContentRegion {
             for width in [CGFloat(260), 380, 760] {
                 for factor in [CGFloat(0.75), 1, 2] {
                     for dark in [false, true] {
+                        let selection = CaptionSelection()
                         let content = VStack(spacing: 0) {
                             CaptureRow(state: state, capture: capture, featured: false)
                             Spacer(minLength: 0)
-                        }.padding(8).frame(width: width, height: 420, alignment: .topLeading)
+                        }.padding(8).frame(width: width, height: 560, alignment: .topLeading)
                             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
-                            .environment(\.captionSelection, CaptionSelection())
+                            .environment(\.captionSelection, selection)
                             .environment(\.displayScale, 2).environment(\.daBinTooltipsEnabled, false)
                             .preferredColorScheme(dark ? .dark : .light).background(Palette.background)
                         let host = NSHostingView(rootView: content)
-                        let window = ZoomLayoutWindow(contentRect: NSRect(x: -10000, y: -10000, width: width, height: 420),
+                        let window = ZoomLayoutWindow(contentRect: NSRect(x: -10000, y: -10000, width: width, height: 560),
                             styleMask: [.borderless], backing: .buffered, defer: false)
                         window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
                         defer { window.orderOut(nil); window.contentView = nil; window.close() }
@@ -505,38 +586,65 @@ private struct ZoomCardContentRegion {
                         }
                         try expect(host.fittingSize.width <= width + 1 && window.frame.insetBy(dx: -1, dy: -1).contains(card.frame),
                                    "Shared card fits \(width) points at \(factor) in both appearances")
-                        let targets = ["capture-open-", "capture-copy-", "capture-trash-", "capture-more-", "capture-project-picker-", "caption-select-"]
+                        let targets = ["capture-open-", "capture-more-", "capture-project-picker-", "caption-select-"]
                             .compactMap { prefix in nodes.first { $0.identifier == prefix + suffix } }
-                        try expect(targets.count == 6, "Title, copy, trash, More, project assignment and selection remain reachable")
+                        try expect(targets.count == 4, "Content, More, project assignment and selection remain reachable")
                         for target in targets {
                             try expect(target.frame.width >= 31.5 && target.frame.height >= 31.5
                                 && card.frame.insetBy(dx: -1, dy: -1).contains(target.frame),
                                 "Compact native action stays at least 32 points and inside the card: \(target.identifier ?? "")")
                         }
                         let open = targets.first { $0.identifier == "capture-open-" + suffix }!
-                        let copy = targets.first { $0.identifier == "capture-copy-" + suffix }!
-                        let stackedHeader = copy.frame.minY >= open.frame.maxY - 1
-                        try expect(stackedHeader && open.frame.width >= card.frame.width - 24 - (capture.isTask ? 38 : 0) - 1,
-                                   "Every card places actions above a full-width caption at every zoom")
-                        let selection = targets.first { $0.identifier == "caption-select-" + suffix }!
-                        try expect(abs(selection.frame.maxX - (card.frame.maxX - 12)) <= 1
-                            && selection.frame.minY >= copy.frame.maxY - 1,
-                            "Selection stays in the upper-right corner above the action row")
+                        let more = targets.first { $0.identifier == "capture-more-" + suffix }!
+                        let selectionTarget = targets.first { $0.identifier == "caption-select-" + suffix }!
+                        let actionsAboveContent = more.frame.minY >= open.frame.maxY - 1
+                        try expect(actionsAboveContent && open.frame.width >= card.frame.width - 24 - 1,
+                                   "Every card gives content its full padded width below independent upper controls")
+                        try expect(abs(selectionTarget.frame.minX - (card.frame.minX + 12)) <= 1
+                            // CaptureRow's accessible outer bounds include its
+                            // existing two-point vertical inter-card spacing.
+                            && abs(selectionTarget.frame.maxY - (card.frame.maxY - 14)) <= 1
+                            && abs(selectionTarget.frame.midY - more.frame.midY) <= 1
+                            && !selectionTarget.frame.intersects(more.frame),
+                            "Selection is always at the upper-left, independent from More at the upper-right")
                         let project = targets.first { $0.identifier == "capture-project-picker-" + suffix }!
-                        try expect(project.frame.minY >= open.frame.maxY - 1,
-                                   "The separate project row remains above the captured item")
+                        try expect(project.frame.maxY <= open.frame.minY + 1,
+                                   "Project metadata follows the captured content")
+                        try expect(!nodes.contains { node in
+                            ["capture-copy-", "capture-trash-", "capture-trail-", "task-focus-duration-", "task-focus-play-"]
+                                .contains { node.identifier == $0 + suffix && node.frame.width > 0 && node.frame.height > 0 }
+                        }, "Secondary copy, deletion, history and focus controls do not compete with the visible content")
+                        let routeBeforeSelection = state.route
+                        let selected = selectionTarget.perform("accessibilityPerformPress")
+                        await settle()
+                        try expect(selected && selection.selectedIDs == [capture.id] && state.route == routeBeforeSelection,
+                            "The real selection target selects this card without opening it")
+                        let cleared = selectionTarget.perform("accessibilityPerformPress")
+                        await settle()
+                        try expect(cleared && selection.selectedIDs.isEmpty && state.route == routeBeforeSelection,
+                            "The same native selection target clears selection without navigation")
+                        try await nativeMoreMenu(more, window: window,
+                            requiredTitles: ["Copy", "Source and file details", "Add comment", "Add reminder", "Move to Recently Deleted"])
                         // SwiftUI exposes the preview Button as one AX action and
                         // combines its thumbnail child. Measure that actual action;
                         // validate the real fallback thumbnail separately below.
                         let mediaActions = nodes.filter { $0.identifier == "card-media-open-" + suffix }
                         if capture.kind == .pdf {
-                            try expect(mediaActions.count == 1 && abs((mediaActions.first?.frame.height ?? 0) - 80) <= 1,
-                                       "A missing PDF has one bounded 80-point preview action")
+                            let expectedHeight = mediaActions.first.map {
+                                min(260, max(160, $0.frame.width * 0.67)) * min(1.15, factor)
+                            } ?? 0
+                            try expect(mediaActions.count == 1 && abs((mediaActions.first?.frame.height ?? 0) - expectedHeight) <= 1,
+                                       "A missing PDF retains one bounded width-driven preview action")
                             try expect(CaptureCardPreviewPolicy.requests(store: state.store, capture: capture).isEmpty,
                                        "The missing PDF fixture has no original or thumbnail request")
                             if let media = mediaActions.first {
+                                try expect(media.frame.minY >= open.frame.maxY - 1,
+                                    "The media preview leads its short content label and metadata")
+                                try expect(media.frame.height > (targets.map(\.frame.height).max() ?? 0)
+                                    && media.frame.width >= card.frame.width - 25,
+                                    "The width-filling media preview remains the card's largest content region")
                                 try await assertUnavailableThumbnail(store: state.store, capture: capture,
-                                    width: media.frame.width, factor: factor, dark: dark,
+                                    width: media.frame.width, height: media.frame.height, factor: factor, dark: dark,
                                     name: name + "-fallback", output: output)
                             }
                         } else {
@@ -546,8 +654,8 @@ private struct ZoomCardContentRegion {
                         // A card grows with its real project/header/receipt/text or
                         // fallback rows. Measure occupied vertical intervals rather
                         // than applying a pre-redesign total-height constant.
-                        let measuredIDs = Set(["capture-open-", "capture-copy-", "capture-trash-", "capture-more-",
-                            "capture-project-picker-", "caption-select-", "capture-convert-to-task-", "capture-trail-",
+                        let measuredIDs = Set(["capture-open-", "capture-more-",
+                            "capture-project-picker-", "caption-select-",
                             "capture-receipt-time-", "capture-receipt-category-", "card-media-open-"]
                             .map { $0 + suffix })
                         let regions = nodes.map { node in
@@ -562,16 +670,13 @@ private struct ZoomCardContentRegion {
                         try expect(whitespace != nil && whitespace!.largestGap <= 14
                             && whitespace!.leading <= 15 && whitespace!.trailing <= 15,
                             "Measured card content has no empty preview slot or excess edge padding: \(String(describing: whitespace))")
-                        let icons = targets.filter { $0.identifier != "capture-open-" + suffix && $0.identifier != "capture-project-picker-" + suffix && $0.identifier != "caption-select-" + suffix }
-                        try expect(icons.map(\.frame.midY).max()! - icons.map(\.frame.midY).min()! < 1,
-                                   "Header action icons share one aligned row")
                         let ids = ["capture-receipt-time-", "capture-receipt-category-"].map { $0 + suffix }
                         try expect(ids.allSatisfy { id in nodes.contains { $0.identifier == id && card.frame.insetBy(dx: -1, dy: -1).contains($0.frame) } },
                                    "The compact card still shows original receipt date/time and category")
                         geometry.append(["kind": capture.kind.rawValue, "width": width, "zoom": factor,
                                          "appearance": dark ? "dark" : "light", "cardWidth": card.frame.width,
                                          "cardHeight": card.frame.height, "titleWidth": open.frame.width,
-                                         "stackedHeader": stackedHeader, "file": name + ".png",
+                                         "actionsAboveContent": actionsAboveContent, "file": name + ".png",
                                          "largestContentGap": whitespace?.largestGap ?? -1,
                                          "leadingPadding": whitespace?.leading ?? -1,
                                          "trailingPadding": whitespace?.trailing ?? -1])
@@ -587,13 +692,13 @@ private struct ZoomCardContentRegion {
     /// Mount the same real thumbnail without that wrapper to verify the fallback
     /// identity and reason; the card fixture above still measures its actual action.
     private static func assertUnavailableThumbnail(store: CaptureStore, capture: Capture,
-        width: CGFloat, factor: CGFloat, dark: Bool, name: String, output: URL) async throws {
+        width: CGFloat, height: CGFloat, factor: CGFloat, dark: Bool, name: String, output: URL) async throws {
         let content = CaptureCardThumbnail(store: store, capture: capture)
-            .frame(width: width, height: 80).padding(8)
+            .frame(width: width, height: height).padding(8)
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
             .environment(\.displayScale, 2).preferredColorScheme(dark ? .dark : .light)
         let host = NSHostingView(rootView: content)
-        let window = ZoomLayoutWindow(contentRect: NSRect(x: -10000, y: -10000, width: width + 16, height: 96),
+        let window = ZoomLayoutWindow(contentRect: NSRect(x: -10000, y: -10000, width: width + 16, height: height + 16),
             styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil; window.close() }
@@ -616,7 +721,7 @@ private struct ZoomCardContentRegion {
         NSAccessibility.unignoredChildren(from: [host]).forEach { visit($0, depth: 0) }
         try saveCardDiagnostic(host: host, window: window, card: nil, nodes: nodes, name: name, output: output)
         let media = nodes.filter { $0.identifier == "card-media-unavailable-" + capture.id.uuidString }
-        try expect(media.count == 1 && abs((media.first?.frame.height ?? 0) - 80) <= 1,
+        try expect(media.count == 1 && abs((media.first?.frame.height ?? 0) - height) <= 1,
                    "The real missing-file thumbnail exposes one bounded fallback")
         let label = media.first?.value("accessibilityLabel") as? String ?? ""
         try expect(label.contains("Preview unavailable") && label.contains(CaptureCardPreviewPolicy.fallbackFilename(capture)),
@@ -684,6 +789,7 @@ private struct ZoomCardContentRegion {
     private static func narrowFixture(_ card: AnyView, identifiers: [String], name: String, height: CGFloat, output: URL, width: CGFloat = 380) async throws {
         let content = VStack { card; Spacer(minLength: 0) }.padding(12).frame(width: width, height: height, alignment: .topLeading)
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: 2))
+            .environment(\.captionSelection, CaptionSelection())
             .environment(\.displayScale, 2).environment(\.daBinTooltipsEnabled, false)
             .preferredColorScheme(.dark).background(Palette.background)
         let host = NSHostingView(rootView: content)
@@ -718,17 +824,26 @@ private struct ZoomCardContentRegion {
             }
         }
         if name.hasPrefix("today-") {
-            let durationID = identifiers.first { $0.hasPrefix("task-focus-duration-") }!
-            let duration = nodes.first { $0.identifier == durationID }!
-            let label = duration.value("accessibilityLabel") as? String
-            try expect(label == "Set focus time"
-                && duration.object.responds(to: NSSelectorFromString("accessibilityPerformPress")),
-                       "Unconfigured task exposes one labeled accessible Set focus time action at200%")
-            try expect(duration.frame.width >= 31.5 && duration.frame.height >= 31.5,
-                       "Unconfigured focus keeps its32-point native target")
-            let playID = durationID.replacingOccurrences(of: "task-focus-duration-", with: "task-focus-play-")
-            try expect(!nodes.contains { $0.identifier == playID },
-                       "Unconfigured task does not duplicate duration setup with an unavailable play control")
+            let moreID = identifiers.first { $0.hasPrefix("capture-more-") }!
+            let suffix = String(moreID.dropFirst("capture-more-".count))
+            let more = nodes.first { $0.identifier == moreID }!
+            let open = nodes.first { $0.identifier == "today-plan-task-" + suffix }!
+            for prefix in ["today-plan-task-", "capture-task-status-", "capture-more-", "caption-select-", "capture-project-picker-"] {
+                let target = nodes.first { $0.identifier == prefix + suffix }
+                try expect(target.map { $0.frame.width >= 31.5 && $0.frame.height >= 31.5 } == true,
+                    "The native \(prefix) action retains its 32-point target at 200%")
+            }
+            try expect(!nodes.contains { node in
+                ["task-focus-duration-", "task-focus-play-", "today-plan-day-", "capture-copy-", "capture-trash-"]
+                    .contains { node.identifier == $0 + suffix && node.frame.width > 0 && node.frame.height > 0 }
+            }, "Task scheduling, focus, copy and deletion remain secondary native More actions")
+            for prefix in ["capture-receipt-time-", "capture-receipt-category-", "capture-project-picker-", "task-priority-tag-"] {
+                let metadata = nodes.first { $0.identifier == prefix + suffix }!
+                try expect(metadata.frame.maxY <= open.frame.minY + 1,
+                    "The task's \(prefix) metadata follows its readable content at 200%")
+            }
+            try await nativeMoreMenu(more, window: window, requiredTitles: ["Copy task", "Plan for today",
+                "Set focus time", "Move up", "Move down", "Move to Recently Deleted"])
         }
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * 2), pixelsHigh: Int(height * 2),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,

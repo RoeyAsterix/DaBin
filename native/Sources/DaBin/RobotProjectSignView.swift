@@ -100,10 +100,15 @@ final class RobotProjectSignView: NSView {
 
     override func layout() {
         super.layout()
+        layoutPlateContents()
+    }
+
+    private func layoutPlateContents() {
         let width = board.bounds.width
         let height = board.bounds.height
-        projectLabel.frame = CGRect(x: 14, y: (height - 17) / 2,
-                                    width: max(0, width - 20), height: 17)
+        let labelFrame = CGRect(x: 14, y: (height - 17) / 2,
+                                width: max(0, width - 20), height: 17)
+        if projectLabel.frame != labelFrame { projectLabel.frame = labelFrame }
         statusDot.path = CGPath(ellipseIn: CGRect(x: 6, y: (height - 4) / 2,
                                                 width: 4, height: 4), transform: nil)
     }
@@ -148,10 +153,13 @@ final class RobotProjectSignView: NSView {
             }
         } else {
             board.layer?.removeAllAnimations()
-            board.frame = boardFrame
+            if board.frame != boardFrame { board.frame = boardFrame }
         }
+        // A parent frame's layout calls this method. Keep the plate's initial
+        // label/dot geometry immediate without recursively flushing AppKit
+        // layout; its ordinary pass coalesces the remaining invalidation.
+        layoutPlateContents()
         needsLayout = true
-        layoutSubtreeIfNeeded()
     }
 
     func cancelAttachmentMotion() {

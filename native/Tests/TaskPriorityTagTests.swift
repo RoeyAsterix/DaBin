@@ -82,7 +82,7 @@ import SwiftUI
     private struct Fixture {
         let hosting: NSHostingView<AnyView>
         let window: NSWindow
-        func close() { window.orderOut(nil); window.contentView = nil; window.close() }
+        @MainActor func close() { window.orderOut(nil); window.contentView = nil; window.close() }
     }
 
     static func main() {
@@ -273,11 +273,14 @@ import SwiftUI
             plannedDay: "2026-10-03", deadline: ISO8601DateFormatter().date(from: "2026-11-02T17:00:00Z"),
             effortMinutes: 45, checklist: [TaskChecklistItem(text: "Keep this original next step")]))
         let receipt = (task.capturedAt, task.captureDay, task.originalText, task.title)
-        state.openCapture(task.id)
+        state.openCapture(task.id, focus: "task")
         guard let draft = state.selectedDraft else { throw failure("Task detail draft was not created") }
         let originalPlan = draft.planning
         let detail = try await fixture(DetailScreen(state: state, capture: task, draft: draft), size: NSSize(width: 380, height: 1_100))
         defer { detail.close() }
+        let reading = try await find(detail.hosting, id: "capture-preview-text-body")
+        try expect((reading.object as? NSTextView)?.string.contains(task.title) == true,
+                   "Explicit task-priority editing keeps the primary task reading surface mounted")
         let mountedCard = try await fixture(CaptureRow(state: state, capture: task, featured: false), size: NSSize(width: 380, height: 480))
         defer { mountedCard.close() }
         try expect(!nodes(mountedCard.hosting).contains { $0.identifier == "task-priority-tag-\(task.id.uuidString)" },

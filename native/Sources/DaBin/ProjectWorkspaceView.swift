@@ -27,6 +27,7 @@ enum ProjectWorkspaceItem: Identifiable {
 private enum ProjectWorkspaceFilter: String, CaseIterable, Identifiable {
     case all = "All", files = "Files", captures = "Captures & notes", links = "Links", tasks = "Tasks"
     var id: String { rawValue }
+    static var selectableTypes: [Self] { allCases.filter { $0 != .all } }
     @MainActor func includes(_ item: ProjectWorkspaceItem) -> Bool {
         guard self != .all else { return true }
         guard let capture = item.capture else { return self == .captures }
@@ -201,8 +202,7 @@ private struct ProjectWorkspaceRowLayout: Layout {
         let context = current
         guard let capture = item.capture else { context.notePresented.wrappedValue = true; return }
         context.state.workspace.selectedCaptureID = capture.id
-        if capture.attachmentRelativePath != nil || capture.kind == .link { context.state.openOriginal(capture) }
-        else { context.state.openCapture(capture.id) }
+        context.state.openCapture(capture.id)
     }
 
     func details(_ item: ProjectWorkspaceItem) {
@@ -482,8 +482,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         var items = ProjectWorkspaceContents.captures(in: project, from: state.activeCaptures).map(ProjectWorkspaceItem.capture)
         let text = workspace.scratchpad(project: project)
         if !workspace.isNoteArchived(project: project), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let saved = workspace.snapshot.scratchpads[WorkspaceSnapshot.projectKey(project)]
-            items.append(.note(WorkspaceScratchpad(text: text, projectName: project, updatedAt: saved?.updatedAt ?? Date())))
+            items.append(.note(workspace.scratchpadNote(project: project)))
         }
         items.sort { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
         return items
@@ -549,8 +548,8 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             VStack(spacing: 8) {
                 HStack { Text("Project notes").font(.headline); Spacer(); Button("Done") { notePresented = false }.keyboardShortcut(.cancelAction).accessibilityIdentifier("project-notes-done") }.padding()
                 ScratchpadView(state: state, workspace: workspace,
-                    noteContext: WorkspaceScratchpad(text: workspace.scratchpad(project: project), projectName: project, updatedAt: Date()))
-            }.frame(minWidth: 400, idealWidth: 560, minHeight: 450, idealHeight: 620)
+                    noteContext: workspace.scratchpadNote(project: project))
+            }.frame(minWidth: 400, idealWidth: 680, minHeight: 450, idealHeight: 680)
                 .environment(\.workspaceZoom, WorkspaceZoomLayout())
         }
         .accessibilityElement(children: .contain).accessibilityLabel("Project workspace")
@@ -618,10 +617,16 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
 
     private var filterMenu: some View {
         Menu {
-            ForEach(ProjectWorkspaceFilter.allCases) { value in
+            ForEach(ProjectWorkspaceFilter.selectableTypes) { value in
                 Button { selectFilter(value) } label: {
                     Label(value.rawValue, systemImage: filter == value ? "checkmark" : "line.3.horizontal.decrease")
                 }.accessibilityIdentifier("project-filter-\(value.id)")
+                    .accessibilityAddTraits(filter == value ? .isSelected : [])
+            }
+            if filter != .all {
+                Divider()
+                Button("Clear type filter", systemImage: "xmark.circle") { selectFilter(.all) }
+                    .accessibilityIdentifier("project-filter-clear")
             }
         } label: {
             Image(systemName: "line.3.horizontal.decrease").frame(width: 32, height: 32)
@@ -705,11 +710,14 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     }
 
     @ViewBuilder private func selectionActions(_ selected: [ProjectWorkspaceItem], visible: [ProjectWorkspaceItem]) -> some View {
-        if selected.isEmpty {
-            Button("Select all") { selection = Set(visible.map(\.id)); selectionAnchor = visible.first?.id }
-                .buttonStyle(.plain).foregroundStyle(color).disabled(visible.isEmpty)
-                .accessibilityIdentifier("project-select-all")
-        } else {
+        Button { selection = Set(visible.map(\.id)); selectionAnchor = visible.first?.id } label: {
+            Text("Select all").frame(minHeight: 32).contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(color).disabled(visible.isEmpty || busy)
+            .accessibilityIdentifier("project-select-all")
+        if !selected.isEmpty {
+            Button("Copy", systemImage: "doc.on.doc") { copy(selected, summary: false, scope: .selection) }
+                .frame(minHeight: 32).disabled(busy)
+                .accessibilityLabel("Copy selected items").accessibilityIdentifier("project-copy-selected")
             Button(selected.lazy.filter { $0.capture?.isTask == false }.count == 1 ? "Make task" : "Make tasks", systemImage: "checkmark.circle") { makeTasks(selected) }
                 .disabled(busy || !selected.contains { $0.capture?.isTask == false })
                 .buddyHelp("Keeps each capture and file. Edit live project notes before saving them as a task.")
@@ -743,7 +751,8 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             actions: browserActions, focus: $focusedItem).equatable()
     }
     private func selectFilter(_ value: ProjectWorkspaceFilter) {
-        filter = value; selection.removeAll(); selectionAnchor = nil
+        filter = filter == value ? .all : value
+        selection.removeAll(); selectionAnchor = nil
     }
     private func makeTasks(_ items: [ProjectWorkspaceItem]) {
         browserActions.makeTasks(items)
@@ -756,15 +765,18 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     private func notes(in items: [ProjectWorkspaceItem]) -> String? {
         items.compactMap { if case .note(let note) = $0 { return note.text }; return nil }.first
     }
+    private func richNote(in items: [ProjectWorkspaceItem]) -> WorkspaceScratchpad? {
+        items.compactMap { if case .note(let note) = $0 { return note }; return nil }.first
+    }
     private func copy(_ items: [ProjectWorkspaceItem], summary: Bool, scope: ProjectWorkspaceExportScope) {
         do {
             if summary {
                 let document = try ProjectWorkspaceExport.document(project: project, captures: items.compactMap(\.capture), store: store,
-                    notes: notes(in: items), scope: scope, orderedItemIDs: items.map(\.id))
+                    notes: notes(in: items), scope: scope, orderedItemIDs: items.map(\.id), richNotes: richNote(in: items))
                 try WorkspaceClipboard.write(document.summary, to: pasteboard)
             } else {
                 try ProjectWorkspaceExport.copyItems(captures: items.compactMap(\.capture), store: store, notes: notes(in: items),
-                    orderedItemIDs: items.map(\.id), pasteboard: pasteboard)
+                    orderedItemIDs: items.map(\.id), pasteboard: pasteboard, richNotes: richNote(in: items))
             }
             state.status = AppStatusMessage(text: "\(items.count) items copied\(summary ? " as a summary" : "").", severity: .success)
         } catch { state.reportFailure(error.localizedDescription) }
@@ -773,7 +785,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         guard !items.isEmpty && !busy else { return }
         do {
             let document = try ProjectWorkspaceExport.document(project: project, captures: items.compactMap(\.capture), store: store,
-                notes: notes(in: items), scope: .selection, orderedItemIDs: items.map(\.id))
+                notes: notes(in: items), scope: .selection, orderedItemIDs: items.map(\.id), richNotes: richNote(in: items))
             guard let url = chooseExportDestination(document) else { return }
             exporting = true
             Task { @MainActor in

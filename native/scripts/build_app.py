@@ -9,14 +9,76 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
 from project_inventory import ROOT, TARGET, sources, resources, build_inventory, fingerprint
+from run_qa import input_snapshot, compilation_conditions
+
+SEARCH_INPUT_SUITE = "SearchInputTests"
 
 def run(arguments, **kwargs):
     return subprocess.run([str(item) for item in arguments], check=True, **kwargs)
 
 def output(arguments):
     return subprocess.check_output(arguments, text=True).strip()
+
+
+def validate_search_input_report(report, configuration, expected_inputs):
+    """Accept only completed native typing QA for this exact build's inputs."""
+    if not isinstance(report, dict):
+        raise ValueError("Search input QA did not return an object report")
+    required = {
+        "schemaVersion": 1, "status": "passed", "coverage": "selected_suites",
+        "configuration": configuration, "target": TARGET, "distribution": "direct",
+        "compileDefinitions": compilation_conditions("direct", configuration),
+        "sourceChangedDuringRun": False, "inputs": expected_inputs,
+        "sourceFingerprint": fingerprint(expected_inputs), "passedSuites": 1, "failedSuites": 0,
+    }
+    for key, value in required.items():
+        if report.get(key) != value or type(report.get(key)) is not type(value):
+            raise ValueError(f"Search input QA has an invalid {key}")
+    module = report.get("productionModule")
+    if not isinstance(module, dict) or module.get("status") != "passed":
+        raise ValueError("Search input QA did not compile the production module")
+    suites = report.get("suites")
+    if not isinstance(suites, list) or any(not isinstance(suite, dict) for suite in suites):
+        raise ValueError("Search input QA has no valid suite results")
+    requested = [suite for suite in suites if suite.get("status") != "not_requested"]
+    if len(requested) != 1 or requested[0].get("name") != SEARCH_INPUT_SUITE:
+        raise ValueError("Search input QA must run exactly the required typing suite")
+    suite = requested[0]
+    compiled = suite.get("compile")
+    if (suite.get("status") != "passed" or suite.get("exitCode") != 0
+            or type(suite.get("exitCode")) is not int
+            or not isinstance(compiled, dict) or compiled.get("status") != "passed"
+            or suite.get("requiresWindowFocus") is not True
+            or suite.get("completionVerified") is not True):
+        raise ValueError("Search input QA did not finish its native typing and cleanup checks")
+
+
+def run_search_input_gate(configuration):
+    """Run the canonical isolated keyboard test before creating a local app."""
+    expected_inputs = input_snapshot([SEARCH_INPUT_SUITE])
+    print("Checking native Search input before the local build (an unlocked macOS GUI session is required)…", flush=True)
+    with tempfile.TemporaryDirectory(prefix="dabin-build-search-qa-") as temporary:
+        report_path = Path(temporary) / "report.json"
+        run([sys.executable, ROOT / "scripts/run_qa.py", "--only", SEARCH_INPUT_SUITE,
+             "--configuration", configuration, "--distribution", "direct", "--report-output", report_path])
+        try:
+            payload = report_path.read_bytes()
+            report = json.loads(payload)
+        except (OSError, ValueError) as error:
+            raise ValueError("Search input QA did not produce this invocation's completion report") from error
+    validate_search_input_report(report, configuration, expected_inputs)
+    if input_snapshot([SEARCH_INPUT_SUITE]) != expected_inputs:
+        raise ValueError("Search input QA inputs changed before the build; rerun after edits finish")
+    return expected_inputs, {
+        "status": "passed", "suite": SEARCH_INPUT_SUITE, "configuration": configuration,
+        "sourceFingerprint": report["sourceFingerprint"],
+        "reportSHA256": hashlib.sha256(payload).hexdigest(),
+        "startedAtUTC": report["startedAtUTC"], "finishedAtUTC": report["finishedAtUTC"],
+        "completionVerified": True,
+    }
 
 def copy_permissions(source, destination):
     shutil.copyfile(source, destination)
@@ -97,6 +159,7 @@ def main():
     args = parser.parse_args()
     configuration = "Debug" if args.debug else args.configuration
     os.chdir(ROOT)
+    search_qa_inputs, search_qa_receipt = run_search_input_gate(configuration)
     inventory = build_inventory()
     source_hash = fingerprint(inventory)
     build = ROOT / "build"
@@ -115,7 +178,7 @@ def main():
         run(["xcrun", "swiftc", "-swift-version", "5", "-target", TARGET,
              "-module-cache-path", build / "ModuleCache", "-sdk", sdk,
              "-warnings-as-errors", "-g", "-D", "DABIN_DIRECT_UPDATES", *flags,
-             "-parse-as-library", *sources(), "-o", executable])
+             "-parse-as-library", "-framework", "AVKit", *sources(), "-o", executable])
         symbols = stage / "DaBin.app.dSYM"
         incidental_symbols = executable.with_suffix(".dSYM")
         if incidental_symbols.exists():
@@ -139,7 +202,7 @@ def main():
         run(["codesign", "--verify", "--deep", "--strict", app])
         if output(["lipo", "-archs", str(executable)]) != "arm64":
             raise SystemExit("Refusing to deliver a non-ARM64 local build")
-        if inventory != build_inventory():
+        if inventory != build_inventory() or search_qa_inputs != input_snapshot([SEARCH_INPUT_SUITE]):
             raise SystemExit("Source changed during the build. Previous output preserved; rebuild after edits finish.")
         for name in ("DaBin.app", "DaBin.app.dSYM"):
             destination = build / name
@@ -168,6 +231,7 @@ def main():
             "distributionChannel": "github",
             "embeddedUpdateHelper": True,
             "appStoreApproved": False, "distributionValidated": False,
+            "searchInputQA": search_qa_receipt,
         }
         (build / "build-receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
     print(f"Built {configuration} ARM64 app: {build / 'DaBin.app'}")

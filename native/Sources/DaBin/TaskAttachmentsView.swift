@@ -17,6 +17,7 @@ struct TaskAttachmentsView: View {
     private var attachments: [Capture] { state.store.attachments(for: task) }
 
     var body: some View {
+        CaptionSelectionScope(state: state, captures: attachments, contextID: "task-attachments-" + task.id.uuidString) {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 5) {
                 Label("Attachments", systemImage: "paperclip").font(.system(size: 13, weight: .semibold))
@@ -35,6 +36,11 @@ struct TaskAttachmentsView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: minimumCardWidth), spacing: 10)], alignment: .leading, spacing: 10) {
                     ForEach(attachments) { item in
                         VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 4) {
+                                CaptionSelectionButton(state: state, captures: [item])
+                                Spacer(minLength: 0)
+                                CaptureControls(state: state, capture: item, includesRemoval: true)
+                            }
                             Button { state.openCapture(item.id) } label: {
                                 VStack(alignment: .leading, spacing: 7) {
                                     Group {
@@ -54,9 +60,9 @@ struct TaskAttachmentsView: View {
                                 Text(captureClock(item)).font(.system(size: 10)).foregroundStyle(Palette.muted)
                                 Spacer(minLength: 0)
                                 CaptureTrashButton(state: state, capture: item)
-                                CaptureControls(state: state, capture: item)
                             }
-                        }
+                        }.accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("task-attachment-card-\(item.id.uuidString)")
                     }
                 }
             }
@@ -65,5 +71,6 @@ struct TaskAttachmentsView: View {
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(accent.opacity(targeted ? 0.7 : 0.2), style: StrokeStyle(lineWidth: 1, dash: attachments.isEmpty ? [4, 4] : [])))
             .onDrop(of: TaskAttachmentTypes.identifiers, isTargeted: $targeted) { state.receiveTaskAttachments($0, to: task) }
             .accessibilityElement(children: .contain).accessibilityLabel("Task attachments")
+        }
     }
 }

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Local synthetic files only: no window, pasteboard, personal archive, network,
@@ -46,6 +47,48 @@ import Foundation
         payloadDirectory(payload).appendingPathComponent(receiptFilename)
     }
 
+    /// URL equality includes a directory hint, even when both forms name the
+    /// same inode. Require real private directory ownership and canonical path
+    /// equality, while rejecting a symbolic leaf before resolving either URL.
+    static func samePrivateDirectory(_ first: URL, _ second: URL) -> Bool {
+        guard first.isFileURL, second.isFileURL else { return false }
+        var firstDetails = stat(), secondDetails = stat()
+        guard first.path.withCString({ Darwin.lstat($0, &firstDetails) }) == 0,
+              second.path.withCString({ Darwin.lstat($0, &secondDetails) }) == 0,
+              firstDetails.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR),
+              secondDetails.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR),
+              firstDetails.st_uid == geteuid(), secondDetails.st_uid == geteuid(),
+              firstDetails.st_mode & 0o777 == 0o700, secondDetails.st_mode & 0o777 == 0o700,
+              firstDetails.st_dev == secondDetails.st_dev,
+              firstDetails.st_ino == secondDetails.st_ino else { return false }
+        return first.resolvingSymlinksInPath().standardizedFileURL.path
+            == second.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    static func stagingIdentity(root: URL) throws {
+        try directory(root)
+        let owned = root.appendingPathComponent("Private staging", isDirectory: true)
+        let sibling = root.appendingPathComponent("Private sibling", isDirectory: true)
+        for path in [owned, sibling] {
+            try files.createDirectory(at: path, withIntermediateDirectories: false,
+                                      attributes: [.posixPermissions: 0o700])
+        }
+        let withoutHint = URL(fileURLWithPath: owned.path, isDirectory: false)
+        try expect(samePrivateDirectory(owned, withoutHint),
+                   "Directory hints cannot hide identical canonical private staging identity")
+        try expect(!samePrivateDirectory(owned, sibling),
+                   "A private sibling cannot satisfy exact staging containment")
+        let symbolic = root.appendingPathComponent("Symbolic staging")
+        try files.createSymbolicLink(at: symbolic, withDestinationURL: owned)
+        try expect(!samePrivateDirectory(owned, symbolic) && !samePrivateDirectory(symbolic, owned),
+                   "A symbolic leaf cannot satisfy staging identity in either direction")
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sibling.path)
+        try expect(!samePrivateDirectory(sibling, sibling),
+                   "A nonprivate directory cannot satisfy private staging identity")
+        try expect(!samePrivateDirectory(owned, URL(string: "https://example.invalid/staging")!),
+                   "A nonlocal URL cannot satisfy staging identity")
+    }
+
     static func receipt(_ payload: URL) throws -> [String: Any] {
         let object = try JSONSerialization.jsonObject(with: Data(contentsOf: receiptURL(payload)))
         guard let result = object as? [String: Any] else {
@@ -80,7 +123,7 @@ import Foundation
         try expect(published != source && published.isFileURL, "Published file is an independent local URL")
         try expect(published.lastPathComponent == source.lastPathComponent, "Original Unicode filename and extension remain exact")
         try expect(published.deletingLastPathComponent().lastPathComponent == "Contents", "Payload remains inside its owned Contents directory")
-        try expect(payloadDirectory(published).deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL == staging.resolvingSymlinksInPath().standardizedFileURL,
+        try expect(samePrivateDirectory(payloadDirectory(published).deletingLastPathComponent(), staging),
                    "Explicit private staging root contains the snapshot")
         try expect(try Data(contentsOf: published) == original, "Snapshot bytes equal the complete source")
         let values = try published.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isAliasFileKey])
@@ -430,6 +473,7 @@ import Foundation
         defer { try? files.removeItem(at: root) }
         let now = Date(timeIntervalSince1970: 1_791_158_400)
         try snapshotIsolation(root: root.appendingPathComponent("Isolation"), now: now)
+        try stagingIdentity(root: root.appendingPathComponent("Staging identity"))
         try failedPreparation(root: root.appendingPathComponent("Rejections"), now: now)
         try filenameOverrides(root: root.appendingPathComponent("Filename overrides"), now: now)
         try staleOriginalValidation(root: root.appendingPathComponent("Stale original metadata"))

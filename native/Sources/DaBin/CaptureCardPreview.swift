@@ -24,6 +24,22 @@ import SwiftUI
             ?? attachments.first(where: hasMedia)
     }
 
+    /// Detail can read a source attachment even when it has no media tile.
+    /// Return the model, not the bounded card excerpt, so the reader keeps its
+    /// full text while editing and task controls remain owned by the parent.
+    static func primaryReadingCapture(store: CaptureStore, capture: Capture) -> Capture {
+        if hasMedia(capture) || !capture.isTask { return capture }
+        return primaryReadingCapture(capture: capture, attachments: store.attachments(for: capture))
+    }
+
+    static func primaryReadingCapture(capture: Capture, attachments: [Capture]) -> Capture {
+        if let media = primaryCapture(capture: capture, attachments: attachments) { return media }
+        guard capture.kind == .task else { return capture }
+        return attachments.first {
+            [.text, .link].contains($0.kind) && !hasMedia($0) && !contentText($0).isEmpty
+        } ?? capture
+    }
+
     static func isFilenameTitle(_ capture: Capture) -> Bool {
         guard hasMedia(capture), let filename = capture.originalFilename, !filename.isEmpty else { return false }
         let title = capture.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -42,6 +58,23 @@ import SwiftUI
     static func fallbackFilename(_ capture: Capture) -> String {
         if let filename = capture.originalFilename, !filename.isEmpty { return filename }
         return capture.title.isEmpty ? "Saved file unavailable" : capture.title
+    }
+
+    /// Bound work before trimming; even very long extracted documents only
+    /// contribute a small opening excerpt to a materialized card.
+    static func contentText(_ capture: Capture, limit: Int = 900) -> String {
+        for value in [capture.originalText ?? "", capture.indexedText, capture.previewDescription] {
+            let excerpt = String(value.prefix(limit)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !excerpt.isEmpty { return excerpt }
+        }
+        return capture.originalURL ?? ""
+    }
+
+    static func contentText(_ capture: Capture, attachments: [Capture]) -> String {
+        if capture.kind == .task, let source = attachments.first(where: {
+            !contentText($0).isEmpty && !hasMedia($0)
+        }) { return contentText(source) }
+        return contentText(capture)
     }
 
     static func requests(store: CaptureStore, capture: Capture) -> [CapturePreviewImageRequest] {
@@ -93,6 +126,7 @@ private struct CapturePreviewZoomFont: ViewModifier {
         let finished = completedRequests == requests
         let ready = finished && image != nil
         let loading = !requests.isEmpty && !finished
+        let excerpt = CaptureCardPreviewPolicy.contentText(capture, limit: 600)
         ZStack {
             Palette.soft
             if ready, let image {
@@ -106,25 +140,29 @@ private struct CapturePreviewZoomFont: ViewModifier {
                 }
             } else if loading {
                 ProgressView().controlSize(.small).accessibilityLabel("Loading preview")
+            } else if !excerpt.isEmpty {
+                Text(excerpt)
+                    .modifier(CapturePreviewZoomFont(size: 12, maximum: 16))
+                    .lineLimit(compactFallback ? 4 : 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(10)
             } else if compactFallback {
                 HStack(alignment: .top, spacing: 4) {
                     Image(systemName: kindSymbol(capture.kind)).font(.system(size: 11))
-                    Text(CaptureCardPreviewPolicy.fallbackFilename(capture))
+                    Text("Preview unavailable")
                         .modifier(CapturePreviewZoomFont(size: 10, maximum: 12, weight: .medium))
                         .lineLimit(2).truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }.foregroundStyle(Palette.muted).padding(4)
             } else {
                 VStack(spacing: 4) {
-                    Image(systemName: kindSymbol(capture.kind)).font(.system(size: 18))
-                    Text(CaptureCardPreviewPolicy.fallbackFilename(capture))
-                        .modifier(CapturePreviewZoomFont(size: 11, maximum: 14, weight: .medium)).lineLimit(2).truncationMode(.middle)
+                    Image(systemName: kindSymbol(capture.kind)).font(.system(size: 14))
                     Text("Preview unavailable").modifier(CapturePreviewZoomFont(size: 10, maximum: 11)).lineLimit(1)
                 }.foregroundStyle(Palette.muted).multilineTextAlignment(.center).padding(8)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(ready ? "\(captureTypeLabel(capture.kind)) preview" : loading ? "Loading preview" : "\(CaptureCardPreviewPolicy.fallbackFilename(capture)). Preview unavailable")
+        .accessibilityLabel(ready ? "\(captureTypeLabel(capture.kind)) preview" : loading ? "Loading preview" : !excerpt.isEmpty ? "Content excerpt: \(excerpt)" : "\(CaptureCardPreviewPolicy.fallbackFilename(capture)). Preview unavailable")
         .accessibilityIdentifier("card-media-\(ready ? "ready" : loading ? "loading" : "unavailable")-\(capture.id.uuidString)")
         .task(id: requests) {
             image = nil
@@ -137,8 +175,74 @@ private struct CapturePreviewZoomFont: ViewModifier {
     }
 }
 
-/// The media action and folder action always target the same original. A task
-/// with attachments retains its own title/completion while opening its child.
+/// Every ordinary content click uses the same modifier policy. Controls are
+/// siblings of these buttons, and the existing native pan recognizer consumes
+/// completed drags before a content button can receive its click.
+@MainActor enum CaptureCardInteraction {
+    static func activationModifiers(for event: NSEvent?) -> NSEvent.ModifierFlags {
+        guard let event, event.type == .leftMouseDown || event.type == .leftMouseUp else { return [] }
+        return event.modifierFlags
+    }
+
+    static func perform(modifiers: NSEvent.ModifierFlags? = nil,
+                        select: () -> Void, open: () -> Void) {
+        let modifiers = modifiers ?? activationModifiers(for: NSApp?.currentEvent)
+        if modifiers.contains(.command) || modifiers.contains(.shift) { select() }
+        else if modifiers.intersection([.control, .option]).isEmpty { open() }
+    }
+}
+
+@MainActor struct CaptureCardOpenButton<Label: View>: View {
+    @Environment(\.captionSelection) private var selection
+    let state: AppState
+    let capture: Capture
+    var open: (() -> Void)? = nil
+    var select: (() -> Void)? = nil
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Button {
+            CaptureCardInteraction.perform(select: {
+                if let select { select() } else { selection?.toggle([capture]) }
+            }, open: { if let open { open() } else { state.openCapture(capture.id) } })
+        } label: { label() }.buttonStyle(.plain)
+    }
+}
+
+extension View {
+    /// A background button receives only otherwise unhandled card space; it
+    /// never wraps menus, completion controls, native previews or drag buttons.
+    @MainActor func captureCardOpenBackground(state: AppState, capture: Capture,
+                                              open: (() -> Void)? = nil,
+                                              select: (() -> Void)? = nil) -> some View {
+        background {
+            CaptureCardOpenButton(state: state, capture: capture, open: open, select: select) {
+                Color.clear.contentShape(Rectangle())
+            }.accessibilityHidden(true)
+        }
+    }
+}
+
+/// Width-driven preview proposals avoid GeometryReader state and never load
+/// originals synchronously. A compact media card still displays real content.
+struct CaptureCardMediaLayout: Layout {
+    var compact = false
+    var factor: CGFloat = 1
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 320
+        let scale = factor.isFinite ? min(2, max(0.75, factor)) : 1
+        return CGSize(width: width, height: compact ? min(150, max(100, width * 0.58))
+            : min(260, max(160, width * 0.67)) * min(1.15, scale))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+        }
+    }
+}
+
+/// A task's large preview opens the task's content page. Individual attachment
+/// destinations remain explicit and accessible in the count menu below it.
 @MainActor struct CaptureCardMedia: View {
     @Environment(\.workspaceZoom) private var zoom
     @ObservedObject var state: AppState
@@ -146,22 +250,112 @@ private struct CapturePreviewZoomFont: ViewModifier {
     var compact = false
     var previewIdentifier: String? = nil
     var open: ((Capture) -> Void)? = nil
+    var select: (() -> Void)? = nil
+    var attachments: [Capture]? = nil
 
     var body: some View {
-        if let media = CaptureCardPreviewPolicy.primaryCapture(store: state.store, capture: capture) {
-            VStack(alignment: .leading, spacing: 2) {
-                Button { if let open { open(media) } else { state.openCapture(media.id) } } label: {
-                    CaptureCardThumbnail(store: state.store, capture: media)
-                        .frame(height: compact || CaptureCardPreviewPolicy.requests(store: state.store, capture: media).isEmpty
-                               ? 80 : min(200, zoom.value(156)))
-                        .clipShape(RoundedRectangle(cornerRadius: 9)).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Preview \(CaptureCardPreviewPolicy.title(media))")
-                    .accessibilityIdentifier(previewIdentifier ?? "card-media-open-\(media.id.uuidString)")
-                    .captureDragSource(state: state, capture: media)
-                CaptureOriginalFolderButton(state: state, capture: media)
-            }
-        } else {
-            CaptureOriginalFolderButton(state: state, capture: capture)
+        let children = attachments ?? (capture.isTask ? state.store.attachments(for: capture) : [])
+        if let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: children) {
+            CaptureCardOpenButton(state: state, capture: capture,
+                                  open: open.map { callback in { callback(capture) } }, select: select) {
+                CaptureCardMediaLayout(compact: compact, factor: zoom.factor) {
+                    CaptureCardThumbnail(store: state.store, capture: media, compactFallback: compact)
+                }.clipShape(RoundedRectangle(cornerRadius: 9)).contentShape(Rectangle())
+            }.accessibilityLabel("Open \(CaptureCardPreviewPolicy.title(capture))")
+                .accessibilityIdentifier(previewIdentifier ?? "card-media-open-\(capture.id.uuidString)")
+                .captureDragSource(state: state, capture: media)
+        }
+    }
+}
+
+@MainActor struct CaptureCardAttachmentMenu: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var capture: Capture
+    var resolvedAttachments: [Capture]? = nil
+
+    var body: some View {
+        let attachments = resolvedAttachments ?? (capture.isTask ? state.store.attachments(for: capture) : [])
+        if !attachments.isEmpty {
+            Menu {
+                ForEach(attachments) { attachment in
+                    Button(attachment.originalFilename ?? CaptureCardPreviewPolicy.title(attachment),
+                           systemImage: kindSymbol(attachment.kind)) { state.openCapture(attachment.id) }
+                        .accessibilityIdentifier("card-attachment-open-\(attachment.id.uuidString)")
+                }
+            } label: {
+                Label("\(attachments.count) \(attachments.count == 1 ? "attachment" : "attachments")", systemImage: "paperclip")
+                    .font(.system(size: 11, weight: .medium)).frame(minHeight: 32)
+            }.menuStyle(.button).buttonStyle(.plain).foregroundStyle(Palette.muted)
+                .accessibilityLabel("Open task attachments, \(attachments.count) files")
+                .accessibilityIdentifier("card-attachments-\(capture.id.uuidString)")
+        }
+    }
+}
+
+/// Only filenames are secondary metadata; meaningful authored task titles
+/// remain readable content even when the task has an image or document.
+@MainActor struct CaptureCardFilename: View {
+    @ObservedObject var capture: Capture
+    var body: some View {
+        if let name = capture.originalFilename, !name.isEmpty {
+            Text(name).font(.system(size: 10)).foregroundStyle(Palette.muted)
+                .lineLimit(1).truncationMode(.middle)
+                .accessibilityLabel("Filename: \(name)").buddyHelp(name)
+                .accessibilityIdentifier("card-filename-\(capture.id.uuidString)")
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+@MainActor struct CaptureCardContent: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var capture: Capture
+    var compact = false
+    var titleOverride: String? = nil
+    var openIdentifier: String? = nil
+    var previewIdentifier: String? = nil
+    var open: (() -> Void)? = nil
+    var select: (() -> Void)? = nil
+
+    var body: some View {
+        let attachments = capture.isTask ? state.store.attachments(for: capture) : []
+        let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: attachments)
+        let text = CaptureCardPreviewPolicy.contentText(capture, attachments: attachments)
+        let title = titleOverride ?? CaptureCardPreviewPolicy.title(capture)
+        VStack(alignment: .leading, spacing: 6) {
+            CaptureCardMedia(state: state, capture: capture, compact: compact,
+                             previewIdentifier: previewIdentifier,
+                             open: open.map { callback in { _ in callback() } }, select: select,
+                             attachments: attachments)
+            CaptureCardOpenButton(state: state, capture: capture, open: open, select: select) {
+                VStack(alignment: .leading, spacing: 5) {
+                    if capture.isTask || media != nil || text.isEmpty || titleOverride != nil {
+                        Text(title).modifier(CapturePreviewZoomFont(size: media == nil ? 15 : 13, maximum: 22, weight: .semibold))
+                            .strikethrough(capture.isTask && capture.isCompleted)
+                            .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
+                            .lineLimit(compact ? 2 : 3)
+                    }
+                    if media == nil, !text.isEmpty, !capture.isTask || text != capture.title {
+                        Text(text).modifier(CapturePreviewZoomFont(size: 14, maximum: 22))
+                            .foregroundStyle(Palette.foreground).lineSpacing(2)
+                            .lineLimit(compact ? 4 : 6)
+                    }
+                    if media == nil, capture.isTask {
+                        ForEach(Array((capture.taskPlanning?.checklist ?? []).prefix(compact ? 2 : 3))) { entry in
+                            Label(entry.text, systemImage: entry.isCompleted ? "checkmark.square" : "square")
+                                .modifier(CapturePreviewZoomFont(size: 12, maximum: 18)).foregroundStyle(Palette.muted).lineLimit(2)
+                        }
+                    }
+                }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                    .multilineTextAlignment(.leading).contentShape(Rectangle())
+            }.accessibilityLabel("Open \(title)")
+                .accessibilityValue([String(text.prefix(900)), captureReceiptText(capture),
+                    capture.isTask ? "Task" : captureTypeLabel(capture.kind)]
+                    .filter { !$0.isEmpty }.joined(separator: ", "))
+                .accessibilityIdentifier(openIdentifier ?? "capture-open-\(capture.id.uuidString)")
+                .captureDragSource(state: state, capture: capture)
+            CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
+            CaptureCardFilename(capture: capture)
         }
     }
 }

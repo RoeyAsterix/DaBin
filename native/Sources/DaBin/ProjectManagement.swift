@@ -169,7 +169,8 @@ enum ProjectManagementError: LocalizedError {
             guard name != destination else { return try value.validated() }
             let sourceNote = value.scratchpads[sourceKey] ?? WorkspaceScratchpad(text: "", projectName: name, updatedAt: now)
             value.scratchpads.removeValue(forKey: sourceKey)
-            value.scratchpads[destinationKey] = WorkspaceScratchpad(text: sourceNote.text, projectName: destination, updatedAt: sourceNote.updatedAt)
+            value.scratchpads[destinationKey] = WorkspaceScratchpad(text: sourceNote.text, projectName: destination,
+                updatedAt: sourceNote.updatedAt, richTextRTFD: sourceNote.richTextRTFD)
             if let color = value.projectColors?.removeValue(forKey: name), let destination {
                 value.projectColors?[destination] = color
             }
@@ -177,14 +178,23 @@ enum ProjectManagementError: LocalizedError {
             value = value.rehomingProjectReferences(from: name, to: destination, keepSource: false)
         case .delete: throw ProjectManagementError.invalid("Delete requires a recoverable content plan.")
         case .moveAll, .remove:
-            let sourceText = value.scratchpads[sourceKey]?.text ?? ""
+            let sourceNote = value.scratchpads[sourceKey] ?? WorkspaceScratchpad(text: "", projectName: name, updatedAt: now)
+            let sourceText = sourceNote.text
             ensureMarker(destination)
             if !sourceText.isEmpty {
-                let targetText = value.scratchpads[destinationKey]?.text ?? ""
+                let targetNote = value.scratchpads[destinationKey]!
+                let targetText = targetNote.text
+                let separator = "\n\n---\n\nNotes moved from \(name):\n\n"
                 let merged = targetText.isEmpty ? sourceText
-                    : targetText + "\n\n---\n\nNotes moved from \(name):\n\n" + sourceText
+                    : targetText + separator + sourceText
                 guard merged.utf8.count <= 1_000_000 else { throw ProjectManagementError.notesTooLarge }
-                value.scratchpads[destinationKey] = WorkspaceScratchpad(text: merged, projectName: destination, updatedAt: now)
+                let rich = targetText.isEmpty ? sourceNote.richTextRTFD
+                    : RichNoteDocument.merging(targetNote, sourceNote, separator: separator)
+                guard (targetNote.richTextRTFD == nil && sourceNote.richTextRTFD == nil) || rich != nil else {
+                    throw ProjectManagementError.notesTooLarge
+                }
+                value.scratchpads[destinationKey] = WorkspaceScratchpad(text: merged, projectName: destination,
+                    updatedAt: now, richTextRTFD: rich)
             }
             let keepSource = action != .remove
             if keepSource {
@@ -221,7 +231,8 @@ enum ProjectManagementError: LocalizedError {
             value.deletedScratchpads = deleted.map { receipt in
                 guard receipt.note.projectName == source else { return receipt }
                 return WorkspaceDeletedScratchpad(id: receipt.id,
-                    note: WorkspaceScratchpad(text: receipt.note.text, projectName: destination, updatedAt: receipt.note.updatedAt),
+                    note: WorkspaceScratchpad(text: receipt.note.text, projectName: destination,
+                        updatedAt: receipt.note.updatedAt, richTextRTFD: receipt.note.richTextRTFD),
                     deletedAt: receipt.deletedAt)
             }
         }

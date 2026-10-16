@@ -42,35 +42,23 @@ struct HourlyCaptureCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 6) {
-                ProjectChipLabel(name: hasMixedProjects ? "Multiple projects" : resolvedProject,
-                                 colorHex: hasMixedProjects ? nil : resolvedProjectColor)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Menu {
-                    Button("Archive visible captures…", systemImage: "archivebox") {
-                        state.requestCardManagement(captures: group.captures, notes: [], action: .archive)
-                    }.disabled(removalUnavailable)
-                    Button("Delete \(group.visibleCaptureCount) visible \(group.visibleCaptureCount == 1 ? "capture" : "captures")…", systemImage: "trash", role: .destructive) {
-                        requestRemoval(group.captures, scope: "hour")
-                    }.disabled(removalUnavailable)
-                        .accessibilityIdentifier("capture-delete-hour-\(hourIdentity)")
-                } label: { moreLabel }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                    .foregroundStyle(accent).accessibilityLabel("More actions for \(summaryTitle)")
-                    .accessibilityIdentifier("capture-more-hour-\(hourIdentity)")
+            HStack(spacing: 6) {
                 CaptionSelectionButton(state: state, captures: group.captures, isGroup: true, groupID: "hour-" + hourIdentity)
+                Spacer(minLength: 0)
+                cardActions
             }
             if isExpanded {
-                expandedHeader
                 VStack(spacing: 8) {
                     ForEach(group.actions) { action in
                         actionView(action)
                     }
                 }
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                expandedHeader
             } else {
                 Button(action: toggleExpansion) {
                     VStack(alignment: .leading, spacing: 8) {
+                        CollectionPreviewMosaic(store: state.store, captures: group.captures, compact: compact)
                         HStack(alignment: .center, spacing: 8) {
                             collectionMetadata
                             Spacer(minLength: 4)
@@ -81,7 +69,6 @@ struct HourlyCaptureCard: View {
                                 .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
                                 .accessibilityHidden(true)
                         }
-                        CollectionPreviewMosaic(store: state.store, captures: group.captures, compact: compact)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -93,7 +80,11 @@ struct HourlyCaptureCard: View {
                 .accessibilityIdentifier("collection-hour-summary")
                 .captureDragSource(state: state, captures: group.captures, label: summaryTitle)
                 .buddyHelp("Open collection")
-                CaptureCollectionOriginalFolders(state: state, captures: group.captures)
+            }
+            HStack(alignment: .center, spacing: 6) {
+                ProjectChipLabel(name: hasMixedProjects ? "Multiple projects" : resolvedProject,
+                                 colorHex: hasMixedProjects ? nil : resolvedProjectColor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(compact ? 10 : 12)
@@ -138,12 +129,24 @@ struct HourlyCaptureCard: View {
 
     private func actionView(_ action: AutomaticCaptureAction) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+
+            ForEach(action.cards) { card in
+                if card.isImportedBatch {
+                    GroupedCaptureCard(state: state, group: card, compact: compact,
+                                       showsCopyButton: false, showsProject: hasMixedProjects)
+                } else {
+                    CaptureRow(state: state, capture: card.primary, featured: false,
+                               showsCopyButton: false, embeddedInCard: true,
+                               showsProject: hasMixedProjects)
+                        .padding(.horizontal, 6)
+                }
+            }
             BuddyActionFlow(spacing: 6) {
                 CaptureReceiptView(capture: action.primary,
                     category: action.primary.captureOrigin == .automaticClipboard ? "Copied" : action.primary.captureOrigin.displayName,
                     fontSize: compact ? 9 : 10)
-                CaptureCopyButton(state: state, captures: action.captures, compact: true)
                 Menu {
+                    Button("Copy visible captures", systemImage: "doc.on.doc") { state.copyCapturesToClipboard(action.captures) }
                     Button("Delete \(action.captures.count) visible \(action.captures.count == 1 ? "capture" : "captures")…", systemImage: "trash", role: .destructive) {
                         requestRemoval(action.captures, scope: "action")
                     }.disabled(removalUnavailable)
@@ -164,17 +167,6 @@ struct HourlyCaptureCard: View {
                     .padding(.horizontal, 6)
             }
 
-            ForEach(action.cards) { card in
-                if card.isImportedBatch {
-                    GroupedCaptureCard(state: state, group: card, compact: compact,
-                                       showsCopyButton: false, showsProject: hasMixedProjects)
-                } else {
-                    CaptureRow(state: state, capture: card.primary, featured: false,
-                               showsCopyButton: false, embeddedInCard: true,
-                               showsProject: hasMixedProjects)
-                        .padding(.horizontal, 6)
-                }
-            }
         }
         .projectCardBackground(workspace: state.workspace, projectName: project(for: action),
                                cornerRadius: 12, baseColor: Palette.surface.opacity(0.74))
@@ -194,6 +186,22 @@ struct HourlyCaptureCard: View {
     private var moreLabel: some View {
         Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold))
             .frame(width: 32, height: 32).contentShape(Rectangle())
+    }
+
+    private var cardActions: some View {
+        Menu {
+            CaptureCollectionOriginalFolders(state: state, captures: group.captures)
+            Button("Archive visible captures…", systemImage: "archivebox") {
+                state.requestCardManagement(captures: group.captures, notes: [], action: .archive)
+            }.disabled(removalUnavailable)
+            Button("Delete \(group.visibleCaptureCount) visible \(group.visibleCaptureCount == 1 ? "capture" : "captures")…", systemImage: "trash", role: .destructive) {
+                requestRemoval(group.captures, scope: "hour")
+            }.disabled(removalUnavailable)
+                .accessibilityIdentifier("capture-delete-hour-\(hourIdentity)")
+        } label: { moreLabel }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .foregroundStyle(accent).accessibilityLabel("More actions for \(summaryTitle)")
+            .accessibilityIdentifier("capture-more-hour-\(hourIdentity)")
     }
 
     private func requestRemoval(_ captures: [Capture], scope: String) {

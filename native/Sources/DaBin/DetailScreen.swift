@@ -22,6 +22,27 @@ struct DetailLayout {
     private var taskColumnWidth: CGFloat { usesTaskColumns ? (contentWidth - sectionSpacing) / 2 : contentWidth }
     var attachmentMinimumWidth: CGFloat { min(zoom.value(220), max(zoom.value(125), taskColumnWidth * 0.3)) }
     var attachmentHeight: CGFloat { min(zoom.value(200), max(zoom.value(100), taskColumnWidth * 0.28)) }
+    // The reading pane keeps most of a wide viewport. A narrow window stacks
+    // the same two children instead of replacing/recreating the native canvas.
+    var usesInspectorColumn: Bool { contentWidth / zoom.factor >= 900 }
+    var inspectorWidth: CGFloat { usesInspectorColumn ? min(380, max(290, contentWidth * 0.31)) : contentWidth }
+    var readingWidth: CGFloat { usesInspectorColumn ? contentWidth - inspectorWidth - 16 : contentWidth }
+    var readingHeight: CGFloat { max(180, viewport.height - 24) }
+}
+
+/// A text task reads its live draft, including an uncommitted checklist step.
+/// Original text remains complete when it contains more than the short title.
+@MainActor enum DetailTaskReadingContent {
+    static func text(capture: Capture, draft: CaptureDraft) -> String {
+        var paragraphs = [draft.title]
+        if let original = capture.originalText, !original.isEmpty,
+           original != capture.title, original != draft.title { paragraphs.append(original) }
+        if !draft.comment.isEmpty { paragraphs.append(draft.comment) }
+        let checklist = draft.planning.checklist.map { ($0.isCompleted ? "☑ " : "☐ ") + $0.text }
+        if !checklist.isEmpty { paragraphs.append(checklist.joined(separator: "\n")) }
+        if !draft.pendingChecklistText.isEmpty { paragraphs.append("☐ " + draft.pendingChecklistText) }
+        return paragraphs.joined(separator: "\n\n")
+    }
 }
 
 /// OCR is a reading surface, not metadata. Keep its native text container at
@@ -306,8 +327,8 @@ private final class CaptureTaskTitleTextField: NSTextField {
     }
 }
 
-/// Page navigation stays outside the scrolling reading/editing surfaces.
-/// The mounted panes retain local edits, OCR selection, and media/PDF state.
+/// Preview is always the main reading surface. These destinations focus an
+/// adjacent/below inspector without unmounting the native content reader.
 enum CapturePageSection: String, CaseIterable, Identifiable {
     case preview, task, comments, reminder, text, details
     var id: String { rawValue }
@@ -336,6 +357,11 @@ enum CapturePageSection: String, CaseIterable, Identifiable {
     }
 }
 
+private struct DetailInspectorFocus: Equatable {
+    let target: String?
+    let restorationRevision: UInt
+}
+
 @MainActor
 struct DetailScreen: View {
     @Environment(\.workspaceZoom) private var zoom
@@ -343,10 +369,20 @@ struct DetailScreen: View {
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     @ObservedObject var draft: CaptureDraft
+    @ObservedObject private var captureZoom: CaptureZoomState
+
+    init(state: AppState, capture: Capture, draft: CaptureDraft) {
+        self.state = state; self.capture = capture; self.draft = draft
+        _captureZoom = ObservedObject(wrappedValue: state.captureZoomState(for: capture))
+        let initialSection = CapturePageSection.from(focus: state.detailFocus) ?? .preview
+        _pageSection = State(initialValue: initialSection == .task && !capture.isTask ? .preview : initialSection)
+    }
+
     // The native title editor owns focus; this state records explicit focus
     // intent and follows its delegate without a second SwiftUI focus engine.
     @State private var focusedField: String?
     @State private var copiedSearchableText = false
+    @State private var previewReloadRevision: UInt = 0
     @State private var pageSection: CapturePageSection = .preview
 
     private var sections: [CapturePageSection] {
@@ -356,66 +392,115 @@ struct DetailScreen: View {
     }
     private var controlFont: CGFloat { min(16, zoom.fontSize(13)) }
 
+    private var inspectorSection: CapturePageSection {
+        pageSection == .preview ? (capture.isTask ? .task : .details) : pageSection
+    }
+    private var primaryCapture: Capture {
+        CaptureCardPreviewPolicy.primaryReadingCapture(store: state.store, capture: capture)
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let layout = DetailLayout(viewport: geometry.size, factor: zoom.factor)
             VStack(spacing: 0) {
                 header(layout: layout)
                 sectionNavigation(layout: layout)
-                    .padding(.horizontal, layout.horizontalInset).padding(.vertical, 8)
+                    .padding(.horizontal, layout.horizontalInset).padding(.vertical, 6)
                     .background(Palette.soft.opacity(0.4))
                     .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
                 GeometryReader { paneGeometry in
                     let paneLayout = DetailLayout(viewport: paneGeometry.size, factor: zoom.factor)
-                    ZStack(alignment: .topLeading) {
-                        pane(.preview, layout: paneLayout) { originalContent(layout: paneLayout).id("capture-preview") }
-                        if capture.isTask {
-                            pane(.task, layout: paneLayout) {
-                                TaskFocusControls(state: state, capture: capture, compact: false, showsSchedule: false, emphasizesCountdown: false)
-                                taskWorkspace(layout: paneLayout).id("task").accessibilityIdentifier("task-workspace")
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            let arrangement = paneLayout.usesInspectorColumn
+                                ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                                : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                            arrangement {
+                                originalContent(layout: paneLayout)
+                                    .frame(width: paneLayout.readingWidth, height: paneLayout.readingHeight)
+                                    .id("capture-preview")
+                                    .background(Color.clear.workspaceZoomItem("capture:" + capture.id.uuidString))
+                                inspector(layout: DetailLayout(viewport: CGSize(width: paneLayout.inspectorWidth,
+                                    height: paneLayout.readingHeight), factor: zoom.factor))
+                                    .frame(width: paneLayout.inspectorWidth, height: paneLayout.readingHeight)
+                                    .id("capture-inspector")
+                            }
+                            .padding(.horizontal, paneLayout.horizontalInset).padding(.vertical, 12)
+                        }
+                        .background {
+                            WorkspaceScrollHistory(anchor: state.workspaceViewport,
+                                contextID: "detail-" + capture.id.uuidString + "-reading",
+                                onAnchor: { state.workspaceViewport = $0 })
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                        .onAppear {
+                            if state.workspaceViewport == nil {
+                                proxy.scrollTo(pageSection == .preview ? "capture-preview" : "capture-inspector", anchor: .top)
                             }
                         }
-                        pane(.comments, layout: paneLayout) {
-                            CaptureDetailPanels(state: state, capture: capture, draft: draft,
-                                selection: .constant(.comments), showsTabs: false, isActive: pageSection == .comments)
+                        .onChange(of: DetailInspectorFocus(target: state.detailFocus,
+                            restorationRevision: state.navigationRestorationRevision)) { previous, current in
+                            // History owns a saved anchor. A fresh card open or
+                            // explicit inspector action owns only its destination.
+                            guard previous.restorationRevision == current.restorationRevision else { return }
+                            state.workspaceViewport = nil
+                            let section = CapturePageSection.from(focus: current.target) ?? .preview
+                            proxy.scrollTo(section == .preview ? "capture-preview" : "capture-inspector", anchor: .top)
                         }
-                        pane(.reminder, layout: paneLayout) {
-                            CaptureDetailPanels(state: state, capture: capture, draft: draft,
-                                selection: .constant(.reminder), showsTabs: false, isActive: pageSection == .reminder)
+                        .onChange(of: state.capturePresentationRevision) { _, _ in
+                            proxy.scrollTo("capture-preview", anchor: .top)
                         }
-                        if ContentIndexService.isEligible(capture.kind) {
-                            pane(.text, layout: paneLayout) { searchableText(layout: paneLayout) }
-                        }
-                        pane(.details, layout: paneLayout) {
-                            CaptureSourceView(capture: capture)
-                            CaptureTrailView(state: state, capture: capture, compact: false)
-                            if let error = capture.previewError, !error.isEmpty {
-                                Label(error, systemImage: "info.circle")
-                                    .font(.system(size: min(14, zoom.fontSize(12)))).foregroundStyle(Palette.muted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            if capture.kind != .task { original }
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
                 }
                 saveFooter
             }.frame(width: geometry.size.width, height: geometry.size.height)
                 .accessibilityElement(children: .contain).accessibilityIdentifier("detail-content")
                 .onAppear { restoreSection() }
-                .onChange(of: state.detailFocus) { _, target in
-                    if let section = CapturePageSection.from(focus: target), sections.contains(section) { pageSection = section }
-                    focusedField = target == "title" ? "title" : nil
-                }
-                .onChange(of: capture.isTask) { _, isTask in
-                    selectSection(isTask ? .task : .preview)
-                }
+                .onChange(of: state.detailFocus) { _, _ in restoreSection() }
+                .onChange(of: capture.isTask) { _, _ in restoreSection() }
         }
+    }
+
+    private func inspector(layout: DetailLayout) -> some View {
+        ZStack(alignment: .topLeading) {
+            if capture.isTask {
+                pane(.task, layout: layout) {
+                    taskTitle(layout: layout)
+                    TaskFocusControls(state: state, capture: capture, compact: false, showsSchedule: false, emphasizesCountdown: false)
+                    taskWorkspace(layout: layout).id("task").accessibilityIdentifier("task-workspace")
+                }
+            }
+            pane(.comments, layout: layout) {
+                CaptureDetailPanels(state: state, capture: capture, draft: draft,
+                    selection: .constant(.comments), showsTabs: false, isActive: inspectorSection == .comments)
+            }
+            pane(.reminder, layout: layout) {
+                CaptureDetailPanels(state: state, capture: capture, draft: draft,
+                    selection: .constant(.reminder), showsTabs: false, isActive: inspectorSection == .reminder)
+            }
+            if ContentIndexService.isEligible(capture.kind) {
+                pane(.text, layout: layout) { searchableText(layout: layout) }
+            }
+            pane(.details, layout: layout) {
+                CaptureSourceView(capture: capture)
+                CaptureTrailView(state: state, capture: capture, compact: false)
+                if let error = capture.previewError, !error.isEmpty {
+                    Label(error, systemImage: "info.circle")
+                        .font(.system(size: min(14, zoom.fontSize(12)))).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if capture.kind != .task { original }
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Palette.soft.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+            .accessibilityElement(children: .contain).accessibilityLabel("Capture inspector")
+            .accessibilityIdentifier("detail-inspector")
     }
 
     private func restoreSection() {
         if let section = CapturePageSection.from(focus: state.detailFocus), sections.contains(section) {
             pageSection = section
-        } else { pageSection = capture.isTask ? .task : .preview }
+        } else { pageSection = .preview }
         focusedField = state.detailFocus == "title" ? "title" : nil
     }
 
@@ -427,53 +512,39 @@ struct DetailScreen: View {
     }
 
     private func header(layout: DetailLayout) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 6) {
-                if capture.isTask { TaskStatusButton(state: state, capture: capture) }
-                Group {
-                    if capture.isTask {
-                        CaptureTaskTitleField(text: $draft.title, fontSize: layout.titleSize,
-                            isFocused: Binding(get: { focusedField == "title" }, set: { focused in
-                                if focused { focusedField = "title" }
-                                else if focusedField == "title" { focusedField = nil }
-                            }))
-                            .background(NavigationEditorRegion(target: .detailTitle))
-                            .accessibilityLabel("Task title").accessibilityIdentifier("detail-title")
-                            .onChange(of: draft.title) { _, _ in draft.message = nil }
-                            .buddyHelp(draft.title)
-                    } else {
-                        Text(capture.title).lineLimit(2).accessibilityIdentifier("detail-title")
-                            .captureDragSource(state: state, capture: capture).buddyHelp(capture.title)
-                    }
-                }.font(.system(size: layout.titleSize, weight: .semibold, design: .rounded))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+        VStack(alignment: .leading, spacing: 4) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { identityMetadata; Spacer(minLength: 0); capturedDate }
-                VStack(alignment: .leading, spacing: 4) { identityMetadata; capturedDate }
+                HStack(spacing: 12) { CaptureProjectPickerButton(state: state, capture: capture); actionRail }
+                VStack(alignment: .leading, spacing: 4) {
+                    CaptureProjectPickerButton(state: state, capture: capture)
+                    actionRail
+                }
             }
-            actionRail
             CaptureConversionUndo(state: state, capture: capture)
-        }.padding(.horizontal, layout.horizontalInset).padding(.vertical, 12)
+        }.padding(.horizontal, layout.horizontalInset).padding(.vertical, 8)
+            .accessibilityIdentifier("detail-context-bar")
     }
 
-    private var identityMetadata: some View {
-        HStack(spacing: 7) {
-            CaptureProjectPickerButton(state: state, capture: capture)
-            if capture.isTask {
-                Text(capture.isCompleted ? "COMPLETED" : "TASK")
-                    .font(.system(size: min(12, zoom.fontSize(10)), weight: .medium)).foregroundStyle(Palette.muted)
-                    .accessibilityIdentifier("detail-task-caption").captureDragSource(state: state, capture: capture)
-                if draft.planning.priority != .none { TaskPriorityTag(priority: draft.planning.priority) }
-            }
-        }
+    private func taskTitle(layout: DetailLayout) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            TaskStatusButton(state: state, capture: capture)
+            CaptureTaskTitleField(text: $draft.title, fontSize: layout.titleSize,
+                isFocused: Binding(get: { focusedField == "title" }, set: { focused in
+                    if focused { focusedField = "title" }
+                    else if focusedField == "title" { focusedField = nil }
+                }))
+                .background(NavigationEditorRegion(target: .detailTitle, isActive: inspectorSection == .task))
+                .accessibilityLabel("Task title").accessibilityIdentifier("detail-title")
+                .onChange(of: draft.title) { _, _ in draft.message = nil }
+                .buddyHelp(draft.title)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var capturedDate: some View {
         Button { state.showCaptureDay(capture) } label: {
             Label(captureReceiptText(capture, includeWeekday: true), systemImage: "calendar")
                 .monospacedDigit().lineLimit(1).fixedSize(horizontal: true, vertical: false)
-        }.font(.system(size: min(18, zoom.fontSize(16)), weight: .medium)).buttonStyle(.plain)
+        }.font(.system(size: min(13, zoom.fontSize(11)), weight: .medium)).buttonStyle(.plain)
             .foregroundStyle(Palette.muted)
             .accessibilityLabel("Captured \(prettyDay(capture.captureDay)) at \(captureClock(capture))")
             .accessibilityIdentifier("detail-captured-at").buddyHelp("Show original capture day")
@@ -524,21 +595,13 @@ struct DetailScreen: View {
 
     private func pane<Content: View>(_ section: CapturePageSection, layout: DetailLayout,
                                     @ViewBuilder content: @escaping () -> Content) -> some View {
-        let active = pageSection == section
+        let active = inspectorSection == section
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) { content() }
                     .padding(.horizontal, layout.horizontalInset).padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .id("detail-pane-top-" + section.rawValue)
-                    .background {
-                        if active { Color.clear.workspaceZoomItem("capture:" + capture.id.uuidString) }
-                    }
-            }.background {
-                if active {
-                    WorkspaceScrollHistory(anchor: state.workspaceViewport, contextID: "detail-" + capture.id.uuidString + "-" + section.rawValue,
-                        onAnchor: { state.workspaceViewport = $0 }).allowsHitTesting(false).accessibilityHidden(true)
-                }
             }
             .onChange(of: draft.editingCommentID) { _, _ in
                 if active && section == .comments { proxy.scrollTo("detail-pane-top-comments", anchor: .top) }
@@ -586,32 +649,57 @@ struct DetailScreen: View {
     }
 
     private func originalContent(layout: DetailLayout) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if capture.kind == .text || capture.kind == .task || capture.kind == .link {
-                Button { state.openExtendedCapture(capture.id) } label: {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(capture.originalText ?? capture.originalURL ?? capture.title)
-                            .font(.system(size: layout.bodySize)).lineSpacing(zoom.lineSpacing(5)).lineLimit(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Label("Open Extended View", systemImage: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: zoom.fontSize(12), weight: .medium)).foregroundStyle(accent)
-                    }.padding(zoom.value(16)).frame(maxWidth: .infinity, minHeight: zoom.value(130), alignment: .topLeading)
-                        .background(Palette.soft, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.line, lineWidth: 1))
-                        .contentShape(RoundedRectangle(cornerRadius: 14))
-                }.buttonStyle(.plain).accessibilityLabel("Open capture in DaBin Extended View")
-                    .accessibilityIdentifier("detail-preview-open-extended")
-                    .captureDragSource(state: state, capture: capture)
-            } else {
-                DetailPreview(store: state.store, capture: capture, height: layout.previewHeight,
-                    onOpenOriginal: { state.openExtendedCapture(capture.id) },
-                    openLabel: "Open capture in DaBin Extended View")
-                    .captureDragSource(state: state, capture: capture)
-                Button("Open Extended View", systemImage: "arrow.up.left.and.arrow.down.right") {
-                    state.openExtendedCapture(capture.id)
-                }.buttonStyle(.plain).font(.system(size: zoom.fontSize(12), weight: .medium)).foregroundStyle(accent)
-                    .accessibilityIdentifier("detail-open-extended")
+        let primary = primaryCapture
+        return VStack(alignment: .leading, spacing: 8) {
+            BuddyActionFlow(spacing: 8) {
+                CaptureZoomControls(zoom: captureZoom)
+                if capture.isTask { attachmentMenu }
             }
+            ExtendedCaptureCanvas(store: state.store, capture: primary, zoom: captureZoom,
+                textContentOverride: primary.id == capture.id && capture.kind == .task
+                    ? DetailTaskReadingContent.text(capture: capture, draft: draft) : nil,
+                onOpenOriginal: { state.openOriginal(primary) })
+                .id(primary.id.uuidString + "-" + String(previewReloadRevision))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(alignment: .leading, spacing: 4) {
+                if primary.kind != .task {
+                    Text(primary.originalFilename ?? CaptureCardPreviewPolicy.title(primary))
+                        .font(.system(size: min(12, zoom.fontSize(11)))).foregroundStyle(Palette.muted)
+                        .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                        .accessibilityLabel(primary.originalFilename ?? primary.title)
+                        .accessibilityIdentifier("detail-content-label")
+                        .captureDragSource(state: state, capture: primary)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { capturedDate; contentType; Spacer(minLength: 0) }
+                    VStack(alignment: .leading, spacing: 3) { capturedDate; contentType }
+                }
+            }
+        }.accessibilityElement(children: .contain).accessibilityLabel("Capture preview")
+            .accessibilityIdentifier("detail-pane-preview")
+    }
+
+    private var contentType: some View {
+        Text(capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind))
+            .font(.system(size: min(12, zoom.fontSize(10)))).foregroundStyle(Palette.muted)
+            .lineLimit(1).accessibilityIdentifier("detail-task-caption")
+            .captureDragSource(state: state, capture: capture)
+    }
+
+    @ViewBuilder private var attachmentMenu: some View {
+        let attachments = state.store.attachments(for: capture)
+        if !attachments.isEmpty {
+            Menu {
+                ForEach(attachments) { attachment in
+                    Button { state.openCapture(attachment.id) } label: {
+                        Text(attachment.originalFilename ?? attachment.title)
+                    }.accessibilityIdentifier("detail-attachment-" + attachment.id.uuidString)
+                }
+            } label: { compactActionLabel("\(attachments.count)", symbol: "paperclip") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("\(attachments.count) task attachments")
+                .accessibilityIdentifier("detail-attachments-menu")
+                .buddyHelp("Open any task attachment")
         }
     }
 
@@ -644,6 +732,8 @@ struct DetailScreen: View {
                     .disabled(state.removingCaptureID == capture.id)
             }
             Menu {
+                Button("Reload preview", systemImage: "arrow.clockwise") { previewReloadRevision &+= 1 }
+                    .accessibilityIdentifier("detail-action-reload-preview")
                 Button("Open Extended View", systemImage: "arrow.up.left.and.arrow.down.right") { state.openExtendedCapture(capture.id) }
                 if capture.kind != .text && capture.kind != .task {
                     Button("Open original", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }

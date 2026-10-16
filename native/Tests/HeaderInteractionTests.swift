@@ -58,6 +58,12 @@ private struct HeaderAccessibilityNode {
         typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
         return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
     }
+    func accessibilityFocused() -> Bool {
+        let selector = NSSelectorFromString("isAccessibilityFocused")
+        guard object.responds(to: selector) else { return attribute("AXFocused") as? Bool ?? false }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
+    }
     func accessibilityFrame() -> NSRect {
         let selector = NSSelectorFromString("accessibilityFrame")
         if object.responds(to: selector) {
@@ -133,9 +139,8 @@ private enum HeaderInteractionTests {
             }
             return view.subviews.contains(where: hasSearchEditor)
         }
-        // The production field yields once after mounting before restoring its
-        // FocusState. A nested synchronous RunLoop cannot reliably release this
-        // fixture's current main-actor job for that task to continue.
+        // The production host completes pending native focus after mounting.
+        // Yield this fixture's main-actor job so that queued handshake can run.
         let deadline = Date().addingTimeInterval(1)
         repeat {
             await Task.yield()
@@ -144,6 +149,72 @@ private enum HeaderInteractionTests {
             if hasSearchEditor(hosting) { return true }
         } while Date() < deadline
         return false
+    }
+    @MainActor private static func verifyPersistentTimelineSearch(in hosting: NSView, window: NSWindow,
+                                                                 state: AppState, context: String) throws {
+        try expect([BoardRoute.inbox, .daily, .weekly].contains(state.route),
+                   "\(context) checks the actual Captions/Inbox, Day or Week route")
+        func queryFields(in view: NSView) -> [NSTextField] {
+            if let field = view as? NSTextField, field.isEditable,
+               field.placeholderString == BoardView.searchPlaceholder, !field.isHiddenOrHasHiddenAncestor {
+                return [field]
+            }
+            return view.subviews.flatMap { queryFields(in: $0) }
+        }
+        let fields = queryFields(in: hosting)
+        try expect(fields.count == 1, "\(context) mounts exactly one visible native global query field")
+        guard let field = fields.first else { return }
+        let nativeFrame = window.convertToScreen(field.convert(field.bounds, to: nil))
+        let accessible = try element(hosting, identifier: "global-search")
+        let accessibleFrame = accessible.accessibilityFrame()
+        try expect(field.window === window && field.isDescendant(of: hosting),
+                   "\(context) keeps its permanent query field in the production host")
+        try expect(nativeFrame.width > 0 && nativeFrame.height >= 14,
+                   "\(context) retains a usable native search hit target: \(NSStringFromRect(nativeFrame))")
+        try expect(accessibleFrame.width > 0 && accessibleFrame.height > 0
+                   && window.frame.insetBy(dx: -1, dy: -1).contains(accessibleFrame)
+                   && window.frame.insetBy(dx: -1, dy: -1).contains(nativeFrame),
+                   "\(context) keeps the visible and native search field fully inside its window")
+        try expect(accessible.accessibilityLabel()?.contains("Search everything saved in DaBin") == true,
+                   "\(context) identifies the permanent field as global search")
+        if let root = window.contentView {
+            let center = NSPoint(x: field.bounds.midX, y: field.bounds.midY)
+            let windowPoint = field.convert(center, to: nil)
+            let hitPoint = root.superview.map { $0.convert(windowPoint, from: nil) } ?? windowPoint
+            let recipient = root.hitTest(hitPoint)
+            try expect(recipient === field || recipient?.isDescendant(of: field) == true
+                       || (recipient != nil && recipient === field.currentEditor()),
+                       "\(context) routes the visible field center to its native query control/editor")
+        } else {
+            try expect(false, "\(context) retains the production window content view")
+        }
+        try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "board-search" },
+                   "\(context) avoids a duplicate launch-search icon beside the permanent field")
+
+        let requiredToolbarIDs = ["board-logo", "timeline-auto-capture", "timeline-action-add", "board-more", "window-close"]
+        let toolbarIDs = requiredToolbarIDs + ["board-settings", "window-expand"].filter { identifier in
+            elements(in: hosting).contains { $0.accessibilityIdentifier() == identifier }
+        }
+        let toolbar = try toolbarIDs.map { try element(hosting, identifier: $0) }
+        // Native popup cells retain an invisible backing-view inset; match the
+        // existing toolbar checks by comparing their rendered AX frames.
+        let toolbarFrames = toolbar.map { $0.accessibilityFrame() }.sorted { $0.minX < $1.minX }
+        try expect(toolbarFrames.allSatisfy {
+            $0.width > 0 && $0.height > 0 && window.frame.insetBy(dx: -1, dy: -1).contains($0)
+        }, "\(context) keeps remaining compact toolbar controls visible inside the window")
+        try expect(toolbarFrames.allSatisfy { abs($0.midY - toolbarFrames[0].midY) < 2 }
+                   && zip(toolbarFrames, toolbarFrames.dropFirst()).allSatisfy { $0.0.maxX <= $0.1.minX + 1 },
+                   "\(context) retains one aligned toolbar row without overlapping controls")
+        // Inbox owns Quick Capture; date paging belongs only to actual Day/Week.
+        // The actual state route above is required, not optional-control discovery.
+        let navigationIDs = ["primary-inbox", "primary-today", "primary-workspace", "board-back", "board-forward",
+                             "timeline-mode-daily", "timeline-mode-weekly"]
+            + (state.route == .inbox ? ["inbox-quick-text"]
+               : ["timeline-previous-date", "timeline-date", "timeline-next-date"])
+        let navigationFrames = try navigationIDs.map { try element(hosting, identifier: $0).accessibilityFrame() }
+        try expect(navigationFrames.allSatisfy {
+            $0.width > 0 && $0.height > 0 && window.frame.insetBy(dx: -1, dy: -1).contains($0)
+        }, "\(context) preserves visible primary, history and date navigation beside the permanent search")
     }
     @MainActor private static func elements(in view: NSView) -> [HeaderAccessibilityNode] {
         view.layoutSubtreeIfNeeded()
@@ -328,6 +399,64 @@ private enum HeaderInteractionTests {
         print("NOT TESTED: Record-button Space activation depends on macOS Keyboard navigation; this fixture leaves that preference unchanged.")
     }
 
+    /// Preserve the actual user's Keyboard Navigation preference. When enabled,
+    /// native Space must keep focus on the same logical button as selection and
+    /// its conditional accessibility action change; AXPress alone misses this.
+    @MainActor private static func checkTypeFilterKeyboardFocus(_ hosting: NSView, window: NSWindow,
+                                                                state: AppState) async throws {
+        let application = NSApplication.shared
+        guard application.isFullKeyboardAccessEnabled else {
+            print("NOT VERIFIED: Type-filter Space/focus retention requires the user's existing macOS Keyboard Navigation setting; this fixture leaves that preference unchanged.")
+            return
+        }
+        application.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        await Task.yield(); try? await Task.sleep(for: .milliseconds(50)); settle(0.02)
+        guard window.isKeyWindow else {
+            print("NOT VERIFIED: macOS did not make the isolated header window key for the type-filter Space/focus check.")
+            return
+        }
+        state.filter = .all; settle()
+        let day = state.selectedDay, project = state.libraryProject, query = state.query
+        let source = state.workspace.sourceApplication
+        _ = window.makeFirstResponder(nil)
+        for _ in 0..<48 {
+            if try element(hosting, identifier: "capture-filter-text").accessibilityFocused() { break }
+            key(application, window: window, code: UInt16(kVK_Tab), text: "\t")
+            await Task.yield(); try? await Task.sleep(for: .milliseconds(10)); settle(0.01)
+        }
+        let initial = try element(hosting, identifier: "capture-filter-text")
+        try expect(initial.accessibilityFocused(),
+            "Native Tab reaches the Text type button when Keyboard Navigation is enabled; responder=\(String(describing: window.firstResponder))")
+        for expected in [CaptureFilter.text, .all] {
+            let timestamp = ProcessInfo.processInfo.systemUptime
+            guard let down = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: timestamp, windowNumber: window.windowNumber, context: nil,
+                characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: UInt16(kVK_Space)),
+                  let up = NSEvent.keyEvent(with: .keyUp, location: .zero, modifierFlags: [],
+                timestamp: timestamp + 0.02, windowNumber: window.windowNumber, context: nil,
+                characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: UInt16(kVK_Space)) else {
+                throw NSError(domain: "HeaderInteractionTests", code: 27)
+            }
+            // AppKit may track Space until key-up just as it tracks a click.
+            // Queue that release before entering the real own-window handler.
+            application.postEvent(up, atStart: true); window.sendEvent(down)
+            if let remaining = application.nextEvent(matching: .keyUp, until: Date(), inMode: .default, dequeue: true) {
+                try expect(remaining.windowNumber == window.windowNumber && remaining.keyCode == UInt16(kVK_Space),
+                    "Type-filter key release stays in the isolated fixture")
+                window.sendEvent(remaining)
+            }
+            await Task.yield(); try? await Task.sleep(for: .milliseconds(50)); settle(0.02)
+            let current = try element(hosting, identifier: "capture-filter-text")
+            try expect(state.filter == expected && current.accessibilityFocused(),
+                "Native Space \(expected == .text ? "selects" : "clears") Text while keeping keyboard focus on its retained button")
+        }
+        try expect(state.selectedDay == day && state.libraryProject == project && state.query == query
+            && state.workspace.sourceApplication == source && application.isFullKeyboardAccessEnabled,
+            "Keyboard type clearing preserves the scope and user's Keyboard Navigation preference")
+        _ = window.makeFirstResponder(nil)
+    }
+
     @MainActor private static func snapshot(_ view: NSView, at url: URL) throws {
         view.layoutSubtreeIfNeeded()
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
@@ -366,13 +495,25 @@ private enum HeaderInteractionTests {
         previousField.nextKeyView = button
         button.nextKeyView = nextField
         nextField.nextKeyView = previousField
+        defer { button.cancelRecording(); window.orderOut(nil); window.close() }
+        func activationDiagnostic() -> String {
+            "active=\(application.isActive), key=\(window.isKeyWindow), main=\(window.isMainWindow), appKeyWindow=\(application.keyWindow?.windowNumber ?? -1), fixtureWindow=\(window.windowNumber), responder=\(String(describing: window.firstResponder)), buttonWindow=\(button.window?.windowNumber ?? -1), windowFrame=\(window.frame), buttonFrame=\(window.convertToScreen(button.convert(button.bounds, to: nil)))"
+        }
+        func requireActivation(_ context: String) async throws {
+            // Activation is asynchronous. Require the real native state before
+            // sending one click; retries or direct beginRecording would hide a
+            // locked-session or first-click activation failure.
+            for _ in 0..<100 where !application.isActive || !window.isKeyWindow {
+                await Task.yield()
+                try await Task.sleep(for: .milliseconds(10))
+                settle(0.01)
+            }
+            try expect(application.isActive && window.isKeyWindow,
+                "\(context) requires an active application and real own-process key window; \(activationDiagnostic())")
+        }
         application.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        for _ in 0..<30 where !window.isKeyWindow {
-            await Task.yield()
-            try await Task.sleep(for: .milliseconds(10))
-            settle(0.01)
-        }
+        try await requireActivation("Shortcut recorder fixture")
         // AppKit builds its initial key loop when the window first becomes
         // key. Supply the fixture order after that initialization has finished.
         previousField.nextKeyView = button
@@ -380,7 +521,6 @@ private enum HeaderInteractionTests {
         nextField.nextKeyView = previousField
         try expect(button.nextValidKeyView === nextField && button.previousValidKeyView === previousField,
                    "The native recorder fixture has the intended eligible next and previous input fields")
-        defer { button.cancelRecording(); window.orderOut(nil); window.close() }
         func send(_ type: NSEvent.EventType, _ code: UInt16, _ text: String,
                   _ modifiers: NSEvent.ModifierFlags = [], repeatKey: Bool = false) async throws {
             let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
@@ -394,14 +534,18 @@ private enum HeaderInteractionTests {
             try await Task.sleep(for: .milliseconds(30))
             settle(0.01)
         }
-        func clickRecorder() throws {
+        var recorderClicks = 0
+        func clickRecorder() async throws {
+            recorderClicks += 1
             window.makeKey()
+            try await requireActivation("Recorder click \(recorderClicks)")
+            let before = activationDiagnostic()
             let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
             try click(NSPoint(x: rect.midX, y: rect.midY), in: window)
             try expect(button.isRecording && settings.isEditingShortcut && window.firstResponder === button,
-                       "Each recorder click starts focused capture")
+                "Recorder click \(recorderClicks) starts focused capture; before={\(before)}; after={\(activationDiagnostic())}; recording=\(button.isRecording), editingShortcut=\(settings.isEditingShortcut)")
         }
-        try clickRecorder()
+        try await clickRecorder()
         try expect(button.isRecording && settings.isEditingShortcut,
                    "Clicking a shortcut focuses its recorder and suspends hotkeys")
         try await send(.keyDown, UInt16(kVK_ANSI_G), "g", [.control, .option])
@@ -415,37 +559,62 @@ private enum HeaderInteractionTests {
         try await send(.keyUp, UInt16(kVK_ANSI_G), "g", [.control, .option])
         try expect(!button.isRecording && !settings.isEditingShortcut && button.title == saved?.label,
                    "Releasing the assigned key restores the shortcut and its displayed label")
-        try clickRecorder()
+        try await clickRecorder()
         try await send(.keyDown, UInt16(kVK_Escape), "\u{1b}")
         try expect(!button.isRecording && !settings.isEditingShortcut && settings.binding(for: .fullScreen) == saved,
                    "Escape cancels without changing the saved shortcut")
-        try clickRecorder()
+        try await clickRecorder()
         try await send(.keyDown, UInt16(kVK_ANSI_A), "a")
         try expect(settings.shortcutEditError != nil && button.isRecording && settings.binding(for: .fullScreen) == saved,
                    "A bare letter reports validation without capturing normal typing")
         window.makeFirstResponder(previousField)
         try expect(!button.isRecording && !settings.isEditingShortcut,
                    "Leaving keyboard focus always restores hotkey registration")
-        try clickRecorder()
+        try await clickRecorder()
         try await send(.keyDown, UInt16(kVK_Delete), "\u{7f}")
         try await send(.keyUp, UInt16(kVK_Delete), "\u{7f}")
         try expect(settings.binding(for: .fullScreen) == nil && !button.isRecording
                    && settings.binding(for: .recording) == .recordingDefault,
                    "Delete disables only the selected action and restores other hotkeys")
-        try clickRecorder()
+        try await clickRecorder()
         try await send(.keyDown, UInt16(kVK_Tab), "\u{09}")
         try expect(!settings.isEditingShortcut && nextField.currentEditor() === window.firstResponder,
                    "Tab exits shortcut capture and moves forward to the next field")
-        try clickRecorder()
+        try await clickRecorder()
         try await send(.keyDown, UInt16(kVK_Tab), "\u{09}", .shift)
         try expect(!settings.isEditingShortcut && previousField.currentEditor() === window.firstResponder,
                    "Shift-Tab exits shortcut capture and moves backward to the previous field")
-        try clickRecorder()
-        window.resignKey()
+        try await clickRecorder()
+        // Transfer actual AppKit key ownership. Calling resignKey directly is
+        // a lifecycle notification, and can leave NSApp.keyWindow pointing at a
+        // window whose own isKeyWindow flag is already false.
+        let helperSize = CGSize(width: 120, height: 60)
+        let visible = window.screen?.visibleFrame ?? window.frame
+        let helperRect = CGRect(x: min(max(visible.minX, window.frame.maxX + 12), visible.maxX - helperSize.width),
+                                y: min(max(visible.minY, window.frame.minY), visible.maxY - helperSize.height),
+                                width: helperSize.width, height: helperSize.height)
+        let keyHelper = DaBinPanel(contentRect: helperRect,
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        keyHelper.becomesKeyOnlyIfNeeded = false
+        keyHelper.isReleasedWhenClosed = false
+        keyHelper.sharingType = .none
+        defer { keyHelper.orderOut(nil); keyHelper.close() }
+        keyHelper.makeKeyAndOrderFront(nil)
+        for _ in 0..<100 where !application.isActive || !keyHelper.isKeyWindow || window.isKeyWindow {
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(10))
+            settle(0.01)
+        }
+        try expect(application.isActive && keyHelper.isKeyWindow && application.keyWindow === keyHelper && !window.isKeyWindow,
+                   "The isolated helper takes real key ownership before recorder loss-of-key verification; helperKey=\(keyHelper.isKeyWindow), appKeyWindow=\(application.keyWindow?.windowNumber ?? -1), helperWindow=\(keyHelper.windowNumber), recorder={\(activationDiagnostic())}")
         try expect(!button.isRecording && !settings.isEditingShortcut,
                    "Losing the key window always ends capture and restores hotkeys")
-        window.makeKey()
-        try clickRecorder()
+        application.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        try await requireActivation("Recorder return after real key transfer")
+        try expect(application.keyWindow === window && !keyHelper.isKeyWindow,
+                   "The recorder fixture regains actual key ownership before its next single click")
+        try await clickRecorder()
         button.removeFromSuperview()
         try expect(!button.isRecording && !settings.isEditingShortcut,
                    "Dismantling the recorder cannot leave global shortcuts suspended")
@@ -495,8 +664,7 @@ private enum HeaderInteractionTests {
         defer { exportController.dismiss() }
         let size = NSSize(width: 380, height: 560)
         let theme = ThemeSettings(defaults: defaults)
-        let hosting = NSHostingView(rootView: BoardView(state: state, theme: theme, dayExportController: exportController)
-            .frame(width: size.width, height: size.height))
+        let hosting = DailyCaptureHostingView(state: state, theme: theme, dayExportController: exportController)
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = DaBinPanel(contentRect: NSRect(x: 80, y: 80, width: size.width, height: size.height),
                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -538,7 +706,7 @@ private enum HeaderInteractionTests {
         window.makeKeyAndOrderFront(nil)
         settle()
 
-        for id in ["primary-inbox", "primary-today", "primary-workspace", "timeline-mode-daily", "timeline-mode-weekly", "board-search", "timeline-action-add", "board-more", "board-settings", "timeline-auto-capture", "window-expand", "window-close", "auto-capture-status"] {
+        for id in ["board-logo", "primary-inbox", "primary-today", "primary-workspace", "timeline-mode-daily", "timeline-mode-weekly", "global-search", "timeline-action-add", "board-more", "board-settings", "timeline-auto-capture", "window-expand", "window-close", "auto-capture-status"] {
             let control = try element(hosting, identifier: id)
             let frame = control.accessibilityFrame()
             try expect(frame.width > 0 && frame.height > 0, "\(id) has an accessible visible target")
@@ -550,13 +718,13 @@ private enum HeaderInteractionTests {
         // Measure the actual visible control envelope at three window sizes. A
         // flexible drag handle previously absorbed hundreds of vertical points
         // before the feed; checking only intrinsic view sizes missed that bug.
-        // Keep search one action away without reserving an unused field row.
+        // Tasks and Projects retain compact navigation. Captions/Inbox, Day
+        // and Week also retain their permanent field before the first query.
         let toolbarIDs = ["timeline-auto-capture", "timeline-action-add", "board-search", "board-settings", "board-more", "window-expand", "window-close"]
         let menuIDs: Set<String> = ["board-more"]
         let primaryIDs = ["primary-inbox", "primary-today", "primary-workspace"]
         for layoutSize in [NSSize(width: 380, height: 430), size, NSSize(width: 760, height: 760)] {
             hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
-                .frame(width: layoutSize.width, height: layoutSize.height)
             window.setContentSize(layoutSize)
             hosting.frame = NSRect(origin: .zero, size: layoutSize)
             settle()
@@ -570,18 +738,30 @@ private enum HeaderInteractionTests {
                 // AX frames describe the visible controls. Native popup backing
                 // views also contain an invisible left inset, which must not be
                 // confused with an overlap between rendered header controls.
-                let toolbarFrames = try toolbarIDs.map { try element(hosting, identifier: $0).accessibilityFrame() }
+                let compactProjects = route == .library && layoutSize.width < 700
+                let visibleToolbarIDs = compactProjects ? ["board-search", "board-more", "window-close"]
+                    : route == .inbox ? toolbarIDs.filter { $0 != "board-search" } : toolbarIDs
+                let toolbarFrames = try visibleToolbarIDs.map { try element(hosting, identifier: $0).accessibilityFrame() }
                 let navigationFrames = try primaryIDs.map { try element(hosting, identifier: $0).accessibilityFrame() }
                 let headerFrames = toolbarFrames + navigationFrames
                 let envelope = headerFrames.reduce(NSRect.null) { $0.union($1) }
                 let layoutDescription = "\(route) at \(Int(layoutSize.width))×\(Int(layoutSize.height))"
-                try expect(envelope.height <= 74, "Two-row header stays compact for \(layoutDescription) (actual \(envelope.height))")
+                // Inbox adds one intentional Search row. Keep the existing
+                // 74-point toolbar/navigation budget after accounting for its
+                // actual native field, 7-point padding per side and 4-point gap.
+                let searchRowHeight: CGFloat
+                if route == .inbox {
+                    searchRowHeight = try element(hosting, identifier: "global-search").accessibilityFrame().height + 14 + 4
+                    try verifyPersistentTimelineSearch(in: hosting, window: window, state: state, context: layoutDescription)
+                } else { searchRowHeight = 0 }
+                try expect(envelope.height - searchRowHeight <= 74,
+                           "Toolbar/navigation stays compact around permanent Search for \(layoutDescription) (actual \(envelope.height), Search row \(searchRowHeight))")
                 try expect(headerFrames.allSatisfy { $0.minX >= window.frame.minX - 1 && $0.maxX <= window.frame.maxX + 1 },
                            "All header controls fit for \(layoutDescription)")
                 // Native borderless menu cells keep their preexisting intrinsic
                 // symbol-sized hosts. Check the minimum target on icon Buttons
                 // and the menu's real native bounds/action separately.
-                let iconFrames = zip(toolbarIDs, toolbarFrames).filter { !menuIDs.contains($0.0) }.map(\.1)
+                let iconFrames = zip(visibleToolbarIDs, toolbarFrames).filter { !menuIDs.contains($0.0) }.map(\.1)
                 try expect(iconFrames.allSatisfy { $0.width >= 28 && $0.height >= 28 },
                            "Compaction preserves icon button hit targets for \(layoutDescription)")
                 for id in menuIDs {
@@ -596,12 +776,41 @@ private enum HeaderInteractionTests {
                            "Primary navigation stays on one aligned row for \(layoutDescription)")
                 try expect(zip(toolbarFrames, toolbarFrames.dropFirst()).allSatisfy { $0.0.maxX <= $0.1.minX + 1 },
                            "Toolbar actions never overlap for \(layoutDescription)")
-                try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "global-search" },
-                           "An inactive search field does not reserve a third header row for \(layoutDescription)")
+                if route == .inbox {
+                    try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "board-search" },
+                               "Inbox retains its query field without a duplicate launch-Search icon")
+                } else {
+                    try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "global-search" },
+                               "An inactive search field does not reserve a third header row for \(layoutDescription)")
+                }
+                let logo = try element(hosting, identifier: "board-logo")
+                try expect(logo.accessibilityLabel() == "Go to Captions" && logo.supportsAccessiblePress(),
+                           "The navigation logo remains actionable with a destination label for \(layoutDescription)")
+                if route == .library {
+                    let picker = try element(hosting, identifier: "workspace-project-picker").interactionFrame()
+                    let logoFrame = logo.accessibilityFrame()
+                    try expect(logoFrame.maxX <= picker.minX + 1 && abs(logoFrame.midY - picker.midY) <= 2,
+                               "Projects retains its logo beside its compact chooser for \(layoutDescription)")
+                }
+            }
+        }
+        for layoutSize in [NSSize(width: 320, height: 430), NSSize(width: 380, height: 430), size,
+                           NSSize(width: 760, height: 760)] {
+            window.setContentSize(layoutSize)
+            hosting.frame = NSRect(origin: .zero, size: layoutSize)
+            for route in [BoardRoute.inbox, .daily, .weekly] {
+                if route == .inbox { state.openInbox() }
+                else if route == .daily { state.openDaily() }
+                else { state.openWeekly() }
+                settle()
+                try verifyPersistentTimelineSearch(in: hosting, window: window, state: state,
+                    context: "\(route) at \(Int(layoutSize.width))×\(Int(layoutSize.height))")
+                try expect(state.route == route,
+                           "Measuring the permanent field leaves the \(route) timeline open without initiating a search")
             }
         }
         state.openInbox()
-        hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController).frame(width: size.width, height: size.height)
+        hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
         window.setContentSize(size); hosting.frame = NSRect(origin: .zero, size: size); settle()
         try expect(state.route == .inbox, "Initial route is the capture Inbox")
         let evidence = ProcessInfo.processInfo.environment["DABIN_HEADER_QA_DIR"].map {
@@ -609,6 +818,29 @@ private enum HeaderInteractionTests {
         } ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent("build/qa/inbox-calendar", isDirectory: true)
         try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: true)
+        // Every navigation logo uses the exact Captions route without resetting
+        // the selected date, query, project, type or recoverable quick draft.
+        state.selectedDay = yesterday
+        state.filter = .text
+        state.query = "Fictional preserved query"
+        state.newNoteText = "Fictional preserved logo draft"
+        let retainedProject = state.libraryProject
+        for route in [BoardRoute.inbox, .daily, .weekly, .library, .reminders, .search, .settings, .trash, .newNote, .newTask, .detail] {
+            state.route = route; settle()
+            try press(hosting, identifier: "board-logo")
+            try expect(state.route == .inbox && state.selectedDay == yesterday && state.filter == .text
+                && state.query == "Fictional preserved query" && state.libraryProject == retainedProject
+                && state.newNoteText == "Fictional preserved logo draft",
+                "Logo from \(route) returns to Captions and preserves the saved scope and draft")
+        }
+        state.route = .daily
+        state.navigationWindowInteractionBlocked = true; settle()
+        let blockedLogo = try element(hosting, identifier: "board-logo")
+        try expect(!blockedLogo.accessibilityEnabled(), "The logo obeys the existing navigation guard")
+        _ = blockedLogo.accessibilityPerformPress(); settle()
+        try expect(state.route == .daily, "A blocked logo cannot force navigation or discard edits")
+        state.navigationWindowInteractionBlocked = false
+        state.query = ""; state.clearNewNoteDraft(); state.openInbox(); settle()
         let inboxNavigationIDs = ["timeline-mode-daily", "timeline-mode-weekly"]
         state.selectedDay = yesterday
         state.filter = .text
@@ -659,7 +891,7 @@ private enum HeaderInteractionTests {
         try press(hosting, identifier: "timeline-mode-daily")
         try expect(state.route == .daily, "Inbox Day opens the daily calendar directly")
         var filterFrames: [NSRect] = []
-        for filter in CaptureFilter.allCases {
+        for filter in CaptureFilter.selectableTypes {
             let icon = try element(hosting, identifier: "capture-filter-\(filter.rawValue)")
             let frame = icon.accessibilityFrame()
             filterFrames.append(frame)
@@ -667,9 +899,23 @@ private enum HeaderInteractionTests {
             try expect(!(icon.accessibilityLabel() ?? "").isEmpty, "Icon filter retains an accessible label")
         }
         try expect(filterFrames.allSatisfy { abs($0.midY - filterFrames[0].midY) < 1 }, "All filter icons align on one row")
+        try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "capture-filter-all" },
+                   "Unfiltered captions have no redundant All type chip")
+        state.filter = .all; settle()
+        try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "capture-filter-clear" },
+                   "The clear type control is absent without an active type")
         try press(hosting, identifier: "capture-filter-text")
         try expect(state.filter == .text, "Text icon filters copied text")
-        try press(hosting, identifier: "capture-filter-all")
+        let selectedTextFilter = try element(hosting, identifier: "capture-filter-text")
+        try expect(selectedTextFilter.accessibilityValue() == "Selected",
+                   "The selected type exposes its state to assistive technology")
+        try press(hosting, identifier: "capture-filter-text")
+        try expect(state.filter == .all, "Activating the selected type again clears only its type filter")
+        try press(hosting, identifier: "capture-filter-text")
+        try press(hosting, identifier: "capture-filter-clear")
+        try expect(state.filter == .all && state.selectedDay == yesterday,
+                   "The explicit native Clear type filter action retains the calendar date")
+        try await checkTypeFilterKeyboardFocus(hosting, window: window, state: state)
         try recordButtonInteractions(hosting, window: window, state: state)
         try press(hosting, identifier: "window-expand")
         try expect(expansions == 1 && dismissals == 0, "Expand remains independent of Close")
@@ -699,7 +945,6 @@ private enum HeaderInteractionTests {
             window.appearance = nativeAppearance; hosting.appearance = nativeAppearance
             for settingsSize in [NSSize(width: 320, height: 560), NSSize(width: 380, height: 560), NSSize(width: 600, height: 650), NSSize(width: 760, height: 760)] {
                 hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
-                    .frame(width: settingsSize.width, height: settingsSize.height)
                 window.setContentSize(settingsSize); hosting.frame = NSRect(origin: .zero, size: settingsSize)
                 settle()
                 for category in settingsCategories {
@@ -789,7 +1034,6 @@ private enum HeaderInteractionTests {
         window.appearance = NSAppearance(named: originalDarkMode ? .darkAqua : .aqua)
         hosting.appearance = window.appearance
         hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
-            .frame(width: size.width, height: size.height)
         window.setContentSize(size); hosting.frame = NSRect(origin: .zero, size: size)
         settle()
         let settingsSnapshotsAfter = try Dictionary(uniqueKeysWithValues: store.captures.map {
@@ -860,6 +1104,11 @@ private enum HeaderInteractionTests {
             || $0.accessibilityIdentifier() == "settings-search-week" },
                    "Week-specific Search actions appear only for the retained Week origin")
         try press(hosting, identifier: "settings-back")
+        // Narrow Projects exposes Settings in More (covered by the workspace
+        // menu fixture); use the wide direct action for the Storage checks.
+        let storageSize = NSSize(width: 760, height: size.height)
+        hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
+        window.setContentSize(storageSize); hosting.frame = NSRect(origin: .zero, size: storageSize)
         state.openLibrary(); settle()
         try press(hosting, identifier: "board-settings")
         try press(hosting, identifier: "settings-tab-storage")
@@ -880,6 +1129,8 @@ private enum HeaderInteractionTests {
         try expect(state.route == .settings, "Recently Deleted Back restores Settings")
         try press(hosting, identifier: "settings-back")
         state.openDaily()
+        hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
+        window.setContentSize(size); hosting.frame = NSRect(origin: .zero, size: size); settle()
         let emptyDate = Date(timeIntervalSince1970: 86_400)
         let emptyDayKey = CaptureCalendar.dayString(emptyDate)
         state.setWeekEndingDay(emptyDate)
@@ -1029,16 +1280,15 @@ private enum HeaderInteractionTests {
         try expect(state.route == .newTask, "Plus opens the New task screen directly")
         try press(hosting, identifier: "board-back")
         try expect(state.route == .daily, "New task Back returns to the previous Activity route")
-        let search = try element(hosting, identifier: "board-search")
-        try expect(search.accessibilityLabel() == "Search captures", "Compact search action has an accessible label")
+        try verifyPersistentTimelineSearch(in: hosting, window: window, state: state, context: "Day before Search entry")
         state.filter = .text
         application.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         settle()
-        try press(hosting, identifier: "board-search")
+        key(application, window: window, code: 40, text: "k", modifiers: .command)
         try expect(state.route == .search && state.searchScope == .all && state.filter == .all
                    && state.searchProject == nil && state.searchSource == nil && !state.showSearchContext,
-                   "Search icon starts global instead of inheriting the selected day and type")
+                   "Command K from the permanent Day field starts global instead of inheriting the selected day and type")
         let searchField = try element(hosting, identifier: "global-search")
         try expect(searchField.accessibilityLabel()?.contains("Search") == true
                    && searchField.accessibilityLabel()?.contains(state.searchScopeTitle) == true,
@@ -1048,7 +1298,7 @@ private enum HeaderInteractionTests {
             let searchHasFocus = await waitForSearchEditor(in: hosting, window: window)
             let responderType = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
             try expect(searchHasFocus,
-                       "Search icon focuses its mounted native text editor immediately; firstResponder=\(responderType), keyWindow=\(window.isKeyWindow)")
+                       "Command K focuses its mounted native text editor immediately; firstResponder=\(responderType), keyWindow=\(window.isKeyWindow)")
         } else {
             print("NOT VERIFIED: macOS did not activate the standalone test process; immediate search typing requires live installed-app verification.")
         }
@@ -1066,7 +1316,7 @@ private enum HeaderInteractionTests {
         }
         state.query = "Today"; settle()
         try snapshot(hosting, at: evidence.appendingPathComponent("search-global-380.png"))
-        hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController).frame(width: 380, height: 430)
+        hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
         window.setContentSize(NSSize(width: 380, height: 430))
         hosting.frame = NSRect(x: 0, y: 0, width: 380, height: 430); settle()
         for id in ["search-filters", "search-scope-summary"] {
@@ -1076,7 +1326,7 @@ private enum HeaderInteractionTests {
                        "\(id) fits the minimum-height 380×430 Search window")
         }
         try snapshot(hosting, at: evidence.appendingPathComponent("search-global-380-430.png"))
-        hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController).frame(width: size.width, height: size.height)
+        hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
         window.setContentSize(size); hosting.frame = NSRect(origin: .zero, size: size); settle()
         try press(hosting, identifier: "search-filters")
         let datesWindow = application.windows.first { candidate in
@@ -1114,6 +1364,25 @@ private enum HeaderInteractionTests {
                        "Native date entry changes both bounds to a different inclusive same-day range")
             try expect(state.query == "Today" && state.filter == .all,
                        "Changing dates preserves query and type refinements")
+            state.searchUnfiledProject()
+            state.searchSource = "Fictional Editor"
+            let retainedSearchScope = state.searchScope
+            try press(content, identifier: "capture-filter-media")
+            try expect(state.filter == .media && state.searchUnfiledOnly && state.searchProject == nil
+                && state.searchSource == "Fictional Editor" && state.searchScope == retainedSearchScope && state.query == "Today",
+                "Search type selection retains Unfiled, source, words and the inclusive date range")
+            try press(content, identifier: "capture-filter-media")
+            try expect(state.filter == .all && state.searchUnfiledOnly && state.searchScope == retainedSearchScope
+                && state.searchSource == "Fictional Editor" && state.query == "Today",
+                "Selecting an active Search type again clears only that type")
+            try press(content, identifier: "capture-filter-text")
+            try press(content, identifier: "capture-filter-clear")
+            try expect(state.filter == .all && state.searchUnfiledOnly && state.searchScope == retainedSearchScope
+                && state.searchSource == "Fictional Editor" && state.query == "Today"
+                && !elements(in: content).contains { $0.accessibilityIdentifier() == "capture-filter-all"
+                    || $0.accessibilityIdentifier() == "capture-filter-clear" },
+                "Search exposes conditional Clear type filter without an All type choice or unrelated scope reset")
+            state.selectSearchProject(nil); state.searchSource = nil; settle()
             try snapshot(content, at: evidence.appendingPathComponent("search-date-range-popover.png"))
             let modeControl = try element(content, identifier: "search-date-mode").object
             let modeView = (modeControl as? NSView) ?? (modeControl as? NSCell)?.controlView
@@ -1177,11 +1446,10 @@ private enum HeaderInteractionTests {
                    "Applying the native popover selects exactly one day and closes only the popover")
         try expect(dismissals == 0, "Applying weekly dates leaves DaBin available")
         state.showCurrentWeek(); settle()
-        let weekSearchLabel = try element(hosting, identifier: "board-search").accessibilityLabel()
-        try expect(weekSearchLabel == "Search captures", "Weekly toolbar Search uses the same global entry as other screens")
-        try press(hosting, identifier: "board-search")
+        try verifyPersistentTimelineSearch(in: hosting, window: window, state: state, context: "Week before Search entry")
+        key(application, window: window, code: 40, text: "k", modifiers: .command)
         try expect(state.route == .search && state.searchScope == .all && state.filter == .all,
-                   "Weekly toolbar Search immediately opens the global search field")
+                   "Command K from the permanent Week field immediately opens global Search")
         state.setSearchWeek(ending: state.weekEndingDay); settle()
         let scopedLabel = try element(hosting, identifier: "global-search").accessibilityLabel() ?? ""
         try expect(scopedLabel.contains(state.searchScopeTitle), "Scoped search announces its selected date range")

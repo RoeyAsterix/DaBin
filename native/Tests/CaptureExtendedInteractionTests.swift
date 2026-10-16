@@ -251,8 +251,12 @@ import SwiftUI
         await settle(detail)
         try expect(!nodes(detail).contains { $0.label == "Pin" || $0.label == "Unpin" || $0.help == "Pin capture" },
                    "Capture page has no dead pin target or tooltip")
-        let preview = try await find(detail, id: "detail-preview-open-extended")
-        try expect(preview.press(), "Preview opens Extended View using native accessible press")
+        _ = try await find(detail, id: "capture-extended-canvas")
+        try expect(!nodes(detail).contains { $0.identifier == "detail-preview-open-extended" },
+                   "Ordinary detail opens its full interactive preview without an expansion gate")
+        // The separate legacy utility window remains an explicit secondary
+        // command, while the ordinary capture page is already readable.
+        state.openExtendedCapture(note.id)
         await settle(detail)
         let extended = coordinator.extendedView
         try expect(extended.window.isVisible && extended.captureID == note.id,

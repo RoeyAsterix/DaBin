@@ -75,10 +75,16 @@ private final class WorkspaceTestEvent: NSEvent {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
             do {
+                try Self.writeResult(passed: false, error: "Native Workspace Input QA did not finish")
                 try await Self.run()
+                try Self.writeResult(passed: true)
                 result = 0
             }
-            catch { result = 1; fputs("Workspace input QA failed: \(error)\n", stderr) }
+            catch {
+                result = 1
+                try? Self.writeResult(passed: false, error: String(describing: error))
+                fputs("Workspace input QA failed: \(error)\n", stderr)
+            }
             if result == 0 { print("COMPLETE: WorkspaceInputTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
@@ -92,11 +98,189 @@ private final class WorkspaceTestEvent: NSEvent {
     private static func settle(_ milliseconds: Int = 50) async {
         await Task.yield(); try? await Task.sleep(for: .milliseconds(milliseconds))
     }
+    private static func writeResult(passed: Bool, error: String? = nil) throws {
+        guard let path = ProcessInfo.processInfo.environment["DABIN_QA_RESULT_PATH"] else { return }
+        var result: [String: Any] = ["passed": passed, "checks": checks,
+            "suite": "WorkspaceInputTests", "pid": ProcessInfo.processInfo.processIdentifier]
+        if let error { result["error"] = error }
+        try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
+            .write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+    private static func activationDiagnostic(_ window: NSWindow) -> String {
+        "active=\(NSApp.isActive) hidden=\(NSApp.isHidden) key=\(window.isKeyWindow) visible=\(window.isVisible) appKey=\(NSApp.keyWindow?.windowNumber ?? -1) fixture=\(window.windowNumber) buttons=\(NSEvent.pressedMouseButtons)"
+    }
+    private static func waitForActivation(_ window: NSWindow) async -> Bool {
+        // Wait for native activation already requested by the fixture. Do not
+        // substitute flags, resend input, or bypass an unavailable desktop.
+        for _ in 0..<200 {
+            if NSApp.isActive && !NSApp.isHidden && NSApp.keyWindow === window
+                && window.isKeyWindow && window.isVisible { return true }
+            await settle(10)
+        }
+        return false
+    }
     private static func key(_ text: String, window: NSWindow, modifiers: NSEvent.ModifierFlags = .command,
                             repeatKey: Bool = false) -> NSEvent {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: repeatKey, keyCode: 42)!
+    }
+
+    private static func checkZoomAvailability(state: AppState, input: WorkspaceInputController,
+                                              window: NSWindow, host: InputHost) async throws {
+        input.cancel()
+        window.makeFirstResponder(host)
+        state.openLibrary(); state.showReminders()
+        let zoom = state.workspaceZoom
+        zoom.isEnabled = true
+        zoom.setFactor(1.25)
+        let lockedFrame = window.frame
+        let initialWrites = zoom.persistenceCount
+        let originalApplied = zoom.onFactorChanged
+        let originalEnded = zoom.onInteractionEnded
+        let originalTrackSwipe = input.trackSwipe
+        var applied = 0
+        var ended = 0
+        zoom.onFactorChanged = { factor in applied += 1; originalApplied?(factor) }
+        zoom.onInteractionEnded = { ended += 1; originalEnded?() }
+        defer {
+            input.cancel()
+            zoom.onFactorChanged = originalApplied
+            zoom.onInteractionEnded = originalEnded
+            input.trackSwipe = originalTrackSwipe
+            zoom.isEnabled = true
+            zoom.reset()
+        }
+        zoom.isEnabled = false
+        try expect(!input.blocked && !state.isNavigationBlocked && zoom.factor == 1.25,
+            "Disabling only workspace zoom leaves normal window input and navigation available")
+        for (command, characters) in [(WorkspaceCommand.zoomIn, "+"), (.zoomOut, "-"), (.resetZoom, "0")] {
+            try expect(!input.enabled(command, target: .workspace)
+                && !input.perform(command, target: .workspace) && !input.key(key(characters, window: window)),
+                "Disabled workspace \(command) rejects both menu and native keyboard dispatch")
+        }
+        try expect(input.handle(WorkspaceTestEvent(.magnify, window: window,
+            phase: .began, magnification: 0.4)) && input.owner == nil,
+            "Disabled workspace consumes a pinch without reserving its owner")
+        try expect(input.handle(WorkspaceTestEvent(.scrollWheel, window: window, flags: .command, y: 40))
+            && input.owner == nil, "Disabled workspace consumes Command wheel without starting zoom")
+        input.flush()
+        await settle(260)
+        try expect(zoom.factor == 1.25 && !zoom.isInteracting && applied == 0 && ended == 0
+            && zoom.persistenceCount == initialWrites && window.frame == lockedFrame,
+            "Disabled inputs cannot apply a delayed frame, change window geometry or persist a scale")
+        try expect(!input.handle(WorkspaceTestEvent(.scrollWheel, window: window, y: 12, precise: false))
+            && input.owner == nil, "A plain wheel keeps native scrolling while workspace zoom is off")
+        try expect(!input.handle(WorkspaceTestEvent(.scrollWheel, window: window, phase: .began, y: 12))
+            && input.owner == .scrolling, "A precise vertical wheel still owns native scrolling with zoom off")
+        zoom.isEnabled = true; zoom.isEnabled = false
+        try expect(input.owner == .scrolling,
+            "Changing workspace zoom availability does not interrupt an existing native scroll")
+        _ = input.handle(WorkspaceTestEvent(.scrollWheel, window: window, phase: .ended))
+        try expect(!input.handle(WorkspaceTestEvent(.scrollWheel, window: window,
+            flags: [.control, .command], y: 30)) && input.owner == nil,
+            "Control plus Command wheel remains system accessibility input with workspace zoom off")
+        try expect(input.key(key("[", window: window)) && state.route == .library
+            && input.key(key("]", window: window)) && state.route == .reminders,
+            "Back and Forward keyboard commands remain available with workspace zoom off")
+        try expect(input.handle(WorkspaceTestEvent(.otherMouseUp, window: window, button: 3))
+            && state.route == .library
+            && input.handle(WorkspaceTestEvent(.otherMouseUp, window: window, button: 4))
+            && state.route == .reminders, "Mouse history remains available with workspace zoom off")
+        let editor = InputEditor(frame: NSRect(x: 20, y: 20, width: 100, height: 80))
+        host.addSubview(editor); window.makeFirstResponder(editor)
+        try expect(input.key(key("+", window: window)) && editor.equivalents == 1 && zoom.factor == 1.25,
+            "Disabling workspace zoom preserves the editor's first refusal for its native shortcut")
+        window.makeFirstResponder(host); editor.removeFromSuperview()
+
+        zoom.isEnabled = true
+        try expect(input.handle(WorkspaceTestEvent(.magnify, window: window,
+            phase: .began, magnification: 0.2)) && zoom.isInteracting && input.owner == .zoom,
+            "Reenabled workspace starts a fresh pinch before its coalesced frame")
+        zoom.isEnabled = false
+        try expect(!zoom.isInteracting && input.owner == nil && zoom.anchorInWindow == nil,
+            "Disabling a queued pinch immediately releases the interaction, owner and anchor")
+        input.flush(); await settle(260)
+        try expect(zoom.factor == 1.25 && applied == 0 && ended == 1 && zoom.persistenceCount == initialWrites,
+            "Disabling before the first frame drops the queued pinch without a scale write or geometry hook")
+        zoom.isEnabled = true
+        try expect(input.handle(WorkspaceTestEvent(.scrollWheel, window: window, flags: .command, y: 20)),
+            "Reenabled workspace can queue a Command wheel pulse")
+        zoom.isEnabled = false
+        zoom.isEnabled = true
+        await settle(260)
+        try expect(zoom.factor == 1.25 && applied == 0 && ended == 2 && input.owner == nil
+            && !zoom.isInteracting && zoom.persistenceCount == initialWrites,
+            "A cancelled wheel's display and inactivity timers cannot replay after immediate reenabling")
+        try expect(input.handle(WorkspaceTestEvent(.magnify, window: window,
+            phase: .began, magnification: 0.1)), "A new pinch starts after discarded wheel work")
+        input.flush()
+        let visibleFactor = zoom.factor
+        try expect(visibleFactor > 1.25 && applied == 1, "The fresh pinch applies exactly one visible frame")
+        _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .changed, magnification: 0.2))
+        zoom.isEnabled = false
+        zoom.isEnabled = true
+        await settle(260)
+        try expect(zoom.factor == visibleFactor && applied == 1 && ended == 3 && input.owner == nil
+            && !zoom.isInteracting && zoom.persistenceCount == initialWrites + 1,
+            "Disable after an applied tick persists that visible factor once and drops the later queued tick")
+        try expect(input.handle(WorkspaceTestEvent(.magnify, window: window,
+            phase: .began, magnification: 0.05)), "A fresh gesture works after disabling an applied pinch")
+        input.flush(); input.finish()
+        try expect(zoom.factor > visibleFactor && applied == 2 && ended == 4,
+            "Reenabled gesture applies normally without a stale pending frame")
+
+        typealias SwipeCallback = (CGFloat, NSEvent.Phase, Bool, UnsafeMutablePointer<ObjCBool>) -> Void
+        var swipeCallback: SwipeCallback?
+        input.trackSwipe = { _, _, _, callback in swipeCallback = callback }
+        let historyIndex = state.navigationHistory.index
+        try expect(input.handle(WorkspaceTestEvent(.scrollWheel, window: window, phase: .began, x: 15))
+            && input.owner == .swipe, "A native history swipe can start before changing zoom availability")
+        zoom.isEnabled = false
+        try expect(input.owner == .swipe, "Disabling workspace zoom preserves an active history swipe owner")
+        var stop = ObjCBool(false)
+        swipeCallback?(1, .ended, true, &stop)
+        try expect(state.navigationHistory.index == historyIndex - 1 && state.route == .library && input.owner == nil,
+            "An admitted history callback still commits after workspace zoom is disabled")
+        try expect(input.perform(.forward) && state.route == .reminders,
+            "The disabled workspace still permits Forward after a fluid Back gesture")
+
+        let capture = try state.store.capture(text: "Fictional preview for independent workspace zoom preference.")[0]
+        state.openCapture(capture.id)
+        let preview = state.captureZoomState(for: capture)
+        preview.updateGeometry(viewport: CGSize(width: 200, height: 160), content: CGSize(width: 800, height: 600))
+        let document = InputDocument(frame: NSRect(x: 10, y: 10, width: 110, height: 90))
+        host.addSubview(document)
+        defer { window.makeFirstResponder(host); document.removeFromSuperview() }
+        zoom.isEnabled = true
+        let documentBegin = WorkspaceTestEvent(.magnify, window: window,
+            point: CGPoint(x: 50, y: 50), phase: .began, magnification: 0.1)
+        try expect(input.admitPreviewGesture(documentBegin) == .preview && input.owner == .child,
+            "Preview magnification owns its document before the workspace setting changes")
+        zoom.isEnabled = false
+        try expect(input.owner == .child && input.admitPreviewGesture(WorkspaceTestEvent(.magnify, window: window,
+            point: CGPoint(x: 50, y: 50), phase: .changed, magnification: 0.1)) == .preview,
+            "Disabling workspace zoom neither cancels nor steals an active preview gesture")
+        try expect(input.admitPreviewGesture(WorkspaceTestEvent(.magnify, window: window,
+            point: CGPoint(x: 50, y: 50), phase: .ended)) == .preview && input.owner == nil,
+            "Preview completion remains admitted and releases its original child owner")
+        try expect(input.admitPreviewGesture(WorkspaceTestEvent(.scrollWheel, window: window,
+            point: CGPoint(x: 50, y: 50), flags: .command, y: 12)) == .preview,
+            "Command wheel still reaches its independent preview while workspace zoom is off")
+        try expect(CapturePreviewGestureAdmission.resolve(WorkspaceTestEvent(.magnify, window: window,
+            point: CGPoint(x: 50, y: 50), phase: .began, magnification: 0.1), in: document) == .preview,
+            "A standalone preview's admission is unaffected by the workspace setting")
+        try expect(input.admitPreviewGesture(WorkspaceTestEvent(.scrollWheel, window: window,
+            point: CGPoint(x: 50, y: 50), flags: [.control, .command], y: 12)) == .native,
+            "System Control scrolling retains native preview admission with workspace zoom off")
+        window.makeFirstResponder(document)
+        let previewScale = preview.scale
+        let workspaceFactor = zoom.factor
+        try expect(input.enabled(.zoomIn) && !input.enabled(.zoomIn, target: .workspace)
+            && input.key(key("+", window: window)) && preview.scale > previewScale && zoom.factor == workspaceFactor,
+            "Automatic native preview zoom remains enabled while explicit workspace zoom stays locked")
+        try expect(input.key(key("0", window: window)) && preview.mode == .fit && zoom.factor == workspaceFactor,
+            "Preview Reset remains independent of the disabled workspace preference")
     }
 
     private static func run() async throws {
@@ -148,8 +332,10 @@ private final class WorkspaceTestEvent: NSEvent {
             try? FileManager.default.removeItem(at: root)
         }
         NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(host); await settle(100)
-        try expect(window.isKeyWindow && window.isVisible, "Fixture obtains real own-process key window")
+        let initiallyActive = await waitForActivation(window)
+        window.makeFirstResponder(host)
+        try expect(initiallyActive && window.isKeyWindow && window.isVisible,
+            "Fixture obtains real own-process key window; \(activationDiagnostic(window))")
         state.openLibrary(); state.showReminders()
         let before = state.navigationHistory.index
         let back = key("[", window: window)
@@ -181,7 +367,11 @@ private final class WorkspaceTestEvent: NSEvent {
         try expect(input.handle(WorkspaceTestEvent(.otherMouseDown, window: window, button: 3))
             && state.navigationHistory.index == mouseIndex - 1, "Back press before focus loss navigates once")
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
-        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil); await settle()
+        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        guard await waitForActivation(window) else {
+            throw NSError(domain: "WorkspaceInputActivation", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Reactivation requires the real fixture key window; \(activationDiagnostic(window))"])
+        }
         let releasedAfterFocus = WorkspaceTestEvent(.otherMouseUp, window: window, button: 3)
         try expect(input.handle(releasedAfterFocus) && state.navigationHistory.index == mouseIndex - 1,
                    "Reactivated window consumes the release of a press interrupted by focus loss")
@@ -202,6 +392,12 @@ private final class WorkspaceTestEvent: NSEvent {
         window.makeFirstResponder(host); editor.removeFromSuperview()
         state.showReminders()
         let doc = InputDocument(frame: NSRect(x: 10, y: 10, width: 110, height: 90)); host.addSubview(doc)
+        try expect(CapturePreviewGestureAdmission.resolve(WorkspaceTestEvent(.magnify, window: window,
+            phase: .mayBegin), in: doc) == .consumed,
+            "A standalone canvas preface cannot leave Fit without a zoom action")
+        try expect(CapturePreviewGestureAdmission.resolve(WorkspaceTestEvent(.magnify, window: window,
+            phase: .cancelled, magnification: -0.8), in: doc) == .consumed,
+            "A standalone canvas ignores cancelled terminal magnification")
         window.makeFirstResponder(doc)
         try expect(!input.key(key("+", window: window)), "Document owns generic zoom shortcuts")
         window.makeFirstResponder(host)
@@ -218,7 +414,157 @@ private final class WorkspaceTestEvent: NSEvent {
                    && input.owner == .child && state.workspaceZoom.factor == 1, "Moved pointer on began cannot steal document gesture")
         _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .ended))
         try expect(input.owner == nil, "Child gesture clears when ended")
+        let monitoredMayBegin = WorkspaceTestEvent(.magnify, window: window, point: CGPoint(x: 50, y: 50), phase: .mayBegin)
+        try expect(input.admitPreviewGesture(monitoredMayBegin) == .consumed && input.owner == .child
+            && !input.handle(monitoredMayBegin), "A monitored mayBegin reserves its child once without applying zoom")
+        let monitoredBegin = WorkspaceTestEvent(.magnify, window: window, point: CGPoint(x: 50, y: 50),
+            phase: .began, magnification: 0.1)
+        try expect(input.admitPreviewGesture(monitoredBegin) == .preview && input.owner == .child,
+            "An early document monitor latches the existing controller's child owner")
+        try expect(!input.handle(monitoredBegin) && input.owner == .child,
+            "Later panel dispatch reuses the same native began instead of resetting ownership")
+        try expect(input.admitPreviewGesture(monitoredBegin) == .consumed && input.owner == .child,
+            "The exact same native event cannot be admitted to its preview twice")
+        let monitoredEnd = WorkspaceTestEvent(.magnify, window: window, phase: .ended)
+        try expect(input.admitPreviewGesture(monitoredEnd) == .preview && input.owner == nil,
+            "The document's terminal decision survives releasing its child owner")
+        try expect(!input.handle(monitoredEnd) && input.owner == nil,
+            "Duplicate terminal panel dispatch cannot start a replacement gesture")
+        let outsideBegin = WorkspaceTestEvent(.magnify, window: window, phase: .began, magnification: 0.1)
+        func outsideDiagnostic(_ stage: String, handled: Bool? = nil) {
+            func surface(_ view: NSView) -> [String: Any] {
+                let point = view.convert(outsideBegin.locationInWindow, from: nil)
+                return ["frame": NSStringFromRect(view.frame), "bounds": NSStringFromRect(view.bounds),
+                    "visibleRect": NSStringFromRect(view.visibleRect), "localPoint": NSStringFromPoint(point),
+                    "containsPoint": view.visibleRect.contains(point), "hidden": view.isHiddenOrHasHiddenAncestor,
+                    "sameWindow": view.window === window]
+            }
+            var payload: [String: Any] = ["stage": stage, "activation": activationDiagnostic(window),
+                "eventWindowMatches": outsideBegin.window === window, "eventWindowNumber": outsideBegin.windowNumber,
+                "point": NSStringFromPoint(outsideBegin.locationInWindow), "owner": String(describing: input.owner),
+                "blocked": input.blocked, "stateBlocked": state.isWorkspaceInputBlocked,
+                "attachedSheet": window.attachedSheet != nil, "modalWindow": NSApp.modalWindow != nil,
+                "markedText": (window.firstResponder as? NSTextView)?.hasMarkedText() ?? false,
+                "responderType": window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil",
+                "route": String(describing: state.route), "workspaceInteracting": state.workspaceZoom.isInteracting,
+                "workspaceFactor": Double(state.workspaceZoom.factor),
+                "hasInteractionGate": state.workspaceZoom.onInteractionBegan != nil,
+                "host": surface(host), "region": surface(region), "document": surface(doc)]
+            if let handled { payload["handled"] = handled }
+            if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+               let text = String(data: data, encoding: .utf8) { fputs("OUTSIDE_GESTURE \(text)\n", stderr) }
+        }
+        // Observe the original single dispatch without yielding, reacquiring
+        // focus, clearing ownership, or retrying the failed gesture.
+        outsideDiagnostic("before")
+        let outsideHandled = input.handle(outsideBegin)
+        outsideDiagnostic("after", handled: outsideHandled)
+        try expect(outsideHandled && input.owner == .zoom, "A gesture outside the document starts its workspace owner")
+        let entersDocument = WorkspaceTestEvent(.magnify, window: window, point: CGPoint(x: 50, y: 50),
+            phase: .changed, magnification: 0.1)
+        try expect(input.admitPreviewGesture(entersDocument) == .consumed && input.owner == .zoom,
+            "An early monitor cannot steal a workspace gesture after the pointer enters a document")
+        try expect(input.handle(entersDocument), "The panel shares the monitor's consumed workspace decision")
+        input.flush()
+        try expect(abs(state.workspaceZoom.factor - 1.21) < 0.001,
+            "The native changed event updates workspace zoom once across both dispatch stages")
+        input.cancel(); _ = input.perform(.resetZoom, target: .workspace)
+        _ = input.handle(WorkspaceTestEvent(.scrollWheel, window: window, phase: .began, y: 12))
+        try expect(input.admitPreviewGesture(WorkspaceTestEvent(.scrollWheel, window: window,
+            point: CGPoint(x: 50, y: 50), phase: .changed, flags: .command, y: 12)) == .consumed
+            && input.owner == .scrolling && state.workspaceZoom.factor == 1,
+            "A latched native scroll cannot become preview or workspace zoom when modifiers change")
+        input.cancel()
+        state.navigationValidationBlocked = true
+        try expect(input.admitPreviewGesture(WorkspaceTestEvent(.magnify, window: window,
+            point: CGPoint(x: 50, y: 50), phase: .began, magnification: 0.2)) == .consumed && input.owner == nil,
+            "An early preview interceptor honors the same application input blocker")
+        state.navigationValidationBlocked = false
+        try expect(input.admitPreviewGesture(WorkspaceTestEvent(.scrollWheel, window: window,
+            point: CGPoint(x: 50, y: 50), flags: [.control, .command], y: 12)) == .native && input.owner == nil,
+            "Control/system accessibility remains on the native path before preview admission")
+        let discrete = WorkspaceTestEvent(.scrollWheel, window: window, point: CGPoint(x: 50, y: 50), flags: .command, y: 12)
+        try expect(input.admitPreviewGesture(discrete) == .preview && input.owner == nil,
+            "A phase-less document wheel is one pulse and cannot reserve later workspace gestures")
+        try expect(input.admitPreviewGesture(discrete) == .consumed,
+            "A duplicate phase-less event cannot zoom the document twice")
+        input.cancel()
+
+        @MainActor func expectSurfaceOwner(at point: CGPoint, document: Bool, _ message: String) throws {
+            let initialFactor = state.workspaceZoom.factor
+            let handled = input.handle(WorkspaceTestEvent(.magnify, window: window,
+                point: point, phase: .began, magnification: 0.05))
+            try expect(document ? (!handled && input.owner == .child && !state.workspaceZoom.isInteracting)
+                                : (handled && input.owner == .zoom && state.workspaceZoom.isInteracting), message)
+            _ = input.handle(WorkspaceTestEvent(.magnify, window: window, point: point, phase: .ended))
+            try expect(input.owner == nil && !state.workspaceZoom.isInteracting
+                && (document ? state.workspaceZoom.factor == initialFactor : state.workspaceZoom.factor > initialFactor),
+                "\(message): native terminal phase releases only that owner")
+            if !document { _ = input.perform(.resetZoom, target: .workspace) }
+        }
+        // Actual NSViews expose the expansive visibleRect that caused check 59;
+        // do not substitute a mocked document or infer its bounds from that rect.
+        let insideEdges = [CGPoint(x: 0.25, y: 45), CGPoint(x: 109.75, y: 45),
+                           CGPoint(x: 55, y: 0.25), CGPoint(x: 55, y: 89.75)]
+        let outsideEdges = [CGPoint(x: -0.25, y: 45), CGPoint(x: 110.25, y: 45),
+                            CGPoint(x: 55, y: -0.25), CGPoint(x: 55, y: 90.25)]
+        for (index, local) in insideEdges.enumerated() {
+            try expectSurfaceOwner(at: doc.convert(local, to: nil), document: true,
+                "A pinch just inside document edge \(index) remains native document input")
+        }
+        for (index, local) in outsideEdges.enumerated() {
+            try expectSurfaceOwner(at: doc.convert(local, to: nil), document: false,
+                "A pinch just outside document edge \(index) belongs to the workspace")
+        }
         doc.removeFromSuperview()
+
+        let regionFrame = region.frame
+        region.frame = NSRect(x: 40, y: 40, width: 120, height: 100)
+        let outsideRegion = region.convert(CGPoint(x: 128, y: 50), to: nil)
+        try expect(host.bounds.contains(host.convert(outsideRegion, from: nil))
+            && !input.handle(WorkspaceTestEvent(.magnify, window: window, point: outsideRegion,
+                phase: .began, magnification: 0.05)) && input.owner == nil,
+            "The workspace region cannot claim a point beyond its own bounds within the host")
+        input.cancel()
+        try expectSurfaceOwner(at: region.convert(CGPoint(x: 60, y: 50), to: nil), document: false,
+            "A point inside the bounded workspace region still starts workspace zoom")
+        region.frame = regionFrame
+
+        let ancestor = NSView(frame: NSRect(x: 200, y: 60, width: 60, height: 60))
+        ancestor.clipsToBounds = false
+        let nested = InputDocument(frame: NSRect(x: 45, y: 10, width: 80, height: 40))
+        ancestor.addSubview(nested); host.addSubview(ancestor)
+        let extendedChildPoint = nested.convert(CGPoint(x: 60, y: 20), to: nil)
+        try expect(!ancestor.bounds.contains(ancestor.convert(extendedChildPoint, from: nil))
+            && nested.visibleRect.intersection(nested.bounds).contains(nested.convert(extendedChildPoint, from: nil)),
+            "The nested document really extends visibly beyond a non-clipping ancestor")
+        try expectSurfaceOwner(at: nested.convert(CGPoint(x: 10, y: 20), to: nil), document: true,
+            "A nested document owns its visible content within the ancestor")
+        try expectSurfaceOwner(at: extendedChildPoint, document: true,
+            "Traversal retains a visible nested document beyond a non-clipping ancestor's bounds")
+        try expectSurfaceOwner(at: nested.convert(CGPoint(x: 80.25, y: 20), to: nil), document: false,
+            "The nested document cannot claim workspace past its own right edge")
+        ancestor.removeFromSuperview()
+
+        let clip = NSClipView(frame: NSRect(x: 200, y: 180, width: 100, height: 80))
+        clip.clipsToBounds = true
+        let clippedDocument = InputDocument(frame: NSRect(x: 0, y: 0, width: 240, height: 200))
+        clip.documentView = clippedDocument; host.addSubview(clip)
+        clip.scroll(to: CGPoint(x: 40, y: 30))
+        let visibleClipPoint = clip.convert(CGPoint(x: clip.bounds.midX, y: clip.bounds.midY), to: nil)
+        let clippedPoint = clip.convert(CGPoint(x: clip.bounds.maxX + 20, y: clip.bounds.midY), to: nil)
+        try expect(clippedDocument.bounds.contains(clippedDocument.convert(clippedPoint, from: nil))
+            && !clippedDocument.visibleRect.intersection(clippedDocument.bounds)
+                .contains(clippedDocument.convert(clippedPoint, from: nil)),
+            "The native clip hides part of a document that still lies inside its authored bounds")
+        try expectSurfaceOwner(at: visibleClipPoint, document: true,
+            "The document retains its visible native clipped area")
+        try expectSurfaceOwner(at: clippedPoint, document: false,
+            "Clipped document content cannot steal a workspace pinch")
+        clip.isHidden = true
+        try expectSurfaceOwner(at: visibleClipPoint, document: false,
+            "A hidden ancestor cannot reserve document gesture ownership")
+        clip.removeFromSuperview()
 
         let scroll = NSScrollView(frame: NSRect(x: 10, y: 10, width: 110, height: 90))
         scroll.hasHorizontalScroller = true; scroll.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 70))
@@ -358,6 +704,7 @@ private final class WorkspaceTestEvent: NSEvent {
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
         try expect(!state.workspaceZoom.isInteracting && input.owner == nil, "Focus loss resolves active interaction")
         input.cancel()
+        try await checkZoomAvailability(state: state, input: input, window: window, host: host)
         print("PASS: \(checks) native workspace command, owner, cancellation, child precedence, IME, modal and dedup checks; synthetic device coverage only")
     }
 }

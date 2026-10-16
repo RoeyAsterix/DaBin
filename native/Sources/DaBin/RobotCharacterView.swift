@@ -238,15 +238,20 @@ final class RobotCharacterView: NSView {
     }
 
     private func updateLayerContentsScale() {
-        let backing = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let artScale = max(1, artworkScale)
-        let scale = backing * artScale
-        func apply(_ layer: CALayer) {
-            layer.contentsScale = scale
-            if let mask = layer.mask { apply(mask) }
-            for child in layer.sublayers ?? [] { apply(child) }
+        let measured = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let backing = measured.isFinite && measured > 0 ? measured : 1
+        let measuredArtScale = artworkScale
+        let artScale = measuredArtScale.isFinite && measuredArtScale > 0 ? max(1, measuredArtScale) : 1
+        let combined = backing * artScale
+        let scale = combined.isFinite && combined > 0 ? combined : backing
+        func apply(_ target: CALayer) {
+            if target.contentsScale != scale { target.contentsScale = scale }
+            if let mask = target.mask { apply(mask) }
+            for child in target.sublayers ?? [] { apply(child) }
         }
-        if let layer { apply(layer) }
+        // AppKit owns this view's backing layer and native descendants. The
+        // art container remains ours even when a held-sign scene reparents it.
+        withoutActions { apply(artLayer) }
     }
 
     func configureIslandStage(_ enabled: Bool) {
@@ -352,6 +357,7 @@ final class RobotCharacterView: NSView {
     private func configureLayers() {
         guard let root = layer else { return }
         let designBounds = CGRect(origin: .zero, size: Self.designSize)
+        artLayer.name = "robot.artwork"
         artLayer.bounds = designBounds
         artLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         artLayer.isGeometryFlipped = true

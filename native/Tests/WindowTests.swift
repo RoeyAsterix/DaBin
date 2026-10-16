@@ -557,17 +557,48 @@ private final class WindowNotificationClient: ReminderNotificationClient {
             for child in view.subviews { result.append(contentsOf: dragSurfaces(in: child)) }
             return result
         }
+        controller.appFrame.layoutSubtreeIfNeeded()
         let handles = controller.board.contentView.map(dragSurfaces(in:)) ?? []
-        guard let logoHandle = handles.first(where: { abs($0.bounds.width - 68) <= 0.5 }),
-              let flexibleHandle = handles.filter({ $0 !== logoHandle }).max(by: { $0.bounds.width < $1.bounds.width }) else {
-            throw NSError(domain: "DaBinWindowTests", code: 2,
-                          userInfo: [NSLocalizedDescriptionKey: "Logo and flexible native header drag surfaces are mounted"])
+        let candidates = handles.filter {
+            !$0.isHiddenOrHasHiddenAncestor && $0.window === controller.board
+                && $0.visibleRect.width >= 28 && $0.visibleRect.height >= 28
+        }.sorted { $0.visibleRect.width > $1.visibleRect.width }
+        var selectedDragPoint: (WindowDragHandleView, NSPoint)?
+        var hitSamples: [String] = []
+        // ViewThatFits may retain measurable native views for both branches.
+        // Select a real recipient, rather than assuming the widest branch's
+        // center is the interactive blank header in the current layout.
+        search: for handle in candidates.prefix(12) {
+            let rect = handle.visibleRect.intersection(handle.bounds)
+            guard !rect.isEmpty, [rect.minX, rect.minY, rect.width, rect.height].allSatisfy(\.isFinite) else { continue }
+            for x in [CGFloat(0.5), 0.25, 0.75, 0.1, 0.9] {
+                for y in [CGFloat(0.5), 0.25, 0.75] {
+                    let point = NSPoint(x: rect.minX + rect.width * x, y: rect.minY + rect.height * y)
+                    let hitPoint = handle.convert(point, to: controller.appFrame.superview ?? controller.appFrame)
+                    let hit = controller.appFrame.hitTest(hitPoint)
+                    if hitSamples.count < 12 {
+                        hitSamples.append("handle=\(handle.frame), point=\(hitPoint), hit=\(hit.map { String(describing: type(of: $0)) } ?? "nil")")
+                    }
+                    guard let recipient = hit as? WindowDragHandleView,
+                          recipient.window === controller.board, !recipient.isHiddenOrHasHiddenAncestor,
+                          recipient.isDescendant(of: controller.captureHostingView),
+                          recipient.visibleRect.width >= 28, recipient.visibleRect.height >= 28 else { continue }
+                    let recipientPoint = recipient.convert(point, from: handle)
+                    guard recipient.visibleRect.intersection(recipient.bounds).contains(recipientPoint) else { continue }
+                    selectedDragPoint = (recipient, recipientPoint)
+                    break search
+                }
+            }
         }
-        try expect(logoHandle.bounds.width == 68 && logoHandle.bounds.height == 28,
-                   "The labeled header keeps the complete 68-by-28 logo available for native dragging")
-        try expect(handles.count >= 2 && flexibleHandle !== logoHandle
-                   && flexibleHandle.bounds.width >= 28 && flexibleHandle.bounds.height >= 28,
-                   "The blank first-row header area exposes a separate visible drag grip")
+        guard let (flexibleHandle, localDragPoint) = selectedDragPoint else {
+            throw NSError(domain: "DaBinWindowTests", code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "No visible 28-point native header grip accepts a real hit among \(candidates.count) candidates: \(hitSamples.joined(separator: "; "))"])
+        }
+        // The logo is now the Go to Captions navigation button. Its real press,
+        // scope/draft preservation and navigation guard are covered across all
+        // routes in HeaderInteractionTests; only the blank header is draggable.
+        try expect(flexibleHandle.visibleRect.width >= 28 && flexibleHandle.visibleRect.height >= 28,
+                   "The blank first-row header area retains its visible native drag grip")
         func dragEvent(_ type: NSEvent.EventType, point: NSPoint) -> NSEvent {
             NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 10,
                               windowNumber: controller.board.windowNumber, context: nil,
@@ -575,7 +606,10 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         }
         let chosenTopLeft = NSPoint(x: screen.visibleFrame.minX + 40, y: screen.visibleFrame.maxY - 35)
         let initialFrame = controller.board.frame
-        let pointer = NSPoint(x: 50, y: initialFrame.height - 30)
+        let pointer = flexibleHandle.convert(localDragPoint, to: nil)
+        let hitPoint = flexibleHandle.convert(localDragPoint, to: controller.appFrame.superview ?? controller.appFrame)
+        try expect(controller.appFrame.hitTest(hitPoint) === flexibleHandle,
+                   "The chosen real blank-header point hits its native drag surface instead of a navigation button")
         flexibleHandle.mouseDown(with: dragEvent(.leftMouseDown, point: pointer))
         flexibleHandle.mouseDragged(with: dragEvent(.leftMouseDragged,
             point: NSPoint(x: pointer.x + chosenTopLeft.x - initialFrame.minX,

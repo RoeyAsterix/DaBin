@@ -55,6 +55,9 @@ struct SearchScreen: View {
                     let previewWidth = showsPreview ? min(380, geometry.size.width * 0.32) : 0
                     let boardWidth = max(0, geometry.size.width - previewWidth - (showsPreview ? 12 : 0))
                     let page = SearchDateBoard.page(groups: groups, anchorDay: state.searchDateAnchor, width: boardWidth)
+                    CaptionSelectionScope(state: state,
+                        captures: page.groups.flatMap(\.captureEntries).map(\.capture),
+                        contextID: "search-" + (page.anchorDay ?? "empty") + "-" + state.query) {
                     HStack(spacing: 12) {
                         VStack(spacing: 8) {
                             dateNavigation(page)
@@ -81,6 +84,7 @@ struct SearchScreen: View {
                                 .accessibilityElement(children: .contain).accessibilityLabel("Selected capture preview")
                                 .accessibilityIdentifier("search-preview")
                         }
+                    }
                     }
                     .onAppear { if state.searchDateAnchor == nil { state.searchDateAnchor = page.anchorDay } }
                     .onChange(of: page.anchorDay) { _, day in
@@ -235,9 +239,12 @@ struct SearchFiltersControl: View {
                 Label("Unfiled", systemImage: "tray").tag("unfiled")
                 ForEach(projects, id: \.self) { Label($0, systemImage: "folder").tag("project:" + $0) }
             }.accessibilityIdentifier("search-project-picker")
-            Picker("Type", selection: $state.filter) {
-                ForEach(CaptureFilter.allCases) { Label($0 == .all ? "All types" : $0.tooltipLabel, systemImage: Self.symbol($0)).tag($0) }
-            }.accessibilityIdentifier("search-type-picker")
+            HStack(spacing: 8) {
+                Text("Type")
+                CaptureFilterStrip(selection: $state.filter, spacing: 2)
+            }.accessibilityElement(children: .contain)
+                .accessibilityLabel("Type, \(state.filter == .all ? "no type filter" : state.filter.title)")
+                .accessibilityIdentifier("search-type-picker")
             Picker("Source app", selection: Binding(get: { state.searchSource ?? "" }, set: { state.searchSource = $0.isEmpty ? nil : $0 })) {
                 Label("All apps", systemImage: "app").tag("")
                 ForEach(sources, id: \.self) { Label($0, systemImage: "app").tag($0) }

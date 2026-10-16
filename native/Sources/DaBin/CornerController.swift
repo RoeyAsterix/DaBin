@@ -363,9 +363,11 @@ final class CornerController: NSObject {
     private var boardTopLeft: NSPoint?
     private var boardDragStartFrame: NSRect?
     private var boardDragTimer: Timer?
+    var isBoardReleaseWatchdogActive: Bool { boardDragTimer?.isValid == true }
     private var boardIsResizing = false
     private var userBoardSize: CGSize?
     private var workspaceZoomGeometry: WorkspaceZoomGeometry?
+    private var capturePreviewWindowSession: CapturePreviewWindowSession?
     private var workspaceZoomChangedGeometry = false
     private var workspaceZoomOwnsNormalSize = false
     private var frameBeforeExpansion: NSRect?
@@ -440,7 +442,23 @@ final class CornerController: NSObject {
         state.workspaceZoom.onInteractionBegan = { [weak self] in self?.beginWorkspaceZoom() ?? false }
         state.workspaceZoom.onFactorChanged = { [weak self] factor in self?.applyWorkspaceZoom(factor) }
         state.workspaceZoom.onInteractionEnded = { [weak self] in self?.finishWorkspaceZoom() }
-        state.workspaceZoom.onCouplingChanged = { [weak self] in self?.rebaseWorkspaceZoom() }
+        state.workspaceZoom.onCouplingChanged = { [weak self] in
+            guard let self else { return }
+            self.state.activeCapturePreviewZoom?.releaseViewportPreservation()
+            self.stopBoardAnimation()
+            if self.capturePreviewWindowSession != nil, self.frameBeforeExpansion == nil {
+                // Turning coupling off adopts the current floating size; later
+                // content refreshes must not silently shrink that window.
+                self.userBoardSize = self.board.frame.size
+                self.boardTopLeft = CGPoint(x: self.board.frame.minX, y: self.board.frame.maxY)
+                self.persistBoardSize()
+            }
+            self.capturePreviewWindowSession = nil
+            self.rebaseWorkspaceZoom()
+        }
+        state.onCapturePreviewZoomChanged = { [weak self] id, change in
+            self?.applyCapturePreviewZoom(id: id, change: change)
+        }
         appFrame.onDragStarted = { [weak self] in self?.beginBoardDrag() }
         appFrame.onDragEnded = { [weak self] point in
             self?.finishBoardDragIfReleased(pressedMouseButtons: 0, pointer: point)
@@ -636,6 +654,8 @@ final class CornerController: NSObject {
         state.workspaceZoom.onFactorChanged = nil
         state.workspaceZoom.onInteractionEnded = nil
         state.workspaceZoom.onCouplingChanged = nil
+        state.onCapturePreviewZoomChanged = nil
+        capturePreviewWindowSession = nil
         state.navigationWindowInteractionBlocked = false
         state.reminders.onOpenCapture = nil
         board.orderOut(nil); bin.orderOut(nil)
@@ -1038,6 +1058,7 @@ final class CornerController: NSObject {
     /// Space. The second invocation restores the user's exact prior geometry.
     func toggleExpandedWindow() {
         guard board.isVisible, let screen = boardScreen(), !isShutDown else { return }
+        state.activeCapturePreviewZoom?.suspendScreenOriginCompensation()
         state.workspaceZoom.finishInteraction()
         if robotTransitionTarget != nil { settleRobotTransition(open: true) }
         stopBoardAnimation()
@@ -1093,6 +1114,9 @@ final class CornerController: NSObject {
     }
 
     private func beginBoardResize() {
+        state.flushPendingDraftsForWindowInteraction()
+        capturePreviewWindowSession = nil
+        state.activeCapturePreviewZoom?.releaseViewportPreservation()
         state.workspaceZoom.finishInteraction()
         if robotTransitionTarget != nil { settleRobotTransition(open: true) }
         stopBoardAnimation()
@@ -1100,9 +1124,12 @@ final class CornerController: NSObject {
         updateNavigationInteractionState()
         frameBeforeExpansion = nil
         expansionBelongsToWeek = false
+        startBoardReleaseWatchdog()
     }
 
     func resizeBoardFromUser(to frame: NSRect) {
+        capturePreviewWindowSession = nil
+        state.activeCapturePreviewZoom?.releaseViewportPreservation()
         guard !isShutDown, board.isVisible, let screen = boardScreen() else { return }
         let fitted = BoardResizeGeometry.fitted(frame, visible: screen.visibleFrame)
         frameBeforeExpansion = nil
@@ -1120,11 +1147,22 @@ final class CornerController: NSObject {
     }
 
     func finishBoardResize() {
+        boardDragTimer?.invalidate()
+        boardDragTimer = nil
         boardIsResizing = false
         updateNavigationInteractionState()
         rebaseWorkspaceZoom()
         persistBoardSize()
         rememberBoardPosition()
+    }
+
+    /// A native mouse-up may be lost outside the application. The active
+    /// gesture's existing watchdog releases resize ownership without changing
+    /// the public drag-release path or allowing a stale corner event to resize.
+    func finishBoardResizeIfReleased(pressedMouseButtons: Int = NSEvent.pressedMouseButtons) {
+        guard boardIsResizing, pressedMouseButtons & 1 == 0 else { return }
+        appFrame.cancelWindowInteraction()
+        finishBoardResize()
     }
 
     /// This lifecycle deliberately never calls beginBoardResize: pinching an
@@ -1134,11 +1172,74 @@ final class CornerController: NSObject {
               boardDragStartFrame == nil, !boardIsResizing,
               board.attachedSheet == nil, NSApp.modalWindow == nil,
               let _ = boardScreen() else { return false }
+        let replacesPreviewExpansion = capturePreviewWindowSession != nil
+        capturePreviewWindowSession = nil
+        state.activeCapturePreviewZoom?.releaseViewportPreservation()
         stopBoardAnimation()
         workspaceZoomChangedGeometry = false
-        if workspaceZoomGeometry == nil || !workspaceZoomOwnsNormalSize { rebaseWorkspaceZoom() }
+        if replacesPreviewExpansion || workspaceZoomGeometry == nil || !workspaceZoomOwnsNormalSize {
+            rebaseWorkspaceZoom()
+        }
         WorkspaceZoomViewport.begin(in: board, anchorInWindow: state.workspaceZoom.anchorInWindow)
         return true
+    }
+
+    /// Preview zoom never re-enters WorkspaceZoomSettings. One owner asks the
+    /// existing window controller to allocate space; chrome remains unscaled.
+    func applyCapturePreviewZoom(id: UUID, change: CapturePreviewZoomChange) {
+        guard !isShutDown, board.isVisible, state.route == .detail,
+              state.selectedCapture?.id == id, robotTransitionTarget == nil,
+              boardDragStartFrame == nil, !boardIsResizing, !state.workspaceZoom.isInteracting,
+              state.workspaceZoom.resizeWindowWithZoom,
+              board.attachedSheet == nil, NSApp.modalWindow == nil, let screen = boardScreen() else { return }
+        if frameBeforeExpansion != nil || board.styleMask.contains(.fullScreen) {
+            if let session = capturePreviewWindowSession, frameBeforeExpansion != nil,
+               change.isFit || session.captureID != id {
+                frameBeforeExpansion = restoreCapturePreviewGeometry(session, on: screen)
+                capturePreviewWindowSession = nil
+            }
+            return
+        }
+        if let session = capturePreviewWindowSession, session.captureID != id {
+            setBoardFrame(restoreCapturePreviewGeometry(session, on: screen))
+            capturePreviewWindowSession = nil
+        }
+        if change.isFit {
+            guard let session = capturePreviewWindowSession else { return }
+            capturePreviewWindowSession = nil
+            let restored = restoreCapturePreviewGeometry(session, on: screen, persistPosition: true)
+            applyPreviewFrame(restored, continuous: change.isContinuous)
+            return
+        }
+        if capturePreviewWindowSession == nil {
+            capturePreviewWindowSession = CapturePreviewWindowSession(captureID: id, frame: board.frame,
+                relativeScale: change.previousRelativeScale)
+        }
+        guard let frame = capturePreviewWindowSession?.frame(relativeScale: change.relativeScale,
+                                                              visible: screen.visibleFrame) else { return }
+        state.activeCapturePreviewZoom?.preservePointDuringViewportResize()
+        activeScreen = screen
+        applyPreviewFrame(frame, continuous: change.isContinuous)
+    }
+
+    /// A preview may have been clamped to a different header origin before a
+    /// user drag. Restore the normal anchor and zoom reference together so the
+    /// next debounced layout cannot reuse the temporary expanded origin.
+    private func restoreCapturePreviewGeometry(_ session: CapturePreviewWindowSession, on screen: NSScreen,
+                                               persistPosition: Bool = false) -> NSRect {
+        stopBoardAnimation()
+        let restored = BoardResizeGeometry.fitted(session.restoreFrame, visible: screen.visibleFrame)
+        boardTopLeft = CGPoint(x: restored.minX, y: restored.maxY)
+        if persistPosition || placementDefaults?.object(forKey: Self.boardPlacementKey) != nil {
+            placementDefaults?.set([Double(restored.minX), Double(restored.maxY)], forKey: Self.boardPlacementKey)
+        }
+        workspaceZoomGeometry = WorkspaceZoomGeometry(frame: restored, factor: state.workspaceZoom.factor)
+        return restored
+    }
+
+    private func applyPreviewFrame(_ frame: NSRect, continuous: Bool) {
+        let animate = !continuous && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        applyBoardFrame(frame, animation: animate ? .filter : nil)
     }
 
     private func applyWorkspaceZoom(_ factor: CGFloat) {
@@ -1392,6 +1493,22 @@ final class CornerController: NSObject {
         guard board.isVisible, robotTransitionTarget == nil, boardDragStartFrame == nil,
               !boardIsResizing, !state.workspaceZoom.isInteracting, let screen = boardScreen() else { return }
         activeScreen = screen
+        if let session = capturePreviewWindowSession {
+            if state.route == .detail, state.selectedCapture?.id == session.captureID,
+               state.workspaceZoom.resizeWindowWithZoom, frameBeforeExpansion == nil,
+               state.activeCapturePreviewZoom?.mode != .fit {
+                // Store/previews can refresh while reading. Keep the temporary
+                // preview frame instead of restoring the compact route height.
+                setBoardFrame(BoardResizeGeometry.fitted(board.frame, visible: screen.visibleFrame))
+                return
+            }
+            capturePreviewWindowSession = nil
+            if frameBeforeExpansion == nil {
+                setBoardFrame(restoreCapturePreviewGeometry(session, on: screen))
+            } else {
+                frameBeforeExpansion = restoreCapturePreviewGeometry(session, on: screen)
+            }
+        }
         layoutBoard(on: screen)
     }
 
@@ -1580,6 +1697,8 @@ final class CornerController: NSObject {
     }
 
     func beginBoardDrag(pointer: CGPoint? = nil) {
+        state.flushPendingDraftsForWindowInteraction()
+        state.activeCapturePreviewZoom?.suspendScreenOriginCompensation()
         state.workspaceZoom.finishInteraction()
         if robotTransitionTarget != nil { settleRobotTransition(open: true) }
         stopBoardAnimation()
@@ -1604,13 +1723,23 @@ final class CornerController: NSObject {
         }
         boardDragStartFrame = board.frame
         updateNavigationInteractionState()
+        startBoardReleaseWatchdog()
+    }
+
+    private func startBoardReleaseWatchdog() {
         boardDragTimer?.invalidate()
-        // Keep layout updates paused until the pointer is released, including
-        // a release outside the app's bounds. Poll only for this gesture.
+        // One timer belongs only to a live drag or corner resize. Both native
+        // release paths invalidate it, as do display cancellation and shutdown.
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self else { timer.invalidate(); return }
-                self.finishBoardDragIfReleased(pointer: NSEvent.mouseLocation)
+                let pressed = NSEvent.pressedMouseButtons
+                self.finishBoardDragIfReleased(pressedMouseButtons: pressed, pointer: NSEvent.mouseLocation)
+                self.finishBoardResizeIfReleased(pressedMouseButtons: pressed)
+                if self.boardDragStartFrame == nil && !self.boardIsResizing {
+                    timer.invalidate()
+                    if self.boardDragTimer === timer { self.boardDragTimer = nil }
+                }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -1621,6 +1750,9 @@ final class CornerController: NSObject {
                                    pointer: CGPoint? = nil) {
         guard pressedMouseButtons & 1 == 0 else { return }
         guard let initial = boardDragStartFrame else { return }
+        // The release watchdog can run without a native mouseUp. Clear both
+        // chrome and SwiftUI header sessions before allowing layout/navigation.
+        cancelNativeWindowInteractions()
         boardDragTimer?.invalidate()
         boardDragTimer = nil
         boardDragStartFrame = nil
@@ -1637,6 +1769,8 @@ final class CornerController: NSObject {
                 // than the manual resize minimum. Moving must keep their size.
                 setBoardFrame(BoardResizeGeometry.fitted(board.frame, visible: destination.visibleFrame, minimum: .zero))
             }
+            capturePreviewWindowSession?.move(by: CGPoint(x: board.frame.minX - initial.minX,
+                                                           y: board.frame.maxY - initial.maxY))
             rememberBoardPosition()
             if board.frame.size == initial.size {
                 workspaceZoomGeometry?.move(to: CGPoint(x: board.frame.minX, y: board.frame.maxY))
@@ -1658,8 +1792,14 @@ final class CornerController: NSObject {
     @objc private func boardMoved() {
         guard board.isVisible, robotTransitionTarget == nil, !applyingBoardFrame, boardFrameAnimation == nil,
               !state.workspaceZoom.isInteracting, board.frame != lastAppliedBoardFrame else { return }
+        state.activeCapturePreviewZoom?.suspendScreenOriginCompensation()
         rememberBoardPosition(persist: boardDragStartFrame == nil)
         if boardDragStartFrame == nil {
+            if let previous = lastAppliedBoardFrame {
+                capturePreviewWindowSession?.move(by: CGPoint(x: board.frame.minX - previous.minX,
+                                                               y: board.frame.maxY - previous.maxY))
+                lastAppliedBoardFrame = board.frame
+            }
             workspaceZoomGeometry?.move(to: CGPoint(x: board.frame.minX, y: board.frame.maxY))
         }
     }
@@ -1838,14 +1978,18 @@ final class CornerController: NSObject {
         restoreBoardAfterDisplayLoss = false
     }
 
-    private func cancelBoardInteraction() {
-        state.workspaceZoom.finishInteraction()
+    private func cancelNativeWindowInteractions() {
         appFrame.cancelWindowInteraction()
         func cancelHeaderDrags(in view: NSView) {
             (view as? WindowDragHandleView)?.cancelWindowInteraction()
             view.subviews.forEach { cancelHeaderDrags(in: $0) }
         }
         cancelHeaderDrags(in: captureHostingView)
+    }
+
+    private func cancelBoardInteraction() {
+        state.workspaceZoom.finishInteraction()
+        cancelNativeWindowInteractions()
         boardDragTimer?.invalidate()
         boardDragTimer = nil
         if boardDragStartFrame != nil { rememberBoardPosition(); rebaseWorkspaceZoom() }

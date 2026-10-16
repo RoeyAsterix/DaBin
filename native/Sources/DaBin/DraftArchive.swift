@@ -42,6 +42,8 @@ struct DraftArchiveSnapshot: Codable {
     var details: [DetailDraftSnapshot] = []
     /// Failed note autosaves remain drafts, including text above the commit limit.
     var pendingScratchpads: [String: String]?
+    /// Additive full-document recovery; older versions retain the plain text.
+    var pendingScratchpadNotes: [String: WorkspaceScratchpad]?
 }
 
 /// Drafts are private local recovery data, separate from committed captures.
@@ -63,12 +65,14 @@ struct DraftArchiveSnapshot: Codable {
             // The file-size and record-count bounds already limit recovery data.
             guard snapshot.version == 1, snapshot.details.count <= 10_000 else { throw WorkspaceError.invalidArchive }
             try validateScratchpadDrafts(snapshot.pendingScratchpads)
+            try validateRichScratchpadDrafts(snapshot.pendingScratchpadNotes, plain: snapshot.pendingScratchpads)
             return snapshot
         } catch { recoveryError = "Draft recovery needs attention. The original Drafts.json was kept. \(error.localizedDescription)"; return nil }
     }
     func save(_ snapshot: DraftArchiveSnapshot) throws {
         guard recoveryError == nil else { throw WorkspaceError.unavailable(recoveryError!) }
         try validateScratchpadDrafts(snapshot.pendingScratchpads)
+        try validateRichScratchpadDrafts(snapshot.pendingScratchpadNotes, plain: snapshot.pendingScratchpads)
         _ = try DailyArchive(root: root).safeURL("Drafts.json")
         if FileManager.default.fileExists(atPath: url.path) { try validateFile() }
         let data = try JSONEncoder().encode(snapshot)
@@ -81,6 +85,14 @@ struct DraftArchiveSnapshot: Codable {
         guard drafts.count <= 5_000, drafts.keys.allSatisfy(WorkspaceStore.isValidScratchpadDraftKey) else {
             throw WorkspaceError.invalidArchive
         }
+    }
+    private func validateRichScratchpadDrafts(_ drafts: [String: WorkspaceScratchpad]?, plain: [String: String]?) throws {
+        guard let drafts else { return }
+        guard drafts.count <= 5_000, drafts.allSatisfy({ key, note in
+            WorkspaceStore.isValidScratchpadDraftKey(key) && key == WorkspaceSnapshot.projectKey(note.projectName)
+                && note.updatedAt.timeIntervalSinceReferenceDate.isFinite
+                && plain?[key].map({ $0 == note.text }) != false
+        }) else { throw WorkspaceError.invalidArchive }
     }
     private func validateFile() throws {
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)

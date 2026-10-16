@@ -95,6 +95,63 @@ import PDFKit
             try expect(CaptureCardPreviewPolicy.title(text) == text.title, "Text and link headings remain intact")
         }
 
+        let lines = "First readable line\nSecond readable line\n" + String(repeating: "long body ", count: 500)
+        let longNote = Capture(kind: .text, originalText: lines, title: "First readable line")
+        try expect(CaptureCardPreviewPolicy.contentText(longNote) == String(lines.prefix(900)),
+                   "Card excerpts preserve actual line breaks while bounding long-document work")
+        let docText = Capture(kind: .document, originalFilename: "Filename is metadata.docx", title: "Filename is metadata.docx")
+        docText.indexedText = "Readable local document opening\nA second line"
+        try expect(CaptureCardPreviewPolicy.contentText(docText) == docText.indexedText,
+                   "A document without a page thumbnail presents real locally extracted content")
+        try expect(CaptureCardPreviewPolicy.contentText(task, attachments: [note]) == note.originalText,
+                   "A text attachment supplies source content without replacing the authored task title")
+        let emptyNote = Capture(kind: .text, originalText: " \n\t", title: "Empty source")
+        try expect(CaptureCardPreviewPolicy.primaryReadingCapture(capture: task,
+            attachments: [emptyNote, longNote, link]) === longNote,
+            "Detail skips an empty source and reads the first full text attachment advertised by the task card")
+        try expect(CaptureCardPreviewPolicy.primaryReadingCapture(capture: task,
+            attachments: [longNote]).originalText == lines && lines.count > 900,
+            "Detail receives the complete source model rather than the bounded card excerpt")
+        try expect(CaptureCardPreviewPolicy.primaryReadingCapture(capture: task,
+            attachments: [link, longNote]) === link,
+            "A link without a generated thumbnail is readable source content")
+        try expect(CaptureCardPreviewPolicy.primaryCapture(capture: task, attachments: [longNote, link]) == nil,
+            "Reading source selection does not create media tiles for text and link cards")
+        try expect(CaptureCardPreviewPolicy.primaryReadingCapture(capture: task,
+            attachments: [longNote, document, capture]) === document,
+            "Existing page/image preference wins over an earlier text source")
+        try expect(CaptureCardPreviewPolicy.primaryReadingCapture(capture: task,
+            attachments: [emptyNote]) === task,
+            "A task without readable source content keeps its authored task content")
+        note.setConvertedToTask(true)
+        try expect(CaptureCardPreviewPolicy.primaryReadingCapture(capture: note,
+            attachments: [longNote]) === note,
+            "A converted text capture retains its own original reading content")
+        try expect(CaptureCardPreviewPolicy.primaryReadingCapture(capture: capture,
+            attachments: [longNote, document]) === capture,
+            "A converted image task retains its own original before its attachments")
+        var opens = 0, selections = 0
+        for modifiers in [NSEvent.ModifierFlags.command, .shift, [.command, .shift]] {
+            CaptureCardInteraction.perform(modifiers: modifiers, select: { selections += 1 }, open: { opens += 1 })
+        }
+        try expect(opens == 0 && selections == 3, "Command/Shift card activation performs selection only")
+        CaptureCardInteraction.perform(modifiers: .control, select: { selections += 1 }, open: { opens += 1 })
+        try expect(opens == 0 && selections == 3, "Contextual Control-click performs no ordinary open action")
+        CaptureCardInteraction.perform(modifiers: [], select: { selections += 1 }, open: { opens += 1 })
+        try expect(opens == 1 && selections == 3, "An unmodified content activation opens exactly once")
+        let commandClick = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero,
+            modifierFlags: .command, timestamp: 1, windowNumber: 0, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 0)
+        let assistiveKey = NSEvent.keyEvent(with: .keyDown, location: .zero,
+            modifierFlags: [.control, .option], timestamp: 2, windowNumber: 0, context: nil,
+            characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)
+        try expect(commandClick != nil && CaptureCardInteraction.activationModifiers(for: commandClick).contains(.command),
+                   "Mouse selection uses the dispatched click's own modifiers")
+        try expect(assistiveKey != nil && CaptureCardInteraction.activationModifiers(for: assistiveKey).isEmpty,
+                   "Keyboard and assistive activation are not suppressed by a held navigation chord")
+        try expect(CaptureCardInteraction.activationModifiers(for: nil).isEmpty,
+                   "Programmatic accessibility activation has no invented mouse-selection modifiers")
+
         try await storeSelectionChanges()
 
         let invalid = Capture(kind: .image, attachmentRelativePath: "../outside.png",
@@ -127,10 +184,21 @@ import PDFKit
         defer { store.cancelArchiveRepair() }
         let task = try store.createTask(text: "Review synthetic references")
         func selected() -> Capture? { CaptureCardPreviewPolicy.primaryCapture(store: store, capture: task) }
+        func reading() -> Capture { CaptureCardPreviewPolicy.primaryReadingCapture(store: store, capture: task) }
         try expect(selected() == nil, "An unattached text task starts without a media selection")
+        try expect(reading() === task, "The live store reader starts with the unattached task itself")
         let base = Date(timeIntervalSince1970: 1_800_000_000)
         let link = try store.capture(text: "https://example.invalid/selection-fixture", at: base,
             parentTask: task)[0]
+        try expect(reading() === link && selected() == nil,
+            "Attaching a link changes the live detail source without changing the card media policy")
+        try store.moveToTrash(link)
+        try expect(reading() === task, "Trashing the only source immediately restores parent task reading")
+        let trashedLink = store.trashedCaptures.first { $0.id == link.id }!
+        try store.restoreFromTrash(trashedLink)
+        let restoredLink = store.captures.first { $0.id == link.id }!
+        try expect(restoredLink !== link && reading() === restoredLink,
+            "Source recovery resolves the current restored object rather than a stale attachment")
         let generic = try await store.importData(Data([0, 1, 2, 3]), filename: "selection.bin",
             at: base.addingTimeInterval(1), parentTask: task)
         try expect(selected() === generic, "An unsupported attached original remains an actionable fallback")
@@ -140,11 +208,11 @@ import PDFKit
         let image = try await store.importData(png(), filename: "selection.png",
             at: base.addingTimeInterval(3), parentTask: task)
         try expect(selected() === page, "The earliest supported media wins over a later image")
-        link.thumbnailRelativePath = "Previews/\(link.id.uuidString)/thumbnail.png"
-        try store.save(captures: [link])
-        try expect(selected() === link, "A generated thumbnail makes an older link the live primary preview")
-        link.thumbnailRelativePath = nil
-        try store.save(captures: [link])
+        restoredLink.thumbnailRelativePath = "Previews/\(restoredLink.id.uuidString)/thumbnail.png"
+        try store.save(captures: [restoredLink])
+        try expect(selected() === restoredLink, "A generated thumbnail makes an older link the live primary preview")
+        restoredLink.thumbnailRelativePath = nil
+        try store.save(captures: [restoredLink])
         try expect(selected() === page, "Removing thumbnail availability selects the next supported attachment")
         let previousID = page.id
         try store.moveToTrash(page)

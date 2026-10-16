@@ -24,6 +24,7 @@ struct BoardView: View {
 
     private var accent: Color { theme.accent }
     private var isTimeline: Bool { state.route == .daily || state.route == .weekly }
+    private var showsSearchField: Bool { state.isInboxRoute || state.route == .search }
     private var isPrimary: Bool { isTimeline || state.route == .inbox || state.route == .library || state.route == .reminders }
 
     var body: some View {
@@ -190,51 +191,22 @@ struct BoardView: View {
 
     private var header: some View {
         VStack(spacing: 4) {
-            HStack(spacing: 3) {
-                if state.route == .library {
-                    ExplorerProjectPicker(state: state, workspace: state.workspace)
-                        .frame(minWidth: 124, idealWidth: 160, maxWidth: 240).layoutPriority(1)
-                } else {
-                    DaBinLogo(variant: .compact).frame(width: 68, height: 28, alignment: .leading)
-                        .overlay { WindowDragHandle(onDragStarted: { state.onBoardDragStarted?() },
-                                                    onDragEnded: { state.onBoardDragEnded?($0) }).accessibilityHidden(true) }
-                }
-                AutoCaptureHeaderButton(service: state.autoCapture, weekly: state.route == .weekly,
-                    statusText: state.autoCapture.overallStatusText, isVisible: state.isBoardVisible) { state.toggleAutoCaptureFromHeader() }
-                WindowDragHandle(onDragStarted: { state.onBoardDragStarted?() },
-                                 onDragEnded: { state.onBoardDragEnded?($0) })
-                    .frame(minWidth: 0, maxWidth: .infinity).frame(height: 28).layoutPriority(-1)
-                    .accessibilityHidden(true)
-                newTaskButton
-                if state.route != .search {
-                    BuddyIconButton(symbol: "magnifyingglass", title: "Search captures", tooltipID: "board-search-tooltip") {
-                        state.performSearchCommand(); searchFocused = true
-                    }.accessibilityIdentifier("board-search")
-                        .disabled(state.isNavigationBlocked)
-                }
-                BuddyIconButton(symbol: "gearshape", title: "Settings", tooltipID: "board-settings-tooltip") { state.showSettings() }
-                    .background(state.route == .settings ? accent.opacity(0.10) : .clear,
-                                in: RoundedRectangle(cornerRadius: 8))
-                    .accessibilityAddTraits(state.route == .settings ? [.isSelected] : [])
-                    .accessibilityIdentifier("board-settings")
-                    .disabled(state.isNavigationBlocked)
-                if state.route != .settings { exportManagementMenu }
-                BuddyIconButton(symbol: "arrow.up.left.and.arrow.down.right", title: "Expand or restore window",
-                                tooltipID: "window-expand-tooltip") {
-                    state.onToggleExpandedWindow?()
-                }.accessibilityIdentifier("window-expand")
-                SmallIcon(symbol: "xmark", label: "Hide DaBin", size: 28) { state.onDismiss?() }
-                    .accessibilityIdentifier("window-close")
+            ViewThatFits(in: .horizontal) {
+                headerToolbar(compact: false)
+                headerToolbar(compact: true)
             }
-            if state.route == .search {
+            // Keep one mounted editor as the first character opens global
+            // results from Day or Week. Replacing it would interrupt typing.
+            if showsSearchField {
                 HStack(spacing: 6) {
                     historyControls
                     searchField
-                    SearchFiltersControl(state: state)
+                    if state.route == .search { SearchFiltersControl(state: state) }
                 }
-            } else if isPrimary {
+            }
+            if state.route != .search, isPrimary {
                 HStack(spacing: 4) {
-                    historyControls
+                    if !showsSearchField { historyControls }
                     navigationButton("Projects", symbol: "folder", selected: state.route == .library,
                                      identifier: "primary-workspace") { state.openLibrary() }
                     navigationButton("Tasks", symbol: "sun.max", selected: state.route == .reminders,
@@ -242,7 +214,7 @@ struct BoardView: View {
                     navigationButton("Captions", symbol: "tray", selected: state.isInboxRoute,
                                      identifier: "primary-inbox") { state.openInbox() }
                 }.accessibilityElement(children: .contain).accessibilityLabel("Main views")
-            } else if state.route != .settings {
+            } else if state.route != .search && state.route != .settings {
                 HStack(spacing: 8) {
                     historyControls
                     Text(routeTitle).font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
@@ -256,16 +228,70 @@ struct BoardView: View {
             .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
     }
 
+    /// Keep navigation context visible before moving secondary window actions
+    /// into More. A narrow Projects window retains both the logo and chooser.
+    private func headerToolbar(compact: Bool) -> some View {
+        HStack(spacing: 3) {
+            logoButton
+            if state.route == .library {
+                ExplorerProjectPicker(state: state, workspace: state.workspace)
+                    .frame(minWidth: 124, idealWidth: compact ? 124 : 160, maxWidth: compact ? 124 : 240)
+                    .layoutPriority(1)
+            }
+            if !compact || state.route != .library {
+                AutoCaptureHeaderButton(service: state.autoCapture, weekly: state.route == .weekly,
+                    statusText: state.autoCapture.overallStatusText, isVisible: state.isBoardVisible) {
+                        state.toggleAutoCaptureFromHeader()
+                    }
+            }
+            WindowDragHandle(onDragStarted: { state.onBoardDragStarted?() },
+                             onDragEnded: { state.onBoardDragEnded?($0) })
+                .frame(minWidth: 0, maxWidth: .infinity).frame(height: 28).layoutPriority(-1)
+                .accessibilityHidden(true)
+            if !compact || state.route != .library { newTaskButton }
+            if !showsSearchField {
+                BuddyIconButton(symbol: "magnifyingglass", title: "Search captures", tooltipID: "board-search-tooltip") {
+                    state.performSearchCommand(); searchFocused = true
+                }.accessibilityIdentifier("board-search").disabled(state.isNavigationBlocked)
+            }
+            if !compact || state.route == .settings {
+                BuddyIconButton(symbol: "gearshape", title: "Settings", tooltipID: "board-settings-tooltip") { state.showSettings() }
+                    .background(state.route == .settings ? accent.opacity(0.10) : .clear,
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityAddTraits(state.route == .settings ? [.isSelected] : [])
+                    .accessibilityIdentifier("board-settings").disabled(state.isNavigationBlocked)
+            }
+            if state.route != .settings { exportManagementMenu(compact: compact) }
+            if !compact {
+                BuddyIconButton(symbol: "arrow.up.left.and.arrow.down.right", title: "Expand or restore window",
+                                tooltipID: "window-expand-tooltip") {
+                    state.onToggleExpandedWindow?()
+                }.accessibilityIdentifier("window-expand")
+            }
+            SmallIcon(symbol: "xmark", label: "Hide DaBin", size: 28) { state.onDismiss?() }
+                .accessibilityIdentifier("window-close")
+        }
+    }
+
+    private var logoButton: some View {
+        Button { state.openInbox() } label: {
+            DaBinLogo(variant: .compact).accessibilityHidden(true)
+                .frame(width: 68, height: 32, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(state.isNavigationBlocked)
+            .accessibilityLabel("Go to Captions").accessibilityIdentifier("board-logo")
+            .buddyHelp("Go to Captions", id: "board-logo-tooltip")
+    }
+
     private var historyControls: some View {
         HStack(spacing: 1) {
             Button { state.back() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
+                Image(systemName: "arrow.uturn.backward").font(.system(size: 12, weight: .semibold))
                     .frame(width: 26, height: 28).contentShape(Rectangle())
             }.disabled(!state.canGoBack || state.isNavigationBlocked)
                 .buddyHelp("Back (⌘[)").accessibilityLabel("Back")
                 .accessibilityIdentifier("board-back")
             Button { state.forward() } label: {
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
+                Image(systemName: "arrow.uturn.forward").font(.system(size: 12, weight: .semibold))
                     .frame(width: 26, height: 28).contentShape(Rectangle())
             }.disabled(!state.canGoForward || state.isNavigationBlocked)
                 .buddyHelp("Forward (⌘])").accessibilityLabel("Forward")
@@ -281,16 +307,11 @@ struct BoardView: View {
                     get: { state.route == .search ? state.query : "" },
                     set: { state.updateGlobalSearch($0) }))
                     .textFieldStyle(.plain).font(.system(size: 13)).focused($searchFocused)
-                    .accessibilityLabel("Search everything saved in DaBin, \(state.searchScopeTitle)").accessibilityIdentifier("global-search")
-                    .onSubmit { state.submitSearch() }
-                    .task(id: state.globalSearchFocusRequest) {
-                        // Reopening can detach the native editor while SwiftUI
-                        // still remembers this field as focused. Retry an actual
-                        // focus transition after the editor is attached again.
-                        searchFocused = false
-                        await Task.yield()
-                        guard !Task.isCancelled, state.route == .search else { return }
-                        searchFocused = true
+                    .accessibilityLabel("Search everything saved in DaBin, \(state.route == .search ? state.searchScopeTitle : "All dates")")
+                    .accessibilityIdentifier("global-search")
+                    .onSubmit {
+                        if state.route == .search { state.submitSearch() }
+                        else { state.performSearchCommand() }
                     }
                 if state.route == .search && !state.query.isEmpty {
                     Button {
@@ -329,11 +350,23 @@ struct BoardView: View {
         .disabled(state.isNavigationBlocked)
     }
 
-    private var exportManagementMenu: some View {
+    private func exportManagementMenu(compact: Bool) -> some View {
         let hasDay = DayExportDocument.hasCaptures(captures: state.store.captures, selectedDate: exportDay)
         let hasWeek = WeekExportDocument.hasCaptures(captures: state.store.captures, selectedDays: state.weeklyDays)
         let archiveBusy = state.isArchiveOperationRunning || state.isImporting || state.removingCaptureID != nil
         return Menu {
+            if compact {
+                if state.route == .library {
+                    Button("New task", systemImage: "plus") { state.openNewTask() }
+                    Button("Toggle Auto Capture", systemImage: "record.circle") { state.toggleAutoCaptureFromHeader() }
+                    Divider()
+                }
+                Button("Settings", systemImage: "gearshape") { state.showSettings() }
+                Button("Expand or restore window", systemImage: "arrow.up.left.and.arrow.down.right") {
+                    state.onToggleExpandedWindow?()
+                }
+                Divider()
+            }
             if state.route == .weekly {
                 Button("Search selected day", systemImage: "calendar") { state.openSearch(day: state.weeklyActionDay) }
                 Button("Search selected week", systemImage: "rectangle.stack") { state.openSearch(week: state.weeklyDays) }
@@ -377,49 +410,61 @@ struct BoardView: View {
     }
 
     private var timelineControls: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 4) {
-                if isTimeline {
-                    SmallIcon(symbol: "chevron.left", label: state.route == .weekly ? "Previous week" : "Previous day", size: 26) { moveTimeline(-1) }
-                        .disabled(state.isNavigationBlocked)
-                    Button { showCalendar.toggle() } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "calendar").foregroundStyle(accent)
-                            Text(timelineDateLabel).lineLimit(1)
-                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Palette.muted)
-                        }.font(.system(size: 12, weight: .medium))
-                            .frame(maxWidth: .infinity, minHeight: 30)
-                            .background(accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
-                            .contentShape(RoundedRectangle(cornerRadius: 7))
-                    }.buttonStyle(.plain).accessibilityLabel("Choose date, \(timelineDateLabel)").accessibilityIdentifier("timeline-date")
-                        .disabled(state.isNavigationBlocked)
-                        .popover(isPresented: $showCalendar, arrowEdge: .bottom) {
-                            TimelineCalendarPicker(state: state, weekly: state.route == .weekly) { showCalendar = false }
-                                .environment(\.daBinAccent, accent)
-                                .preferredColorScheme(theme.darkModeEnabled ? .dark : .light)
-                                .hoverTooltips()
-                        }
-                    SmallIcon(symbol: "chevron.right", label: state.route == .weekly ? "Next week" : "Next day", size: 26) { moveTimeline(1) }
-                        .disabled(state.isNavigationBlocked || Calendar.current.isDateInToday(state.route == .weekly ? state.weekEndingDay : state.selectedDay))
-                }
-                if isTimeline && !Calendar.current.isDateInToday(state.route == .weekly ? state.weekEndingDay : state.selectedDay) {
-                    Button {
-                        if state.route == .weekly { state.showCurrentWeek() } else { state.openDaily() }
-                    } label: { Image(systemName: "arrow.uturn.backward").frame(width: 22, height: 28) }
-                    .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(accent)
-                        .accessibilityLabel("Return to today").buddyHelp("Return to today")
-                        .disabled(state.isNavigationBlocked)
-                }
-            }
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
-                timelineModeToggle
-                CaptureFilterStrip(selection: $state.filter, spacing: 2)
+                if isTimeline { timelineDateControls.fixedSize(horizontal: true, vertical: false) }
+                timelineTypeControls
                 Spacer(minLength: 0)
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Captions views and type filters")
+            VStack(alignment: .leading, spacing: 4) {
+                if isTimeline { timelineDateControls }
+                HStack(spacing: 6) { timelineTypeControls; Spacer(minLength: 0) }
+            }
+        }.accessibilityElement(children: .contain)
+            .accessibilityLabel("Captions date, view and type filters")
             .accessibilityIdentifier("captions-toolbar")
-        }
+    }
+
+    private var timelineTypeControls: some View {
+        HStack(spacing: 6) {
+            timelineModeToggle
+            CaptureFilterStrip(selection: $state.filter, spacing: 2)
+        }.fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var timelineDateControls: some View {
+        HStack(spacing: 3) {
+            SmallIcon(symbol: "chevron.left", label: state.route == .weekly ? "Previous week" : "Previous day", size: 32) {
+                moveTimeline(-1)
+            }.disabled(state.isNavigationBlocked).accessibilityIdentifier("timeline-previous-date")
+            Button { showCalendar.toggle() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "calendar").foregroundStyle(accent)
+                    Text(timelineDateLabel).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Palette.muted)
+                }.font(.system(size: 12, weight: .medium)).padding(.horizontal, 8)
+                    .frame(minHeight: 32)
+                    .background(accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
+                    .contentShape(RoundedRectangle(cornerRadius: 7))
+            }.buttonStyle(.plain).accessibilityLabel("Choose date, \(timelineDateLabel)")
+                .accessibilityIdentifier("timeline-date").disabled(state.isNavigationBlocked)
+                .popover(isPresented: $showCalendar, arrowEdge: .bottom) {
+                    TimelineCalendarPicker(state: state, weekly: state.route == .weekly) { showCalendar = false }
+                        .environment(\.daBinAccent, accent)
+                        .preferredColorScheme(theme.darkModeEnabled ? .dark : .light)
+                        .hoverTooltips()
+                }
+            SmallIcon(symbol: "chevron.right", label: state.route == .weekly ? "Next week" : "Next day", size: 32) {
+                moveTimeline(1)
+            }.disabled(state.isNavigationBlocked || Calendar.current.isDateInToday(state.route == .weekly ? state.weekEndingDay : state.selectedDay))
+                .accessibilityIdentifier("timeline-next-date")
+            if !Calendar.current.isDateInToday(state.route == .weekly ? state.weekEndingDay : state.selectedDay) {
+                SmallIcon(symbol: "calendar.badge.clock", label: "Return to today", size: 32) {
+                    if state.route == .weekly { state.showCurrentWeek() } else { state.openDaily() }
+                }.foregroundStyle(accent).buddyHelp("Return to today")
+                    .accessibilityIdentifier("timeline-today").disabled(state.isNavigationBlocked)
+            }
+        }.accessibilityElement(children: .contain).accessibilityLabel("Date navigation")
     }
 
     private var timelineModeToggle: some View {
@@ -960,11 +1005,17 @@ struct CaptureFilterMenu: View {
     @Binding var selection: CaptureFilter
     var body: some View {
         Menu {
-            Picker("Capture type", selection: $selection) {
-                ForEach(CaptureFilter.allCases) { filter in Label(filter.title, systemImage: filter.buddySymbol).tag(filter) }
+            ForEach(CaptureFilter.selectableTypes) { filter in
+                Button { selection = filter.toggled(from: selection) } label: {
+                    Label(filter.title, systemImage: selection == filter ? "checkmark" : filter.buddySymbol)
+                }.accessibilityAddTraits(selection == filter ? .isSelected : [])
+            }
+            if selection != .all {
+                Divider()
+                Button("Clear type filter", systemImage: "xmark.circle") { selection = .all }
             }
         } label: {
-            Label(selection == .all ? "Filters" : selection.title, systemImage: "line.3.horizontal.decrease").font(.system(size: 11))
+            Label(selection == .all ? "Type" : selection.title, systemImage: "line.3.horizontal.decrease").font(.system(size: 12))
         }.menuStyle(.borderlessButton).fixedSize()
             .accessibilityLabel("Filters, \(selection == .all ? "all capture types" : selection.title)")
     }

@@ -18,12 +18,17 @@ import SwiftUI
 }
 @MainActor private struct CollectionFixtureGeometryView: NSViewRepresentable {
     let geometry: CollectionFixtureGeometry
+    var identifier: String? = nil
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
+        view.setAccessibilityIdentifier(identifier)
         geometry.view = view
         return view
     }
-    func updateNSView(_ view: NSView, context: Context) { geometry.view = view }
+    func updateNSView(_ view: NSView, context: Context) {
+        view.setAccessibilityIdentifier(identifier)
+        geometry.view = view
+    }
 }
 
 @MainActor private final class CollectionFixtureReminders: ReminderNotificationClient {
@@ -33,6 +38,31 @@ import SwiftUI
     func add(_ reminder: ScheduledReminder) async throws { }
     func removePending(_ identifiers: [String]) { }
     func removeDelivered(_ identifiers: [String]) { }
+}
+
+/// Uses the exact weekly collection view and re-evaluates the same expansion
+/// inputs as WeeklyDayColumn when the isolated state changes.
+@MainActor private struct WeeklyCollectionFixture: View {
+    @ObservedObject var state: AppState
+    let batch: CaptureCardGroup
+    var hour: AutomaticHourGroup? = nil
+    let width: CGFloat
+    @StateObject private var selection = CaptionSelection()
+
+    var body: some View {
+        Group {
+            if let hour {
+                WeeklyCollectionCard(state: state, captures: hour.captures, title: hour.captureCountLabel,
+                    subtitle: hour.id.rangeLabel + " · " + hour.actionCountLabel,
+                    isExpanded: state.isHourlyGroupExpanded(hour.id), isBatch: false, day: state.selectedDay,
+                    actions: hour.actions, cardWidth: width, toggle: { state.toggleHourlyGroup(hour.id) })
+            } else {
+                WeeklyCollectionCard(state: state, captures: batch.captures, title: "\(batch.captures.count) captures",
+                    subtitle: captureClock(batch.primary), isExpanded: !batch.isMinimized, isBatch: true,
+                    day: state.selectedDay, cardWidth: width, toggle: { state.toggleMinimized(batch.captures) })
+            }
+        }.environment(\.captionSelection, selection)
+    }
 }
 
 /// Public accessibility selectors, restricted to controls in our own windows.
@@ -62,6 +92,12 @@ import SwiftUI
         guard object.responds(to: selector) else { return .zero }
         typealias Getter = @convention(c) (AnyObject, Selector) -> NSRect
         return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
+    }
+    var interactionFrame: NSRect {
+        if let cell = object as? NSCell, let view = cell.controlView, let window = view.window {
+            return window.convertToScreen(view.convert(view.bounds, to: nil))
+        }
+        return frame
     }
     func press() -> Bool {
         let selector = NSSelectorFromString("accessibilityPerformPress")
@@ -243,14 +279,21 @@ import SwiftUI
     private static func withCard<V: View>(_ card: V, width: CGFloat, dark: Bool,
                                          body: (NSView, NSWindow) async throws -> Void) async throws {
         let size = NSSize(width: width + 24, height: 2_400)
+        let geometry = CollectionFixtureGeometry()
+        let selection = CaptionSelection()
         let root = VStack(alignment: .leading, spacing: 0) {
             card.fixedSize(horizontal: false, vertical: true).frame(width: width)
-                .accessibilityIdentifier("fixture-collection-card")
+                // A SwiftUI identifier on the production subtree can propagate
+                // into rebuilt summary buttons after collapse. Measure the
+                // fixture through its own native marker, preserving child AX.
+                .background(CollectionFixtureGeometryView(geometry: geometry,
+                    identifier: "fixture-collection-card").allowsHitTesting(false))
         }
         .padding(12)
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .background(Palette.background)
         .environment(\.displayScale, 2)
+        .environment(\.captionSelection, selection)
         .transaction { $0.animation = nil; $0.disablesAnimations = true }
         .environment(\.daBinTooltipsEnabled, false)
         .preferredColorScheme(dark ? .dark : .light)
@@ -332,6 +375,139 @@ import SwiftUI
             neutralBrightness: brightness / Double(max(1, neutral)))
     }
 
+    @MainActor private final class MenuProbe {
+        var menus: [NSMenu] = []
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+    }
+
+    private static func collectionMenu(_ view: NSView, window: NSWindow, id: String, containing title: String) async throws -> NSMenu {
+        let target = try await find(view, id: id)
+        try expect(target.interactionFrame.width >= 31.5 && target.interactionFrame.height >= 31.5,
+                   "Collection overflow retains a native 32-point collapse/management target")
+        let probe = MenuProbe()
+        let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification,
+            object: nil, queue: nil) { note in
+                guard let menu = note.object as? NSMenu else { return }
+                MainActor.assumeIsolated { probe.menus.append(menu) }
+            }
+        let timer = Timer(timeInterval: 0.02, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                probe.menus.forEach { $0.cancelTrackingWithoutAnimation() }
+                if ProcessInfo.processInfo.systemUptime >= probe.deadline,
+                   let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) {
+                    NSApp.postEvent(escape, atStart: true)
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common); RunLoop.main.add(timer, forMode: .eventTracking)
+        defer { timer.invalidate(); NotificationCenter.default.removeObserver(observer) }
+        let point = window.convertPoint(fromScreen: NSPoint(x: target.interactionFrame.midX, y: target.interactionFrame.midY))
+        let stamp = ProcessInfo.processInfo.systemUptime
+        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: stamp,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
+              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: stamp + 0.02,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0) else {
+            throw failure("Cannot create owned collection menu click")
+        }
+        NSApp.postEvent(up, atStart: true); window.sendEvent(down)
+        if let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
+            try expect(remaining.windowNumber == window.windowNumber, "Collection mouse release belongs only to its fixture")
+            window.sendEvent(remaining)
+        }
+        await settle(view)
+        guard let menu = probe.menus.first(where: { $0.items.contains { $0.title == title } }) else {
+            throw failure("Actual collection overflow must expose \(title)")
+        }
+        return menu
+    }
+
+    private static func collapseBatch(_ view: NSView, window: NSWindow, primary: Capture) async throws {
+        let menu = try await collectionMenu(view, window: window, id: "capture-more-batch-\(primary.id.uuidString)",
+                                             containing: "Collapse batch items")
+        guard let item = menu.items.first(where: { $0.title == "Collapse batch items" }) else {
+            throw failure("Batch collapse action disappeared")
+        }
+        try expect(item.isEnabled && item.action != nil, "Native overflow collapse remains actionable")
+        menu.performActionForItem(at: menu.index(of: item)); await settle(view)
+    }
+
+    private static func checkWeekly(state: AppState, batch: CaptureCardGroup, hour: AutomaticHourGroup,
+                                    output: URL) async throws {
+        let hourIdentity = "\(hour.id.captureDay)-\(hour.id.hour)-\(hour.id.utcOffsetSeconds)"
+        for width in [CGFloat(200), 350] { for dark in [false, true] { for isBatch in [true, false] {
+            let kind = isBatch ? "batch" : "hour"
+            let identity = isBatch ? "batch-\(batch.primary.id.uuidString)" : "hour-\(hourIdentity)"
+            let captures = isBatch ? batch.captures : hour.captures
+            let moreID = "capture-more-" + identity
+            let fixture = WeeklyCollectionFixture(state: state, batch: batch, hour: isBatch ? nil : hour, width: width)
+            try await withCard(fixture, width: width, dark: dark) { view, window in
+                let summary = try await find(view, id: "collection-\(kind)-summary")
+                let more = try await find(view, id: moreID)
+                let selection = try await find(view, id: "caption-select-group-" + identity)
+                let card = try await find(view, id: "fixture-collection-card")
+                try expect(selection.frame.minX <= card.frame.minX + 7
+                    && selection.frame.maxY >= card.frame.maxY - 7
+                    && selection.frame.minY >= summary.frame.maxY - 1
+                    && !summary.frame.intersects(selection.frame),
+                    "Weekly collections always expose selection above content at the upper-left")
+                try expect(abs(selection.frame.midY - more.interactionFrame.midY) <= 1
+                    && selection.frame.maxX <= more.interactionFrame.minX,
+                    "Weekly selection and overflow keep distinct upper-corner targets")
+                let visible = nodes(view).filter { $0.frame.width > 0 && $0.frame.height > 0 }
+                for id in [CaptureCopyButton.accessibilityIdentifier(for: captures),
+                           "capture-trash-batch-\(batch.primary.id.uuidString)", "collection-original-folders"] {
+                    try expect(!visible.contains { $0.identifier == id },
+                               "Weekly secondary copy, delete and folder actions remain in overflow")
+                }
+                let filename = "weekly-\(kind)-collapsed-\(Int(width))-\(dark ? "dark" : "light")@2x.png"
+                let bitmap = try await snapshot(view, window: window, to: output.appendingPathComponent(filename))
+                let metric = pixels(bitmap)
+                try expect(metric.fraction > 0.08 && metric.width > width * 0.5,
+                           "Weekly compact collections retain actual recognizable image pixels")
+                reports.append(["file": filename, "widthPoints": width, "heightPoints": bitmap.size.height,
+                                "vividPixelFraction": metric.fraction, "surface": "WeeklyCollectionCard"])
+                if width == 200 && !dark {
+                    let selectionBefore = state.selectedCapture?.id
+                    try expect(selection.press(), "Weekly collection selection activates independently")
+                    await settle(view)
+                    try expect((isBatch ? batch.isMinimized : !state.isHourlyGroupExpanded(hour.id))
+                        && state.selectedCapture?.id == selectionBefore,
+                        "Selecting a weekly collection neither expands it nor opens a detail page")
+                    let deselect = try await find(view, id: "caption-select-group-" + identity)
+                    try expect(deselect.valueText == "Selected" && deselect.press(), "Weekly group selection can be cleared independently")
+                    await settle(view)
+                    let expand = try await find(view, id: "collection-\(kind)-summary")
+                    try expect(expand.press(), "Weekly preview opens its actual saved collection")
+                    await settle(view)
+                    try expect(isBatch ? !batch.isMinimized : state.isHourlyGroupExpanded(hour.id),
+                               "Weekly expansion updates the production presentation state")
+                    let collapseTitle = isBatch ? "Collapse batch items" : "Collapse actions"
+                    let menu = try await collectionMenu(view, window: window, id: moreID, containing: collapseTitle)
+                    for title in [collapseTitle, "Copy visible captures", "Archive visible captures…",
+                                  "Delete \(captures.count) visible captures…"] {
+                        try expect(menu.items.contains { $0.title == title && $0.isEnabled },
+                                   "Weekly overflow preserves the actionable \(title) command")
+                    }
+                    if isBatch {
+                        try expect(menu.items.contains { $0.title == "Add comment" || $0.title == "Edit comment" }
+                            && menu.items.contains { $0.title == "Add reminder" || $0.title == "Edit reminder" },
+                                   "Weekly batch comment and reminder entry points remain available in overflow")
+                    }
+                    _ = try await snapshot(view, window: window,
+                        to: output.appendingPathComponent("weekly-\(kind)-expanded-200-light@2x.png"))
+                    guard let collapse = menu.items.first(where: { $0.title == collapseTitle }), collapse.action != nil else {
+                        throw failure("Weekly collapse must be a native actionable menu item")
+                    }
+                    menu.performActionForItem(at: menu.index(of: collapse)); await settle(view)
+                    try expect(isBatch ? batch.isMinimized : !state.isHourlyGroupExpanded(hour.id),
+                               "Weekly overflow returns to the original collapsed collection")
+                }
+            }
+        } } }
+    }
+
     private static func assertCollapsed(_ view: NSView, window: NSWindow, kind: String, width: CGFloat,
                                         dark: Bool, count: String, time: String, output: URL) async throws -> Double {
         let summary = try await find(view, id: kind == "hour" ? "collection-hour-summary" : "collection-batch-summary")
@@ -347,6 +523,14 @@ import SwiftUI
         let card = try await find(view, id: "fixture-collection-card")
         try expect(card.frame.width >= width - 1 && card.frame.width <= width + 1,
                    "Collection fits the requested weekly/normal width without horizontal overflow")
+        guard let choose = nodes(view).first(where: { $0.identifier?.hasPrefix("caption-select-group-") == true }) else {
+            throw failure("Collapsed \(kind) collection must always expose its selection target")
+        }
+        try expect(choose.frame.minX <= card.frame.minX + 13
+            && choose.frame.maxY >= card.frame.maxY - 13
+            && choose.frame.minY >= summary.frame.maxY - 1
+            && choose.frame.width >= 31.5 && choose.frame.height >= 31.5,
+            "Collapsed daily collections keep a full-size selection target at the upper-left")
         for suffix in ["count", "time"] {
             if let metadata = nodes(view).first(where: { $0.identifier == "collection-\(kind)-\(suffix)" }) {
                 try expect(metadata.frame.width > 0 && metadata.frame.height >= 9 && card.frame.insetBy(dx: -1, dy: -1).contains(metadata.frame),
@@ -566,10 +750,7 @@ import SwiftUI
                             try expect(expand.press(), "Generic batch opens through its actual native summary action")
                             await settle(view)
                             try expect(captures.allSatisfy { !$0.isMinimized }, "Generic expansion exposes every actual saved file")
-                            let collapse = try await find(view, label: "Collapse batch items")
-                            try expect(collapse.frame.width >= 32 && collapse.frame.height >= 32,
-                                       "Generic expanded batch retains a visible 32pt collapse target")
-                            try expect(collapse.press(), "Generic batch returns through the native collapse control")
+                            try await collapseBatch(view, window: window, primary: group.primary)
                             await settle(view)
                             try expect(captures.allSatisfy(\.isMinimized), "Generic batch returns to its persisted collapsed state")
                             _ = try await find(view, id: "collection-batch-summary")
@@ -726,19 +907,20 @@ import SwiftUI
                 try expect(expand.press(), "Accessible full-preview activation opens the batch")
                 await settle(view)
                 try expect(batch.allSatisfy { !$0.isMinimized }, "Batch expansion changes every member's presentation flag")
-                let collapse = try await find(view, label: "Collapse batch items")
+                _ = try await find(view, id: "capture-more-batch-\(batchGroup.primary.id.uuidString)")
                 try expect(!nodes(view).contains { $0.identifier == "collection-batch-summary" || $0.identifier == "collection-preview-mosaic" },
                            "Expanded batch shows item details without a duplicate overview mosaic")
                 let reopened = try CaptureStore(root: root)
                 try expect(reopened.captures.filter { Set(batch.map(\.id)).contains($0.id) }.allSatisfy { !$0.isMinimized },
                            "Existing batch expansion semantics persist in the isolated archive")
                 _ = try await snapshot(view, window: window, to: output.appendingPathComponent("batch-expanded-650-\(dark ? "dark" : "light")@2x.png"))
-                try expect(collapse.press(), "Expanded batch can be restored through its real collapse control")
+                try await collapseBatch(view, window: window, primary: batchGroup.primary)
                 await settle(view)
                 try expect(batch.allSatisfy(\.isMinimized), "Batch returns to the minimized preview-led overview")
                 _ = try await find(view, id: "collection-batch-summary")
             }
         }
+        try await checkWeekly(state: state, batch: batchGroup, hour: hour, output: output)
         try expect(try immutableSnapshots(all, allowingPresentation: true) == baseline,
                    "Only established batch presentation flags/edit times change; identities, titles, originals, receipts and history survive")
         try expect(try immutableSnapshots(automatic, allowingPresentation: false) == hourlyBaseline,
@@ -752,7 +934,7 @@ import SwiftUI
                    "All final collapsed media and generic batch states remain persisted")
         let report: [String: Any] = ["checksPassed": checks, "fixtures": reports,
             "privacy": "Fictional temporary archive/preferences; local geometric images; own-process offscreen non-key AX; no clipboard/network/global input",
-            "renderMethod": "Production HourlyCaptureCard and GroupedCaptureCard in native 2x NSHostingViews",
+            "renderMethod": "Production HourlyCaptureCard, GroupedCaptureCard and WeeklyCollectionCard in native 2x NSHostingViews",
             "hourActionCount": hour.totalActionCount, "hourCaptureCount": hour.totalCaptureCount, "batchCaptureCount": batch.count,
             "fallbackBatchCounts": fallbackBatches.map(\.count), "fallbackHourCaptureCount": fallbackAutomatic.count]
         try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])

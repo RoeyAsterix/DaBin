@@ -705,8 +705,8 @@ private enum SearchWindowTests {
         let anchor = state.searchDateAnchor
         try press(hosting, id: "search-select-\(capture.id.uuidString)")
         try await waitForNativeUI()
-        try expect(state.route == .detail && state.selectedCapture?.id == capture.id,
-                   "Selecting a compact Search card opens capture details")
+        try expect(state.route == .detail && state.selectedCapture?.id == capture.id && state.detailFocus == nil,
+                   "An ordinary compact Search content action opens capture Preview")
         try press(hosting, id: "board-back")
         try await waitForNativeUI()
         try expect(state.route == .search && state.query == query && state.searchDateAnchor == anchor
@@ -716,16 +716,30 @@ private enum SearchWindowTests {
         state.searchSelectedResultID = nil
         resize(window, hosting: hosting, width: 1_060)
         try await waitForNativeUI()
+        let scope = (project: state.searchProject, unfiled: state.searchUnfiledOnly,
+                     filter: state.filter, source: state.searchSource, content: state.searchScope)
+        let historyIndex = state.navigationHistory.index
         try press(hosting, id: "search-select-\(capture.id.uuidString)")
         try await waitForNativeUI()
-        try expect(state.route == .search && state.searchSelectedResultID == "capture:\(capture.id.uuidString)",
-                   "Selecting an expanded card stays in Search")
-        try expect((try? node(in: hosting, id: "search-preview").frame.width) ?? 0 > 200,
-                   "Expanded Search selection shows the production inspector")
+        try expect(state.route == .detail && state.selectedCapture?.id == capture.id && state.detailFocus == nil
+                   && state.searchSelectedResultID == "capture:\(capture.id.uuidString)",
+                   "An ordinary expanded Search content action opens the same in-app capture Preview")
+        try expect((try node(in: hosting, id: "detail-pane-preview")).frame.width > 200,
+                   "Wide Search opens the mounted production Detail content pane immediately")
         try expect(state.libraryProject == "Alpha Project"
                    && state.newNoteProject == "Alpha Project"
                    && state.newTaskDraft.destination == ComposerDestination(projectName: "Alpha Project"),
                    "Capture preview does not replace the Library or composer destination")
+        try press(hosting, id: "board-back")
+        try await waitForNativeUI()
+        try expect(state.route == .search && state.query == query && state.searchDateAnchor == anchor
+                   && state.searchSelectedResultID == "capture:\(capture.id.uuidString)"
+                   && state.searchProject == scope.project && state.searchUnfiledOnly == scope.unfiled
+                   && state.filter == scope.filter && state.searchSource == scope.source && state.searchScope == scope.content
+                   && state.navigationHistory.index == historyIndex,
+                   "Real Back restores expanded Search query, date, scope, selection and history position")
+        try expect((try node(in: hosting, id: "search-preview")).frame.width > 200,
+                   "The restored wide Search selection still exposes its production inspector")
     }
 
     @MainActor private static func checkIndependentColumnViewports(_ fixture: SearchWindowFixture,

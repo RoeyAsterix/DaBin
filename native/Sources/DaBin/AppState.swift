@@ -74,6 +74,7 @@ final class AppState: ObservableObject {
     private var lastConversionParentID: UUID?
     private let draftArchive: DraftArchive
     @Published private(set) var draftPersistenceError: String?
+    private var hasPendingDraftPersistence = false
     private let manualInput: InputService
     lazy var shelfInput = InputService(store: store)
     @Published var isShelfFileImporting = false
@@ -225,12 +226,14 @@ final class AppState: ObservableObject {
     @Published private(set) var isTutorialPresented = false
     @Published var isDailyDropTargeted = false
     private(set) var captureNavigationRevision: UInt = 0
+    @Published private(set) var capturePresentationRevision: UInt = 0
     private var attachmentReturnTaskID: UUID?
     var onDismiss: (() -> Void)?
     var onTaskCompleted: (() -> Void)?
     var onTaskTimerExpired: (([Capture]) -> Void)?
     var onToggleExpandedWindow: (() -> Void)?
     var onOpenExtendedCapture: ((Capture, CaptureDraft) -> Void)?
+    var onCapturePreviewZoomChanged: ((UUID, CapturePreviewZoomChange) -> Void)?
     var onBoardDragStarted: (() -> Void)?
     var onBoardDragEnded: ((CGPoint) -> Void)?
     var onTutorialEscape: (() -> Bool)?
@@ -251,6 +254,32 @@ final class AppState: ObservableObject {
     private var creationReturnRoute: BoardRoute = .inbox
     private var auxiliaryReturnRoute: BoardRoute = .inbox
     private var drafts: [UUID: CaptureDraft] = [:]
+    private var capturePreviewZooms: [UUID: CaptureZoomState] = [:]
+    private var capturePreviewZoomOrder: [UUID] = []
+
+    /// Keep lightweight per-item reading state, never decoded originals. History
+    /// restoration reuses it; an ordinary fresh card open explicitly starts Fit.
+    func captureZoomState(for capture: Capture) -> CaptureZoomState {
+        if let existing = capturePreviewZooms[capture.id] { return existing }
+        let zoom = CaptureZoomState()
+        let id = capture.id
+        zoom.onUserZoom = { [weak self, weak zoom] change in
+            guard let self, zoom != nil, self.route == .detail, self.selectedCapture?.id == id else { return }
+            self.onCapturePreviewZoomChanged?(id, change)
+        }
+        capturePreviewZooms[id] = zoom
+        capturePreviewZoomOrder.append(id)
+        if capturePreviewZoomOrder.count > 100 {
+            let evicted = capturePreviewZoomOrder.removeFirst()
+            capturePreviewZooms.removeValue(forKey: evicted)?.onUserZoom = nil
+        }
+        return zoom
+    }
+
+    var activeCapturePreviewZoom: CaptureZoomState? {
+        guard route == .detail, let capture = selectedCapture else { return nil }
+        return captureZoomState(for: capture)
+    }
     private var subscriptions = Set<AnyCancellable>()
     private var reminderServiceFeedback: (captureID: UUID, message: String?)?
     @Published private(set) var currentDayKey = CaptureCalendar.dayString(Date())
@@ -305,14 +334,19 @@ final class AppState: ObservableObject {
         }
         focusSessions.onFailure = { [weak self] message in self?.reportFailure(message) }
         restoreDrafts()
-        $newNoteText.dropFirst().debounce(for: .milliseconds(150), scheduler: RunLoop.main)
-            .sink { [weak self] _ in self?.persistDrafts() }.store(in: &subscriptions)
-        newTaskDraft.objectWillChange.debounce(for: .milliseconds(150), scheduler: RunLoop.main)
-            .sink { [weak self] _ in self?.persistDrafts() }.store(in: &subscriptions)
-        workspace.$pendingScratchpads.dropFirst()
+        $newNoteText.combineLatest($newNoteDestination).dropFirst()
+            .handleEvents(receiveOutput: { [weak self] _ in self?.hasPendingDraftPersistence = true })
             .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.flushPendingDraftsForWindowInteraction() }.store(in: &subscriptions)
+        newTaskDraft.objectWillChange
+            .handleEvents(receiveOutput: { [weak self] _ in self?.hasPendingDraftPersistence = true })
+            .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.flushPendingDraftsForWindowInteraction() }.store(in: &subscriptions)
+        workspace.$pendingScratchpadNotes.dropFirst()
             .removeDuplicates()
-            .sink { [weak self] _ in self?.persistDrafts() }.store(in: &subscriptions)
+            .handleEvents(receiveOutput: { [weak self] _ in self?.hasPendingDraftPersistence = true })
+            .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.flushPendingDraftsForWindowInteraction() }.store(in: &subscriptions)
         self.manualInput.onBusy = { [weak self] _ in self?.objectWillChange.send() }
         notifications.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
@@ -387,11 +421,20 @@ final class AppState: ObservableObject {
         for draft in drafts.values { draft.feedback.shutdown() }
     }
 
+    /// Marking happens before debounce, so native drag/resize can protect the
+    /// latest edits without waiting for another run-loop turn. The same gate
+    /// lets an already queued debounce skip a completed interaction flush.
+    func flushPendingDraftsForWindowInteraction() {
+        guard hasPendingDraftPersistence else { return }
+        persistDrafts()
+    }
+
     func persistDrafts() {
         var snapshot = DraftArchiveSnapshot()
         snapshot.note = newNoteText
         snapshot.noteDestination = newNoteDestination
         snapshot.pendingScratchpads = workspace.pendingScratchpads.isEmpty ? nil : workspace.pendingScratchpads
+        snapshot.pendingScratchpadNotes = workspace.pendingScratchpadNotes.isEmpty ? nil : workspace.pendingScratchpadNotes
         snapshot.task = ComposerSnapshot(text: newTaskDraft.text, planning: newTaskDraft.planning,
             reminderEnabled: newTaskDraft.reminderEnabled, reminderMode: newTaskDraft.reminderMode.rawValue,
             countdownHours: newTaskDraft.countdownHours, countdownMinutes: newTaskDraft.countdownMinutes,
@@ -408,13 +451,20 @@ final class AppState: ObservableObject {
                 commentComposer: draft.commentComposer, editingCommentID: draft.editingCommentID,
                 pendingChecklistText: draft.pendingChecklistText)
         }
-        do { try draftArchive.save(snapshot); draftPersistenceError = nil }
-        catch { draftPersistenceError = "Drafts are still in memory. \(error.localizedDescription)" }
+        do {
+            try draftArchive.save(snapshot)
+            hasPendingDraftPersistence = false
+            draftPersistenceError = nil
+        } catch {
+            hasPendingDraftPersistence = true
+            draftPersistenceError = "Drafts are still in memory. \(error.localizedDescription)"
+        }
     }
 
     private func restoreDrafts() {
         guard let snapshot = draftArchive.load() else { draftPersistenceError = draftArchive.recoveryError; return }
         workspace.restorePendingScratchpads(snapshot.pendingScratchpads ?? [:])
+        workspace.restorePendingScratchpadNotes(snapshot.pendingScratchpadNotes ?? [:])
         // Older recovery files followed the selected Workspace project. Keep
         // that destination on migration and disclose it in the composer.
         newNoteDestination = snapshot.note.isEmpty ? nil :
@@ -461,8 +511,10 @@ final class AppState: ObservableObject {
                   self.drafts[id] === draft else { return }
             self.objectWillChange.send()
         }.store(in: &subscriptions)
-        draft.objectWillChange.debounce(for: .milliseconds(150), scheduler: RunLoop.main)
-            .sink { [weak self] _ in self?.persistDrafts() }.store(in: &subscriptions)
+        draft.objectWillChange
+            .handleEvents(receiveOutput: { [weak self] _ in self?.hasPendingDraftPersistence = true })
+            .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.flushPendingDraftsForWindowInteraction() }.store(in: &subscriptions)
     }
     var activeCaptures: [Capture] {
         let visibility = CardArchiveVisibility(workspace: workspace, records: store.captures)
@@ -583,10 +635,12 @@ final class AppState: ObservableObject {
         let words = CaptureSearch.normalized(query).split(whereSeparator: { $0.isWhitespace }).map(String.init)
         guard searchSource == nil, filter == .all || filter == .text else { return [] }
         return workspace.scratchpads.filter { note in
-            (searchProject == nil || note.projectName == searchProject)
-                && (!searchUnfiledOnly || note.projectName == nil)
-                && searchScope.includes(captureDay: CaptureCalendar.dayString(note.updatedAt))
-                && words.allSatisfy { CaptureSearch.normalized(note.text + " " + (note.projectName ?? "")).contains($0) }
+            guard (searchProject == nil || note.projectName == searchProject),
+                  !searchUnfiledOnly || note.projectName == nil,
+                  searchScope.includes(captureDay: CaptureCalendar.dayString(note.updatedAt)) else { return false }
+            guard !words.isEmpty else { return true }
+            let searchableText = CaptureSearch.normalized(note.text + " " + (note.projectName ?? ""))
+            return words.allSatisfy { searchableText.contains($0) }
         }
     }
     var searchScopeTitle: String {
@@ -1024,12 +1078,18 @@ final class AppState: ObservableObject {
         newNoteText = ""
         newNoteDestination = nil
     }
-    func cancelNewNote() { beginNavigation(); defer { endNavigation() }; clearNewNoteDraft(); route = creationReturnRoute }
+    func cancelNewNote() {
+        beginNavigation(); defer { endNavigation() }
+        clearNewNoteDraft()
+        persistDrafts()
+        route = creationReturnRoute
+    }
     func saveNewNote() {
         beginNavigation(); defer { endNavigation() }
         do {
             let saved = try store.createNote(text: newNoteText, projectName: newNoteProject)
             clearNewNoteDraft()
+            persistDrafts()
             route = creationReturnRoute
             didCapture([saved])
         } catch { reportFailure("Could not save the note: \(error.localizedDescription)") }
@@ -1159,6 +1219,7 @@ final class AppState: ObservableObject {
     func cancelNewTask() {
         beginNavigation(); defer { endNavigation() }
         newTaskDraft.reset()
+        persistDrafts()
         route = creationReturnRoute
     }
 
@@ -1195,6 +1256,7 @@ final class AppState: ObservableObject {
                 reminderTimeZoneID: reminder == nil ? nil : TimeZone.current.identifier,
                 planning: committedPlanning, projectName: project)
             newTaskDraft.reset()
+            persistDrafts()
             route = creationReturnRoute
             status = AppStatusMessage(text: project.map { "Task saved in \($0)." } ?? "Task saved to Captions.", severity: .success)
             dailyScrollID = feedID(for: capture, on: selectedDay)
@@ -1398,7 +1460,7 @@ final class AppState: ObservableObject {
     @discardableResult
     func copySearchNote(_ note: WorkspaceScratchpad) -> Bool {
         do {
-            try captureClipboard.copyText(workspace.scratchpad(project: note.projectName))
+            try captureClipboard.copyNote(workspace.scratchpadNote(project: note.projectName))
             return true
         } catch {
             reportFailure("Couldn’t copy this note: \(error.localizedDescription)")
@@ -1408,11 +1470,9 @@ final class AppState: ObservableObject {
 
     func requestScratchpadRemoval(_ note: WorkspaceScratchpad) {
         guard !isNavigationBlocked, removingCaptureID == nil else { return }
-        let text = workspace.scratchpad(project: note.projectName)
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let key = WorkspaceSnapshot.projectKey(note.projectName)
-        pendingScratchpadRemoval = WorkspaceScratchpad(text: text, projectName: note.projectName,
-            updatedAt: workspace.snapshot.scratchpads[key]?.updatedAt ?? note.updatedAt)
+        let current = workspace.scratchpadNote(project: note.projectName)
+        guard !current.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        pendingScratchpadRemoval = current
     }
 
     @discardableResult
@@ -1422,9 +1482,7 @@ final class AppState: ObservableObject {
         guard removingCaptureID == nil, !isArchiveOperationRunning else {
             reportFailure("Wait for the current archive operation before removing notes."); return false
         }
-        let key = WorkspaceSnapshot.projectKey(note.projectName)
-        guard workspace.scratchpad(project: note.projectName) == note.text,
-              workspace.snapshot.scratchpads[key].map({ $0.updatedAt == note.updatedAt }) != false else {
+        guard workspace.scratchpadNote(project: note.projectName) == note else {
             reportFailure("These notes changed while deletion was being confirmed. Review them and try again.")
             return false
         }
@@ -1798,6 +1856,13 @@ final class AppState: ObservableObject {
         }
         detailFocus = focus
         route = .detail
+        if focus == nil {
+            // Deliver Fit after ownership transfers to Detail, including a
+            // rapid return before the controller's layout debounce fires.
+            captureZoomState(for: capture).reset()
+            workspaceViewport = nil
+            capturePresentationRevision &+= 1
+        }
     }
 
     func openExtendedCapture(_ id: UUID) {
@@ -1860,11 +1925,20 @@ final class AppState: ObservableObject {
         navigationHistory.canGoBack || (navigationHistory.entries.isEmpty && route == .detail && selectedCapture != nil)
     }
     var canGoForward: Bool { navigationHistory.canGoForward }
-    private var hasWorkspaceNavigationBlocker: Bool {
+    private var hasWorkspaceNavigationBlocker: Bool { hasWorkspaceNavigationBlocker(allowArchivedCards: false) }
+    private func hasWorkspaceNavigationBlocker(allowArchivedCards: Bool) -> Bool {
         isTutorialPresented || pendingRemoval != nil || pendingScratchpadRemoval != nil || pendingCardManagement != nil
-            || showingProjectManagement || showingArchivedCards || store.hasPendingManagementRecovery
+            || showingProjectManagement || (showingArchivedCards && !allowArchivedCards) || store.hasPendingManagementRecovery
             || isArchiveOperationRunning || isDailyDropTargeted
             || navigationWindowInteractionBlocked || navigationValidationBlocked
+    }
+    /// The archive sheet owns its card controls. Its own presentation blocks
+    /// navigation behind it, while every other admission guard still applies.
+    func cardSelectionIsBlocked(insideArchivedCards: Bool = false) -> Bool {
+        hasWorkspaceNavigationBlocker(allowArchivedCards: insideArchivedCards)
+            || (route == .detail && selectedDraft?.hasUnresolvedValidation == true)
+            || (route == .newTask && newTaskDraft.hasUnresolvedValidation)
+            || workspaceZoom.isInteracting
     }
     var isWorkspaceInputBlocked: Bool {
         hasWorkspaceNavigationBlocker
@@ -2347,6 +2421,7 @@ final class AppState: ObservableObject {
             }
             draft.adoptSavedPlanning(from: capture)
             draft.didSave()
+            persistDrafts()
             if changedReminder {
                 if capture.reminderAt == nil { clearReminderFeedback(for: capture) }
                 Task {
