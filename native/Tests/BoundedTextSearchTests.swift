@@ -1,0 +1,322 @@
+import Foundation
+import Darwin
+
+@main @MainActor struct BoundedTextSearchTests {
+    private static var checks = 0
+    private static let locale = Locale(identifier: "en_US_POSIX")
+    private static func expect(_ value: @autoclosure () -> Bool, _ message: String) throws {
+        checks += 1
+        guard value() else { throw NSError(domain: "BoundedTextSearchTests", code: 1,
+            userInfo: [NSLocalizedDescriptionKey: message]) }
+    }
+    private static func normalized(_ text: String) -> String {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: locale)
+    }
+    private static func compare(_ text: String, words: [String]) throws {
+        let index = SearchTextIndex(text)
+        let expected = normalized(text)
+        let restored = PreparedSearchText.decode(PreparedSearchText(source: text).serialized())
+        try expect(restored != nil, "Prepared index roundtrip accepts Unicode and control fixtures")
+        for word in words {
+            let folded = normalized(word)
+            try expect(index.contains(folded) == expected.contains(folded),
+                "Exact body match for \(text.debugDescription), \(word.debugDescription)")
+            if !folded.isEmpty && !folded.contains(where: \.isWhitespace) {
+                try expect(restored?.contains(CanonicalSearchNeedle(folded)) == expected.contains(folded),
+                    "Decoded body match for \(text.debugDescription), \(word.debugDescription)")
+            }
+        }
+    }
+    static func main() throws {
+        let atoms = ["", "\0", "\r", "\n", "\r\n", "\t", " ", "\u{0085}", "\u{2028}", "\u{2029}",
+            "\u{200b}", "\u{feff}", "\u{0301}", "\u{0345}", "\u{fe0f}", "\u{200d}", "\u{7f}",
+            "Café", "Cafe\u{301}", "Straße", "STRASSE", "ﬃ", "ffi", "İ", "I", "ı", "Σσς", "שלום", "שָׁלוֹם",
+            "가", "가", "ᄀ", "ᅡ", "👩🏽‍💻", "👩", "🏽", "💻", "🇮🇱", "🇮", "♥️", "♥", "नमस्ते", "مرحبا"]
+        for first in atoms {
+            try compare(first, words: atoms)
+            for second in atoms {
+                try compare(first + second, words: [first, second, first + second, "absent", "a", "e"])
+            }
+        }
+        for separator in ["\r", "\n", "\r\n", "\u{0085}", "\u{2028}", "\u{2029}"] {
+            try compare("needle" + separator + "late", words: ["needle", "late", "needlelate", separator,
+                "needle" + separator + "late"])
+        }
+        let controls = (0...0x7f).map { String(UnicodeScalar($0)!) }
+        for first in controls {
+            for second in controls {
+                let body = ("ab" + first + second + "cd").precomposedStringWithCanonicalMapping
+                for word in ["ab", "bc", "cd", "abcd", "b" + first + second + "c", first, second] {
+                    let needle = CanonicalSearchNeedle(word)
+                    let actual = word.isEmpty ? body.contains(word) : needle.isContained(in: body, printableASCII: false)
+                    try expect(actual == body.contains(word), "Canonical matcher preserves ASCII control semantics")
+                }
+            }
+        }
+        // Literal candidates inside clusters must not hide a later valid hit.
+        for body in ["👩🏽‍💻 then 👩", "♥️ ♥", "a\u{301} a", String(repeating: "👩🏽‍💻", count: 100) + "👩"] {
+            try compare(body, words: atoms)
+        }
+        // Default-ignorable scalars and controls must not accidentally join
+        // separated letters or create substring matches across a boundary.
+        for separator in ["\u{200b}", "\u{200d}", "\u{00ad}", "\u{feff}", "\0", "\u{2060}",
+                          "\u{061c}", "\u{034f}", "\u{180e}", "\u{fe0f}", "\u{0301}"] {
+            try compare("a" + separator + "b", words: ["ab", "a", "b", separator, "a" + separator + "b"])
+            try compare("Cafe" + separator + "x", words: ["cafex", "cafe", "é", "ex", separator])
+        }
+        for text in ["ß", "ss", "ﬃ", "ffi", "a\u{0323}\u{0301}", "a\u{0301}\u{0323}"] {
+            try compare(text, words: ["ß", "ss", "ﬃ", "ffi", "a", "á", "ạ", "a\u{0323}\u{0301}"])
+        }
+        let repeated = String(repeating: "Fictional Café שלום 👩🏽‍💻 preserved.\n", count: 2_048) + "late Zephyr"
+        try compare(repeated, words: ["cafe", "שלום", "👩", "👩🏽‍💻", "zephyr", "not-present"])
+        let unique = (0..<1_024).map { "Line \($0) Cafe\u{301} שלום \(String($0, radix: 16))" }.joined(separator: "\n")
+        try compare(unique, words: ["line", "café", "שלום", "3ff", "1023", "not-present"])
+
+        let padding = [" ", "\t", "\u{00a0}", "\u{2003}", "\u{202f}", "\u{3000}"]
+        let paddedWords = ["alpha", "cafe", "שלום", "👩", "👩🏽‍💻", "\u{feff}", "\u{034f}", "\u{fe0f}", "absent"]
+        for pad in padding {
+            for middle in ["Alpha", "Cafe\u{301}", "שָׁלוֹם", "👩🏽‍💻", "\u{feff}alpha", "\u{034f}alpha", "\u{fe0f}", "\u{0301}"] {
+                let source = pad + middle + pad + "\n" + pad + middle + "\n alpha z \n\talpha a\t"
+                try compare(source, words: paddedWords + [pad, source])
+                let prepared = PreparedSearchText(source: source)
+                let restored = PreparedSearchText.decode(prepared.serialized())
+                for word in paddedWords {
+                    let needles = [CanonicalSearchNeedle(normalized(word))]
+                    try expect(restored?.bestLine(in: source, matching: needles).map { Array($0.utf8) }
+                        == prepared.bestLine(in: source, matching: needles).map { Array($0.utf8) },
+                        "Trimmed subranges retain decoded snippet spelling and tie order")
+                }
+            }
+        }
+        let paddedSingle = "  Alpha Café שלום 👩🏽‍💻\t "
+        let paddedPrepared = PreparedSearchText(source: paddedSingle)
+        try expect(paddedPrepared.text.utf8.elementsEqual(normalized(paddedSingle)
+            .precomposedStringWithCanonicalMapping.utf8),
+            "A padded single line retains the full body without duplicating its trimmed snippet")
+        try expect(paddedPrepared.bestLine(in: paddedSingle, matching: [CanonicalSearchNeedle("alpha")])?
+            .utf8.elementsEqual("Alpha Café שלום 👩🏽‍💻".utf8) == true,
+            "Reused subrange still displays the trimmed original spelling")
+        // The unchanged release fixture has a trailing space in every body.
+        // Its complete 10k working set must fit the existing expanded limit.
+        var paddedFixtureCost = 0
+        for index in 0..<10_000 {
+            paddedFixtureCost += autoreleasepool {
+                let cohort = String(format: "cohort%03d", index % 97)
+                let source = "Synthetic performance \(cohort) record \(index). "
+                    + String(repeating: "Fictional content only. ", count: 12)
+                return PreparedSearchText(source: source).cost
+            }
+        }
+        try expect(paddedFixtureCost <= SearchTextCache.expandedLimit,
+            "Unchanged 10k padded-body working set fits the existing 8MiB cache budget")
+
+        let fixtureSource = "Private Café שלום"
+        let value = PreparedSearchText(source: fixtureSource)
+        let serialized = value.serialized()
+        try expect(PreparedSearchText.decode(serialized)?.text == value.text, "Packed index roundtrip")
+        try expect(PreparedSearchText.decode(serialized)?.bestLine(in: fixtureSource,
+            matching: [CanonicalSearchNeedle("cafe")])?.utf8.elementsEqual(fixtureSource.utf8) == true,
+            "Decoded snippet keeps original source spelling")
+        for source in ["\r\u{0301}", "ffi alpha\nxx alpha\nﬃ alpha", "👩🏽‍💻\n👩", " Cafe\u{301} \n Café "] {
+            let prepared = PreparedSearchText(source: source)
+            let restored = PreparedSearchText.decode(prepared.serialized())
+            for word in ["alpha", "cafe", "👩", "\u{0301}"] {
+                let words = [CanonicalSearchNeedle(word)]
+                try expect(restored?.bestLine(in: source, matching: words).map { Array($0.utf8) }
+                    == prepared.bestLine(in: source, matching: words).map { Array($0.utf8) },
+                    "Decoded snippet preserves normalization exceptions and ties")
+            }
+        }
+        for source in ["\u{feff}", "\u{feff}alpha", "\u{feff}👩🏽‍💻", "alpha\n\u{feff}late"] {
+            let prepared = PreparedSearchText(source: source)
+            let restored = PreparedSearchText.decode(prepared.serialized())
+            try expect(restored?.text.utf8.elementsEqual(prepared.text.utf8) == true,
+                "Packed UTF8 retains a leading BOM as searchable source content")
+            for word in ["\u{feff}", "alpha", "👩🏽‍💻", "late", "absent"] {
+                try expect(restored?.contains(CanonicalSearchNeedle(word)) == normalized(source).contains(word),
+                    "Decoded BOM content retains exact body offsets and matches")
+            }
+        }
+        var wrongMagic = serialized
+        wrongMagic[0] = 0
+        try expect(PreparedSearchText.decode(wrongMagic) == nil, "Unknown packed format is rejected")
+        var trailingByte = serialized
+        trailingByte.append(0)
+        try expect(PreparedSearchText.decode(trailingByte) == nil, "Trailing packed data is rejected")
+        for cut in [0, 1, 4, 12, 27, serialized.count - 1] {
+            try expect(PreparedSearchText.decode(Data(serialized.prefix(cut))) == nil,
+                "Truncated packed index is rejected")
+        }
+        for offset in [4, 12, 20] {
+            var oversized = serialized
+            oversized.replaceSubrange(offset..<(offset + 8), with: repeatElement(UInt8(255), count: 8))
+            try expect(PreparedSearchText.decode(oversized) == nil, "Oversized packed field is rejected")
+        }
+        var malformedRow = serialized
+        malformedRow.replaceSubrange((malformedRow.count - 24)..<(malformedRow.count - 16),
+            with: repeatElement(UInt8(255), count: 8))
+        try expect(PreparedSearchText.decode(malformedRow) == nil, "Out-of-range packed search row is rejected")
+        let cluster = PreparedSearchText(source: "👩🏽‍💻").serialized()
+        for field in [12, cluster.count - 24] {
+            var interior = cluster
+            // Four UTF8 bytes end the first emoji scalar inside its ZWJ cluster.
+            interior.replaceSubrange(field..<(field + 8), with: [4, 0, 0, 0, 0, 0, 0, 0])
+            if field != 12 {
+                interior.replaceSubrange((cluster.count - 16)..<(cluster.count - 8),
+                    with: repeatElement(UInt8(0), count: 8))
+            }
+            try expect(PreparedSearchText.decode(interior) == nil, "Packed ranges cannot split a grapheme cluster")
+        }
+        var invalidUTF8 = cluster
+        invalidUTF8[28] = 0xff
+        try expect(PreparedSearchText.decode(invalidUTF8) == nil, "Invalid packed UTF8 is rejected")
+        let budget = SearchTextBackingBudget(limit: 0)
+        var backing: SearchTextBacking? = SearchTextBacking(value, budget: budget)
+        guard let file = backing?.file else { throw NSError(domain: "BoundedTextSearchTests", code: 2) }
+        let directory = file.deletingLastPathComponent()
+        try expect(backing?.read()?.text == value.text, "Encrypted spill restores exact content")
+        try expect(budget.retainedBytes == 0, "Spill does not consume compressed-memory budget")
+        let bytes = try Data(contentsOf: file)
+        try expect(bytes.range(of: Data(fixtureSource.utf8)) == nil, "Spill contains no plaintext source")
+        let filePermissions = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber
+        let directoryPermissions = try FileManager.default.attributesOfItem(atPath: directory.path)[.posixPermissions] as? NSNumber
+        try expect(filePermissions?.intValue == 0o600 && directoryPermissions?.intValue == 0o700,
+            "Spill and directory are private")
+        var damaged = bytes
+        damaged[damaged.startIndex] ^= 1
+        try damaged.write(to: file)
+        try expect(backing?.read() == nil, "Corrupt spill fails authenticated decoding")
+        backing = nil
+        try expect(!FileManager.default.fileExists(atPath: file.path)
+            && !FileManager.default.fileExists(atPath: directory.path), "Only owned spill files and empty directory are removed")
+
+        let noDiskBudget = SearchTextBackingBudget(limit: 0, diskLimit: 0)
+        try expect(SearchTextBacking(value, budget: noDiskBudget) == nil,
+            "Unavailable cache budget falls back without retaining derived data")
+        let payload = Data("bounded cache payload".utf8)
+        let ciphertextSize = payload.count + 28
+        let exactBudget = SearchTextBackingBudget(limit: 0, diskLimit: ciphertextSize, fileLimit: 1)
+        guard let exact = exactBudget.write(payload) else { throw NSError(domain: "BoundedTextSearchTests", code: 4) }
+        try expect(exactBudget.retainedDiskBytes == ciphertextSize && exactBudget.retainedFileCount == 1,
+            "Exact disk budget accepts one encrypted value")
+        try expect(exactBudget.write(payload) == nil,
+            "Disk/file quota cannot be exceeded by a second value")
+        exactBudget.release(0, file: exact.url)
+        try expect(exactBudget.retainedDiskBytes == 0 && exactBudget.retainedFileCount == 0,
+            "Backing release clears both disk charges")
+        let underBudget = SearchTextBackingBudget(limit: 0, diskLimit: ciphertextSize - 1)
+        try expect(underBudget.write(payload) == nil,
+            "One byte below ciphertext size rejects the spill")
+        let oversizedText = String(repeating: "q", count: 16 * 1_024 * 1_024)
+        let oversized = PreparedSearchText(source: oversizedText)
+        try expect(SearchTextBacking(oversized, budget: noDiskBudget) == nil,
+            "Oversized serialized input is rejected before serialized allocation")
+
+        let symlinkBudget = SearchTextBackingBudget(limit: 0)
+        var symlinkBacking: SearchTextBacking? = SearchTextBacking(value, budget: symlinkBudget)
+        guard let symlinkFile = symlinkBacking?.file else { throw NSError(domain: "BoundedTextSearchTests", code: 3) }
+        let renamed = symlinkFile.appendingPathExtension("owned-test-original")
+        try FileManager.default.moveItem(at: symlinkFile, to: renamed)
+        try FileManager.default.createSymbolicLink(at: symlinkFile, withDestinationURL: renamed)
+        try expect(symlinkBacking?.read() == nil, "Spill reads refuse a substituted symlink")
+        try FileManager.default.removeItem(at: symlinkFile)
+        try expect(Darwin.mkfifo(symlinkFile.path, mode_t(0o600)) == 0, "Create owned FIFO fixture")
+        try expect(symlinkBacking?.read() == nil, "Spill reads reject a FIFO without blocking")
+        try FileManager.default.removeItem(at: renamed)
+        symlinkBacking = nil
+
+        let cleanupBudget = SearchTextBackingBudget(limit: 0)
+        guard let cleanupFile = cleanupBudget.write(payload) else { throw NSError(domain: "BoundedTextSearchTests", code: 5) }
+        let cleanupDirectory = cleanupFile.url.deletingLastPathComponent()
+        let unrelated = cleanupDirectory.appendingPathComponent("unrelated-fixture")
+        try payload.write(to: unrelated)
+        cleanupBudget.removeOwnedFiles()
+        try expect(!FileManager.default.fileExists(atPath: cleanupFile.url.path)
+            && FileManager.default.fileExists(atPath: unrelated.path), "Termination cleanup removes only registered files")
+        try expect(cleanupBudget.retainedDiskBytes == 0 && cleanupBudget.retainedFileCount == 0,
+            "Termination cleanup clears owned file charges")
+        try FileManager.default.removeItem(at: unrelated)
+        cleanupBudget.removeOwnedFiles()
+        try expect(!FileManager.default.fileExists(atPath: cleanupDirectory.path), "Empty owned directory is removed")
+
+        let cache = SearchTextCache(maximumCost: value.cost * 2)
+        let first = UUID(), second = UUID(), third = UUID()
+        cache.insert(value, for: first); cache.insert(value, for: second)
+        _ = cache.value(for: first)
+        cache.insert(value, for: third)
+        try expect(cache.value(for: second) == nil && cache.value(for: first) != nil
+            && cache.value(for: third) != nil, "Expanded cache evicts the least recently used index")
+        try expect(cache.retainedBytes <= value.cost * 2, "Expanded cache enforces its byte charge")
+        cache.remove(first); cache.remove(third)
+        try expect(cache.retainedBytes == 0, "Explicit invalidation releases all cache charges")
+
+        // A combined predicate may skip the second body only when it is the
+        // same immutable index. Different bodies and replacement spellings
+        // must remain independently searchable through every query surface.
+        let originals: [String?] = [nil, "", "Original Zephyr", "Cafe\u{301} שלום", "👩🏽‍💻", "\r\u{0301}"]
+        let bodyWords = ["", "zephyr", "borealis", "cafe", "שלום", "👩", "👩🏽‍💻", "\u{0301}", "\r", "\0", "not-present"]
+        for original in originals {
+            let capture = Capture(kind: .document, originalText: original, title: "Unrelated")
+            let states = [original ?? "", "Second Borealis", "", original ?? "", "Café שלום", "Café שלום", "👩", "\r\u{0301}"]
+            for indexed in states {
+                capture.indexedText = indexed
+                for word in bodyWords {
+                    let expected = normalized(original ?? "").contains(word) || normalized(indexed).contains(word)
+                    try expect(capture.bodyContains(word) == expected,
+                        "Combined body matching preserves distinct, nil, identical and replaced sources")
+                }
+            }
+        }
+        let spelling = Capture(kind: .document, originalText: "Cafe\u{301}", title: "Unrelated")
+        spelling.indexedText = "Cafe\u{301}"
+        _ = spelling.bodyContains("absent")
+        spelling.indexedText = "Café"
+        try expect(spelling.indexedTextBestLine(matching: ["cafe"])?.utf8.elementsEqual("Café".utf8) == true,
+            "Canonical equality cannot reuse a different original snippet spelling")
+        let unchanged = Capture(kind: .document, title: "Unrelated")
+        unchanged.indexedText = "Stable Café Borealis"
+        try expect(unchanged.bodyContains("borealis"), "Warm a separate indexed body")
+        let unchangedCharge = SearchTextCache.shared.retainedBytes
+        unchanged.indexedText = String(decoding: Array(unchanged.indexedText.utf8), as: UTF8.self)
+        try expect(SearchTextCache.shared.retainedBytes == unchangedCharge && unchanged.bodyContains("borealis"),
+            "Assigning identical bytes retains the prepared index")
+        unchanged.indexedText = "Removed value"
+        try expect(!unchanged.bodyContains("borealis") && unchanged.bodyContains("removed"),
+            "Changing indexed bytes invalidates only the old indexed body")
+
+        let queryRoot = FileManager.default.temporaryDirectory.appendingPathComponent("DaBin-SharedBody-\(UUID())")
+        try FileManager.default.createDirectory(at: queryRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: queryRoot) }
+        let workspace = WorkspaceStore(root: queryRoot)
+        workspace.mode = .collection
+        let shared = Capture(kind: .document, originalText: "Zephyr Café", title: "Unrelated")
+        shared.indexedText = "Zephyr Café"
+        let distinct = Capture(kind: .document, originalText: "Zephyr", title: "Unrelated")
+        distinct.indexedText = "Borealis"
+        let bodies = [shared, distinct]
+        let queryCases: [(String, Set<UUID>)] = [
+            ("zephyr", [shared.id, distinct.id]), ("cafe", [shared.id]),
+            ("borealis", [distinct.id]), ("zephyr borealis", [distinct.id]), ("absent", [])
+        ]
+        for (query, expected) in queryCases {
+            try expect(Set(CaptureSearch.groups(captures: bodies, query: query, filter: .all,
+                includeContext: false).flatMap(\.entries).filter(\.isMatch).map(\.id)) == expected,
+                "Global search retains exact IDs for shared and separate bodies")
+            try expect(Set(WorkspaceQuery.items(bodies, workspace: workspace, project: nil,
+                filter: .all, query: query).map(\.id)) == expected,
+                "Workspace search retains exact IDs for shared and separate bodies")
+            try expect(Set(ExplorerQuery.items(bodies, workspace: workspace, project: nil,
+                filter: .all, pinnedOnly: false, query: query).map(\.id)) == expected,
+                "Explorer search retains exact IDs for shared and separate bodies")
+        }
+
+        let capture = Capture(kind: .document, originalText: "Original Zephyr", title: "Unrelated")
+        capture.indexedText = "First Café שלום"
+        try expect(capture.originalTextContains("zephyr") && capture.indexedTextContains("cafe"), "Both bodies searchable")
+        capture.indexedText = "Second Borealis"
+        try expect(!capture.indexedTextContains("cafe") && capture.indexedTextContains("borealis"), "Replacement invalidates index")
+        capture.indexedText = ""
+        try expect(!capture.indexedTextContains("borealis"), "Removal invalidates index")
+        print("PASS: \(checks) bounded search, canonical matching, eviction, private spill and invalidation checks")
+    }
+}

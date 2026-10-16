@@ -21,7 +21,7 @@ private final class RobotVisualConsistencyTests: NSObject, NSApplicationDelegate
     private static var windows: [NSWindow] = []
     private static var renderFiles: [String] = []
     private static var appearanceFixtures: [[String: Any]] = []
-    private var result: Int32 = 0
+    private var result: Int32 = 1
 
     static func main() {
         let application = NSApplication.shared
@@ -34,11 +34,15 @@ private final class RobotVisualConsistencyTests: NSObject, NSApplicationDelegate
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
-            do { try await Self.runChecks() }
+            do {
+                try await Self.runChecks()
+                result = 0
+            }
             catch { result = 1; fputs("FAIL: \(error)\n", stderr) }
             for window in Self.windows {
                 window.orderOut(nil); window.contentView = nil; window.close()
             }
+            if result == 0 { print("COMPLETE: RobotVisualConsistencyTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
                 modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,

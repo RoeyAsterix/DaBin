@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import CryptoKit
 import Foundation
+import Darwin
 import Security
 
 enum SoftwareUpdatePhase: Equatable {
@@ -169,7 +170,109 @@ final class SoftwareUpdateRedirectGuard: NSObject, URLSessionTaskDelegate, @unch
 
 struct SoftwareUpdateTransport {
     let loadData: (URL) async throws -> (Data, URLResponse)
-    let download: (URL) async throws -> (URL, URLResponse)
+    /// The returned temporary file is owned by the caller, which removes it after use.
+    let download: (URL, Int64) async throws -> (URL, URLResponse)
+
+    /// Keep the manifest's existing limit at the receive boundary, before an
+    /// entire response can become Data. The session retains the redirect guard.
+    /// The injected closures above remain available to service-level fixtures.
+    static func boundedManifest(from url: URL, session: URLSession) async throws -> (Data, URLResponse) {
+        guard SoftwareUpdateConfiguration.isTrustedTransferURL(url) else {
+            throw SoftwareUpdateError.message("The update request is outside DaBin’s HTTPS GitHub release channel.")
+        }
+        try Task.checkCancellation()
+        let (bytes, response) = try await session.bytes(from: url)
+        return try await withTaskCancellationHandler {
+            // Stop the actual transfer on oversize, invalid response, stream
+            // error or early exit. Cancellation after headers also stops it.
+            defer { bytes.task.cancel() }
+            try Task.checkCancellation()
+            try SoftwareUpdateConfiguration.validateGitHubResponse(response)
+            let limit = SoftwareUpdateConfiguration.maximumManifestBytes
+            guard response.expectedContentLength <= Int64(limit) else {
+                throw SoftwareUpdateError.message("The update description is unexpectedly large.")
+            }
+            var data = Data()
+            data.reserveCapacity(limit)
+            for try await byte in bytes {
+                try Task.checkCancellation()
+                // Unknown or incorrect Content-Length never bypasses this
+                // delivered-byte check. Reject before appending the excess byte.
+                guard data.count < limit else {
+                    throw SoftwareUpdateError.message("The update description is unexpectedly large.")
+                }
+                data.append(byte)
+            }
+            try Task.checkCancellation()
+            return (data, response)
+        } onCancel: {
+            bytes.task.cancel()
+        }
+    }
+
+    /// Bound the bytes written to disk even when Content-Length is absent or
+    /// misleading. The manifest size is independently checked again with SHA-256
+    /// before the downloaded file is copied into the update cache.
+    static func boundedArchive(from url: URL, expectedBytes: Int64, session: URLSession,
+                               temporaryDirectory: URL = FileManager.default.temporaryDirectory) async throws -> (URL, URLResponse) {
+        guard SoftwareUpdateConfiguration.isTrustedTransferURL(url) else {
+            throw SoftwareUpdateError.message("The update download is outside DaBin’s HTTPS GitHub release channel.")
+        }
+        guard expectedBytes > 0, expectedBytes <= SoftwareUpdateConfiguration.maximumAssetBytes else {
+            throw SoftwareUpdateError.message("The update package has an invalid size limit.")
+        }
+        try Task.checkCancellation()
+        let (bytes, response) = try await session.bytes(from: url)
+        return try await withTaskCancellationHandler {
+            defer { bytes.task.cancel() }
+            try Task.checkCancellation()
+            try SoftwareUpdateConfiguration.validateGitHubResponse(response)
+            guard response.expectedContentLength <= expectedBytes else {
+                throw SoftwareUpdateError.message("The update package exceeds its published size.")
+            }
+            let temporary = temporaryDirectory.appendingPathComponent("DaBin-download-\(UUID().uuidString).zip")
+            let descriptor = temporary.path.withCString {
+                Darwin.open($0, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o600))
+            }
+            guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            var succeeded = false
+            defer {
+                try? handle.close()
+                if !succeeded { try? FileManager.default.removeItem(at: temporary) }
+            }
+            let chunkBytes = 64 * 1024
+            var buffer = Data()
+            buffer.reserveCapacity(chunkBytes)
+            var received: Int64 = 0
+            for try await byte in bytes {
+                guard received < expectedBytes else {
+                    try Task.checkCancellation()
+                    throw SoftwareUpdateError.message("The update package exceeds its published size.")
+                }
+                received += 1
+                buffer.append(byte)
+                if buffer.count == chunkBytes {
+                    // onCancel stops URLSession immediately. Check again before
+                    // each bounded disk write, without an atomic task-state
+                    // lookup for every byte of a potentially 1 GiB archive.
+                    try Task.checkCancellation()
+                    try handle.write(contentsOf: buffer)
+                    buffer.removeAll(keepingCapacity: true)
+                }
+            }
+            try Task.checkCancellation()
+            guard received == expectedBytes else {
+                throw SoftwareUpdateError.message("The update package is smaller than its published size.")
+            }
+            if !buffer.isEmpty { try handle.write(contentsOf: buffer) }
+            try handle.close()
+            succeeded = true
+            return (temporary, response)
+        } onCancel: {
+            bytes.task.cancel()
+        }
+    }
 
     static func live() -> SoftwareUpdateTransport {
         let configuration = URLSessionConfiguration.ephemeral
@@ -186,13 +289,10 @@ struct SoftwareUpdateTransport {
                 guard SoftwareUpdateConfiguration.isTrustedTransferURL(url) else {
                     throw SoftwareUpdateError.message("The update request is outside DaBin’s HTTPS GitHub release channel.")
                 }
-                return try await session.data(from: url)
+                return try await boundedManifest(from: url, session: session)
             },
-            download: { url in
-                guard SoftwareUpdateConfiguration.isTrustedTransferURL(url) else {
-                    throw SoftwareUpdateError.message("The update download is outside DaBin’s HTTPS GitHub release channel.")
-                }
-                return try await session.download(from: url)
+            download: { url, expectedBytes in
+                try await boundedArchive(from: url, expectedBytes: expectedBytes, session: session)
             }
         )
     }
@@ -373,7 +473,8 @@ final class SoftwareUpdateService: ObservableObject {
         if try Self.matches(release.asset, file: destination) { return destination }
         if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
 
-        let (temporary, response) = try await transport.download(release.asset.url)
+        let (temporary, response) = try await transport.download(release.asset.url, release.asset.bytes)
+        defer { try? FileManager.default.removeItem(at: temporary) }
         try SoftwareUpdateConfiguration.validateGitHubResponse(response)
         try Task.checkCancellation()
         guard try Self.matches(release.asset, file: temporary) else {
@@ -427,15 +528,7 @@ final class SoftwareUpdateService: ObservableObject {
         guard values.isDirectory == true, values.isSymbolicLink != true else {
             throw SoftwareUpdateError.message("The built-in DaBin installer is not a normal application.")
         }
-        var staticCode: SecStaticCode?
-        guard SecStaticCodeCreateWithPath(url as CFURL, [], &staticCode) == errSecSuccess,
-              let staticCode else {
-            throw SoftwareUpdateError.message("The built-in DaBin installer could not be inspected.")
-        }
-        let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures)
-        guard SecStaticCodeCheckValidity(staticCode, flags, nil) == errSecSuccess else {
-            throw SoftwareUpdateError.message("The built-in DaBin installer did not pass code-signature validation.")
-        }
+        try DaBinUpdatePublisherTrust.validate(url, identifier: SoftwareUpdateConfiguration.helperBundleIdentifier)
     }
 
     private static func openInstaller(_ url: URL, handoffURL: URL) async throws {

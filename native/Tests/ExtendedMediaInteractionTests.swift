@@ -102,7 +102,7 @@ private struct MediaAXNode {
 @main @MainActor
 private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result = 0
+    private var result = 1
 
     static func main() {
         let application = NSApplication.shared
@@ -115,11 +115,15 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch {
                 result = 1
                 fputs("Extended media interaction QA failed: \(error)\n", stderr)
             }
+            if result == 0 { print("COMPLETE: ExtendedMediaInteractionTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
                 modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
@@ -395,10 +399,11 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         try await withCanvas(store: store, capture: capture, zoom: zoom) { hosting, window in
             let imageLoaded = await waitUntil(hosting) {
                 close(zoom.contentSize.width, 800, tolerance: 0.5) &&
-                    close(zoom.contentSize.height, 500, tolerance: 0.5)
+                    close(zoom.contentSize.height, 500, tolerance: 0.5) &&
+                    nodes(hosting).contains { $0.identifier == "capture-extended-image" }
             }
             try expect(imageLoaded,
-                "The image canvas decodes the complete 800 by 500 original")
+                "The image canvas displays decoded pixels in the complete 800 by 500 original extent")
             let expectedFit = min(zoom.viewportSize.width / 800, zoom.viewportSize.height / 500)
             try expect(zoom.mode == .fit && close(zoom.scale, expectedFit),
                        "Fit uses the complete original extent")

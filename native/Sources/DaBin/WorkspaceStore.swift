@@ -89,6 +89,10 @@ struct WorkspaceSnapshot: Codable, Equatable {
     /// Optional so workspaces written before project colors remain readable.
     /// Keys are the exact persisted project names; values are six RGB hex digits.
     var projectColors: [String: String]?
+    /// Optional organization flags keep older workspace snapshots readable.
+    var archivedProjects: [String]?
+    var archivedCaptureIDs: [UUID]?
+    var archivedNoteProjectKeys: [String]?
     var shelfCaptureIDs: [UUID] = []
     var snippetNames: [String: String] = [:]
     var processedInboxIDs: [UUID] = []
@@ -128,6 +132,18 @@ struct WorkspaceSnapshot: Codable, Equatable {
               ProjectWorkspaceOrdering.isValid(projectItemOrders),
               (projectSelections?.count ?? 0) <= 5_001,
               projectSelections?.keys.allSatisfy({ $0 == "inbox:" || ($0.hasPrefix("project:") && $0.count <= 188) }) != false,
+              (archivedProjects?.count ?? 0) <= 5_000,
+              Set(archivedProjects ?? []).count == (archivedProjects?.count ?? 0),
+              archivedProjects?.allSatisfy({ name in
+                  WorkspaceStore.isValidProjectName(name) && scratchpads[Self.projectKey(name)]?.projectName == name
+              }) != false,
+              (archivedCaptureIDs?.count ?? 0) <= 100_000,
+              Set(archivedCaptureIDs ?? []).count == (archivedCaptureIDs?.count ?? 0),
+              (archivedNoteProjectKeys?.count ?? 0) <= 5_001,
+              Set(archivedNoteProjectKeys ?? []).count == (archivedNoteProjectKeys?.count ?? 0),
+              archivedNoteProjectKeys?.allSatisfy({ key in
+                  key == "inbox:" || (key.hasPrefix("project:") && WorkspaceStore.isValidProjectName(String(key.dropFirst(8))))
+              }) != false,
               (projectColors?.count ?? 0) <= 5_000,
               projectColors?.allSatisfy({ name, hex in
                   WorkspaceStore.isValidProjectName(name)
@@ -150,8 +166,14 @@ struct WorkspaceSnapshot: Codable, Equatable {
     }
 
     /// Restore is additive and refuses ambiguous replacements of authored text.
-    static func merging(_ incoming: WorkspaceSnapshot, into current: WorkspaceSnapshot) throws -> WorkspaceSnapshot {
+    static func merging(_ incoming: WorkspaceSnapshot, into current: WorkspaceSnapshot,
+                        existingCaptures: [CaptureSnapshot] = []) throws -> WorkspaceSnapshot {
         _ = try incoming.validated(); _ = try current.validated()
+        let existingByID = Dictionary(existingCaptures.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let existingProjects = Set(existingCaptures.filter { $0.deletedAt == nil }.compactMap { capture in
+            if let parent = capture.parentTaskID.flatMap({ existingByID[$0] }) { return parent.projectName }
+            return capture.projectName
+        })
         var result = current
         for (key, note) in incoming.scratchpads {
             if let existing = result.scratchpads[key], !existing.text.isEmpty,
@@ -192,6 +214,24 @@ struct WorkspaceSnapshot: Codable, Equatable {
             }
             result.projectColors = currentColors
         }
+        var archived = Set(result.archivedProjects ?? [])
+        for name in incoming.archivedProjects ?? [] where current.scratchpads[Self.projectKey(name)] == nil
+            && !existingProjects.contains(name) {
+            archived.insert(name)
+        }
+        result.archivedProjects = archived.isEmpty ? nil : archived.sorted()
+        // A backup adds missing content. It must not reverse a later Restore
+        // action for a capture already present in this archive.
+        let incomingArchives = (incoming.archivedCaptureIDs ?? []).filter { existingByID[$0] == nil }
+        let captureArchives = Set(result.archivedCaptureIDs ?? []).union(incomingArchives)
+        result.archivedCaptureIDs = captureArchives.isEmpty ? nil : captureArchives.sorted { $0.uuidString < $1.uuidString }
+        var noteArchives = Set(result.archivedNoteProjectKeys ?? [])
+        // An empty project marker is not an existing authored note. When the
+        // backup fills that empty slot, retain the incoming note's visibility.
+        for key in incoming.archivedNoteProjectKeys ?? [] where current.scratchpads[key]?.text.isEmpty != false {
+            noteArchives.insert(key)
+        }
+        result.archivedNoteProjectKeys = noteArchives.isEmpty ? nil : noteArchives.sorted()
         if let incomingOrders = incoming.projectItemOrders {
             var orders = result.projectItemOrders ?? [:]
             for (scope, incomingIDs) in incomingOrders {
@@ -240,6 +280,17 @@ final class WorkspaceStore: ObservableObject {
         self.root = root
         do { snapshot = try Self.readSnapshot(at: root) ?? WorkspaceSnapshot() }
         catch { self.error = error.localizedDescription; unreadable = true }
+        // Restored older workspaces may select a now-archived project. Keep
+        // ordinary browsing in a visible scope, after recovery has completed.
+        if !unreadable, let selected = snapshot.selectedProject, isProjectArchived(selected) {
+            do {
+                if try !ManagementTransaction.hasPending(in: root) {
+                    var next = snapshot
+                    next.selectedProject = nil; next.selectedCaptureID = nil; next.explorerUnfiledOnly = true
+                    try save(next)
+                }
+            } catch { self.error = error.localizedDescription }
+        }
     }
 
     var mode: WorkspaceMode {
@@ -332,7 +383,21 @@ final class WorkspaceStore: ObservableObject {
     }
     var shelfCaptureIDs: Set<UUID> { Set(snapshot.shelfCaptureIDs) }
     var processedInboxIDs: Set<UUID> { Set(snapshot.processedInboxIDs) }
-    var projectNames: [String] { snapshot.scratchpads.values.compactMap(\.projectName).sorted() }
+    var allProjectNames: [String] { Set(snapshot.scratchpads.values.compactMap(\.projectName)).sorted() }
+    var projectNames: [String] { allProjectNames.filter { !isProjectArchived($0) } }
+    func isProjectArchived(_ name: String) -> Bool { snapshot.archivedProjects?.contains(name) == true }
+    func isCaptureArchived(_ capture: Capture, in records: [Capture]) -> Bool {
+        let ids = Set(snapshot.archivedCaptureIDs ?? [])
+        if ids.contains(capture.id) { return true }
+        if let parentID = capture.parentTaskID, let parent = records.first(where: { $0.id == parentID }) {
+            return ids.contains(parentID) || parent.projectName.map(isProjectArchived) == true
+        }
+        return capture.projectName.map(isProjectArchived) == true
+    }
+    func isNoteArchived(project: String?) -> Bool {
+        snapshot.archivedNoteProjectKeys?.contains(WorkspaceSnapshot.projectKey(project)) == true
+            || project.map(isProjectArchived) == true
+    }
     var scratchpads: [WorkspaceScratchpad] { snapshot.scratchpads.values.filter { !$0.text.isEmpty }.sorted { $0.updatedAt > $1.updatedAt } }
     var deletedScratchpads: [WorkspaceDeletedScratchpad] {
         (snapshot.deletedScratchpads ?? []).sorted {
@@ -399,6 +464,22 @@ final class WorkspaceStore: ObservableObject {
         next.scratchpads[key] = WorkspaceScratchpad(text: text, projectName: name, updatedAt: Date())
         try save(next)
         pendingScratchpads.removeValue(forKey: key)
+    }
+
+    nonisolated static func isValidScratchpadDraftKey(_ key: String) -> Bool {
+        key == "inbox:" || (key.hasPrefix("project:") && isValidProjectName(String(key.dropFirst("project:".count))))
+    }
+
+    /// Recovery restores drafts without applying commit validation or replacing
+    /// saved notes. A previously saved exact match needs no pending draft.
+    func restorePendingScratchpads(_ drafts: [String: String]) {
+        for (key, text) in drafts where Self.isValidScratchpadDraftKey(key) {
+            guard snapshot.scratchpads[key]?.text != text else { continue }
+            pendingScratchpads[key] = text
+        }
+        if hasUnsavedChanges {
+            error = "Unsaved project notes were recovered. Your draft text is kept separately from saved notes."
+        }
     }
 
     /// Recovery and the empty project marker commit together. A failed delete
@@ -481,9 +562,26 @@ final class WorkspaceStore: ObservableObject {
         try save(next)
     }
 
+    func managementSnapshot(preservingDrafts: Bool = false) throws -> WorkspaceSnapshot {
+        guard !unreadable else { throw WorkspaceError.invalidArchive }
+        guard preservingDrafts || !hasUnsavedChanges else {
+            throw ProjectManagementError.invalid("Save or discard your open notes before managing content.")
+        }
+        return try snapshot.validated()
+    }
+    func checkManagementPublication(preservingDrafts: Bool = false) throws {
+        _ = try managementSnapshot(preservingDrafts: preservingDrafts)
+        try failureInjector?()
+    }
+    func acceptManagement(_ value: WorkspaceSnapshot) {
+        snapshot = value
+        if !hasUnsavedChanges { error = nil }
+    }
+
     func reload() throws { snapshot = try Self.readSnapshot(at: root) ?? WorkspaceSnapshot(); error = nil; unreadable = false }
 
     func save(_ value: WorkspaceSnapshot) throws {
+        guard try !ManagementTransaction.hasPending(in: root) else { throw ProjectManagementError.invalid("Reopen DaBin to finish recovering the previous organization change.") }
         guard !unreadable else { throw WorkspaceError.invalidArchive }
         do {
             let checked = try value.validated()
@@ -504,6 +602,7 @@ final class WorkspaceStore: ObservableObject {
     }
 
     static func writeSnapshot(_ value: WorkspaceSnapshot, at root: URL) throws {
+        guard try !ManagementTransaction.hasPending(in: root) else { throw ProjectManagementError.invalid("An organization recovery is still pending.") }
         let checked = try value.validated()
         let url = root.appendingPathComponent(filename)
         guard (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) == nil else { throw WorkspaceError.invalidArchive }

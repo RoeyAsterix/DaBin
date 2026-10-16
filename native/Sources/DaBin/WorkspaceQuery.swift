@@ -11,11 +11,12 @@ enum WorkspaceQuery {
     /// ownership. Explicitly shelved attachments follow their parent task.
     static func shelfItems(_ captures: [Capture], workspace: WorkspaceStore, project: String?) -> [Capture] {
         let shelf = workspace.shelfCaptureIDs
+        let visibility = CardArchiveVisibility(workspace: workspace, records: captures)
         let parents = Dictionary(uniqueKeysWithValues: captures.map { ($0.id, $0) })
         return captures.filter { capture in
             let parent = capture.parentTaskID.flatMap { parents[$0] }
             let projectName = parent == nil ? capture.projectName : parent?.projectName
-            return capture.deletedAt == nil && shelf.contains(capture.id)
+            return capture.deletedAt == nil && !visibility.isArchived(capture) && shelf.contains(capture.id)
                 && (project == nil || projectName == project)
                 && (!workspace.explorerUnfiledOnly || project != nil || projectName == nil)
         }.sorted {
@@ -28,8 +29,9 @@ enum WorkspaceQuery {
                       now: Date = Date()) -> [Capture] {
         let words = CaptureSearch.normalized(query).split(whereSeparator: \.isWhitespace).map(String.init)
         let isShelf = workspace.mode == .shelf
+        let visibility = CardArchiveVisibility(workspace: workspace, records: captures)
         let candidates = isShelf ? shelfItems(captures, workspace: workspace, project: project) : captures.filter {
-            $0.deletedAt == nil && $0.parentTaskID == nil
+            $0.deletedAt == nil && $0.parentTaskID == nil && !visibility.isArchived($0)
                 && (project == nil || $0.projectName == project)
                 && (!workspace.explorerUnfiledOnly || project != nil || $0.projectName == nil)
         }
@@ -57,8 +59,7 @@ enum WorkspaceQuery {
                 capture.originalFilename ?? "", capture.originalURL ?? "", capture.comment,
                 projectName ?? "", sourceName(capture) ?? "", capture.captureDay,
                 workspace.snippetName(for: capture.id) ?? ""].joined(separator: " "))
-            return words.allSatisfy { metadata.contains($0) || capture.normalizedOriginalTextForSearch.contains($0)
-                || capture.normalizedIndexedTextForSearch.contains($0) }
+            return words.allSatisfy { metadata.contains($0) || capture.bodyContains($0) }
         }.sorted {
             // New copies stay within reach even when there are many pinned items.
             $0.capturedAt == $1.capturedAt ? $0.id.uuidString < $1.id.uuidString : $0.capturedAt > $1.capturedAt

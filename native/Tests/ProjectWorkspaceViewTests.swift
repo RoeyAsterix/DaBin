@@ -139,7 +139,7 @@ import SwiftUI
 /// previews and external file opening are not exercised.
 @main @MainActor private final class ProjectWorkspaceViewTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
 
     static func main() {
         let app = NSApplication.shared
@@ -151,8 +151,12 @@ import SwiftUI
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch { result = 1; fputs("Project workspace view QA failed: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: ProjectWorkspaceViewTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)
@@ -905,8 +909,21 @@ import SwiftUI
         try expect(compactToggle.press(), "Compact view toggle is active")
         try await settle(hosting)
         let compactPreview = try await find("project-preview-" + imageID, in: hosting)
-        try expect(abs(compactPreview.frame.width - 64) < 1 && abs(compactPreview.frame.height - 64) < 1,
-                   "Compact mode keeps the real media preview in a usable 64-point square: \(compactPreview.frame)")
+        let compactCard = try await find("project-card-" + imageID, in: hosting)
+        let compactTitle = try await find("project-details-" + imageID, in: hosting)
+        let compactReceipt = try await find("project-receipt-" + imageID, in: hosting)
+        let compactSelection = try await find("project-select-" + imageID, in: hosting)
+        let compactMore = try await find("project-more-" + imageID, in: hosting)
+        try expect(abs(compactPreview.frame.height - 80) < 1 && compactPreview.frame.width >= 64
+            && abs(compactPreview.frame.width - (compactCard.frame.width - 24)) < 2
+            && compactCard.frame.insetBy(dx: -1, dy: -1).contains(compactPreview.frame),
+            "Compact media fills its padded card width with the approved 80-point preview: \(compactPreview.frame) in \(compactCard.frame)")
+        try expect(compactTitle.frame.minY >= compactPreview.frame.maxY - 1
+            && compactReceipt.frame.maxY <= compactPreview.frame.minY + 1
+            && !compactPreview.frame.intersects(compactSelection.frame)
+            && !compactPreview.frame.intersects(compactMore.frame),
+            "Compact media remains between title and receipt without covering selection or actions")
+        try saveFixtureImage(hosting, filename: "project-compact-media@2x.png", directory: fixtures)
         maximumRows = max(maximumRows, try checkNativeRows(hosting, itemCount: 1_002))
         try await press("project-view-toggle", in: hosting, message: "Preview grid can be restored")
         try await settle(hosting)

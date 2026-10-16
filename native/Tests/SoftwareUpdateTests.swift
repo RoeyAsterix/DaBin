@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import Security
 
 #if DABIN_DIRECT_UPDATES
 private final class DirectUpdateNetworkProbe: URLProtocol, @unchecked Sendable {
@@ -18,6 +19,164 @@ private final class DirectUpdateNetworkProbe: URLProtocol, @unchecked Sendable {
         client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
     }
     override func stopLoading() {}
+}
+
+// A session-local, paced producer exercises Foundation's actual AsyncBytes path.
+// It owns no sockets and never allocates the configured oversized body at once.
+private final class ManifestStreamProtocol: URLProtocol, @unchecked Sendable {
+    struct Plan: Sendable {
+        var byteCount = 0
+        var advertisedLength: Int? = nil
+        var status = 200
+        var failAfter: Int? = nil
+        var holdAfter: Int? = nil
+        var holdHeaders = false
+        var redirect: URL? = nil
+    }
+    struct Observation {
+        var requests = 0
+        var suppliedBytes = 0
+        var stops = 0
+        var completed = false
+        var acceptedRedirects = 0
+        var refusedRedirects = 0
+    }
+    private static let lock = NSLock()
+    private static var plans: [URL: Plan] = [:]
+    private static var observations: [URL: Observation] = [:]
+    private static var pendingRedirects: [URL: ManifestStreamProtocol] = [:]
+    private let stateLock = NSLock()
+    private var stopped = false
+    private let producer = DispatchQueue(label: "DaBin.ManifestStreamFixture")
+
+    static func register(_ plan: Plan, host: String = "github.com") -> URL {
+        let url = URL(string: "https://\(host)/DaBin-receipt-fixture/\(UUID())")!
+        lock.lock(); defer { lock.unlock() }
+        plans[url] = plan
+        observations[url] = Observation()
+        return url
+    }
+    static func observation(_ url: URL) -> Observation {
+        lock.lock(); defer { lock.unlock() }
+        return observations[url] ?? Observation()
+    }
+    private static func record(_ url: URL, _ body: (inout Observation) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        var value = observations[url] ?? Observation()
+        body(&value)
+        observations[url] = value
+    }
+    private static func begin(_ url: URL) -> Plan? {
+        lock.lock(); defer { lock.unlock() }
+        var value = observations[url] ?? Observation()
+        value.requests += 1
+        observations[url] = value
+        return plans[url]
+    }
+    private static func retainRedirect(_ url: URL, owner: ManifestStreamProtocol) {
+        lock.lock(); defer { lock.unlock() }
+        pendingRedirects[url] = owner
+    }
+    static func resolveRedirect(_ response: HTTPURLResponse, accepted: Bool) {
+        guard let url = response.url else { return }
+        lock.lock()
+        let owner = pendingRedirects.removeValue(forKey: url)
+        var observed = observations[url] ?? Observation()
+        if accepted { observed.acceptedRedirects += 1 } else { observed.refusedRedirects += 1 }
+        observations[url] = observed
+        lock.unlock()
+        if !accepted { owner?.finishRetainedRedirect(response) }
+    }
+    private func finishRetainedRedirect(_ response: HTTPURLResponse) {
+        producer.async { [self] in
+            guard !isStopped else { return }
+            // Foundation's refusal leaves the original request alive. Supply
+            // that actual 302 response and EOF only after the real nil decision.
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+    private var isStopped: Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return stopped
+    }
+    override class func canInit(with request: URLRequest) -> Bool {
+        // Claim every HTTP(S) URL, including unexpected redirects: none can
+        // escape this session to a real network if a production guard regresses.
+        ["http", "https"].contains(request.url?.scheme?.lowercased() ?? "")
+    }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url, let plan = Self.begin(url) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        producer.async { [self] in
+            guard !isStopped else { return }
+            if plan.holdHeaders { return }
+            if let target = plan.redirect {
+                let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1",
+                                               headerFields: ["Location": target.absoluteString])!
+                Self.retainRedirect(url, owner: self)
+                client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
+                return
+            }
+            var headers = ["Content-Type": "application/json"]
+            if let count = plan.advertisedLength { headers["Content-Length"] = String(count) }
+            let response = HTTPURLResponse(url: url, statusCode: plan.status,
+                                           httpVersion: "HTTP/1.1", headerFields: headers)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            sendChunk(url, plan: plan, offset: 0)
+        }
+    }
+    private func sendChunk(_ url: URL, plan: Plan, offset: Int) {
+        guard !isStopped else { return }
+        if let threshold = plan.failAfter, offset >= threshold {
+            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            return
+        }
+        if let threshold = plan.holdAfter, offset >= threshold { return }
+        guard offset < plan.byteCount else {
+            Self.record(url) { $0.completed = true }
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        let count = min(1024, plan.byteCount - offset)
+        Self.record(url) { $0.suppliedBytes += count }
+        client?.urlProtocol(self, didLoad: Data(repeating: 0x61, count: count))
+        producer.asyncAfter(deadline: .now() + .milliseconds(2)) { [self] in
+            sendChunk(url, plan: plan, offset: offset + count)
+        }
+    }
+    override func stopLoading() {
+        stateLock.lock()
+        let firstStop = !stopped
+        stopped = true
+        stateLock.unlock()
+        if firstStop, let url = request.url {
+            Self.record(url) { $0.stops += 1 }
+            Self.lock.lock()
+            _ = Self.pendingRedirects.removeValue(forKey: url)
+            Self.lock.unlock()
+        }
+    }
+}
+
+// Observe the production delegate's decision without reproducing its policy.
+// A custom URLProtocol must supply its retained response when redirection is
+// refused; an accepted destination continues through URLSession normally.
+private final class ManifestRedirectObserver: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let productionGuard = SoftwareUpdateRedirectGuard()
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        productionGuard.urlSession(session, task: task, willPerformHTTPRedirection: response,
+                                  newRequest: request) { decision in
+            completionHandler(decision)
+            ManifestStreamProtocol.resolveRedirect(response, accepted: decision != nil)
+        }
+    }
 }
 
 @main
@@ -47,9 +206,9 @@ private enum SoftwareUpdateTests {
 
     private static var checks = 0
 
-    private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) throws {
+    private static func expect(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
         checks += 1
-        guard condition() else {
+        guard try condition() else {
             throw NSError(domain: "SoftwareUpdateTests", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: message])
         }
@@ -108,9 +267,12 @@ private enum SoftwareUpdateTests {
                     box.dataCalls += 1
                     return (manifestData, response(finalURL))
                 },
-                download: { url in
+                download: { url, expectedBytes in
                     box.downloadCalls += 1
-                    return (download, response(finalURL))
+                    try expect(expectedBytes == release.asset.bytes, "The service passes the release byte budget to its transport")
+                    let owned = root.appendingPathComponent("download-\(UUID().uuidString).zip")
+                    try FileManager.default.copyItem(at: download, to: owned)
+                    return (owned, response(finalURL))
                 }
             ),
             updatesDirectory: root.appendingPathComponent("Updates"),
@@ -147,6 +309,9 @@ private enum SoftwareUpdateTests {
             try expect(rejected, "An overflowing minimum macOS or build number cannot validate as a compatible update")
         }
         try await redirectChecks()
+        try await manifestReceiptChecks()
+        try await archiveReceiptChecks(root: root)
+        try publisherTrustChecks(root: root)
         try await updateCacheChecks(root: root, release: manifest, download: downloaded)
         try packageCopyChecks(root: root, download: downloaded, checksum: checksum)
         try transactionChecks(root: root)
@@ -291,15 +456,27 @@ private enum SoftwareUpdateTests {
                    "A build without the direct channel does not expose a GitHub release link")
 
         let settingsSource = try String(contentsOfFile: "Sources/DaBin/SettingsScreen.swift", encoding: .utf8)
-        guard let updateSection = settingsSource.range(of: "SettingsSoftwareUpdateSection(updates: updates)"),
-              let tutorialSection = settingsSource.range(of: "SettingsTutorialSection(runTutorial: runTutorial)"),
-              let captureSection = settingsSource.range(of: "Text(\"Automatic capture\")") else {
-            try expect(false, "Settings contains its update, tutorial and Capture sections")
+        guard let categoryBody = settingsSource.range(of: "@ViewBuilder private var categoryContent"),
+              let accessStart = settingsSource.range(of: "case .access:", range: categoryBody.upperBound..<settingsSource.endIndex),
+              let storageStart = settingsSource.range(of: "case .storage:", range: accessStart.upperBound..<settingsSource.endIndex),
+              let captureStart = settingsSource.range(of: "case .capture:", range: categoryBody.upperBound..<settingsSource.endIndex),
+              let buddyStart = settingsSource.range(of: "case .buddy:", range: captureStart.upperBound..<settingsSource.endIndex) else {
+            try expect(false, "Settings explicitly separates its mounted Access and Capture category branches")
             return
         }
-        try expect(updateSection.lowerBound < tutorialSection.lowerBound
-                   && tutorialSection.lowerBound < captureSection.lowerBound,
-                   "Run tutorial sits immediately below Get updates and above Automatic capture")
+        let access = String(settingsSource[accessStart.upperBound..<storageStart.lowerBound])
+        let capture = String(settingsSource[captureStart.upperBound..<buddyStart.lowerBound])
+        guard let updateSection = access.range(of: "SettingsSoftwareUpdateSection(updates: updates)"),
+              let tutorialSection = access.range(of: "SettingsTutorialSection(runTutorial: runTutorial)") else {
+            try expect(false, "The Access category retains its original update and tutorial sections")
+            return
+        }
+        try expect(updateSection.lowerBound < tutorialSection.lowerBound,
+                   "The Access category preserves Get updates before Run tutorial")
+        try expect(capture.contains("automaticCaptureSection")
+            && !capture.contains("SettingsSoftwareUpdateSection") && !capture.contains("SettingsTutorialSection")
+            && settingsSource.contains("Label(\"Auto capture\", systemImage: \"tray\""),
+                   "Automatic capture keeps its dedicated default category and new Auto capture heading while update/tutorial controls stay in Access")
         try expect(settingsSource.contains("static let title = \"Get updates\"")
                    && settingsSource.contains("settings-software-updates")
                    && settingsSource.contains("Check for DaBin updates")
@@ -393,10 +570,244 @@ private enum SoftwareUpdateTests {
         do { _ = try await live.loadData(outside) }
         catch { dataRejected = (error as? SoftwareUpdateError)?.localizedDescription.contains("outside") == true }
         var downloadRejected = false
-        do { _ = try await live.download(outside) }
+        do { _ = try await live.download(outside, 1) }
         catch { downloadRejected = (error as? SoftwareUpdateError)?.localizedDescription.contains("outside") == true }
         try expect(dataRejected && downloadRejected && DirectUpdateNetworkProbe.requestCount == initialRequests,
                    "The production transport rejects an untrusted initial URL before creating a network task")
+    }
+
+    private static func manifestReceiptChecks() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ManifestStreamProtocol.self]
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.timeoutIntervalForRequest = 2
+        configuration.timeoutIntervalForResource = 5
+        let session = URLSession(configuration: configuration,
+                                 delegate: ManifestRedirectObserver(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let limit = SoftwareUpdateConfiguration.maximumManifestBytes
+        let oversized = 2 * 1024 * 1024
+
+        for advertised in [Optional(limit), nil] {
+            let url = ManifestStreamProtocol.register(.init(byteCount: limit, advertisedLength: advertised))
+            let (data, result) = try await SoftwareUpdateTransport.boundedManifest(from: url, session: session)
+            try expect(data == Data(repeating: 0x61, count: limit) && result.url == url,
+                       "Exactly 64 KiB arrives intact with either known or unknown Content-Length")
+            let observed = ManifestStreamProtocol.observation(url)
+            try expect(observed.requests == 1 && observed.suppliedBytes == limit && observed.completed,
+                       "An accepted boundary-sized manifest is consumed through EOF")
+        }
+
+        for advertised in [Optional(oversized), nil, Optional(1)] {
+            let url = ManifestStreamProtocol.register(.init(byteCount: oversized, advertisedLength: advertised))
+            var oversizedError = false
+            do { _ = try await SoftwareUpdateTransport.boundedManifest(from: url, session: session) }
+            catch {
+                oversizedError = (error as? SoftwareUpdateError)?.localizedDescription
+                    == "The update description is unexpectedly large."
+            }
+            try expect(oversizedError,
+                       "Declared, unknown and misleading response lengths cannot exceed the receive limit")
+            try await wait("Rejecting an oversized manifest stops its underlying transfer") {
+                ManifestStreamProtocol.observation(url).stops == 1
+            }
+            let observed = ManifestStreamProtocol.observation(url)
+            try expect(observed.requests == 1 && observed.suppliedBytes < oversized && !observed.completed,
+                       "Rejection happens before the paced oversized response is fully received")
+            // URLSession may prefetch a chunk; this asserts early transfer stop,
+            // not an unsupported 64 KiB bound for Foundation's internal buffers.
+        }
+
+        let interrupted = ManifestStreamProtocol.register(.init(byteCount: limit, failAfter: 4096))
+        var streamError: URLError.Code?
+        do { _ = try await SoftwareUpdateTransport.boundedManifest(from: interrupted, session: session) }
+        catch { streamError = (error as? URLError)?.code }
+        try expect(streamError == .networkConnectionLost,
+                   "A mid-stream transport failure propagates instead of returning partial manifest data")
+        try expect(!ManifestStreamProtocol.observation(interrupted).completed,
+                   "The error fixture fails before EOF")
+
+        for beforeHeaders in [true, false] {
+            let url = ManifestStreamProtocol.register(.init(byteCount: limit, holdAfter: 4096,
+                                                            holdHeaders: beforeHeaders))
+            let operation = Task { try await SoftwareUpdateTransport.boundedManifest(from: url, session: session) }
+            defer { operation.cancel() }
+            try await wait("The cancellation fixture reaches its requested receive phase") {
+                let observed = ManifestStreamProtocol.observation(url)
+                return observed.requests == 1 && (beforeHeaders || observed.suppliedBytes >= 4096)
+            }
+            operation.cancel()
+            var cancelled = false
+            do { _ = try await operation.value }
+            catch { cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled }
+            try expect(cancelled, "Cancellation before or after headers terminates without partial success")
+            try await wait("Cancellation stops the actual URLSession transfer") {
+                ManifestStreamProtocol.observation(url).stops == 1
+            }
+            try expect(!ManifestStreamProtocol.observation(url).completed,
+                       "Cancelled manifest receipt cannot be recorded as completed")
+        }
+
+        let cdn = ManifestStreamProtocol.register(.init(byteCount: 4096),
+                                                   host: "release-assets.githubusercontent.com")
+        let trustedRedirect = ManifestStreamProtocol.register(.init(redirect: cdn))
+        let (redirectedData, redirectedResponse) = try await SoftwareUpdateTransport.boundedManifest(
+            from: trustedRedirect, session: session)
+        try expect(redirectedData == Data(repeating: 0x61, count: 4096) && redirectedResponse.url == cdn,
+                   "A trusted GitHub CDN redirect still streams the complete manifest")
+        try expect(ManifestStreamProtocol.observation(trustedRedirect).requests == 1
+                   && ManifestStreamProtocol.observation(trustedRedirect).acceptedRedirects == 1
+                   && ManifestStreamProtocol.observation(cdn).requests == 1,
+                   "The real URLSession redirect path requests the allowed destination once")
+
+        let outside = ManifestStreamProtocol.register(.init(byteCount: 4096), host: "example.invalid")
+        let untrustedRedirect = ManifestStreamProtocol.register(.init(redirect: outside))
+        var redirectRejected = false
+        do { _ = try await SoftwareUpdateTransport.boundedManifest(from: untrustedRedirect, session: session) }
+        catch { redirectRejected = error is SoftwareUpdateError }
+        try expect(redirectRejected && ManifestStreamProtocol.observation(outside).requests == 0
+                   && ManifestStreamProtocol.observation(untrustedRedirect).refusedRedirects == 1,
+                   "An untrusted redirect is rejected before any request to its destination")
+
+        let badStatus = ManifestStreamProtocol.register(.init(byteCount: oversized, status: 503))
+        var statusRejected = false
+        do { _ = try await SoftwareUpdateTransport.boundedManifest(from: badStatus, session: session) }
+        catch { statusRejected = error is SoftwareUpdateError }
+        try expect(statusRejected, "A failed HTTP response cannot be returned as manifest data")
+        try await wait("Invalid responses stop before their entire body is received") {
+            ManifestStreamProtocol.observation(badStatus).stops == 1
+        }
+        try expect(ManifestStreamProtocol.observation(badStatus).suppliedBytes < oversized,
+                   "The invalid response fixture remains only partially supplied")
+
+        var initialRejected = false
+        do { _ = try await SoftwareUpdateTransport.boundedManifest(from: outside, session: session) }
+        catch { initialRejected = error is SoftwareUpdateError }
+        try expect(initialRejected && ManifestStreamProtocol.observation(outside).requests == 0,
+                   "The bounded receiver preserves initial URL validation before creating a task")
+    }
+
+    private static func archiveReceiptChecks(root: URL) async throws {
+        let directory = root.appendingPathComponent("TransferFiles")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ManifestStreamProtocol.self]
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.timeoutIntervalForRequest = 2
+        configuration.timeoutIntervalForResource = 5
+        let session = URLSession(configuration: configuration, delegate: ManifestRedirectObserver(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let limit = 128 * 1024
+        let oversized = 2 * 1024 * 1024
+        func empty() throws -> Bool { try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty }
+        func receive(_ url: URL, count: Int64 = Int64(128 * 1024)) async throws -> (URL, URLResponse) {
+            try await SoftwareUpdateTransport.boundedArchive(from: url, expectedBytes: count,
+                                                             session: session, temporaryDirectory: directory)
+        }
+        for advertised in [Optional(limit), nil, Optional(1)] {
+            let url = ManifestStreamProtocol.register(.init(byteCount: limit, advertisedLength: advertised))
+            let (file, response) = try await receive(url)
+            try expect(try Data(contentsOf: file) == Data(repeating: 0x61, count: limit) && response.url == url,
+                       "A boundary-sized archive arrives intact with known, absent or misleading length")
+            try expect((try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber)?.intValue == 0o600,
+                       "The bounded download creates an owner-only temporary file")
+            try FileManager.default.removeItem(at: file)
+        }
+        for advertised in [Optional(oversized), nil, Optional(1)] {
+            let url = ManifestStreamProtocol.register(.init(byteCount: oversized, advertisedLength: advertised))
+            var rejected = false
+            do { _ = try await receive(url) }
+            catch { rejected = error.localizedDescription.contains("exceeds its published size") }
+            try expect(rejected && (try empty()), "Oversized archive receipt rejects and removes every partial file")
+            try await wait("Archive overflow cancels the actual transfer") { ManifestStreamProtocol.observation(url).stops == 1 }
+            let observation = ManifestStreamProtocol.observation(url)
+            try expect(observation.suppliedBytes < oversized && !observation.completed,
+                       "Overflow stops before the paced full body can consume disk")
+        }
+        for plan in [ManifestStreamProtocol.Plan(byteCount: 4096),
+                     .init(byteCount: limit, failAfter: 4096), .init(byteCount: oversized, status: 503)] {
+            let url = ManifestStreamProtocol.register(plan)
+            var rejected = false
+            do { _ = try await receive(url) } catch { rejected = true }
+            try expect(rejected && (try empty()), "Truncation, stream errors and HTTP errors leave no partial archive")
+        }
+        for beforeHeaders in [true, false] {
+            let url = ManifestStreamProtocol.register(.init(byteCount: limit, holdAfter: 65_536, holdHeaders: beforeHeaders))
+            let operation = Task { try await receive(url) }
+            defer { operation.cancel() }
+            try await wait("Archive cancellation reaches the requested phase") {
+                let observation = ManifestStreamProtocol.observation(url)
+                return observation.requests == 1 && (beforeHeaders || observation.suppliedBytes >= 65_536)
+            }
+            if !beforeHeaders {
+                try await wait("An accepted archive chunk has reached disk") {
+                    guard let file = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first,
+                          let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return false }
+                    return size == 65_536
+                }
+            }
+            operation.cancel()
+            var cancelled = false
+            do { _ = try await operation.value }
+            catch { cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled }
+            try expect(cancelled && (try empty()), "Cancellation before headers or after disk writes removes the partial archive")
+            try await wait("Cancelled archive receipt stops its URLSession task") { ManifestStreamProtocol.observation(url).stops == 1 }
+        }
+        let cdn = ManifestStreamProtocol.register(.init(byteCount: limit), host: "release-assets.githubusercontent.com")
+        let redirect = ManifestStreamProtocol.register(.init(redirect: cdn))
+        let (redirected, response) = try await receive(redirect)
+        try expect(response.url == cdn && (try Data(contentsOf: redirected)) == Data(repeating: 0x61, count: limit),
+                   "Archive receipt preserves the trusted CDN redirect path")
+        try FileManager.default.removeItem(at: redirected)
+        let outside = ManifestStreamProtocol.register(.init(byteCount: limit), host: "example.invalid")
+        let refused = ManifestStreamProtocol.register(.init(redirect: outside))
+        var refusedRedirect = false
+        do { _ = try await receive(refused) } catch { refusedRedirect = true }
+        try expect(refusedRedirect && ManifestStreamProtocol.observation(outside).requests == 0 && (try empty()),
+                   "Archive redirects cannot contact an untrusted host or leave a file")
+        let invalidBudget = ManifestStreamProtocol.register(.init(byteCount: limit))
+        for count in [Int64(0), -1, SoftwareUpdateConfiguration.maximumAssetBytes + 1] {
+            var rejected = false
+            do { _ = try await receive(invalidBudget, count: count) } catch { rejected = true }
+            try expect(rejected && ManifestStreamProtocol.observation(invalidBudget).requests == 0 && (try empty()),
+                       "Invalid or over-global asset budgets are rejected before any request or file creation")
+        }
+        try expect(try empty(), "Archive receipt tests leave no temporary download behind")
+    }
+
+    private static func publisherTrustChecks(root: URL) throws {
+        for identifier in ["com.dabin.mac", "com.dabin.mac.updater.local"] {
+            _ = try DaBinUpdatePublisherTrust.requirement(identifier: identifier)
+            let app = root.appendingPathComponent("Publisher-\(UUID().uuidString).app")
+            defer { try? FileManager.default.removeItem(at: app) }
+            let contents = app.appendingPathComponent("Contents")
+            let executable = contents.appendingPathComponent("MacOS/Fixture")
+            try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // Reuse only this synthetic test executable. No keychain identity,
+            // installed application or user archive is inspected or signed.
+            try FileManager.default.copyItem(at: URL(fileURLWithPath: CommandLine.arguments[0]), to: executable)
+            let info: [String: Any] = ["CFBundleIdentifier": identifier, "CFBundleExecutable": "Fixture", "CFBundlePackageType": "APPL"]
+            try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                .write(to: contents.appendingPathComponent("Info.plist"))
+            let sign = Process()
+            sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+            sign.arguments = ["--force", "--sign", "-", "--identifier", identifier, app.path]
+            try sign.run(); sign.waitUntilExit()
+            try expect(sign.terminationStatus == 0, "Sign the isolated publisher fixture ad-hoc without credentials")
+            var code: SecStaticCode?
+            try expect(SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess && code != nil,
+                       "Inspect the isolated valid-signature fixture")
+            try expect(SecStaticCodeCheckValidity(code!, SecCSFlags(rawValue: kSecCSStrictValidate), nil) == errSecSuccess,
+                       "An ad-hoc fixture with DaBin's exact identifier passes signature-integrity checks")
+            var rejected = false
+            do { try DaBinUpdatePublisherTrust.validate(app, identifier: identifier) }
+            catch { rejected = error.localizedDescription.contains("Developer ID") }
+            try expect(rejected, "Integrity and the correct identifier cannot substitute for the pinned Developer ID publisher")
+        }
     }
 
     private static func updateCacheChecks(root: URL, release: SoftwareReleaseManifest, download: URL) async throws {

@@ -69,24 +69,40 @@ struct SearchResultCard: View {
         let excerpt = SearchResultExcerpt.make(entry: entry, query: state.query)
         let selected = state.searchSelectedResultID == item.id
         return VStack(alignment: .leading, spacing: 8) {
+            BuddyActionFlow(spacing: 6) {
+                ProjectChipLabel(name: project, colorHex: project.flatMap { state.workspace.projectColorHex(for: $0) }, inherited: capture.parentTaskID != nil)
+                CaptureTaskPriorityTag(capture: capture)
+                if state.workspace.isCaptureArchived(capture, in: state.store.captures) {
+                    Label("Archived", systemImage: "archivebox").font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted)
+                }
+            }
+            BuddyActionFlow(spacing: 6) {
+                BuddyIconButton(symbol: "arrow.up.forward.square", title: "Open details for \(capture.title.isEmpty ? "Untitled capture" : capture.title)",
+                                visualLabel: "Open") { state.openCapture(capture.id) }
+                    .accessibilityIdentifier("search-open-\(capture.id.uuidString)")
+                CaptureCopyButton(state: state, captures: [capture])
+                CaptureTrashButton(state: state, capture: capture)
+                Menu {
+                    captureActions(capture, includesInspectorButtons: false)
+                } label: { moreLabel }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .foregroundStyle(accent).accessibilityLabel("More actions for \(capture.title.isEmpty ? "Untitled capture" : capture.title)")
+                    .accessibilityIdentifier("search-more-\(item.id)")
+                    .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
+            }
             Button {
                 focus.wrappedValue = item.id
                 state.searchSelectedResultID = item.id
                 if !expanded { state.openCapture(capture.id) }
             } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(capture.title.isEmpty ? "Untitled capture" : capture.title)
+                    Text(CaptureCardPreviewPolicy.title(capture))
                         .font(.system(size: zoom.fontSize(14), weight: .semibold)).lineLimit(2)
                         .strikethrough(capture.isTask && capture.isCompleted)
                         .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
                     CaptureReceiptView(capture: capture,
                         category: capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind),
                         fontSize: 10)
-                    if CapturePreviewFileReference.thumbnail(store: state.store, capture: capture) != nil {
-                        CaptureThumbnail(store: state.store, capture: capture)
-                            .frame(height: min(zoom.value(104), 144))
-                            .clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)
-                    }
                     if let alias = state.workspace.snippetName(for: capture.id) {
                         Label(alias, systemImage: "text.badge.star").font(.system(size: zoom.fontSize(11), weight: .medium)).foregroundStyle(accent).lineLimit(1)
                     }
@@ -117,21 +133,12 @@ struct SearchResultCard: View {
                 .accessibilityValue([excerpt?.label, excerpt?.text, WorkspaceQuery.sourceName(capture)].compactMap { $0 }.joined(separator: ". "))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .captureDragSource(state: state, capture: capture)
-            BuddyActionFlow(spacing: 6) {
-                ProjectChipLabel(name: project, colorHex: project.flatMap { state.workspace.projectColorHex(for: $0) }, inherited: capture.parentTaskID != nil)
-                CaptureTaskPriorityTag(capture: capture)
-                BuddyIconButton(symbol: "arrow.up.forward.square", title: "Open details for \(capture.title.isEmpty ? "Untitled capture" : capture.title)",
-                                visualLabel: "Open") { state.openCapture(capture.id) }
-                    .accessibilityIdentifier("search-open-\(capture.id.uuidString)")
-                CaptureCopyButton(state: state, captures: [capture])
-                Menu {
-                    captureActions(capture, includesInspectorButtons: false)
-                } label: { moreLabel }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                    .foregroundStyle(accent).accessibilityLabel("More actions for \(capture.title.isEmpty ? "Untitled capture" : capture.title)")
-                    .accessibilityIdentifier("search-more-\(item.id)")
-                    .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
+            CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized || !expanded) { media in
+                focus.wrappedValue = item.id
+                state.searchSelectedResultID = item.id
+                if media.id != capture.id || !expanded { state.openCapture(media.id) }
             }
+
         }.padding(10)
             .projectCardBackground(workspace: state.workspace, projectName: project, cornerRadius: 12,
                                    baseColor: selected ? Palette.soft : Palette.surface)
@@ -145,14 +152,7 @@ struct SearchResultCard: View {
     @ViewBuilder private func captureActions(_ capture: Capture, includesInspectorButtons: Bool = true) -> some View {
         ExplorerCaptureActions(state: state, workspace: state.workspace, capture: capture,
                                includesInspectorButtons: includesInspectorButtons)
-        if capture.parentTaskID == nil {
-            Menu {
-                Button("Unfiled", systemImage: "tray") { state.assignProject(capture, name: nil) }
-                ForEach(Set(state.projectNames + state.workspace.projectNames).sorted(), id: \.self) { project in
-                    Button(project, systemImage: "folder") { state.assignProject(capture, name: project) }
-                }
-            } label: { Label("File to project", systemImage: "folder") }
-        }
+
         Divider()
         Button("Show nearby captures", systemImage: "rectangle.stack") { nearbyPresented = true }
     }
@@ -163,6 +163,7 @@ struct SearchResultCard: View {
                 VStack(alignment: .leading, spacing: 7) {
                     BuddyActionFlow(spacing: 6) {
                         Text("Project note")
+                        if state.workspace.isNoteArchived(project: note.projectName) { Label("Archived", systemImage: "archivebox") }
                         Text("Edited \(note.updatedAt.formatted(date: .omitted, time: .shortened))")
                     }.font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted)
                     Text(note.projectName.map { "\($0) notes" } ?? "Scratchpad")
@@ -208,7 +209,14 @@ struct SearchResultCard: View {
             .padding(.horizontal, 6).frame(minWidth: 32, minHeight: 32).contentShape(Rectangle())
     }
 
-    private func noteRemovalItem(_ note: WorkspaceScratchpad) -> some View {
+    @ViewBuilder private func noteRemovalItem(_ note: WorkspaceScratchpad) -> some View {
+        if state.workspace.isNoteArchived(project: note.projectName) {
+            Button("Restore from archive…", systemImage: "archivebox") { state.presentArchivedCards() }
+        } else {
+            Button("Archive note…", systemImage: "archivebox") {
+                state.requestCardManagement(captures: [], notes: [note], action: .archive)
+            }
+        }
         Button("Delete note…", systemImage: "trash", role: .destructive) {
             state.requestScratchpadRemoval(note)
         }.disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)

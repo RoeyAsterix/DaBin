@@ -141,7 +141,7 @@ import SwiftUI
     private static var checks = 0
     private static var renderedFiles: [String] = []
     private static var evidence: [[String: Any]] = []
-    private var result: Int32 = 0
+    private var result: Int32 = 1
 
     static func main() {
         let application = NSApplication.shared
@@ -154,7 +154,11 @@ import SwiftUI
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                print("COMPLETE: TooltipPresentationTests finished every fixture and cleanup")
+                result = 0
+            }
             catch { result = 1; fputs("FAIL: \(error)\n", stderr) }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
@@ -466,6 +470,9 @@ import SwiftUI
         await settle(hosting)
         try expect(controller.visible == nil, "Changing the production route dismisses a shown tooltip")
         if size.width == 380 && !dark {
+            let appearance = try await node(hosting, id: "settings-tab-appearance")
+            try expect(appearance.press(), "The actual Appearance tab exposes the live tooltip preference")
+            await settle(hosting)
             let toggle = try await node(hosting, id: "settings-show-tooltips")
             try await clickSettingsSwitch(toggle, hosting: hosting, window: window)
             try expect(!theme.showTooltips && !controller.isEnabled

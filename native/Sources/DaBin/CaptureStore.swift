@@ -22,6 +22,13 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     var failureInjector: ((ImportCheckpoint) throws -> Void)?
     var removalFailureInjector: ((RemovalCheckpoint) throws -> Void)?
     var backupFailureInjector: ((ArchiveRestoreCheckpoint) throws -> Void)?
+    var managementFailureInjector: ((ManagementCheckpoint) throws -> Void)?
+    /// A display signal, never filesystem authorization. Writer entry points
+    /// still inspect the journal freshly; SwiftUI can read this without I/O.
+    @Published private(set) var hasPendingManagementRecovery = false
+    // A cleanup error can occur after atomic receipt retirement. Keep this
+    // session's maintenance paused even when no live receipt remains on disk.
+    private var requiresRestoreRecovery = false
     private var pendingRemovalIDs: Set<UUID> = []
     private var archiveRepairTask: Task<Void, Never>?
     private var archiveRepairGeneration: UInt = 0
@@ -42,6 +49,12 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         self.repository = try CaptureRepository(root: self.root)
         self.archive = DailyArchive(root: self.root)
         self.projectArchive = ProjectFileArchive(root: self.root)
+        // Recover the shared workspace before any model, maintenance writer,
+        // or subsequently constructed WorkspaceStore can observe half a change.
+        if try ManagementTransaction.hasPending(in: self.root) {
+            try ManagementTransaction.recover(in: self.root, existing: repository.load(),
+                                              validate: repository.validateSnapshots)
+        }
         try refresh()
         try recoverPendingRemovals()
         try recoverInterruptedImports()
@@ -50,26 +63,60 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             synchronizeArchive(captures + trashedCaptures)
         } else {
             let records = captures + trashedCaptures
-            archiveRepairIDs = records.reversed().map(\.id)
+            archiveRepairIDs = Array(Self.groupedStartupArchiveRepairIDs(records).reversed())
             pendingArchiveRepairIDs = Set(archiveRepairIDs)
         }
+    }
+
+    private struct StartupRepairScope: Hashable {
+        let project: String?
+        let day: String
+    }
+
+    /// Reorder maintenance IDs once, without retaining models or filesystem
+    /// trust. Consecutive IDs share the exact scope used by the existing export
+    /// writer, so a small slice usually generates one day document instead of
+    /// several. This is a scheduling hint: each slice still resolves live data.
+    static func groupedStartupArchiveRepairIDs(_ records: [Capture]) -> [UUID] {
+        let byID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        var ordered: [UUID] = []
+        ordered.reserveCapacity(records.count)
+        // Parents run first because synchronizing one also repairs its children
+        // and discharges their old-scope obligations before advancing receipts.
+        // A successfully repaired child is later skipped by the pending-ID set.
+        for attachments in [false, true] {
+            var scopes: [StartupRepairScope] = []
+            var grouped: [StartupRepairScope: [UUID]] = [:]
+            for record in records {
+                let parent = record.parentTaskID.flatMap { byID[$0] }
+                guard (parent != nil) == attachments else { continue }
+                let project: String?
+                if let parent { project = parent.projectName }
+                else { project = record.projectName }
+                let scope = StartupRepairScope(project: project, day: record.captureDay)
+                if grouped[scope] == nil { scopes.append(scope) }
+                grouped[scope, default: []].append(record.id)
+            }
+            for scope in scopes { ordered.append(contentsOf: grouped[scope] ?? []) }
+        }
+        return ordered
     }
 
     /// Metadata and original files are ready before this maintenance begins.
     /// Each short slice uses the current record so UI edits, trash, and deletion
     /// cannot be overwritten by a stale launch snapshot.
     func startArchiveRepair() {
-        guard archiveRepairTask == nil, !pendingArchiveRepairIDs.isEmpty else { return }
+        guard archiveRepairTask == nil, !pendingArchiveRepairIDs.isEmpty, managementReadyForMaintenance() else { return }
         archiveRepairGeneration &+= 1
         let generation = archiveRepairGeneration
         archiveRepairTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 // Let the first window present, then leave time for interaction
-                // between individual folders instead of blocking on the archive.
+                // between bounded slices instead of blocking on the archive.
                 do { try await Task.sleep(for: .milliseconds(20)) }
                 catch { break }
                 guard !Task.isCancelled, let self, self.archiveRepairGeneration == generation else { break }
-                guard self.repairNextArchiveFolder() else { break }
+                guard self.repairNextArchiveBatch() else { break }
             }
             guard let self, self.archiveRepairGeneration == generation else { return }
             self.archiveRepairTask = nil
@@ -85,15 +132,27 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     /// Tests and explicit maintenance can wait without blocking the main actor.
     func waitForArchiveRepair() async { await archiveRepairTask?.value }
 
-    private func repairNextArchiveFolder() -> Bool {
-        while let id = archiveRepairIDs.popLast() {
+    /// One synchronous slice coalesces project/day exports through the existing
+    /// repair transaction. Keep the bound small: a record may include children,
+    /// verified original relocation, and both its former and current day files.
+    /// Internal visibility permits deterministic slice checks without timers.
+    func repairNextArchiveBatch(maximumRecords: Int = 4) -> Bool {
+        guard managementReadyForMaintenance() else { return false }
+        let limit = min(4, max(1, maximumRecords))
+        var records: [Capture] = []
+        records.reserveCapacity(limit)
+        while records.count < limit, let id = archiveRepairIDs.popLast() {
             guard pendingArchiveRepairIDs.remove(id) != nil else { continue }
             guard !pendingRemovalIDs.contains(id),
                   let capture = captures.first(where: { $0.id == id }) ?? trashedCaptures.first(where: { $0.id == id }) else { continue }
-            synchronizeArchive([capture])
-            return true
+            records.append(capture)
         }
-        return false
+        guard !records.isEmpty else { return false }
+        // No actor suspension between live-record selection and synchronization.
+        // This retains all fresh path checks, move journals, outside-edit guards,
+        // and the rule that receipts advance only after affected exports succeed.
+        synchronizeArchive(records)
+        return true
     }
 
     func capture(text: String, at: Date = Date(), timeZone: TimeZone = .current,
@@ -157,6 +216,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
 
     /// Authored notes remain one exact text original even when every line is a URL.
     func createNote(text: String, at: Date = Date(), projectName: String? = nil) throws -> Capture {
+        try requireManagementReady()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw CaptureStoreError.emptyInput }
         let note = Capture(capturedAt: at, kind: .text, originalText: text, title: String(trimmed.prefix(100)))
@@ -172,6 +232,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     func createTask(text: String, reminderAt: Date? = nil, reminderTimeZoneID: String? = nil,
                     at: Date = Date(), timeZone: TimeZone = .current, planning: TaskPlanning? = nil,
                     projectName: String? = nil) throws -> Capture {
+        try requireManagementReady()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw CaptureStoreError.emptyInput }
         if let reminderAt, reminderAt <= Date() { throw CaptureStoreError.reminderNotFuture }
@@ -459,6 +520,172 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         return trimmed.isEmpty ? nil : String(trimmed.prefix(180))
     }
 
+    private func refreshManagementRecoverySignal() {
+        let pending = requiresRestoreRecovery || ((try? ManagementTransaction.hasPending(in: root)) ?? true)
+        if hasPendingManagementRecovery != pending { hasPendingManagementRecovery = pending }
+    }
+
+    private func requireManagementReady() throws {
+        do {
+            let pending = try requiresRestoreRecovery || ManagementTransaction.hasPending(in: root)
+            if hasPendingManagementRecovery != pending { hasPendingManagementRecovery = pending }
+            guard !pending else {
+                throw ProjectManagementError.invalid("Reopen DaBin to finish recovering the previous organization change.")
+            }
+        } catch {
+            if !hasPendingManagementRecovery { hasPendingManagementRecovery = true }
+            throw error
+        }
+    }
+
+    private func managementReadyForMaintenance() -> Bool {
+        do { try requireManagementReady(); return true }
+        catch { return false }
+    }
+
+    @discardableResult
+    func manageProject(name: String, action: ProjectManagementAction,
+                       workspace: WorkspaceStore) throws -> ProjectManagementResult {
+        defer { refreshManagementRecoverySignal() }
+        let preservesDrafts = action == .archive || action == .restore
+        let current = try managementInputs(workspace, preservingDrafts: preservesDrafts)
+        let plan = try ProjectManagementPlan.make(name: name, action: action,
+                                                  captures: current.records, workspace: current.workspace)
+        var result = plan.result
+        result.warning = try commitManagement(before: plan.before, after: plan.after,
+            oldWorkspace: current.workspace, newWorkspace: plan.workspace, workspace: workspace,
+            records: current.records, preservingDrafts: preservesDrafts)
+        return result
+    }
+
+    @discardableResult
+    func manageCards(captureIDs: Set<UUID>, notes: [WorkspaceScratchpad], action: CardManagementAction,
+                     workspace: WorkspaceStore) throws -> CardManagementResult {
+        defer { refreshManagementRecoverySignal() }
+        let current = try managementInputs(workspace)
+        let plan = try CardManagementPlan.make(captureIDs: captureIDs, notes: notes, action: action,
+                                               captures: current.records, workspace: current.workspace)
+        var result = plan.result
+        result.warning = try commitManagement(before: plan.before, after: plan.after,
+            oldWorkspace: current.workspace, newWorkspace: plan.workspace, workspace: workspace,
+            records: current.records)
+        return result
+    }
+
+    private func requireManagementContext(_ workspace: WorkspaceStore) throws {
+        try requireStableArchiveForBackup()
+        guard workspace.root.standardizedFileURL.resolvingSymlinksInPath().path == root.path else {
+            throw ProjectManagementError.invalid("The workspace does not belong to this archive.")
+        }
+    }
+
+    private func managementInputs(_ workspace: WorkspaceStore, preservingDrafts: Bool = false) throws
+        -> (records: [CaptureSnapshot], workspace: WorkspaceSnapshot) {
+        try requireManagementContext(workspace)
+        let value = try workspace.managementSnapshot(preservingDrafts: preservingDrafts)
+        guard (try WorkspaceStore.readSnapshot(at: root) ?? WorkspaceSnapshot()) == value else {
+            throw ProjectManagementError.invalid("Project notes changed outside DaBin. Reopen the app before managing content.")
+        }
+        return (try repository.load(), value)
+    }
+
+    /// Synchronous MainActor execution admits no in-app writer between workspace
+    /// publication and Core Data's single atomic save. A receipt covers crashes
+    /// across these two durable stores; originals move only after retirement.
+    private func commitManagement(before: [CaptureSnapshot], after: [CaptureSnapshot],
+                                  oldWorkspace: WorkspaceSnapshot, newWorkspace: WorkspaceSnapshot,
+                                  workspace: WorkspaceStore, records: [CaptureSnapshot],
+                                  preservingDrafts: Bool = false) throws -> String? {
+        guard !after.isEmpty || oldWorkspace != newWorkspace else { return nil }
+        let replacement = Dictionary(uniqueKeysWithValues: after.map { ($0.id, $0) })
+        try repository.validateSnapshots(records.map { replacement[$0.id] ?? $0 })
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let workspaceURL = try safeURL(WorkspaceStore.filename)
+        let originalBytes: Data?
+        if FileManager.default.fileExists(atPath: workspaceURL.path) {
+            try OriginalFileStorage.validateRegularFile(workspaceURL)
+            let bytes = try Data(contentsOf: workspaceURL)
+            guard try JSONDecoder().decode(WorkspaceSnapshot.self, from: bytes).validated() == oldWorkspace else {
+                throw ProjectManagementError.invalid("Project notes changed before the operation could start.")
+            }
+            originalBytes = bytes
+        } else { originalBytes = nil }
+        let transaction = try ManagementTransaction.begin(root: root, snapshots: after, metadataBefore: before,
+            originalWorkspace: originalBytes, replacementWorkspace: encoder.encode(newWorkspace))
+        var committed = false
+        var warning: String?
+        do {
+            try managementFailureInjector?(.afterJournalPrepared)
+            try transaction.publishWorkspace {
+                try workspace.checkManagementPublication(preservingDrafts: preservingDrafts)
+                try self.managementFailureInjector?(.beforeWorkspacePublish)
+            }
+            try managementFailureInjector?(.afterWorkspacePublish)
+            try managementFailureInjector?(.beforeMetadataSave)
+            try transaction.verifyPublishedWorkspace()
+            if !after.isEmpty {
+                try repository.saveSnapshots(after)
+                committed = true
+            }
+            try managementFailureInjector?(.afterMetadataCommit)
+            try transaction.markCommitted {
+                committed = true
+                try self.managementFailureInjector?(.afterCommitMarkerPublish)
+            }
+            try managementFailureInjector?(.beforeFinish)
+            try transaction.finish()
+        } catch {
+            if committed {
+                warning = "The change was saved. Reopen DaBin to finish its recovery cleanup. " + error.localizedDescription
+            } else {
+                do {
+                    try transaction.rollbackWorkspace { try self.managementFailureInjector?(.beforeWorkspaceRollback) }
+                    try transaction.finish()
+                } catch let recoveryError {
+                    cancelArchiveRepair()
+                    let message = "The organization change needs recovery before more edits. " + recoveryError.localizedDescription
+                    self.error = message
+                    throw ProjectManagementError.invalid(message)
+                }
+                throw error
+            }
+        }
+        // Publish only committed values. Existing cards retain their identity
+        // for project changes; newly trashed records use the established fresh
+        // object policy so delayed preview jobs cannot mutate trash objects.
+        let existing = Dictionary(uniqueKeysWithValues: (captures + trashedCaptures).map { ($0.id, $0) })
+        var changed: [Capture] = []
+        var newTrash: [Capture] = []
+        for snapshot in after {
+            guard let model = existing[snapshot.id] else { continue }
+            if model.deletedAt == nil, snapshot.deletedAt != nil {
+                let trashed = Capture(snapshot: snapshot)
+                newTrash.append(trashed); changed.append(trashed)
+            } else {
+                model.projectName = snapshot.projectName
+                model.updatedAt = snapshot.updatedAt
+                changed.append(model)
+            }
+        }
+        if !newTrash.isEmpty {
+            let ids = Set(newTrash.map(\.id))
+            captures.removeAll { ids.contains($0.id) }
+            trashedCaptures.append(contentsOf: newTrash)
+            trashedCaptures.sort { ($0.deletedAt ?? .distantPast) > ($1.deletedAt ?? .distantPast) }
+        }
+        workspace.acceptManagement(newWorkspace)
+        objectWillChange.send()
+        refreshManagementRecoverySignal()
+        if hasPendingManagementRecovery {
+            cancelArchiveRepair()
+        } else {
+            synchronizeArchive(changed)
+            if let archiveWarning = lastArchiveWarning { warning = [warning, archiveWarning].compactMap { $0 }.joined(separator: "\n") }
+        }
+        if let warning { self.error = warning }
+        return warning
+    }
+
     /// A logical snapshot and verified owned files, never a copy of live SQLite.
     func exportBackup(to destination: URL) throws {
         let scoped = destination.startAccessingSecurityScopedResource()
@@ -478,22 +705,33 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
 
     func restoreBackup(from source: URL) throws -> ArchiveRestoreResult {
         let scoped = source.startAccessingSecurityScopedResource()
-        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        defer {
+            if scoped { source.stopAccessingSecurityScopedResource() }
+            refreshManagementRecoverySignal()
+            if hasPendingManagementRecovery { cancelArchiveRepair() }
+        }
         try requireStableArchiveForBackup()
         let result = try ArchiveBackup.restore(from: source, into: root,
             existing: repository.load(), validate: repository.validateSnapshots,
             checkpoint: { try self.backupFailureInjector?($0) },
             commit: { try self.repository.saveSnapshots($0) })
+        if result.warning != nil { requiresRestoreRecovery = true }
+        // Publish admission before models so observers cannot start metadata
+        // maintenance against a committed receipt awaiting fresh recovery.
+        refreshManagementRecoverySignal()
         let restored = result.addedSnapshots.map(Capture.init(snapshot:))
         captures.append(contentsOf: restored.filter { $0.deletedAt == nil })
         trashedCaptures.append(contentsOf: restored.filter { $0.deletedAt != nil })
         captures.sort { $0.capturedAt == $1.capturedAt ? $0.id.uuidString < $1.id.uuidString : $0.capturedAt > $1.capturedAt }
         trashedCaptures.sort { ($0.deletedAt ?? .distantPast) > ($1.deletedAt ?? .distantPast) }
-        synchronizeArchive(restored)
-        return ArchiveRestoreResult(addedCount: restored.count, existingCount: result.existingCount)
+        if hasPendingManagementRecovery { cancelArchiveRepair() }
+        else { synchronizeArchive(restored) }
+        if let warning = result.warning { error = warning }
+        return ArchiveRestoreResult(addedCount: restored.count, existingCount: result.existingCount, warning: result.warning)
     }
 
     private func requireStableArchiveForBackup() throws {
+        try requireManagementReady()
         let imports = try FileManager.default.contentsOfDirectory(at: safeURL("Imports"), includingPropertiesForKeys: nil)
         let moves = try safeURL("ExplorerMoves")
         let pendingMoves = FileManager.default.fileExists(atPath: moves.path)
@@ -857,6 +1095,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     @discardableResult
     func acknowledgeAlerts(reminders: [CaptureReminderOccurrence], focus: [CaptureFocusOccurrence],
                            at date: Date = Date()) throws -> Int {
+        try requireManagementReady()
         guard date.timeIntervalSinceReferenceDate.isFinite else {
             throw CaptureStoreError.invalidOriginal("The alert acknowledgment time is invalid.")
         }
@@ -990,6 +1229,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     }
 
     private func persist(_ capture: Capture) throws {
+        try requireManagementReady()
         guard !pendingRemovalIDs.contains(capture.id), capture.deletedAt == nil,
               !trashedCaptures.contains(where: { $0.id == capture.id }) else {
             throw CaptureStoreError.invalidOriginal("This capture is being removed.")
@@ -1007,6 +1247,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     }
 
     func refresh() throws {
+        try requireManagementReady()
         let existing = Dictionary(uniqueKeysWithValues: (captures + trashedCaptures).map { ($0.id, $0) })
         let records = try repository.load().map { existing[$0.id] ?? Capture(snapshot: $0) }
         captures = records.filter { $0.deletedAt == nil }
@@ -1059,6 +1300,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     func synchronizeExplorer() { synchronizeArchive(captures + trashedCaptures) }
 
     func prepareArchiveFolder(for capture: Capture? = nil) throws -> URL {
+        try requireManagementReady()
         if let capture {
             try requireCurrent(capture)
             try archive.synchronize(capture)
@@ -1150,6 +1392,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     }
 
     private func requireAttachmentParent(_ task: Capture?) throws {
+        try requireManagementReady()
         guard let task else { return }
         try requireCurrent(task)
         guard task.isTask, task.parentTaskID == nil else {
@@ -1158,12 +1401,14 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     }
 
     private func requireCurrent(_ capture: Capture) throws {
+        try requireManagementReady()
         guard capture.deletedAt == nil, captures.contains(where: { $0 === capture }), !pendingRemovalIDs.contains(capture.id) else {
             throw CaptureStoreError.invalidOriginal("This capture is no longer in the current archive.")
         }
     }
 
     private func requireTrashed(_ capture: Capture) throws {
+        try requireManagementReady()
         guard capture.deletedAt != nil, trashedCaptures.contains(where: { $0 === capture }),
               !pendingRemovalIDs.contains(capture.id) else {
             throw CaptureStoreError.invalidOriginal("This capture is no longer in Recently Deleted.")
@@ -1237,12 +1482,21 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     }
 
     private func synchronizeArchive(_ records: [Capture], removed: [Capture] = []) {
+        guard managementReadyForMaintenance() else { return }
         let changedIDs = Set(records.map(\.id))
         let children = (captures + trashedCaptures).filter { $0.parentTaskID.map(changedIDs.contains) == true }
         let changed = Array(Dictionary((records + children).map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest }).values)
         let all = Array(Dictionary((captures + trashedCaptures + changed).map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest }).values)
-        let explorerFailures = projectArchive.synchronizeResults(changed + removed, records: all, removingIDs: Set(removed.map(\.id))) {
+        var explorerFailures = projectArchive.synchronizeResults(changed + removed, records: all, removingIDs: Set(removed.map(\.id))) {
             try self.repository.save([$0])
+        }
+        // An attached record's former scope can depend on its parent's old
+        // receipt. Keep that parent receipt until every expanded child's export
+        // succeeds, even when the parent's own project/day writes succeeded.
+        for child in changed {
+            guard let parentID = child.parentTaskID, changedIDs.contains(parentID),
+                  let failure = explorerFailures[child.id] else { continue }
+            if explorerFailures[parentID] == nil { explorerFailures[parentID] = failure }
         }
         for capture in changed {
             do {

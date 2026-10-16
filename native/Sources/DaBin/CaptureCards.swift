@@ -57,10 +57,6 @@ struct CaptureRow: View {
             || capture.sourceApplicationName != nil || capture.sourceApplicationBundleIdentifier != nil
             || !capture.pasteHistory.isEmpty
     }
-    private var hasPreview: Bool {
-        !capture.isTask && ![CaptureKind.text, .task].contains(capture.kind) && !capture.isMinimized
-            && CapturePreviewFileReference.thumbnail(store: state.store, capture: capture) != nil
-    }
 
     var body: some View {
         Group {
@@ -68,18 +64,15 @@ struct CaptureRow: View {
                 compactReceiptContent
             } else {
                 VStack(alignment: .leading, spacing: 6) {
+                    identityRow
                     header
-                    if showsProject {
-                        CaptureProjectPriorityHeader(state: state, capture: capture)
-                    } else {
-                        CaptureTaskPriorityTag(capture: capture)
-                    }
                     receiptAndTrail
                     if let isMatch {
                         Label(isMatch ? "Match" : "Nearby capture", systemImage: isMatch ? "magnifyingglass" : "clock")
                             .font(.system(size: zoom.fontSize(11), weight: .medium))
                             .foregroundStyle(isMatch ? accent : Palette.muted)
                     }
+                    CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized)
                     if !capture.isTask { content }
                     if !capture.isMinimized {
                         if let indexedTextMatch {
@@ -173,70 +166,84 @@ struct CaptureRow: View {
 
     private var compactReceiptContent: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 6) {
-                if capture.isTask { TaskStatusButton(state: state, capture: capture) }
-                Button { state.openCapture(capture.id) } label: {
-                    Text(capture.title.isEmpty ? "Untitled capture" : capture.title)
-                        .font(.system(size: zoom.fontSize(15), weight: .semibold))
-                        .strikethrough(capture.isTask && capture.isCompleted, color: Palette.muted)
-                        .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                        .multilineTextAlignment(.leading).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .accessibilityLabel("Open \(capture.title), \(capture.isTask ? "task" : captureTypeLabel(capture.kind)), saved \(prettyDay(capture.captureDay)) at \(captureClock(capture))")
-                    .accessibilityIdentifier("capture-compact-open-\(capture.id.uuidString)")
-                    .captureDragSource(state: state, capture: capture)
-                    .buddyHelp(capture.title)
-                    .layoutPriority(1)
-                if capture.isPinned {
-                    Image(systemName: "pin.fill").font(.system(size: zoom.fontSize(10)))
-                        .foregroundStyle(accent).accessibilityLabel("Pinned")
+            identityRow
+            CaptureCardHeaderLayout(actionsAboveContent: true) {
+                HStack(alignment: .top, spacing: 6) {
+                    if capture.isTask { TaskStatusButton(state: state, capture: capture) }
+                    Button { state.openCapture(capture.id) } label: {
+                        Text(CaptureCardPreviewPolicy.title(capture))
+                            .font(.system(size: zoom.fontSize(15), weight: .semibold))
+                            .strikethrough(capture.isTask && capture.isCompleted, color: Palette.muted)
+                            .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                            .multilineTextAlignment(.leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel("Open \(capture.title), \(capture.isTask ? "task" : captureTypeLabel(capture.kind)), saved \(prettyDay(capture.captureDay)) at \(captureClock(capture))")
+                        .accessibilityIdentifier("capture-compact-open-\(capture.id.uuidString)")
+                        .captureDragSource(state: state, capture: capture)
+                        .buddyHelp(capture.title)
+                        .layoutPriority(1)
                 }
-                if showsCopyButton {
-                    Button(action: copy) {
-                        Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                HStack(spacing: 6) {
+                    if capture.isPinned {
+                        Image(systemName: "pin.fill").font(.system(size: zoom.fontSize(10)))
+                            .foregroundStyle(accent).accessibilityLabel("Pinned")
+                    }
+                    if showsCopyButton {
+                        Button(action: copy) {
+                            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: min(15, max(12, zoom.fontSize(13))), weight: .medium))
+                                .padding(.horizontal, 6).frame(minHeight: 32).contentShape(Rectangle())
+                        }.buttonStyle(.plain).foregroundStyle(accent)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .accessibilityLabel(copied ? "Copied" : "Copy \(capture.title)")
+                            .accessibilityIdentifier(CaptureCopyButton.accessibilityIdentifier(for: [capture]))
+                            .buddyHelp(copied ? "Copied" : "Copy \(capture.title)")
+                    }
+                    CaptureTrashButton(state: state, capture: capture)
+                    Menu { CaptureActionMenuItems(state: state, capture: capture, includesRemoval: true, allowsMinimization: false, showsParentTask: true) } label: {
+                        Image(systemName: "ellipsis")
                             .font(.system(size: min(15, max(12, zoom.fontSize(13))), weight: .medium))
-                            .padding(.horizontal, 6).frame(minHeight: 32).contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(accent)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .accessibilityLabel(copied ? "Copied" : "Copy \(capture.title)")
-                        .accessibilityIdentifier(CaptureCopyButton.accessibilityIdentifier(for: [capture]))
-                        .buddyHelp(copied ? "Copied" : "Copy \(capture.title)")
+                            .frame(width: 32, height: 32).contentShape(Rectangle())
+                    }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        .foregroundStyle(accent).buddyHelp("More capture actions")
+                        .accessibilityLabel("More actions for \(capture.title)")
+                        .accessibilityIdentifier("capture-more-\(capture.id.uuidString)")
+                        .disabled(state.removingCaptureID == capture.id)
+                        .daBinTutorialAnchor(.captureActions)
                 }
-                Menu { CaptureActionMenuItems(state: state, capture: capture, includesRemoval: true, allowsMinimization: false, showsParentTask: true) } label: {
-                    Label("More", systemImage: "ellipsis")
-                        .font(.system(size: min(15, max(12, zoom.fontSize(13))), weight: .medium))
-                        .padding(.horizontal, 6).frame(minHeight: 32).contentShape(Rectangle())
-                }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                    .foregroundStyle(accent).buddyHelp("More capture actions")
-                    .accessibilityLabel("More actions for \(capture.title)")
-                    .accessibilityIdentifier("capture-more-\(capture.id.uuidString)")
-                    .disabled(state.removingCaptureID == capture.id)
-                    .daBinTutorialAnchor(.captureActions)
             }
-            if showsProject {
-                CaptureProjectPriorityHeader(state: state, capture: capture)
-            } else {
-                CaptureTaskPriorityTag(capture: capture)
-            }
+            CaptureCardMedia(state: state, capture: capture, compact: true)
             CaptureReceiptView(capture: capture, category: captureTypeLabel(capture.kind))
             CaptureConversionUndo(state: state, capture: capture)
         }.accessibilityElement(children: .contain)
             .accessibilityIdentifier("capture-compact-receipt-\(capture.id.uuidString)")
     }
 
+    private var identityRow: some View {
+        HStack(alignment: .top, spacing: 6) {
+            if showsProject {
+                CaptureProjectPriorityHeader(state: state, capture: capture)
+            } else {
+                CaptureTaskPriorityTag(capture: capture)
+                Spacer(minLength: 0)
+            }
+            CaptionSelectionButton(state: state, captures: [capture])
+        }
+    }
+
     private var header: some View {
-        CaptureCardHeaderLayout(minimumLeadingWidth: 120 + (capture.isTask ? 38 : 0) + (capture.isPinned ? 16 : 0)) {
+        CaptureCardHeaderLayout(minimumLeadingWidth: 120 + (capture.isTask ? 38 : 0), actionsAboveContent: true) {
             HStack(alignment: .top, spacing: 6) {
                 if capture.isTask { TaskStatusButton(state: state, capture: capture) }
                 title.layoutPriority(1)
+            }
+            HStack(spacing: 6) {
                 if capture.isPinned {
                     Image(systemName: "pin.fill").font(.system(size: zoom.fontSize(10)))
                         .foregroundStyle(accent).frame(height: 32).accessibilityLabel("Pinned")
                 }
-            }
-            HStack(spacing: 6) {
                 if showsCopyButton {
                     BuddyIconButton(symbol: copied ? "checkmark" : "doc.on.doc", title: copied ? "Copied" : "Copy \(capture.title)") { copy() }
                         .accessibilityIdentifier(CaptureCopyButton.accessibilityIdentifier(for: [capture]))
@@ -248,15 +255,7 @@ struct CaptureRow: View {
     }
 
     @ViewBuilder private var content: some View {
-        if hasPreview {
-            Button { state.openCapture(capture.id) } label: {
-                CaptureThumbnail(store: state.store, capture: capture)
-                    .frame(height: min(176, zoom.value(capture.kind == .link ? 104 : 132)))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            }.buttonStyle(.plain).accessibilityLabel("Preview \(capture.title)")
-                .captureDragSource(state: state, capture: capture)
-        }
-        if !capture.isMinimized, !capture.previewDescription.isEmpty {
+        if !capture.isMinimized, !CaptureCardPreviewPolicy.hasMedia(capture), !capture.previewDescription.isEmpty {
             Text(capture.previewDescription).font(.system(size: zoom.fontSize(12)))
                 .foregroundStyle(Palette.muted).lineSpacing(zoom.lineSpacing(2)).lineLimit(3)
                 .captureDragSource(state: state, capture: capture)
@@ -265,7 +264,7 @@ struct CaptureRow: View {
 
     private var title: some View {
         Button { state.openCapture(capture.id) } label: {
-            Text(capture.title.isEmpty ? "Untitled capture" : capture.title)
+            Text(CaptureCardPreviewPolicy.title(capture))
                 .font(.system(size: zoom.fontSize(15), weight: .semibold))
                 .strikethrough(capture.isTask && capture.isCompleted, color: Palette.muted)
                 .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
@@ -281,12 +280,7 @@ struct CaptureRow: View {
     }
 
     private var primaryActions: some View {
-        BuddyActionFlow(spacing: 6) {
-            CaptureTaskConversionButton(state: state, capture: capture, visualLabel: "Task")
-            if capture.parentTaskID == nil {
-                CaptureKeepButton(state: state, capture: capture, visualLabel: "Keep")
-            }
-        }
+        CaptureTaskConversionButton(state: state, capture: capture, visualLabel: "Task")
     }
 
     private func copy() {
@@ -386,33 +380,6 @@ struct CaptureConversionUndo: View {
 }
 
 @MainActor
-struct CaptureKeepButton: View {
-    @ObservedObject var state: AppState
-    @ObservedObject var capture: Capture
-    var visualLabel: String? = nil
-    @ObservedObject private var workspace: WorkspaceStore
-    private var kept: Bool { workspace.processedInboxIDs.contains(capture.id) }
-
-    init(state: AppState, capture: Capture, visualLabel: String? = nil) {
-        self.state = state
-        self.capture = capture
-        self.visualLabel = visualLabel
-        self.workspace = state.workspace
-    }
-
-    var body: some View {
-        if state.route == .inbox, capture.parentTaskID == nil, !kept {
-            BuddyIconButton(symbol: "checkmark", title: "Keep in Projects", visualLabel: visualLabel) {
-                do {
-                    try workspace.markInboxProcessed([capture.id], processed: true)
-                    state.status = AppStatusMessage(text: "Kept in Projects. Your original capture day stays the same.", severity: .success)
-                } catch { state.reportFailure(error.localizedDescription) }
-            }.accessibilityLabel("Keep in Projects: \(capture.title)")
-        }
-    }
-}
-
-@MainActor
 struct CaptureControls: View {
     @Environment(\.daBinAccent) private var accent
     @ObservedObject var state: AppState
@@ -435,6 +402,36 @@ struct CaptureControls: View {
 }
 
 @MainActor
+struct CaptureProjectMenu: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var capture: Capture
+    @ObservedObject private var workspace: WorkspaceStore
+
+    init(state: AppState, capture: Capture) {
+        self.state = state
+        self.capture = capture
+        _workspace = ObservedObject(wrappedValue: state.workspace)
+    }
+
+    var body: some View {
+        if capture.parentTaskID == nil {
+            Menu {
+                Button("Unfiled", systemImage: capture.projectName == nil ? "checkmark" : "tray") {
+                    state.assignProject(capture, name: nil)
+                }
+                ForEach(Set(state.projectNames + workspace.projectNames).sorted {
+                    $0.localizedStandardCompare($1) == .orderedAscending
+                }, id: \.self) { project in
+                    Button(project, systemImage: capture.projectName == project ? "checkmark" : "folder") {
+                        state.assignProject(capture, name: project)
+                    }
+                }
+            } label: { Label("File to project", systemImage: "folder") }
+        }
+    }
+}
+
+@MainActor
 struct CaptureActionMenuItems: View {
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
@@ -448,6 +445,7 @@ struct CaptureActionMenuItems: View {
         Button(capture.reminderAt == nil ? "Add reminder" : "Edit reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
         CaptureReturnToInboxMenuItem(state: state, capture: capture)
         CaptureTaskConversionMenu(state: state, capture: capture)
+        CaptureProjectMenu(state: state, capture: capture)
         if capture.isTask {
             Button("Add task attachments", systemImage: "paperclip") { state.openCapture(capture.id, focus: "task") }
             Button(capture.isCompleted ? "Mark incomplete" : "Complete task", systemImage: "checkmark.circle") { state.toggleTaskCompletion(capture) }
@@ -461,9 +459,51 @@ struct CaptureActionMenuItems: View {
             Button(capture.isMinimized ? "Expand capture" : "Minimize capture", systemImage: capture.isMinimized ? "chevron.down" : "chevron.up") { state.toggleMinimized(capture) }
         }
         Button("Show capture day", systemImage: "calendar") { state.showCaptureDay(capture) }
+        CaptureArchiveMenuItem(state: state, capture: capture)
         if includesRemoval {
             Button("Move to Recently Deleted", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
         }
+    }
+}
+
+/// Project and parent archives are inherited. Offer the owning restoration
+/// route rather than claiming a child-only restore can make the card active.
+@MainActor
+struct CaptureArchiveMenuItem: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var capture: Capture
+    @ObservedObject private var workspace: WorkspaceStore
+
+    init(state: AppState, capture: Capture) {
+        self.state = state; self.capture = capture
+        _workspace = ObservedObject(wrappedValue: state.workspace)
+    }
+
+    private var archived: Bool { workspace.isCaptureArchived(capture, in: state.store.captures) }
+    private var unavailable: Bool {
+        state.isNavigationBlocked || state.isArchiveOperationRunning || state.removingCaptureID != nil
+    }
+
+    var body: some View {
+        Group {
+            if let project = ExplorerQuery.project(of: capture, in: state.store.captures),
+               workspace.isProjectArchived(project) {
+                Button("Manage archived project…", systemImage: "archivebox") {
+                    state.presentProjectManagement(project: project)
+                }
+            } else if let parentID = capture.parentTaskID,
+                      let parent = state.store.captures.first(where: { $0.id == parentID }),
+                      workspace.isCaptureArchived(parent, in: state.store.captures) {
+                Button("Restore parent task…", systemImage: "arrow.uturn.backward") {
+                    state.requestCardManagement(captures: [parent], notes: [], action: .restore)
+                }
+            } else {
+                Button(archived ? "Restore from archive…" : "Archive…", systemImage: archived ? "arrow.uturn.backward" : "archivebox") {
+                    state.requestCardManagement(captures: [capture], notes: [], action: archived ? .restore : .archive)
+                }
+            }
+        }.disabled(unavailable)
+            .accessibilityIdentifier("capture-archive-menu-" + capture.id.uuidString)
     }
 }
 

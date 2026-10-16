@@ -118,6 +118,7 @@ import SwiftUI
         return object.responds(to: selector) ? object.perform(selector)?.takeUnretainedValue() : nil
     }
     var identifier: String? { value("accessibilityIdentifier") as? String }
+    var role: String { value("accessibilityRole") as? String ?? "" }
     var frame: CGRect {
         if let cell = object as? NSCell, let view = cell.controlView, let window = view.window {
             return window.convertToScreen(view.convert(view.bounds, to: nil))
@@ -133,9 +134,15 @@ import SwiftUI
     }
 }
 
+private struct ZoomCardContentRegion {
+    let identifier: String?
+    let frame: CGRect
+    let isLeafText: Bool
+}
+
 @main @MainActor final class WorkspaceZoomLayoutTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
     static func main() {
         let app = NSApplication.shared
         let delegate = WorkspaceZoomLayoutTests(); app.delegate = delegate
@@ -143,8 +150,12 @@ import SwiftUI
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch { result = 1; fputs("Workspace zoom layout QA failed: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: WorkspaceZoomLayoutTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)
@@ -372,8 +383,11 @@ import SwiftUI
         try store.setOrganization(task, pinned: false, projectName: "North Studio")
         let note = try store.createNote(text: "Client feedback\nKeep the opening clear. Preserve the original wording and the project context.", projectName: "North Studio")
         let output = ProcessInfo.processInfo.environment["DABIN_ZOOM_LAYOUT_QA_OUTPUT"].map { URL(fileURLWithPath: $0) }
-            ?? root.appendingPathComponent("renders")
+            ?? root.deletingLastPathComponent().appendingPathComponent(root.lastPathComponent + "-evidence")
+        // The synthetic archive is removed by defer, including on assertion failure.
+        // Keep PNG/AX evidence in an owned sibling so failed renders remain reviewable.
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        print("EVIDENCE: WorkspaceZoomLayoutTests renders and AX: \(output.path)"); fflush(stdout)
         try await renderCompactCaptureProfiles(state: state, output: output)
         for factor in [CGFloat(0.75), 1, 1.5, 2] {
             for dark in [false, true] {
@@ -416,6 +430,27 @@ import SwiftUI
     /// large preview for a note or a file without a saved thumbnail. Inspect
     /// real native targets and capture only the production card bounds.
     private static func renderCompactCaptureProfiles(state: AppState, output: URL) async throws {
+        let compact = CGRect(x: 0, y: 0, width: 200, height: 94)
+        let rows = [CGRect(x: 12, y: 14, width: 80, height: 32),
+                    CGRect(x: 95, y: 14, width: 80, height: 32),
+                    CGRect(x: 12, y: 52, width: 176, height: 28)]
+        let legal = cardWhitespace(card: compact, content: rows)
+        try expect(legal?.largestGap == 6 && legal?.leading == 14 && legal?.trailing == 14,
+                   "Content measurement merges same-row controls without double-counting their height")
+        let emptySlot = cardWhitespace(card: CGRect(x: 0, y: 0, width: 200, height: 174),
+            content: [rows[0], rows[2].offsetBy(dx: 0, dy: 80)])
+        try expect((emptySlot?.largestGap ?? 0) > 14,
+                   "A reserved 80-point empty media slot fails the content-gap rule")
+        let paddedCard = CGRect(x: 0, y: 0, width: 200, height: 174)
+        let wrappedRows = [
+            ZoomCardContentRegion(identifier: "unlisted-semantic-wrapper", frame: paddedCard, isLeafText: false),
+            ZoomCardContentRegion(identifier: "known-action", frame: paddedCard.insetBy(dx: 12, dy: 14), isLeafText: false),
+            ZoomCardContentRegion(identifier: nil, frame: rows[0], isLeafText: true),
+            ZoomCardContentRegion(identifier: nil, frame: rows[2].offsetBy(dx: 0, dy: 80), isLeafText: true)
+        ]
+        let actualRows = measuredContent(card: paddedCard, regions: wrappedRows, allowedIDs: ["known-action"])
+        try expect(actualRows.count == 2 && (cardWhitespace(card: paddedCard, content: actualRows)?.largestGap ?? 0) > 14,
+                   "A full-card semantic wrapper and an action spanning separate painted rows cannot hide an empty slot")
         let note = try state.store.createNote(text: "Review the client feedback and keep the original wording", projectName: nil)
         let file = Capture(capturedAt: note.capturedAt, kind: .pdf,
                            title: "Quarterly proposal.pdf", captureDay: note.captureDay)
@@ -429,6 +464,7 @@ import SwiftUI
                             Spacer(minLength: 0)
                         }.padding(8).frame(width: width, height: 420, alignment: .topLeading)
                             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
+                            .environment(\.captionSelection, CaptionSelection())
                             .environment(\.displayScale, 2).environment(\.daBinTooltipsEnabled, false)
                             .preferredColorScheme(dark ? .dark : .light).background(Palette.background)
                         let host = NSHostingView(rootView: content)
@@ -457,15 +493,21 @@ import SwiftUI
                         visit(host, depth: 0)
                         NSAccessibility.unignoredChildren(from: [host]).forEach { visit($0, depth: 0) }
                         let suffix = capture.id.uuidString
-                        guard let card = nodes.first(where: { $0.identifier == "capture-card-" + suffix && $0.frame.height > 0 }) else {
+                        let name = "compact-\(capture.kind.rawValue)-\(Int(width))-\(Int(factor * 100))-\(dark ? "dark" : "light")"
+                        let observedCard = nodes.first(where: { $0.identifier == "capture-card-" + suffix && $0.frame.height > 0 })
+                        // Preserve the actual failing render and accessibility bounds
+                        // before any geometry assertion can end this matrix.
+                        try saveCardDiagnostic(host: host, window: window, card: observedCard?.frame,
+                                               nodes: nodes, name: name, output: output)
+                        guard let card = observedCard else {
                             throw NSError(domain: "CardDensity", code: 1,
                                 userInfo: [NSLocalizedDescriptionKey: "Missing native card bounds; available \(nodes.compactMap(\.identifier))"])
                         }
                         try expect(host.fittingSize.width <= width + 1 && window.frame.insetBy(dx: -1, dy: -1).contains(card.frame),
                                    "Shared card fits \(width) points at \(factor) in both appearances")
-                        let targets = ["capture-open-", "capture-copy-", "capture-trash-", "capture-more-", "capture-project-picker-"]
+                        let targets = ["capture-open-", "capture-copy-", "capture-trash-", "capture-more-", "capture-project-picker-", "caption-select-"]
                             .compactMap { prefix in nodes.first { $0.identifier == prefix + suffix } }
-                        try expect(targets.count == 5, "Title, copy, trash, More and project assignment remain reachable")
+                        try expect(targets.count == 6, "Title, copy, trash, More, project assignment and selection remain reachable")
                         for target in targets {
                             try expect(target.frame.width >= 31.5 && target.frame.height >= 31.5
                                 && card.frame.insetBy(dx: -1, dy: -1).contains(target.frame),
@@ -473,40 +515,170 @@ import SwiftUI
                         }
                         let open = targets.first { $0.identifier == "capture-open-" + suffix }!
                         let copy = targets.first { $0.identifier == "capture-copy-" + suffix }!
-                        let stackedHeader = copy.frame.maxY <= open.frame.minY + 1
-                        let baselineBudget: CGFloat = width < 300 ? 232 : 204
-                        let readableHeaderRow = stackedHeader ? copy.frame.height + 6 : 0
-                        try expect(open.frame.width >= 119.5,
-                                   "Every narrow card preserves readable title width at every zoom")
-                        try expect(card.frame.height <= baselineBudget + readableHeaderRow,
-                                   "No empty preview slot; a narrow card allows only its measured readable action row: \(card.frame.height), budget \(baselineBudget + readableHeaderRow)")
-                        let icons = targets.filter { $0.identifier != "capture-open-" + suffix && $0.identifier != "capture-project-picker-" + suffix }
+                        let stackedHeader = copy.frame.minY >= open.frame.maxY - 1
+                        try expect(stackedHeader && open.frame.width >= card.frame.width - 24 - (capture.isTask ? 38 : 0) - 1,
+                                   "Every card places actions above a full-width caption at every zoom")
+                        let selection = targets.first { $0.identifier == "caption-select-" + suffix }!
+                        try expect(abs(selection.frame.maxX - (card.frame.maxX - 12)) <= 1
+                            && selection.frame.minY >= copy.frame.maxY - 1,
+                            "Selection stays in the upper-right corner above the action row")
+                        let project = targets.first { $0.identifier == "capture-project-picker-" + suffix }!
+                        try expect(project.frame.minY >= open.frame.maxY - 1,
+                                   "The separate project row remains above the captured item")
+                        // SwiftUI exposes the preview Button as one AX action and
+                        // combines its thumbnail child. Measure that actual action;
+                        // validate the real fallback thumbnail separately below.
+                        let mediaActions = nodes.filter { $0.identifier == "card-media-open-" + suffix }
+                        if capture.kind == .pdf {
+                            try expect(mediaActions.count == 1 && abs((mediaActions.first?.frame.height ?? 0) - 80) <= 1,
+                                       "A missing PDF has one bounded 80-point preview action")
+                            try expect(CaptureCardPreviewPolicy.requests(store: state.store, capture: capture).isEmpty,
+                                       "The missing PDF fixture has no original or thumbnail request")
+                            if let media = mediaActions.first {
+                                try await assertUnavailableThumbnail(store: state.store, capture: capture,
+                                    width: media.frame.width, factor: factor, dark: dark,
+                                    name: name + "-fallback", output: output)
+                            }
+                        } else {
+                            try expect(!nodes.contains { $0.identifier?.hasPrefix("card-media-") == true },
+                                       "Text-only cards do not reserve a media region")
+                        }
+                        // A card grows with its real project/header/receipt/text or
+                        // fallback rows. Measure occupied vertical intervals rather
+                        // than applying a pre-redesign total-height constant.
+                        let measuredIDs = Set(["capture-open-", "capture-copy-", "capture-trash-", "capture-more-",
+                            "capture-project-picker-", "caption-select-", "capture-convert-to-task-", "capture-trail-",
+                            "capture-receipt-time-", "capture-receipt-category-", "card-media-open-"]
+                            .map { $0 + suffix })
+                        let regions = nodes.map { node in
+                            ZoomCardContentRegion(identifier: node.identifier, frame: node.frame,
+                                isLeafText: node.role == "AXStaticText" && node.children.isEmpty)
+                        }
+                        let contentFrames = measuredContent(card: card.frame, regions: regions, allowedIDs: measuredIDs)
+                        let whitespace = cardWhitespace(card: card.frame, content: contentFrames)
+                        // Production uses 6-point row gaps, 12-point padding and 2-point
+                        // vertical exterior padding. An empty conditional row may
+                        // leave two adjacent gaps; neither permits a preview slot.
+                        try expect(whitespace != nil && whitespace!.largestGap <= 14
+                            && whitespace!.leading <= 15 && whitespace!.trailing <= 15,
+                            "Measured card content has no empty preview slot or excess edge padding: \(String(describing: whitespace))")
+                        let icons = targets.filter { $0.identifier != "capture-open-" + suffix && $0.identifier != "capture-project-picker-" + suffix && $0.identifier != "caption-select-" + suffix }
                         try expect(icons.map(\.frame.midY).max()! - icons.map(\.frame.midY).min()! < 1,
                                    "Header action icons share one aligned row")
                         let ids = ["capture-receipt-time-", "capture-receipt-category-"].map { $0 + suffix }
                         try expect(ids.allSatisfy { id in nodes.contains { $0.identifier == id && card.frame.insetBy(dx: -1, dy: -1).contains($0.frame) } },
                                    "The compact card still shows original receipt date/time and category")
-                        let rect = host.convert(window.convertFromScreen(card.frame), from: nil).intersection(host.bounds)
-                        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil,
-                            pixelsWide: Int(ceil(rect.width * 2)), pixelsHigh: Int(ceil(rect.height * 2)),
-                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
-                            throw NSError(domain: "CardDensityBitmap", code: 1)
-                        }
-                        bitmap.size = rect.size; host.cacheDisplay(in: rect, to: bitmap)
-                        guard let png = bitmap.representation(using: .png, properties: [:]) else { throw NSError(domain: "CardDensityPNG", code: 1) }
-                        let name = "compact-\(capture.kind.rawValue)-\(Int(width))-\(Int(factor * 100))-\(dark ? "dark" : "light")"
-                        try png.write(to: output.appendingPathComponent(name + ".png"))
                         geometry.append(["kind": capture.kind.rawValue, "width": width, "zoom": factor,
                                          "appearance": dark ? "dark" : "light", "cardWidth": card.frame.width,
                                          "cardHeight": card.frame.height, "titleWidth": open.frame.width,
-                                         "stackedHeader": stackedHeader, "file": name + ".png"])
+                                         "stackedHeader": stackedHeader, "file": name + ".png",
+                                         "largestContentGap": whitespace?.largestGap ?? -1,
+                                         "leadingPadding": whitespace?.leading ?? -1,
+                                         "trailingPadding": whitespace?.trailing ?? -1])
                     }
                 }
             }
         }
         try JSONSerialization.data(withJSONObject: geometry, options: [.prettyPrinted, .sortedKeys])
             .write(to: output.appendingPathComponent("compact-card-geometry.json"))
+    }
+
+    /// The production preview Button combines its child in the native AX tree.
+    /// Mount the same real thumbnail without that wrapper to verify the fallback
+    /// identity and reason; the card fixture above still measures its actual action.
+    private static func assertUnavailableThumbnail(store: CaptureStore, capture: Capture,
+        width: CGFloat, factor: CGFloat, dark: Bool, name: String, output: URL) async throws {
+        let content = CaptureCardThumbnail(store: store, capture: capture)
+            .frame(width: width, height: 80).padding(8)
+            .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
+            .environment(\.displayScale, 2).preferredColorScheme(dark ? .dark : .light)
+        let host = NSHostingView(rootView: content)
+        let window = ZoomLayoutWindow(contentRect: NSRect(x: -10000, y: -10000, width: width + 16, height: 96),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        await settle(); host.layoutSubtreeIfNeeded()
+        _ = await Task.detached {
+            let process = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+            AXUIElementSetMessagingTimeout(process, 3)
+            var windows: CFTypeRef?
+            return AXUIElementCopyAttributeValue(process, kAXWindowsAttribute as CFString, &windows)
+        }.value
+        await settle()
+        var seen = Set<ObjectIdentifier>(), nodes: [ZoomLayoutAX] = []
+        func visit(_ candidate: Any, depth: Int) {
+            guard depth < 50, let object = candidate as? NSObject,
+                  seen.insert(ObjectIdentifier(object)).inserted else { return }
+            let node = ZoomLayoutAX(object: object); nodes.append(node)
+            node.children.forEach { visit($0, depth: depth + 1) }
+        }
+        visit(host, depth: 0)
+        NSAccessibility.unignoredChildren(from: [host]).forEach { visit($0, depth: 0) }
+        try saveCardDiagnostic(host: host, window: window, card: nil, nodes: nodes, name: name, output: output)
+        let media = nodes.filter { $0.identifier == "card-media-unavailable-" + capture.id.uuidString }
+        try expect(media.count == 1 && abs((media.first?.frame.height ?? 0) - 80) <= 1,
+                   "The real missing-file thumbnail exposes one bounded fallback")
+        let label = media.first?.value("accessibilityLabel") as? String ?? ""
+        try expect(label.contains("Preview unavailable") && label.contains(CaptureCardPreviewPolicy.fallbackFilename(capture)),
+                   "The fallback thumbnail explicitly gives the filename and unavailable reason")
+    }
+
+    /// Only concrete card targets and actual leaf text contribute occupancy.
+    /// Generic semantic containers do not establish that their area is painted.
+    private static func measuredContent(card: CGRect, regions: [ZoomCardContentRegion], allowedIDs: Set<String>) -> [CGRect] {
+        let eligible = regions.filter { region in
+            (region.isLeafText || region.identifier.map(allowedIDs.contains) == true)
+                && region.frame.width > 0 && region.frame.height > 0
+                && region.frame != card && card.insetBy(dx: -1, dy: -1).contains(region.frame)
+        }
+        return eligible.filter { region in
+            let contained = eligible.filter { other in
+                other.frame != region.frame && region.frame.contains(other.frame)
+            }.map(\.frame).sorted { $0.minY < $1.minY }
+            // A semantic ancestor spanning distinct painted rows must not fill
+            // their intervening whitespace for this density check.
+            for (index, lower) in contained.enumerated() {
+                if contained.dropFirst(index + 1).contains(where: { $0.minY > lower.maxY + 0.5 }) { return false }
+            }
+            return true
+        }.map(\.frame)
+    }
+
+    private static func cardWhitespace(card: CGRect, content: [CGRect])
+        -> (largestGap: CGFloat, leading: CGFloat, trailing: CGFloat)? {
+        let intervals = content.filter { $0.height > 0 }.sorted { $0.minY < $1.minY }
+        guard let first = intervals.first else { return nil }
+        var end = first.maxY, largestGap: CGFloat = 0
+        for frame in intervals.dropFirst() {
+            largestGap = max(largestGap, frame.minY - end)
+            end = max(end, frame.maxY)
+        }
+        return (largestGap, first.minY - card.minY, card.maxY - end)
+    }
+
+    private static func saveCardDiagnostic<V: View>(host: NSHostingView<V>, window: NSWindow,
+        card: CGRect?, nodes: [ZoomLayoutAX], name: String, output: URL) throws {
+        let rect = card.map { host.convert(window.convertFromScreen($0), from: nil).intersection(host.bounds) } ?? host.bounds
+        guard rect.width > 0, rect.height > 0, let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil,
+            pixelsWide: Int(ceil(rect.width * 2)), pixelsHigh: Int(ceil(rect.height * 2)),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
+            throw NSError(domain: "CardDensityBitmap", code: 1)
+        }
+        bitmap.size = rect.size; host.cacheDisplay(in: rect, to: bitmap)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "CardDensityPNG", code: 1)
+        }
+        try png.write(to: output.appendingPathComponent(name + ".png"))
+        let bounds = nodes.map { node -> [String: Any] in
+            ["identifier": node.identifier ?? "", "role": node.role,
+             "label": node.value("accessibilityLabel") as? String ?? "",
+             "value": node.value("accessibilityValue") as? String ?? "",
+             "x": node.frame.minX, "y": node.frame.minY,
+             "width": node.frame.width, "height": node.frame.height]
+        }
+        try JSONSerialization.data(withJSONObject: bounds, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output.appendingPathComponent(name + "-ax.json"))
     }
 
     private static func narrowFixture(_ card: AnyView, identifiers: [String], name: String, height: CGFloat, output: URL, width: CGFloat = 380) async throws {
@@ -535,6 +707,8 @@ import SwiftUI
         }
         visit(host, depth: 0)
         NSAccessibility.unignoredChildren(from: [host]).forEach { visit($0, depth: 0) }
+        try saveCardDiagnostic(host: host, window: window, card: nil, nodes: nodes,
+                               name: name + "-before-assertions", output: output)
         for id in identifiers {
             let node = nodes.first { $0.identifier == id }
             try expect(node != nil, "Narrow zoom fixture exposes \(id); available \(nodes.compactMap(\.identifier))")

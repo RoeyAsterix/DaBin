@@ -28,7 +28,7 @@ import SwiftUI
 @main @MainActor
 private final class NativeTooltipPreferenceTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
 
     static func main() {
         let app = NSApplication.shared
@@ -41,8 +41,12 @@ private final class NativeTooltipPreferenceTests: NSObject, NSApplicationDelegat
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
-            do { try await Self.runChecks() }
+            do {
+                try await Self.runChecks()
+                result = 0
+            }
             catch { result = 1; fputs("FAIL: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: NativeTooltipPreferenceTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
                 modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,

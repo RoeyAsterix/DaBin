@@ -37,6 +37,8 @@ struct DailyScreen: View {
     }
 
     var body: some View {
+        CaptionSelectionScope(state: state, captures: cards.flatMap(\.captures),
+                              contextID: "daily-" + CaptureCalendar.dayString(state.selectedDay)) {
         VStack(spacing: 0) {
             if cards.isEmpty {
                 VStack(spacing: 4) {
@@ -91,6 +93,7 @@ struct DailyScreen: View {
                     }
                 }
             }
+        }
         }
     }
 

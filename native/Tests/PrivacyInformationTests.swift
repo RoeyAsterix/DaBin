@@ -103,7 +103,7 @@ struct PrivacyInformationTests {
                    "Support URL is read from the build's configuration")
         try expect(PrivacyInformation.configuredURL(for: "MissingKey", bundle: bundle) == nil, "Missing owner links never use an invented fallback")
         try expect(PrivacyInformation.document(bundle: bundle) == policy, "Bundled policy is loaded without network access")
-        try expect(PrivacyInformation.updatedLine(in: PrivacyInformation.document(bundle: bundle)) == "Updated 6 October 2026",
+        try expect(PrivacyInformation.updatedLine(in: PrivacyInformation.document(bundle: bundle)) == "Updated 13 October 2026",
                    "The isolated bundled policy exposes its current update date rather than the retired sheet date")
         try expect(PrivacyInformation.updatedLine(in: PrivacyInformation.document(bundle: emptyBundle)) == nil,
                    "A missing policy resource never claims the full policy's update date")

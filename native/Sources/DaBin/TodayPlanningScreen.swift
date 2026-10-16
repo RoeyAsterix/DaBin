@@ -5,6 +5,7 @@ struct TodayPlanningScreen: View {
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
     @ObservedObject var state: AppState
+    @State private var creatingProject = false
     private var scope: String {
         get { state.todayPlanningScope }
         nonmutating set { state.todayPlanningScope = newValue }
@@ -13,56 +14,27 @@ struct TodayPlanningScreen: View {
     private var projects: [String] {
         Set(state.projectNames + state.workspace.projectNames).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
-    private var active: [Capture] {
-        state.store.captures.filter { $0.parentTaskID == nil && (state.libraryProject == nil || $0.projectName == state.libraryProject) }
+    private var sections: TaskPageSections {
+        TaskPageSections(captures: state.activeCaptures, project: state.libraryProject, todayKey: todayKey)
     }
-    private var planned: [Capture] { TaskPlanningPolicy.sorted(active.filter { TaskPlanningPolicy.isPlanned($0, for: todayKey) }) }
-    private var unfinished: [Capture] {
-        TaskPlanningPolicy.sorted(active.filter { $0.isTask && !$0.isCompleted
-            && (($0.taskPlanning?.plannedDay.map { $0 < todayKey } ?? false) || TaskPlanningPolicy.isOverdue($0))
-            && $0.taskPlanning?.plannedDay != todayKey })
-    }
-    private var later: [Capture] {
-        TaskPlanningPolicy.sorted(active.filter { $0.isTask && !$0.isCompleted
-            && (($0.taskPlanning?.plannedDay ?? "") > todayKey
-                || ($0.taskPlanning?.deadline ?? .distantPast) > Date()
-                || ($0.reminderAt ?? .distantPast) > Date()) })
-    }
-    private var completed: [Capture] {
-        active.filter { $0.isTask && $0.isCompleted }.sorted {
-            ($0.taskPlanning?.completedAt ?? $0.updatedAt) > ($1.taskPlanning?.completedAt ?? $1.updatedAt)
-        }
-    }
-    private var dueReminders: [Capture] {
-        let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date())) ?? Date()
-        let taskIDs = Set((planned + unfinished + TaskPlanningPolicy.inbox(active)).map(\.id))
-        return active.filter { !$0.isCompleted && ($0.reminderAt.map { $0 < nextDay } ?? false) && !taskIDs.contains($0.id) }
-    }
+    private var planned: [Capture] { sections.today.first { $0.id == "planned" }?.items ?? [] }
     var body: some View {
+        let content = sections
+        return CaptionSelectionScope(state: state, captures: content.sections(for: scope).flatMap(\.items),
+                                     contextID: "tasks-" + scope + "-" + (state.libraryProject ?? "all")) {
         VStack(spacing: 0) {
-            toolbar
+            toolbar(count: content.count(for: scope))
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .daBinTutorialAnchor(.todayControls)
             ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: zoom.value(9)) {
-                    capturedToday
-                    if scope == "today" {
-                        if planned.isEmpty {
-                            Text("Pick a few tasks for today. Deadlines and reminders stay separate.")
-                                .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                        }
-                        section("Today's plan", items: planned, reorderable: true)
-                        section("Needs another look", items: unfinished)
-                        section("Reminders", items: dueReminders)
-                        section("Unplanned tasks", items: TaskPlanningPolicy.inbox(active).filter { item in !unfinished.contains { $0.id == item.id } })
-                    } else if scope == "later" {
-                        section("Coming up", items: later)
-                        section("Upcoming reminders", items: active.filter { !$0.isCompleted && ($0.reminderAt ?? .distantPast) > Date() && !$0.isTask })
-                        if later.isEmpty { Text("Plan a future workday from a task's details.").font(.system(size: 12)).foregroundStyle(Palette.muted) }
+                    if content.count(for: scope) == 0 {
+                        emptyState
                     } else {
-                        section("Completed", items: completed)
-                        if completed.isEmpty { Text("Your finished tasks will appear here.").font(.system(size: 12)).foregroundStyle(Palette.muted) }
+                        ForEach(content.sections(for: scope)) { group in
+                            section(group.title, items: group.items, reorderable: group.reorderable)
+                        }
                     }
                 }.padding(.horizontal, 14).padding(.bottom, 14).frame(maxWidth: zoom.value(860)).frame(maxWidth: .infinity)
             }.background {
@@ -75,78 +47,94 @@ struct TodayPlanningScreen: View {
             }
             }
         }
+        }
     }
-    private var toolbar: some View {
-        HStack(spacing: 6) {
-            Menu {
-                Button("All projects", systemImage: state.libraryProject == nil ? "checkmark" : "square.stack.3d.up") {
-                    state.libraryProject = nil
-                }
-                ForEach(projects, id: \.self) { project in
-                    Button(project, systemImage: state.libraryProject == project ? "checkmark" : "folder") {
-                        state.libraryProject = project
+    private func toolbar(count: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Menu {
+                    Button("All projects", systemImage: state.libraryProject == nil ? "checkmark" : "square.stack.3d.up") {
+                        state.navigateProject(nil)
                     }
-                }
-            } label: {
-                Image(systemName: "folder").frame(width: 32, height: 32)
-                    .background(state.libraryProject == nil ? Color.clear : accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
-                    .contentShape(Rectangle())
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .foregroundStyle(state.libraryProject == nil ? Palette.muted : accent)
-                .accessibilityLabel("Work plan project, \(state.libraryProject ?? "all projects")")
-                .accessibilityIdentifier("today-project-picker")
-                .buddyHelp(state.libraryProject ?? "Show tasks from all projects")
-            HStack(spacing: 2) {
-                scopeButton("Today", symbol: "sun.max", value: "today")
-                scopeButton("Upcoming", symbol: "calendar.badge.clock", value: "later")
-                scopeButton("Completed", symbol: "checkmark.circle", value: "done")
-            }.fixedSize()
-                .accessibilityElement(children: .contain).accessibilityLabel("Task views")
-                .accessibilityIdentifier("task-view-scope")
-            Text("\(planned.count) planned\(effortLabel)")
-                .font(.system(size: 11)).foregroundStyle(Palette.muted)
-                .lineLimit(1).truncationMode(.tail)
+                    ForEach(projects, id: \.self) { project in
+                        Button(project, systemImage: state.libraryProject == project ? "checkmark" : "folder") {
+                            state.navigateProject(project)
+                        }
+                    }
+                    Divider()
+                    Button("New project…", systemImage: "folder.badge.plus") {
+                        guard !state.isNavigationBlocked else { return }
+                        creatingProject = true
+                    }
+                        .accessibilityIdentifier("today-project-new")
+                    Button("Manage projects…", systemImage: "folder.badge.gearshape") {
+                        state.presentProjectManagement(project: state.libraryProject)
+                    }.accessibilityIdentifier("today-project-manage")
+                    Button("Archived cards…", systemImage: "archivebox") { state.presentArchivedCards() }
+                        .accessibilityIdentifier("today-project-archived")
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "folder").accessibilityHidden(true)
+                        Text(state.libraryProject ?? "All projects").lineLimit(1).truncationMode(.middle)
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
+                    }.font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 9).frame(minHeight: 32)
+                        .background(Palette.soft, in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                    .foregroundStyle(Palette.foreground)
+                    .accessibilityLabel("Work plan project, \(state.libraryProject ?? "all projects")")
+                    .accessibilityIdentifier("today-project-picker")
+                    .buddyHelp(state.libraryProject ?? "Show tasks from all projects")
+                    .popover(isPresented: $creatingProject, arrowEdge: .bottom) {
+                        ProjectPickerPanel(state: state, selectedProject: state.libraryProject, startCreating: true,
+                            validateSelection: {
+                                guard !state.isNavigationBlocked else { throw WorkspaceError.invalidArchive }
+                            },
+                            onSelect: { project, _ in state.navigateProject(project) },
+                            onDismiss: { creatingProject = false })
+                    }
+                HStack(spacing: 3) {
+                    scopeButton("Today", value: "today")
+                    scopeButton("Upcoming", value: "later")
+                    scopeButton("Completed", value: "done")
+                }.padding(3).background(Palette.soft, in: RoundedRectangle(cornerRadius: 10))
+                    .fixedSize(horizontal: true, vertical: false).layoutPriority(1)
+                    .accessibilityElement(children: .contain).accessibilityLabel("Task views")
+                    .accessibilityIdentifier("task-view-scope")
+                Spacer(minLength: 0)
+            }
+            Text("\(count) \(count == 1 ? "item" : "items")")
+                .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize()
                 .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel("\(count) \(count == 1 ? "item" : "items") in this task view")
                 .accessibilityIdentifier("today-plan-summary")
-            BuddyIconButton(symbol: "plus", title: "Add task for today") {
-                state.openNewTask(); state.newTaskDraft.planning.plannedDay = todayKey
-            }.background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityIdentifier("today-add-task")
-        }.font(.system(size: 12))
-            .accessibilityElement(children: .contain).accessibilityLabel("Task controls")
+        }.accessibilityElement(children: .contain).accessibilityLabel("Task controls")
             .accessibilityIdentifier("today-toolbar")
     }
 
-    private func scopeButton(_ title: String, symbol: String, value: String) -> some View {
-        BuddyIconButton(symbol: symbol, title: title, isActive: scope == value) { scope = value }
+    private func scopeButton(_ title: String, value: String) -> some View {
+        Button { scope = value } label: {
+            Text(title).font(.system(size: 12, weight: scope == value ? .semibold : .medium))
+                .lineLimit(1).padding(.horizontal, 4).frame(minHeight: 32)
+                .background(scope == value ? Palette.surface : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(scope == value ? accent.opacity(0.35) : Color.clear))
+                .contentShape(RoundedRectangle(cornerRadius: 7))
+        }.buttonStyle(.plain).foregroundStyle(scope == value ? accent : Palette.muted)
+            .accessibilityLabel(title).accessibilityAddTraits(scope == value ? .isSelected : [])
             .accessibilityIdentifier("task-view-" + value)
     }
 
-    @ViewBuilder private var capturedToday: some View {
-        let receipts = state.currentTodayCaptures
-        HStack {
-            Text("Captured today").font(.system(size: 12, weight: .semibold))
-                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("today-receipts-heading")
-            Spacer(minLength: 0)
-            Text("\(receipts.count) \(receipts.count == 1 ? "item" : "items")").font(.system(size: 11)).foregroundStyle(Palette.muted)
-                .accessibilityIdentifier("today-receipts-count")
-        }.padding(.top, 8)
-        if receipts.isEmpty {
-            Text("Drop a file here, paste from the clipboard, or write a note.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-        } else {
-            ForEach(receipts) { capture in
-                let itemID = AppState.todayReceiptItemID(capture.id)
-                CaptureRow(state: state, capture: capture, featured: false, navigationItemID: itemID, compactReceipt: true)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("today-receipt-card-" + capture.id.uuidString)
-                    .id(itemID)
-            }
-        }
-    }
-    private var effortLabel: String {
-        let minutes = planned.compactMap { $0.taskPlanning?.effortMinutes }.reduce(0, +)
-        return minutes > 0 ? " · \(minutes) min" : ""
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(scope == "today" ? "A little room to focus" : scope == "later" ? "Nothing coming up" : "Your finished tasks go here")
+                .font(.system(size: zoom.fontSize(15), weight: .semibold))
+            Text(scope == "today" ? "Add a task with the + button above, then choose when to work on it."
+                 : scope == "later" ? "Tasks with a future work date, deadline or reminder appear here."
+                 : "Complete a task to see it in this view.")
+                .font(.system(size: zoom.fontSize(12))).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }.padding(.vertical, 20).accessibilityIdentifier("task-view-empty")
     }
     @ViewBuilder private func section(_ title: String, items: [Capture], reorderable: Bool = false) -> some View {
         if !items.isEmpty {

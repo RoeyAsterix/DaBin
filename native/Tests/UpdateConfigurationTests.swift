@@ -266,6 +266,8 @@ private enum UpdateConfigurationTests {
                     && project.contains("DEVELOPMENT_TEAM = \"8QG4967CSU\";")
                     && project.contains("DevelopmentTeam = \"8QG4967CSU\";"),
                    "The Store project uses the enrolled Apple Developer team and configured bundle identifier")
+        try expect(signing["developmentTeam"] == DaBinUpdatePublisherTrust.expectedTeamID,
+                   "The updater publisher trust anchor matches the checked-in developer team")
         try expect(project.contains("SoftwareUpdateService.swift"),
                    "The Xcode path compiles the Store-managed update-service stub")
         try expect(service.contains("#if DABIN_DIRECT_UPDATES") && service.contains("#else")

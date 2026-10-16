@@ -76,7 +76,7 @@ private final class WalkthroughRenderTests: NSObject, NSApplicationDelegate {
             currentBuild: info["CFBundleVersion"] as! String,
             manifestURL: SoftwareUpdateConfiguration.manifestURL(),
             transport: SoftwareUpdateTransport(loadData: { _ in throw Failure(message: "Network forbidden in walkthrough") },
-                download: { _ in throw Failure(message: "Network forbidden in walkthrough") }),
+                download: { _, _ in throw Failure(message: "Network forbidden in walkthrough") }),
             updatesDirectory: root.appendingPathComponent("Updates"), helperURL: root.appendingPathComponent("Unused helper"),
             validateHelper: { _ in throw Failure(message: "Installer forbidden in walkthrough") },
             launchInstaller: { _, _ in throw Failure(message: "Installer forbidden in walkthrough") })

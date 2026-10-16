@@ -209,7 +209,7 @@ struct SearchFiltersControl: View {
     private var dateChoice: Dates {
         switch state.searchScope { case .all: .all; case .day: .day; case .week: .week; case .range: .range }
     }
-    private var projects: [String] { Set(state.projectNames + state.workspace.projectNames).sorted() }
+    private var projects: [String] { state.allProjectNames }
     private var sources: [String] { Set(state.store.captures.filter { $0.deletedAt == nil }.compactMap(WorkspaceQuery.sourceName)).sorted() }
 
     var body: some View {

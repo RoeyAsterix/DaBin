@@ -94,6 +94,74 @@ struct CaptureZoomStateTests {
         state.toggleFitAnd100()
         try expect(state.mode == .fit && close(state.scale, 0.5), "Double-click policy toggles 100 percent to fit")
 
+        let large = CaptureZoomState()
+        large.updateGeometry(viewport: CGSize(width: 380, height: 430),
+                             content: CGSize(width: 10_000, height: 7_500))
+        try expect(close(large.scale, 0.038) && !large.canPan,
+                   "Fit contains a large original below the former five-percent floor")
+        try expect(large.scaledContentSize.width <= 380 && large.scaledContentSize.height <= 430,
+                   "A narrow viewport retains the entire original extent")
+        try expect(CaptureImageResolution.maximumPixelSize(content: large.contentSize,
+                    scale: large.scale, displayScale: 2) == 1_200,
+                   "Retina Fit requests viewport-sized pixels instead of an 8192-pixel bitmap")
+        let anchor = CGPoint(x: 285, y: 215)
+        let anchoredSourceX = (anchor.x - large.viewportSize.width / 2 - large.pan.width) / large.scale
+        large.zoom(by: 1.25, anchor: anchor)
+        try expect(close(large.scale, 0.0475),
+                   "The first gesture above a sub-five-percent Fit advances smoothly without a scale jump")
+        let afterSourceX = (anchor.x - large.viewportSize.width / 2 - large.pan.width) / large.scale
+        try expect(close(anchoredSourceX, afterSourceX),
+                   "Pointer zoom retains the same source pixel when Fit starts below five percent")
+        let retainedScale = large.scale
+        large.updateGeometry(viewport: CGSize(width: 760, height: 680), content: large.contentSize)
+        try expect(close(large.scale, retainedScale), "Resize retains custom zoom below five percent")
+        large.zoom(by: 1.1)
+        try expect(close(large.scale, retainedScale * 1.1), "Zoom after resize keeps the same continuous scale")
+        large.showNative100()
+        try expect(large.contentSize == CGSize(width: 10_000, height: 7_500) && large.scale == 1,
+                   "100 percent uses original geometry rather than the current decoded bitmap size")
+        try expect(CaptureImageResolution.maximumPixelSize(content: large.contentSize,
+                    scale: large.scale, displayScale: 2) == 3_200,
+                   "Whole-image previews stay bounded; native detail is supplied by visible source-region tiles")
+        large.setPan(CGSize(width: 800, height: -300))
+        let savedPan = large.pan
+        large.updateGeometry(viewport: large.viewportSize, content: large.contentSize)
+        try expect(large.scale == 1 && large.pan == savedPan,
+                   "Refreshing resolution with unchanged original geometry preserves scale and pan")
+        large.fitToScreen()
+        try expect(!large.canPan && large.pan == .zero, "Returning from high zoom restores full-image Fit")
+        try expect(CaptureImageResolution.maximumPixelSize(content: CGSize(width: 300, height: 100),
+                    scale: 4, displayScale: 2) == 300,
+                   "Small source images are never decoded above their original dimensions")
+        try expect(CaptureImageResolution.maximumPixelSize(content: CGSize(width: 10_000, height: 7_500),
+                    scale: 0.037, displayScale: 2) == CaptureImageResolution.maximumPixelSize(
+                        content: CGSize(width: 10_000, height: 7_500), scale: 0.039, displayScale: 2),
+                   "Nearby gesture scales share a stable resolution bucket")
+        try expect(CaptureImageResolution.maximumPixelSize(content: .zero, scale: 1, displayScale: 2) == nil &&
+                   CaptureImageResolution.maximumPixelSize(content: CGSize(width: 100, height: 100),
+                        scale: .nan, displayScale: 2) == nil,
+                   "Missing or nonfinite geometry cannot request a large speculative decode")
+
+        let imageFit = CaptureImageViewportGeometry.rect(viewport: CGSize(width: 380, height: 430),
+            content: CGSize(width: 10_000, height: 7_500), scale: 0.038, pan: .zero)
+        try expect(close(imageFit.width, 380) && close(imageFit.height, 285) &&
+                   close(imageFit.minX, 0) && close(imageFit.minY, 72.5),
+                   "The native viewport centers the complete source at sub-five-percent Fit")
+        let nativeImage = CaptureImageViewportGeometry.rect(viewport: CGSize(width: 380, height: 430),
+            content: CGSize(width: 10_000, height: 7_500), scale: 1, pan: CGSize(width: 44, height: 28))
+        try expect(close(nativeImage.midX, 234) && close(nativeImage.midY, 187) &&
+                   nativeImage.size == CGSize(width: 10_000, height: 7_500),
+                   "Native drawing preserves original100% geometry and converts downward pan to AppKit coordinates")
+        let viewport = CaptureImageViewportView(frame: CGRect(x: 0, y: 0, width: 380, height: 430))
+        guard let pixels = CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+        else { throw NSError(domain: "CaptureZoomStateTests", code: 900) }
+        viewport.configure(image: NSImage(cgImage: pixels, size: CGSize(width: 2, height: 2)),
+            content: CGSize(width: 10_000, height: 7_500), scale: 16,
+            pan: CGSize(width: 500, height: -200), title: "Synthetic pixel fixture")
+        try expect(viewport.bounds.size == CGSize(width: 380, height: 430),
+                   "The native image drawing surface has viewport bounds, not original image bounds")
+
         let mouseWheel = CaptureZoomNativeInput.wheelIntent(deltaX: 0, deltaY: 2, isPrecise: false)
         if case .zoom(let factor) = mouseWheel {
             try expect(factor > 1, "A mouse wheel notch maps to bounded zoom")

@@ -44,7 +44,6 @@ final class RobotView: NSView {
     private(set) var companionProgress: CGFloat = 0
     private var companionPointer = CGPoint.zero
     private(set) var isPresented = false
-    private var isCapturePaused = false
     private(set) var isIslandStage = false
     var interactionBounds: NSRect {
         if let orbitLayout {
@@ -160,9 +159,6 @@ final class RobotView: NSView {
     /// Only active monitoring holds a destination sign; Pause removes it.
     func setProjectRecording(projectName: String?, color: NSColor?, isEnabled: Bool,
                              isPaused: Bool = false, statusText: String? = nil) {
-        isCapturePaused = isPaused
-        character.isHidden = isPaused
-        if isPaused { stopFeedback(); hideCharacter() }
         if isEnabled && !isPaused && projectName != nil, companionEntrance != nil {
             companionEntrance = nil; companionProgress = 0
             character.send(.reveal(.top))
@@ -352,7 +348,6 @@ final class RobotView: NSView {
     }
 
     func present(from entrance: RobotEntrance) {
-        guard !isCapturePaused else { return }
         companionEntrance = nil
         cancelOrbitTransition()
         orbitLayout = nil
@@ -374,7 +369,6 @@ final class RobotView: NSView {
 
     @discardableResult
     func peekFromIsland() -> TimeInterval {
-        guard !isCapturePaused else { return 0 }
         configureIslandStage(true)
         isPresented = true
         let duration = character.playIslandPeek()
@@ -383,7 +377,6 @@ final class RobotView: NSView {
     }
 
     func climbFromIsland() {
-        guard !isCapturePaused else { return }
         if let orbitLayout {
             revealOrbit(in: orbitLayout, at: orbitPerch)
             return
@@ -411,7 +404,6 @@ final class RobotView: NSView {
     /// The same target remains clickable from the first peek to the last retreat.
     func presentCompanion(from entrance: RobotEntrance, orbit: QuietOrbitLayout? = nil,
                           perch: QuietOrbitPerch = .bottom) {
-        guard !isCapturePaused else { return }
         if let orbit {
             configureOrbit(orbit, perch: perch)
             character.frame = offsetOrbitFrame(orbit.robotFrame(for: perch, local: true))
@@ -466,7 +458,6 @@ final class RobotView: NSView {
     }
 
     func digest(success: Bool, partial: Bool = false) {
-        guard !isCapturePaused else { return }
         companionEntrance = nil; companionProgress = 0
         feedbackTask?.cancel()
         feedback = success ? (partial ? "!" : "✓") : "!"
@@ -487,7 +478,6 @@ final class RobotView: NSView {
 
     /// Only the small usable target accepts input; measured hardware is excluded.
     func containsInteraction(_ localPoint: NSPoint) -> Bool {
-        guard !isCapturePaused else { return false }
         if let orbitLayout {
             let point = CGPoint(x: localPoint.x - orbitContentOffset.x, y: localPoint.y - orbitContentOffset.y)
             return orbitLayout.containsInteraction(point, perch: orbitPerch, local: true)
@@ -511,7 +501,6 @@ final class RobotView: NSView {
     }
 
     func revealOrbit(in layout: QuietOrbitLayout, at perch: QuietOrbitPerch) {
-        guard !isCapturePaused else { return }
         configureOrbit(layout, perch: perch)
         isPresented = true
         character.send(.reveal(.top))

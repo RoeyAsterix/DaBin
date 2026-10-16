@@ -1,12 +1,17 @@
 import Foundation
+import Darwin
 import CryptoKit
 
 struct ArchiveRestoreResult {
     let addedCount: Int
     let existingCount: Int
+    var warning: String? = nil
 }
 
-enum ArchiveRestoreCheckpoint { case afterFileCopy, beforeMetadataSave }
+enum ArchiveRestoreCheckpoint: String, CaseIterable {
+    case afterFileCopy, afterJournalPrepared, beforeWorkspacePublish, afterWorkspacePublish
+    case beforeMetadataSave, afterMetadataCommit, afterCommitMarkerPublish, beforeFinish, beforeWorkspaceRollback
+}
 
 enum ArchiveBackupError: LocalizedError {
     case busy, invalid(String), conflict(String), rollbackIncomplete(String)
@@ -42,6 +47,7 @@ enum ArchiveBackupError: LocalizedError {
     struct RestoreOutcome {
         let addedSnapshots: [CaptureSnapshot]
         let existingCount: Int
+        var warning: String? = nil
     }
     private struct FileIdentity: Equatable {
         let device: UInt64
@@ -57,12 +63,67 @@ enum ArchiveBackupError: LocalizedError {
         let original: Data?
         let originalIdentity: FileIdentity?
         let replacement: Data
-        var installedIdentity: FileIdentity?
-        var wasWritten = false
     }
     private static let files = FileManager.default
     private static let manifestName = "Manifest.json"
     private static let checksumName = "Manifest.sha256"
+    // Metadata includes all saved text, extracted text and workspace notes.
+    // This budget is independent of original attachment bytes; large originals
+    // still use the existing streamed file verification/copy path.
+    static let maximumManifestBytes = 256 * 1024 * 1024
+    static let maximumChecksumBytes = 128
+
+    /// Inspect and read the same open regular-file identity. Refuse size before
+    /// allocating its buffer, bound every read, and detect replacement, growth
+    /// or edits before allowing metadata to reach the JSON decoder.
+    static func readMetadata(_ url: URL, maximumBytes: Int, label: String) throws -> Data {
+        guard url.isFileURL, maximumBytes > 0 else { throw ArchiveBackupError.invalid("Invalid metadata location or size limit.") }
+        let descriptor = url.path.withCString { Darwin.open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC) }
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { Darwin.close(descriptor) }
+        var before = stat()
+        guard Darwin.fstat(descriptor, &before) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        guard before.st_mode & S_IFMT == S_IFREG, before.st_size >= 0 else {
+            throw ArchiveBackupError.invalid("\(label) must be a regular file.")
+        }
+        guard before.st_size <= Int64(maximumBytes) else {
+            throw ArchiveBackupError.invalid("\(label) exceeds the supported metadata limit (\(maximumBytes) bytes). The backup and current archive were not changed.")
+        }
+        var data = Data()
+        data.reserveCapacity(Int(before.st_size))
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let count = buffer.withUnsafeMutableBytes {
+                Darwin.read(descriptor, $0.baseAddress, min($0.count, maximumBytes - data.count + 1))
+            }
+            if count < 0 {
+                if errno == EINTR { continue }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            if count == 0 { break }
+            guard count <= maximumBytes - data.count else {
+                throw ArchiveBackupError.invalid("\(label) grew beyond its supported metadata limit while reading.")
+            }
+            data.append(contentsOf: buffer.prefix(count))
+        }
+        var after = stat()
+        var current = stat()
+        guard Darwin.fstat(descriptor, &after) == 0,
+              url.path.withCString({ Darwin.lstat($0, &current) }) == 0,
+              current.st_dev == before.st_dev, current.st_ino == before.st_ino,
+              current.st_mode & S_IFMT == S_IFREG,
+              after.st_size == before.st_size, after.st_size == Int64(data.count),
+              after.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec,
+              after.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec,
+              after.st_ctimespec.tv_sec == before.st_ctimespec.tv_sec,
+              after.st_ctimespec.tv_nsec == before.st_ctimespec.tv_nsec else {
+            throw ArchiveBackupError.invalid("\(label) changed while reading. Try again with an unchanged backup.")
+        }
+        return data
+    }
+
 
     static func export(snapshots: [CaptureSnapshot], archiveRoot: URL, to destination: URL) throws {
         guard destination.isFileURL, archiveRoot.isFileURL else { throw ArchiveBackupError.invalid("Choose a local folder.") }
@@ -125,6 +186,9 @@ enum ArchiveBackupError: LocalizedError {
         }
         let manifest = Manifest(version: 1, createdAt: Date(), captures: ordered, files: records, workspace: workspace)
         let data = try encoded(manifest)
+        guard data.count <= maximumManifestBytes else {
+            throw ArchiveBackupError.invalid("The manifest exceeds the supported 256 MiB metadata limit. The backup was not created; current captures and originals were not changed. Original attachment sizes do not count toward this limit.")
+        }
         try data.write(to: staging.appendingPathComponent(manifestName), options: .withoutOverwriting)
         try Data((digest(data) + "\n").utf8).write(to: staging.appendingPathComponent(checksumName), options: .withoutOverwriting)
         // Publish only a complete verified package. An existing destination is
@@ -141,10 +205,16 @@ enum ArchiveBackupError: LocalizedError {
         let package = DailyArchive(root: source)
         let manifestURL = try package.safeURL(manifestName)
         let checksumURL = try package.safeURL(checksumName)
-        try OriginalFileStorage.validateRegularFile(manifestURL)
-        try OriginalFileStorage.validateRegularFile(checksumURL)
-        let data = try Data(contentsOf: manifestURL)
-        let checksum = try String(contentsOf: checksumURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let checksumData = try readMetadata(checksumURL, maximumBytes: maximumChecksumBytes, label: "Manifest checksum")
+        guard let checksumText = String(data: checksumData, encoding: .utf8) else {
+            throw ArchiveBackupError.invalid("The manifest checksum is not valid UTF-8.")
+        }
+        let checksum = checksumText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard checksum.utf8.count == 64,
+              checksum.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+            throw ArchiveBackupError.invalid("The manifest checksum must contain one lowercase SHA-256 digest.")
+        }
+        let data = try readMetadata(manifestURL, maximumBytes: maximumManifestBytes, label: "Manifest.json")
         guard checksum == digest(data) else { throw ArchiveBackupError.invalid("The manifest checksum does not match.") }
         let manifest = try JSONDecoder().decode(Manifest.self, from: data)
         guard manifest.version == 1 else { throw ArchiveBackupError.invalid("This backup version is not supported.") }
@@ -158,7 +228,7 @@ enum ArchiveBackupError: LocalizedError {
         if let incoming = manifest.workspace {
             let workspaceURL = try destination.safeURL(WorkspaceStore.filename)
             let saved = try WorkspaceStore.readSnapshot(at: archiveRoot)
-            let merged = try WorkspaceSnapshot.merging(incoming, into: saved ?? WorkspaceSnapshot())
+            let merged = try WorkspaceSnapshot.merging(incoming, into: saved ?? WorkspaceSnapshot(), existingCaptures: existing)
             if merged != saved {
                 let original = saved == nil ? nil : try Data(contentsOf: workspaceURL)
                 workspaceRestore = WorkspaceRestore(original: original,
@@ -206,6 +276,8 @@ enum ArchiveBackupError: LocalizedError {
                 unchanged += 1
             } else { added.append(snapshot) }
         }
+        // The manifest and current archive must also form one valid graph.
+        try validate(existing + added)
         let addedIDs = Set(added.map(\.id))
         var toCopy: [(FileRecord, URL, URL)] = []
         for record in manifest.files {
@@ -227,6 +299,9 @@ enum ArchiveBackupError: LocalizedError {
         var createdFiles: [CreatedPath] = []
         var stagingFiles: [CreatedPath] = []
         var createdDirectories: [CreatedPath] = []
+        var transaction: ManagementTransaction?
+        var committed = false
+        var warning: String?
         do {
             for (record, original, _) in toCopy {
                 try createParents(for: record.relativePath, archive: destination, created: &createdDirectories)
@@ -251,7 +326,7 @@ enum ArchiveBackupError: LocalizedError {
                 createdFiles.append(CreatedPath(relative: record.relativePath, identity: copiedIdentity, verification: expected))
                 try checkpoint(.afterFileCopy)
             }
-            if var workspace = workspaceRestore {
+            if let workspace = workspaceRestore {
                 let url = try destination.safeURL(WorkspaceStore.filename)
                 if let original = workspace.original, let expected = workspace.originalIdentity {
                     guard try identity(of: url) == expected, try Data(contentsOf: url) == original else {
@@ -260,27 +335,56 @@ enum ArchiveBackupError: LocalizedError {
                 } else if entryExists(url) {
                     throw ArchiveBackupError.conflict("Workspace notes appeared during restore. Try again.")
                 }
-                try workspace.replacement.write(to: url, options: .atomic)
-                workspace.wasWritten = true
-                workspaceRestore = workspace
-                workspace.installedIdentity = try identity(of: destination.safeURL(WorkspaceStore.filename))
-                workspaceRestore = workspace
-                try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+                let prepared = try ManagementTransaction.beginRestore(root: archiveRoot, snapshots: added,
+                    existing: existing, originalWorkspace: workspace.original, replacementWorkspace: workspace.replacement)
+                transaction = prepared
+                try checkpoint(.afterJournalPrepared)
+                try prepared.publishWorkspace { try checkpoint(.beforeWorkspacePublish) }
+                try checkpoint(.afterWorkspacePublish)
             }
             try checkpoint(.beforeMetadataSave)
+            try transaction?.verifyPublishedWorkspace()
             try commit(added)
-        } catch {
-            // No existing file is removed. Metadata commits as one transaction;
-            // unsuccessful restores leave the current archive authoritative.
-            let filesCleaned = cleanup(Array(stagingFiles.reversed()) + Array(createdFiles.reversed()), archive: destination)
-            let directoriesCleaned = cleanup(Array(createdDirectories.reversed()), archive: destination)
-            let workspaceCleaned = rollbackWorkspace(workspaceRestore, archive: destination)
-            if !filesCleaned || !directoriesCleaned || !workspaceCleaned {
-                throw ArchiveBackupError.rollbackIncomplete(error.localizedDescription)
+            // A nonempty atomic insert proves the restore committed even if
+            // the marker cannot be published. Notes-only restores commit at
+            // the marker rename because they have no changed metadata rows.
+            committed = !added.isEmpty
+            try checkpoint(.afterMetadataCommit)
+            if let transaction {
+                try transaction.markCommitted {
+                    committed = true
+                    try checkpoint(.afterCommitMarkerPublish)
+                }
+                try checkpoint(.beforeFinish)
+                try transaction.finish()
             }
-            throw error
+        } catch {
+            if committed {
+                // These originals now belong to durable metadata. Never run
+                // precommit cleanup after a successful atomic insert/marker.
+                warning = "The backup was restored. Reopen DaBin to finish recovery cleanup. " + error.localizedDescription
+            } else {
+                do {
+                    if let transaction {
+                        try transaction.rollbackWorkspace { try checkpoint(.beforeWorkspaceRollback) }
+                        try transaction.finish()
+                    } else if try ManagementTransaction.hasPending(in: archiveRoot) {
+                        // Preparation may have published its receipt before a
+                        // directory sync failed. Preserve its evidence/files.
+                        throw ArchiveBackupError.invalid("A restore receipt still needs recovery.")
+                    }
+                } catch let recoveryError {
+                    throw ArchiveBackupError.rollbackIncomplete(recoveryError.localizedDescription)
+                }
+                let filesCleaned = cleanup(Array(stagingFiles.reversed()) + Array(createdFiles.reversed()), archive: destination)
+                let directoriesCleaned = cleanup(Array(createdDirectories.reversed()), archive: destination)
+                if !filesCleaned || !directoriesCleaned {
+                    throw ArchiveBackupError.rollbackIncomplete(error.localizedDescription)
+                }
+                throw error
+            }
         }
-        return RestoreOutcome(addedSnapshots: added, existingCount: unchanged)
+        return RestoreOutcome(addedSnapshots: added, existingCount: unchanged, warning: warning)
     }
 
     private static func validateCapture(_ snapshot: CaptureSnapshot) throws {
@@ -310,25 +414,6 @@ enum ArchiveBackupError: LocalizedError {
            thumbnail != "Previews/\(snapshot.id.uuidString)/thumbnail.png" {
             throw ArchiveBackupError.invalid("A thumbnail path is not owned by its capture.")
         }
-    }
-
-    /// Restore only the exact workspace bytes installed by this attempt. An
-    /// external editor's changes are preserved and reported as incomplete rollback.
-    private static func rollbackWorkspace(_ workspace: WorkspaceRestore?, archive: DailyArchive) -> Bool {
-        guard let workspace, workspace.wasWritten else { return true }
-        do {
-            let url = try archive.safeURL(WorkspaceStore.filename)
-            guard let installed = workspace.installedIdentity,
-                  try identity(of: url) == installed,
-                  try Data(contentsOf: url) == workspace.replacement else { return false }
-            if let original = workspace.original {
-                try original.write(to: archive.safeURL(WorkspaceStore.filename), options: .atomic)
-                try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            } else {
-                try files.removeItem(at: archive.safeURL(WorkspaceStore.filename))
-            }
-            return true
-        } catch { return false }
     }
 
     private static func ownedScopes(_ snapshot: CaptureSnapshot) throws -> [String] {

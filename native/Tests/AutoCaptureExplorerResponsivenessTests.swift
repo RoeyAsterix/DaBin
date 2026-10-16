@@ -64,7 +64,7 @@ private final class ExplorerResponsivenessWatchdog: @unchecked Sendable {
 /// user archive access, remote preview, global event, or foreground activation.
 @main @MainActor private final class AutoCaptureExplorerResponsivenessTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
     private let watchdog = ExplorerResponsivenessWatchdog()
 
     static func main() {
@@ -78,9 +78,13 @@ private final class ExplorerResponsivenessWatchdog: @unchecked Sendable {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run(watchdog: watchdog) }
+            do {
+                try await Self.run(watchdog: watchdog)
+                result = 0
+            }
             catch { result = 1; fputs("Explorer responsiveness QA failed: \(error)\n", stderr) }
             watchdog.stop()
+            if result == 0 { print("COMPLETE: AutoCaptureExplorerResponsivenessTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)
@@ -176,13 +180,13 @@ private final class ExplorerResponsivenessWatchdog: @unchecked Sendable {
         defaults.set(false, forKey: PreviewService.linkPreviewPreference)
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
         let store = try CaptureStore(root: root)
-        let previews = PreviewService(store: store, defaults: defaults) { data, root, id in
+        let previews = PreviewService(store: store, defaults: defaults, thumbnailWriter: { data, root, id in
             // Hold successful image output briefly so live placeholder rows
             // become real thumbnails after layout and selection have begun.
             try? await Task.sleep(for: .milliseconds(180))
             guard !Task.isCancelled else { return nil }
             return await PreviewService.writeThumbnail(data, root: root, id: id)
-        }
+        })
         let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
             pasteboardProvider: { fatalError("Explorer responsiveness QA must not read the clipboard") },
             sourceApplicationProvider: { nil })

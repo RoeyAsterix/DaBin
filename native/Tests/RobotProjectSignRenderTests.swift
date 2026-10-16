@@ -98,15 +98,17 @@ import QuartzCore
                                    isEnabled: true, isPaused: true)
         corner.layoutSubtreeIfNeeded()
         try expect(!corner.recordingSignIsVisible && corner.recordingProjectName == nil
-                   && corner.recordingStatusLabel == nil && !corner.isPresented && character.isHidden,
-                   "Pause removes both the destination sign and its robot artwork")
+                   && corner.recordingStatusLabel == nil && corner.isPresented && !character.isHidden
+                   && !character.nativeArmsAreHidden,
+                   "Pause removes the destination sign while preserving manual robot artwork and its normal arms")
         corner.present(from: .right)
         corner.presentCompanion(from: .right)
         _ = corner.peekFromIsland()
         corner.climbFromIsland()
         corner.digest(success: true)
-        try expect(!corner.recordingSignIsVisible && !corner.isPresented && character.isHidden,
-                   "Reveal, hover, island peek and late save feedback cannot show paused artwork")
+        try expect(!corner.recordingSignIsVisible && corner.isPresented && !character.isHidden
+                   && corner.containsInteraction(CGPoint(x: corner.interactionBounds.midX, y: corner.interactionBounds.midY)),
+                   "Manual reveal, hover, island peek and save feedback retain paused artwork and its interaction target without recording claims")
         try render(corner, name: "corner-paused", directory: directory)
         corner.setProjectRecording(projectName: "Project Atlas", color: .systemTeal,
                                    isEnabled: true, isPaused: false)
@@ -194,8 +196,8 @@ import QuartzCore
                                       isEnabled: true, isPaused: true)
         fullBoard.layoutSubtreeIfNeeded()
         try expect(!fullBoard.recordingSignIsVisible && fullBoard.recordingProjectName == nil
-                   && fullBoard.robotCharacterIsSuppressed && fullBoard.isFrameVisible && !content.isHidden,
-                   "Pause removes the frame sign and decorative character while content remains usable")
+                   && !fullBoard.robotCharacterIsSuppressed && fullBoard.isFrameVisible && !content.isHidden,
+                   "Pause removes the frame sign while manual robot artwork and application content remain usable")
         try render(fullBoard, name: "full-board-paused", directory: directory)
         fullBoard.setProjectRecording(projectName: "Project Atlas", color: .systemTeal,
                                       isEnabled: true, isPaused: false)

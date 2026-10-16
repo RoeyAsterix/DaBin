@@ -22,12 +22,36 @@ import Combine
     func stop() { isRunning = false }
 }
 
+/// A copied text drag from a private pasteboard, without moving the system cursor.
+@MainActor private final class ProjectRecordingFixtureDrag: NSObject, NSDraggingInfo {
+    var draggingDestinationWindow: NSWindow?
+    var draggingSourceOperationMask: NSDragOperation = .copy
+    var draggingLocation = NSPoint.zero
+    var draggedImageLocation = NSPoint.zero
+    nonisolated var draggedImage: NSImage? { nil }
+    let draggingPasteboard: NSPasteboard
+    var draggingSource: Any? { nil }
+    var draggingSequenceNumber: Int { 1 }
+    var draggingFormation: NSDraggingFormation = .default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 0
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    init(_ pasteboard: NSPasteboard) { draggingPasteboard = pasteboard }
+    func slideDraggedImage(to screenPoint: NSPoint) { }
+    nonisolated override func namesOfPromisedFilesDropped(atDestination dropDestination: URL) -> [String]? { nil }
+    func resetSpringLoading() { }
+    func enumerateDraggingItems(options enumOpts: NSDraggingItemEnumerationOptions,
+        for view: NSView?, classes classArray: [AnyClass],
+        searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+        using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) { }
+}
+
 /// Real native panels with a fictional, empty archive, isolated preferences and
 /// a private pasteboard. A brief runtime check observes only that empty private
 /// pasteboard. No general clipboard, permissions or notifications are used.
 @main @MainActor private final class ProjectRecordingRobotTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
 
     static func main() {
         let application = NSApplication.shared
@@ -40,11 +64,15 @@ import Combine
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
-            do { try await Self.runChecks() }
+            do {
+                try await Self.runChecks()
+                result = 0
+            }
             catch {
                 result = 1
                 fputs("Project recording robot QA failed: \(error)\n", stderr)
             }
+            if result == 0 { print("COMPLETE: ProjectRecordingRobotTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
                 modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
@@ -66,6 +94,18 @@ import Combine
         try? await Task.sleep(for: .milliseconds(160))
     }
 
+    /// Reflection stays in the fixture: the production controller exposes no
+    /// additional timer/monitor API solely for these lifecycle assertions.
+    private static func controllerField(_ controller: CornerController, _ name: String) -> Any? {
+        guard let value = Mirror(reflecting: controller).children.first(where: { $0.label == name })?.value else { return nil }
+        let mirror = Mirror(reflecting: value)
+        return mirror.displayStyle == .optional ? mirror.children.first?.value : value
+    }
+
+    private static func controllerIdentity(_ controller: CornerController, _ name: String) -> ObjectIdentifier? {
+        controllerField(controller, name).map { ObjectIdentifier($0 as AnyObject) }
+    }
+
     private static func runChecks() async throws {
         guard let screen = NSScreen.screens.first else {
             throw NSError(domain: "ProjectRecordingRobotTests", code: 2,
@@ -82,9 +122,10 @@ import Combine
         let healthySource = AutoCaptureSourceApplication(name: "Fictional Editor", bundleIdentifier: "example.dabin.fixture-editor")
         var source = healthySource
         var staleBookmark = false
+        var automaticPasteboardReads = 0
         let screenshotMonitor = ProjectRecordingFixtureScreenshotMonitor()
         let service = AutoCaptureService(settings: settings, input: autoInput,
-            pasteboardProvider: { board }, sourceApplicationProvider: { source },
+            pasteboardProvider: { automaticPasteboardReads += 1; return board }, sourceApplicationProvider: { source },
             screenshotMonitorFactory: { _ in screenshotMonitor },
             bookmarkCreator: { _ in Data([0x42]) },
             bookmarkResolver: { _ in (fixtureRoot.appendingPathComponent("Fictional Screenshots"), staleBookmark) },
@@ -118,7 +159,7 @@ import Combine
         timerFeedback.onPresentationChanged = { visible in
             if !visible { controller.refreshProjectRecording() }
         }
-        var immediatePauseStayedHidden = false
+        var immediateAutomaticPauseStayedHidden = false
         let pauseRouting = Publishers.CombineLatest4(settings.$isEnabled, settings.$isPaused,
             service.$isRunning, quickAccess.$quietMode).sink { enabled, paused, running, _ in
                 controller.setCapturePaused(paused)
@@ -126,8 +167,7 @@ import Combine
                 timerFeedback.setCapturePaused(paused)
                 captureFeedback.setConfirmationEnabled(enabled && running && !paused)
                 if paused {
-                    immediatePauseStayedHidden = !controller.bin.isVisible
-                        && !captureFeedback.panel.isVisible && !timerFeedback.panel.isVisible
+                    immediateAutomaticPauseStayedHidden = !captureFeedback.panel.isVisible && !timerFeedback.panel.isVisible
                 }
             }
         defer {
@@ -252,7 +292,7 @@ import Combine
         try expect(controller.robot.recordingProjectName == "Fictional Beacon"
                    && controller.appFrame.recordingProjectName == "Fictional Beacon",
                    "Changing the selected destination updates both surfaces without a new capture")
-        // An in-flight manual save or drag must not keep a paused robot visible.
+        // Pausing automatic capture must not interrupt an in-flight manual save or drag.
         manualInput.onBusy?(true)
         controller.robot.onDragState?(true)
         _ = captureFeedback.present(confirmation: AutoCaptureSignReceipt(kind: .clipboard, count: 1))
@@ -260,20 +300,21 @@ import Combine
         try expect(captureFeedback.panel.isVisible && timerFeedback.panel.isVisible,
                    "Active receipt and alarm exercise synchronous hide callbacks when Pause publishes")
         service.pause()
-        try expect(immediatePauseStayedHidden && !controller.bin.isVisible
+        try expect(immediateAutomaticPauseStayedHidden
                    && !captureFeedback.panel.isVisible && !timerFeedback.panel.isVisible
                    && timerFeedback.outstandingReceipts.count == 1,
-                   "The emitted Pause value hides every robot before returning or awaiting the run loop")
+                   "The emitted Pause value hides automatic receipts before returning or awaiting the run loop")
         timerFeedback.reconcile(validTaskIDs: [], validReminderReceiptIDs: [])
         await settle()
         try expect(!service.isRunning && settings.isPaused && settings.status == .paused
-                   && !controller.bin.isVisible && !controller.hasPersistentProjectRecording
+                   && controller.bin.isVisible && !controller.hasPersistentProjectRecording
                    && !controller.robot.recordingSignIsVisible && !controller.appFrame.recordingSignIsVisible
-                   && controller.robot.recordingProjectName == nil && !controller.robot.isPresented
+                   && controller.robot.recordingProjectName == nil && controller.robot.isPresented
                    && timerRobot.recordingProjectName == nil,
-                   "Pause hides robot and signs immediately even during a manual save and drag")
+                   "Pause removes recording signs while preserving the robot during a manual save and drag")
         manualInput.onBusy?(false)
         controller.robot.onDragState?(false)
+        let readsWhilePaused = automaticPasteboardReads
         try expect(state.libraryProject == "Fictional Beacon",
                    "Pausing preserves the selected capture destination")
         for home in [RobotHome.cameraIsland, .corners] {
@@ -283,14 +324,23 @@ import Combine
                 for reduced in [false, true] {
                     reduceMotion = reduced
                     await settle()
-                    let trigger = NSPoint(x: screen.frame.maxX - 1, y: screen.frame.maxY - 1)
+                    controller.dismiss()
+                    controller.pollPointer(at: away, pressedMouseButtons: 0)
+                    let islandTrigger = home == .cameraIsland ? CornerGeometry.cameraIslandTriggerFrame(on: screen) : nil
+                    let trigger = islandTrigger.map { NSPoint(x: $0.midX, y: $0.midY) }
+                        ?? NSPoint(x: screen.frame.maxX - 1, y: screen.frame.maxY - 1)
                     controller.pollPointer(at: trigger, now: Date().addingTimeInterval(5), pressedMouseButtons: 0)
+                    try expect(controller.bin.isVisible && controller.robot.isPresented
+                               && !controller.robot.recordingSignIsVisible,
+                               "Paused hover reveals the manual robot for either placement, Quiet and Reduce Motion")
                     controller.pollPointer(at: trigger, now: Date().addingTimeInterval(6), pressedMouseButtons: 1)
                     controller.reveal(on: screen, target: .corner(.topRight), companion: true)
                     controller.reveal(on: screen, target: .cameraIsland)
-                    try expect(!controller.bin.isVisible && !controller.robot.isPresented
+                    controller.refreshProjectRecording()
+                    controller.setCapturePaused(true)
+                    try expect(controller.bin.isVisible && controller.robot.isPresented
                                && !controller.robot.recordingSignIsVisible,
-                               "Paused hover/drag/reveal stays hidden for either placement, Quiet and Reduce Motion")
+                               "Repeated paused refreshes preserve manual drag and explicit robot presentation")
                 }
             }
         }
@@ -298,10 +348,21 @@ import Combine
         reduceMotion = true
         controller.focusRobot()
         await settle()
+        try expect(controller.bin.isVisible && controller.robot.isPresented && !controller.board.isVisible
+                   && controller.bin.firstResponder === controller.robot,
+                   "Explicit paused access focuses the manual robot without changing capture state")
+        try expect(controller.robot.accessibilityPerformPress(), "The paused robot retains its native open action")
+        await settle()
         try expect(controller.board.isVisible && !controller.bin.isVisible
-                   && controller.appFrame.robotCharacterIsSuppressed
+                   && !controller.appFrame.robotCharacterIsSuppressed
                    && !controller.appFrame.recordingSignIsVisible,
-                   "Explicit paused access opens usable content without revealing robot artwork")
+                   "The paused robot opens usable content with the app-frame artwork intact")
+        service.pollNow()
+        try expect(settings.isPaused && !service.isRunning && !service.isClipboardRunning && !service.isScreenshotsRunning
+                   && !screenshotMonitor.isRunning && automaticPasteboardReads == readsWhilePaused
+                   && notifications.permissionRequests == 0 && store.captures.isEmpty
+                   && !captureFeedback.panel.isVisible && !timerFeedback.panel.isVisible,
+                   "Manual paused interaction never resumes automatic polling, capture, permissions or receipt presenters")
         controller.dismiss()
         await settle()
         try expect(!controller.board.isVisible && !controller.bin.isVisible && settings.status == .paused,
@@ -363,9 +424,9 @@ import Combine
         await settle()
         try expect(controller.board.isVisible && !controller.appFrame.recordingSignIsVisible
                    && controller.appFrame.recordingProjectName == nil
-                   && controller.appFrame.robotCharacterIsSuppressed && timerRobot.recordingProjectName == nil
+                   && !controller.appFrame.robotCharacterIsSuppressed && timerRobot.recordingProjectName == nil
                    && state.libraryProject == "Fictional Beacon",
-                   "Pausing an open workspace removes decorative robot and sign while keeping content usable")
+                   "Pausing an open workspace removes the recording sign while preserving robot artwork and usable content")
         service.resume()
         await settle()
         try expect(controller.board.isVisible && controller.appFrame.recordingSignIsVisible
@@ -408,8 +469,10 @@ import Combine
         service.pause()
         await settle()
         let restoredSettings = AutoCaptureSettings(defaults: defaults)
+        var restoredPasteboardReads = 0
         let restoredService = AutoCaptureService(settings: restoredSettings, input: InputService(store: store),
-            pasteboardProvider: { board }, sourceApplicationProvider: { healthySource }, pollInterval: 60)
+            pasteboardProvider: { restoredPasteboardReads += 1; return board },
+            sourceApplicationProvider: { healthySource }, pollInterval: 60)
         let restoredState = AppState(store: store, previews: previews, reminders: reminders,
             robotPlacement: placement, autoCapture: restoredService, quickAccessSettings: quickAccess)
         let restored = CornerController(state: restoredState, input: InputService(store: store),
@@ -419,13 +482,150 @@ import Combine
             restored.shutdown(); restoredService.shutdown()
             restoredState.focusSessions.shutdown(); restoredState.shutdownNotificationPresentation()
         }
-        restored.start(pointerPosition: { away })
+        var pointerReads = 0
+        var unexpectedProviderRead = false
+        restoredService.start()
+        restored.start(pointerPosition: { pointerReads += 1; return away })
         await settle()
-        restored.reveal(on: screen, corner: .topRight)
         try expect(restoredSettings.isPaused && !restored.bin.isVisible && !restored.robot.isPresented
                    && !restored.robot.recordingSignIsVisible && !restored.appFrame.recordingSignIsVisible
-                   && store.captures.isEmpty,
-                   "Persisted Pause survives reconstructed settings, service and native controller without saving content")
+                   && !restoredService.isRunning && restoredPasteboardReads == 0 && store.captures.isEmpty,
+                   "Persisted Pause survives normal service and controller startup without reading or capturing clipboard content")
+
+        // Observe the owned native resources without adding shipping test APIs.
+        // Mouse monitors deliberately remain live during Pause; real pointer
+        // events can call this provider, so zero raw reads is not asserted.
+        guard let pausedClock = controllerField(restored, "timer") as? Timer else {
+            throw NSError(domain: "ProjectRecordingRobotTests", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "The started controller must own its pointer clock"])
+        }
+        // Core Foundation clamps extreme timer deadlines on this host. Test
+        // practical dormancy, while exact captured deadlines below still prove
+        // repeated refreshes do not reschedule the clock.
+        let localMonitor = controllerIdentity(restored, "localPointerMonitor")
+        let globalMonitor = controllerIdentity(restored, "globalPointerMonitor")
+        try expect(localMonitor != nil && pausedClock.isValid && pausedClock.fireDate.timeIntervalSinceNow > 365 * 24 * 60 * 60,
+                   "Starting with persisted Pause retains a valid, dormant clock and native pointer monitor")
+        let pausedDeadline = pausedClock.fireDate
+        restored.refreshProjectRecording()
+        restored.setCapturePaused(true)
+        try expect(pausedClock.fireDate == pausedDeadline,
+                   "Unchanged paused recording refreshes do not reschedule the dormant timer")
+        restored.start(pointerPosition: { unexpectedProviderRead = true; return away })
+        try expect((controllerField(restored, "timer") as? Timer) === pausedClock
+                   && controllerIdentity(restored, "localPointerMonitor") == localMonitor
+                   && controllerIdentity(restored, "globalPointerMonitor") == globalMonitor,
+                   "Starting twice while paused retains the exact timer and monitor tokens")
+
+        // The native-event entry point wakes a hidden paused companion without
+        // an always-running clock or an Auto Capture resume operation.
+        let restoredTrigger = CornerGeometry.cameraIslandTriggerFrame(on: screen)
+            .flatMap { placement.home == .cameraIsland ? NSPoint(x: $0.midX, y: $0.midY) : nil }
+            ?? NSPoint(x: screen.frame.maxX - 1, y: screen.frame.maxY - 1)
+        restored.handleNativePointer(at: restoredTrigger)
+        try expect(restored.bin.isVisible && restored.robot.isPresented && !restored.board.isVisible
+                   && pausedClock.isValid && pausedClock.fireDate <= Date(),
+                   "A native pointer event reveals the persisted-paused robot and wakes its original retreat clock")
+        restored.refreshProjectRecording()
+        restored.setCapturePaused(true)
+        try expect(restored.bin.isVisible && restored.robot.isPresented
+                   && !restored.robot.recordingSignIsVisible && pausedClock.fireDate <= Date(),
+                   "Repeated persisted-Pause notifications preserve the manually revealed robot and active clock")
+        restored.pollPointer(at: away, now: Date().addingTimeInterval(2), pressedMouseButtons: 0)
+        try expect(!restored.bin.isVisible && pausedClock.fireDate.timeIntervalSinceNow > 365 * 24 * 60 * 60,
+                   "Normal pointer retreat hides the paused companion and parks its original clock")
+        restored.handleNativePointer(at: restoredTrigger)
+        restored.dismiss()
+        try expect(!restored.bin.isVisible && !restored.board.isVisible
+                   && pausedClock.fireDate.timeIntervalSinceNow > 365 * 24 * 60 * 60,
+                   "Dismissing the paused manual robot immediately parks its existing clock")
+        restored.handleNativePointer(at: away)
+        try expect(!restored.bin.isVisible && pausedClock.fireDate.timeIntervalSinceNow > 365 * 24 * 60 * 60,
+                   "An event away from the hidden paused robot does not restart idle polling")
+        restored.focusRobot()
+        try expect(restored.bin.isVisible && restored.robot.isPresented && !restored.board.isVisible
+                   && restored.bin.firstResponder === restored.robot && pausedClock.fireDate <= Date(),
+                   "Keyboard focus recovers the persisted-paused robot with the original clock")
+        restored.openDaily()
+        try expect(restored.board.isVisible && !restored.bin.isVisible
+                   && !restored.appFrame.robotCharacterIsSuppressed
+                   && !restored.appFrame.recordingSignIsVisible,
+                   "Opening the persisted-paused workspace preserves its robot frame without a recording sign")
+        restored.refreshProjectRecording()
+        restored.setCapturePaused(true)
+        restoredService.pollNow()
+        try expect(restored.board.isVisible && !restored.appFrame.robotCharacterIsSuppressed
+                   && !restoredService.isRunning && !restoredService.isClipboardRunning && !restoredService.isScreenshotsRunning
+                   && restoredSettings.isPaused && restoredPasteboardReads == 0
+                   && notifications.permissionRequests == 0 && store.captures.isEmpty,
+                   "Manual focus, pointer and board access never resume capture, clipboard reads or permissions")
+        restored.dismiss()
+        try expect(!restored.board.isVisible && !restored.bin.isVisible
+                   && pausedClock.fireDate.timeIntervalSinceNow > 365 * 24 * 60 * 60
+                   && (controllerField(restored, "timer") as? Timer) === pausedClock
+                   && controllerIdentity(restored, "localPointerMonitor") == localMonitor
+                   && controllerIdentity(restored, "globalPointerMonitor") == globalMonitor,
+                   "Closing the paused workspace parks the same clock and retains both original native monitors")
+
+        restoredSettings.setPaused(false)
+        restored.setCapturePaused(false)
+        try expect(pausedClock.fireDate <= Date() && pausedClock.isValid,
+                   "Resume schedules the same pointer clock immediately")
+        let resumedDeadline = pausedClock.fireDate
+        restored.refreshProjectRecording()
+        try expect(pausedClock.fireDate == resumedDeadline,
+                   "An unchanged active recording refresh leaves the existing clock schedule intact")
+        let readsBeforeResume = pointerReads
+        await settle()
+        try expect(pointerReads > readsBeforeResume && !unexpectedProviderRead,
+                   "The resumed controller samples the unchanged injected pointer without a duplicate start provider")
+        try expect(!restored.bin.isVisible && !restored.board.isVisible && store.captures.isEmpty,
+                   "Resuming polling with the pointer away does not reveal a panel or capture content")
+
+        restoredSettings.setPaused(true)
+        restored.setCapturePaused(true)
+        try expect(pausedClock.fireDate.timeIntervalSinceNow > 365 * 24 * 60 * 60 && pausedClock.isValid,
+                   "Pausing an already running pointer clock makes the same timer dormant again")
+        try expect(controllerIdentity(restored, "localPointerMonitor") == localMonitor
+                   && controllerIdentity(restored, "globalPointerMonitor") == globalMonitor,
+                   "Pause and resume preserve the original native event monitor tokens")
+
+        let dropBoard = NSPasteboard(name: NSPasteboard.Name("DaBinPausedRobotDrop.\(UUID().uuidString)"))
+        defer { dropBoard.releaseGlobally() }
+        let droppedText = "A fictional manual drop while Auto Capture remains paused.\nOriginal second line."
+        try expect(dropBoard.setString(droppedText, forType: .string), "The private manual drop fixture writes")
+        restored.reveal(on: screen, corner: .topRight, focus: true)
+        let drag = ProjectRecordingFixtureDrag(dropBoard)
+        drag.draggingDestinationWindow = restored.bin
+        let hit = restored.robot.interactionBounds
+        drag.draggingLocation = restored.robot.convert(NSPoint(x: hit.midX, y: hit.midY), to: nil)
+        try expect(restored.robot.draggingEntered(drag) == .copy
+                   && restored.robot.prepareForDragOperation(drag)
+                   && restored.robot.performDragOperation(drag),
+                   "The visible paused robot accepts an explicit copied text drop")
+        restored.robot.concludeDragOperation(drag)
+        let dropDeadline = Date().addingTimeInterval(5)
+        while (store.captures.isEmpty || restored.robot.isSaving) && Date() < dropDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try expect(store.captures.count == 1 && store.captures.first?.originalText == droppedText
+                   && !restored.robot.isSaving
+                   && restoredSettings.isPaused && !restoredService.isRunning && restoredPasteboardReads == 0
+                   && notifications.permissionRequests == 0,
+                   "One manual paused drop saves its exact text without resuming automatic reads or permissions")
+        restored.shutdown()
+        try expect(!pausedClock.isValid && controllerField(restored, "timer") == nil
+                   && controllerIdentity(restored, "localPointerMonitor") == nil
+                   && controllerIdentity(restored, "globalPointerMonitor") == nil,
+                   "Shutdown disposes the owned timer and both native pointer monitors")
+        let readsAfterShutdown = pointerReads
+        restored.start(pointerPosition: { unexpectedProviderRead = true; return away })
+        restored.setCapturePaused(false)
+        restored.refreshProjectRecording()
+        await settle()
+        try expect(pointerReads == readsAfterShutdown && !unexpectedProviderRead
+                   && controllerField(restored, "timer") == nil,
+                   "Starting or resuming after shutdown cannot reinstall pointer work")
         print("PASS: \(checks) project recording robot checks passed")
     }
 }

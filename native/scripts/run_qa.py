@@ -46,6 +46,11 @@ WINDOW.append("WindowChromePresentationTests")
 WINDOW.append("ProjectRecordingRobotTests")
 NONFOCUS.append("RobotProjectSignRenderTests")
 NONFOCUS += ["AutoCaptureSignMotionTests", "AutoCaptureSignPresenterTests", "AutoCaptureSignRenderTests"]
+NONFOCUS += ["CaptureOriginalFolderTests", "TaskPagePolicyTests", "CaptureCardPreviewTests"]
+NONFOCUS += ["ProjectManagementTests", "CardManagementTests", "ManagementRecoveryTests"]
+NONFOCUS += ["BackupRestoreRecoveryTests", "IndexedTextSnippetSelectionTests"]
+NONFOCUS += ["NormalizedBodySearchTests", "BoundedTextSearchTests"]
+WINDOW.append("ProjectManagementInteractionTests")
 MODULE = "DaBinTestCore"
 NONFOCUS.append("CapturePreviewPerformanceTests")
 NONFOCUS.append("BoredRobotArtworkTests")
@@ -81,6 +86,59 @@ NONFOCUS.append("OutgoingFileSnapshotTests")
 NONFOCUS.append("UpdateArchiveSecurityTests")
 
 
+# These native event loops can return before an async test finishes. A zero
+# exit status is accepted only with their post-fixture, post-cleanup marker.
+NATIVE_COMPLETION_MARKERS = {
+    "ApplicationLifecycleTests": "COMPLETE: ApplicationLifecycleTests finished every fixture and cleanup",
+    "AutoCaptureExplorerResponsivenessTests": "COMPLETE: AutoCaptureExplorerResponsivenessTests finished every fixture and cleanup",
+    "AutoRecordIndicatorTests": "COMPLETE: AutoRecordIndicatorTests finished every fixture and cleanup",
+    "CaptionDragTests": "COMPLETE: CaptionDragTests finished every fixture and cleanup",
+    "CaptureDetailNavigationTests": "COMPLETE: CaptureDetailNavigationTests finished every fixture and cleanup",
+    "CaptureDetailReadabilityTests": "COMPLETE: CaptureDetailReadabilityTests finished every fixture and cleanup",
+    "CaptureExtendedInteractionTests": "COMPLETE: CaptureExtendedInteractionTests finished every fixture and cleanup",
+    "CaptureTimestampPresentationTests": "COMPLETE: CaptureTimestampPresentationTests finished every fixture and cleanup",
+    "CardDeletionInteractionTests": "COMPLETE: CardDeletionInteractionTests finished every fixture and cleanup",
+    "CollectionCardPresentationTests": "COMPLETE: CollectionCardPresentationTests finished every fixture and cleanup",
+    "DailyCaptureTests": "COMPLETE: DailyCaptureTests finished every fixture and cleanup",
+    "DailyGridLayoutTests": "COMPLETE: DailyGridLayoutTests finished every fixture and cleanup",
+    "DetailPreviewInteractionTests": "COMPLETE: DetailPreviewInteractionTests finished every fixture and cleanup",
+    "ExplorerCaptureCardPresentationTests": "COMPLETE: ExplorerCaptureCardPresentationTests finished every fixture and cleanup",
+    "ExplorerKeyboardTests": "COMPLETE: ExplorerKeyboardTests finished every fixture and cleanup",
+    "ExtendedMediaInteractionTests": "COMPLETE: ExtendedMediaInteractionTests finished every fixture and cleanup",
+    "ExternalTransferProcessTests": "COMPLETE: ExternalTransferProcessTests finished every fixture and cleanup",
+    "LocalFileLocationTests": "COMPLETE: LocalFileLocationTests finished every fixture and cleanup",
+    "NativeContentDragTests": "COMPLETE: NativeContentDragTests finished every fixture and cleanup",
+    "NativeTooltipPreferenceTests": "COMPLETE: NativeTooltipPreferenceTests finished every fixture and cleanup",
+    "NavigationGestureTests": "COMPLETE: NavigationGestureTests finished every fixture and cleanup",
+    "NotificationPresentationTests": "COMPLETE: NotificationPresentationTests finished every fixture and cleanup",
+    "OutgoingFileBatchTests": "COMPLETE: OutgoingFileBatchTests finished all native URL reads, copies, delayed reads and cleanup",
+    "ProjectManagementInteractionTests": "COMPLETE: ProjectManagementInteractionTests finished every fixture and cleanup",
+    "ProjectRecordingRobotTests": "COMPLETE: ProjectRecordingRobotTests finished every fixture and cleanup",
+    "ProjectWorkspaceCardTests": "COMPLETE: ProjectWorkspaceCardTests finished every fixture and cleanup",
+    "ProjectWorkspaceViewTests": "COMPLETE: ProjectWorkspaceViewTests finished every fixture and cleanup",
+    "RobotCloseVisualTests": "COMPLETE: RobotCloseVisualTests finished every fixture and cleanup",
+    "RobotVisualConsistencyTests": "COMPLETE: RobotVisualConsistencyTests finished every fixture and cleanup",
+    "RobotWindowTransitionTests": "COMPLETE: RobotWindowTransitionTests finished every fixture and cleanup",
+    "SearchInputTests": "COMPLETE: SearchInputTests finished every fixture and cleanup",
+    "SnippetNamingInteractionTests": "COMPLETE: SnippetNamingInteractionTests finished every fixture and cleanup",
+    "TaskPlanInteractionTests": "COMPLETE: TaskPlanInteractionTests finished every fixture and cleanup",
+    "TaskPriorityTagTests": "COMPLETE: TaskPriorityTagTests finished every fixture and cleanup",
+    "TaskTimerRobotTests": "COMPLETE: TaskTimerRobotTests finished every fixture and cleanup",
+    "TimelineCalendarTests": "COMPLETE: TimelineCalendarTests finished every fixture and cleanup",
+    "TodayTaskCardTests": "COMPLETE: TodayTaskCardTests finished every fixture and cleanup",
+    "TooltipPresentationTests": "COMPLETE: TooltipPresentationTests finished every fixture and cleanup",
+    "VideoPlaybackIntegrationTests": "COMPLETE: VideoPlaybackIntegrationTests finished every fixture and cleanup",
+    "ViewportLifecycleTests": "COMPLETE: ViewportLifecycleTests finished every fixture and cleanup",
+    "VisualAnimationStressTests": "COMPLETE: VisualAnimationStressTests finished every fixture and cleanup",
+    "WeeklyLayoutTests": "COMPLETE: WeeklyLayoutTests finished every fixture and cleanup",
+    "WindowChromePresentationTests": "COMPLETE: WindowChromePresentationTests finished every fixture and cleanup",
+    "WorkspaceInputTests": "COMPLETE: WorkspaceInputTests finished every fixture and cleanup",
+    "WorkspaceWindowTests": "COMPLETE: WorkspaceWindowTests finished every fixture and cleanup",
+    "WorkspaceZoomLayoutTests": "COMPLETE: WorkspaceZoomLayoutTests finished every fixture and cleanup",
+    "WorkspaceZoomPerformanceTests": "COMPLETE: WorkspaceZoomPerformanceTests finished every fixture and cleanup",
+}
+
+
 def capture(arguments):
     try:
         return subprocess.check_output(arguments, text=True, stderr=subprocess.STDOUT).strip()
@@ -110,8 +168,37 @@ def input_snapshot(selected):
               ROOT / "Resources/Info.plist", ROOT / "Resources/DaBin.entitlements"]
     if "DomainTests" in selected:
         paths.append(ROOT / "Handoff/implementation/search-cases.json")
+    if "UpdateConfigurationTests" in selected:
+        # This suite reads release configuration/source text and executes the
+        # staging helper. Keep parent-repository inputs explicit and relative;
+        # missing, changed or newly supplied files must invalidate the report.
+        paths += [ROOT / name for name in (
+            "Resources/Info.plist", "DaBin.xcodeproj/project.pbxproj",
+            "Config/AppStoreSigning.json", "Sources/DaBin/SoftwareUpdateService.swift",
+            "Sources/DaBin/UpdateHandoff.swift", "scripts/build_app.py",
+            "scripts/archive_app_store.sh", "scripts/app_store_archive_location.py",
+            "scripts/app_store_preflight.py", "UpdateTools/package_update.py",
+            "scripts/stage_release_assets.py", "UpdateTools/DaBinUpdater.swift",
+            "Resources/PrivacyPolicy.md", "../.github/workflows/stable-latest-downloads.yml",
+            "../docs/RELEASING.md", "../README.md",
+        )]
     return {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "MISSING"
             for path in sorted(set(paths))}
+
+
+def native_receipt_complete(receipt):
+    return (isinstance(receipt, dict) and receipt.get("passed") is True
+            and type(receipt.get("checks")) is int and receipt["checks"] > 0)
+
+
+def verify_native_completion(suite, output):
+    marker = NATIVE_COMPLETION_MARKERS.get(suite["name"])
+    if marker is None:
+        return
+    suite["completionVerified"] = marker in output.splitlines()
+    if suite["status"] == "passed" and not suite["completionVerified"]:
+        suite["status"] = "missing_completion"
+        suite["failureReason"] = "Native test exited without finishing every fixture and cleanup"
 
 
 def search_window_operation(executable, library, log, timeout, suite="SearchWindowTests"):
@@ -179,9 +266,10 @@ def search_window_operation(executable, library, log, timeout, suite="SearchWind
             completion = json.loads(sentinel.read_text())
         except (OSError, ValueError):
             completion = {"passed": False, "error": "The native test app did not write its completion receipt."}
-        if result["status"] == "passed" and completion.get("passed") is not True:
+        if result["status"] == "passed" and not native_receipt_complete(completion):
             result.update(status="failed", exitCode=1)
-            output += f"\nNative {label} QA failed: {completion.get('error', 'Incomplete test run')}\n"
+            reason = completion.get("error", "Incomplete test run") if isinstance(completion, dict) else "Malformed completion receipt"
+            output += f"\nNative {label} QA failed: {reason}\n"
         result["launchMethod"] = "temporary_app_bundle"
         result["completion"] = completion
         log.write_text(output)
@@ -327,6 +415,7 @@ def main():
                       else operation(arguments, run_dir / f"{name}.log", args.timeout))
             suite.update(result)
             output = (ROOT / result["log"]).read_text(errors="replace")
+            verify_native_completion(suite, output)
             suite["reportedSummary"] = next((line for line in reversed(output.splitlines())
                                              if re.search(r"(?:PASS:|checks? passed|checks?;|failed)", line)), "")
         report["suites"].append(suite)

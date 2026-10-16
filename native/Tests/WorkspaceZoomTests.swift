@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 
 @MainActor private final class ZoomReminderClient: ReminderNotificationClient {
@@ -126,6 +127,19 @@ import Foundation
         let state = AppState(store: store, previews: previews,
             reminders: ReminderService(store: store, client: ZoomReminderClient()),
             workspaceZoom: nativeZoom, manualInput: input)
+        var applicationChanges = 0
+        let applicationSubscription = state.objectWillChange.sink { applicationChanges += 1 }
+        defer { applicationSubscription.cancel() }
+        try expect(nativeZoom.beginInteraction() && applicationChanges == 1,
+                   "Beginning zoom invalidates navigation availability")
+        nativeZoom.update(to: 1.1)
+        nativeZoom.update(to: 1.2)
+        try expect(applicationChanges == 1 && state.isNavigationBlocked,
+                   "Continuous typography updates do not invalidate the entire application state")
+        nativeZoom.finishInteraction()
+        try expect(applicationChanges == 2 && !state.isNavigationBlocked,
+                   "Ending zoom refreshes navigation availability")
+        nativeZoom.reset()
         let controller = CornerController(state: state, input: input, placementDefaults: defaults,
             theme: ThemeSettings(defaults: defaults, systemDarkMode: false),
             animateRobotTransitions: false, robotReduceMotion: { true })

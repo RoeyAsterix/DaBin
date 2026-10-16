@@ -45,224 +45,6 @@ private struct SearchCacheKey: Equatable {
     let revision: UInt
 }
 
-/// A typed next step is part of its owner's draft until an explicit Add or
-/// successful primary save. Build a candidate so failed writes cannot eat it.
-enum ChecklistDraftPolicy {
-    static func isValid(_ text: String, planning: TaskPlanning) -> Bool {
-        let step = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return step.isEmpty || (step.count <= 500 && planning.checklist.count < 100)
-    }
-    static func committing(_ text: String, to planning: TaskPlanning) throws -> TaskPlanning {
-        let step = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !step.isEmpty else { return planning }
-        guard step.count <= 500 else {
-            throw NSError(domain: "ChecklistDraft", code: 1, userInfo: [NSLocalizedDescriptionKey: "Keep the new step within 500 characters."])
-        }
-        guard planning.checklist.count < 100 else {
-            throw NSError(domain: "ChecklistDraft", code: 2, userInfo: [NSLocalizedDescriptionKey: "This checklist has 100 steps. Remove a step before adding another."])
-        }
-        var committed = planning
-        committed.checklist.append(TaskChecklistItem(text: step))
-        return committed
-    }
-}
-
-@MainActor
-final class NewTaskDraft: ObservableObject {
-    @Published var text = ""
-    @Published var planning = TaskPlanning()
-    @Published var pendingChecklistText = ""
-    @Published var reminderEnabled = false
-    @Published var reminderMode: ReminderScheduleMode = .date
-    @Published var countdownHours = 0
-    @Published var countdownMinutes = 30
-    @Published var reminderDate = Date().addingTimeInterval(3600)
-    @Published var message: String?
-    @Published var destination: ComposerDestination?
-    @Published var validationFailed = false
-
-    var hasUnresolvedValidation: Bool {
-        guard validationFailed else { return false }
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !planning.isValid
-            || !ChecklistDraftPolicy.isValid(pendingChecklistText, planning: planning) { return true }
-        if reminderEnabled {
-            return (try? ReminderSchedule.resolve(mode: reminderMode, date: reminderDate,
-                hours: countdownHours, minutes: countdownMinutes)) == nil
-        }
-        return false
-    }
-
-    var hasChanges: Bool { !text.isEmpty || !pendingChecklistText.isEmpty || reminderEnabled || planning != TaskPlanning() }
-
-    func reset() {
-        text = ""
-        planning = TaskPlanning()
-        pendingChecklistText = ""
-        reminderEnabled = false
-        reminderMode = .date
-        countdownHours = 0
-        countdownMinutes = 30
-        reminderDate = Date().addingTimeInterval(3600)
-        message = nil
-        destination = nil
-        validationFailed = false
-    }
-}
-
-/// Drafts live outside the view hierarchy, so closing the panel never loses an edit.
-@MainActor
-final class CaptureDraft: ObservableObject {
-    @Published var title: String
-    private var savedTitle: String
-    @Published var comment: String
-    @Published var commentComposer = ""
-    @Published var editingCommentID: UUID?
-    @Published var reminderEnabled: Bool
-    @Published var reminderMode: ReminderScheduleMode = .date
-    @Published var countdownHours = 0
-    @Published var countdownMinutes = 30
-    @Published var reminderDate: Date
-    @Published var message: String? {
-        didSet { feedback.present(message) }
-    }
-    @Published var hasError = false
-    enum ValidationIssue { case title, planning, reminder }
-    @Published var validationIssue: ValidationIssue?
-    var hasUnresolvedValidation: Bool {
-        switch validationIssue {
-        case .title:
-            let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            return name.isEmpty || name.count > 2_000
-        case .planning: return !planning.isValid || !ChecklistDraftPolicy.isValid(pendingChecklistText, planning: planning)
-        case .reminder:
-            guard reminderChanged else { return false }
-            do { _ = try resolvedReminder(); return false } catch { return true }
-        case nil: return false
-        }
-    }
-    let feedback = TransientMessagePresentation<String>()
-    private var feedbackSubscription: AnyCancellable?
-    @Published var planning: TaskPlanning
-    @Published var pendingChecklistText = ""
-    private var savedPlanning: TaskPlanning
-    private var savedComment: String
-    private var savedReminder: Date?
-    private(set) var committedReminderRevisionForRecovery: Int
-
-    init(capture: Capture) {
-        title = capture.title; savedTitle = capture.title
-        planning = capture.taskPlanning ?? TaskPlanning()
-        savedPlanning = capture.taskPlanning ?? TaskPlanning()
-        comment = capture.comment
-        reminderEnabled = capture.reminderAt != nil
-        reminderDate = capture.reminderAt ?? Date().addingTimeInterval(3600)
-        savedComment = capture.comment
-        savedReminder = capture.reminderAt
-        committedReminderRevisionForRecovery = capture.reminderRevision
-        feedbackSubscription = feedback.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
-    }
-
-    var visibleMessage: String? { hasError ? message : feedback.visibleMessage }
-
-    var committedPlanningForRecovery: TaskPlanning { savedPlanning }
-    var reminder: Date? { reminderEnabled ? reminderDate : nil }
-    var hasChanges: Bool { title != savedTitle || comment != savedComment || reminderChanged || planning != savedPlanning || !pendingChecklistText.isEmpty }
-    var reminderChanged: Bool { (reminderEnabled && reminderMode == .countdown) || reminder != savedReminder }
-
-    func resolvedReminder(at now: Date = Date()) throws -> Date? {
-        guard reminderEnabled else { return nil }
-        return try ReminderSchedule.resolve(mode: reminderMode, date: reminderDate,
-            hours: countdownHours, minutes: countdownMinutes, now: now)
-    }
-
-    func didSave() {
-        savedTitle = title
-        savedPlanning = planning
-        savedComment = comment
-        savedReminder = reminder
-        message = "Changes saved."
-        hasError = false
-        validationIssue = nil
-    }
-
-    func adoptSavedComments(from capture: Capture) {
-        comment = capture.comment
-        savedComment = capture.comment
-        commentComposer = ""
-        editingCommentID = nil
-        message = "Comment saved."
-        hasError = false
-    }
-
-    func adoptSavedPlanning(from capture: Capture) {
-        let committed = capture.taskPlanning ?? TaskPlanning()
-        if planning == savedPlanning { planning = committed }
-        else {
-            // Completing from the card owns lifecycle fields only. Keep the
-            // user's unfinished deadline/checklist/priority edits in the draft.
-            planning.completedAt = committed.completedAt
-            planning.previousOccurrenceID = committed.previousOccurrenceID
-            planning.nextOccurrenceID = committed.nextOccurrenceID
-            planning.focusSession = committed.focusSession
-            planning.order = committed.order
-        }
-        savedPlanning = committed
-        committedReminderRevisionForRecovery = capture.reminderRevision
-    }
-
-    /// A crash can leave Drafts.json older than a successful immediate action.
-    /// Compare its committed baseline with live metadata before recovering edits.
-    /// Legacy recovery files omit the baseline and retain their pending work plan.
-    func restorePlanning(_ recovered: TaskPlanning, baseline: TaskPlanning?, from capture: Capture) {
-        let committed = capture.taskPlanning ?? TaskPlanning()
-        planning = recovered
-        if let baseline {
-            if baseline.plannedDay != committed.plannedDay || baseline.plannedTime != committed.plannedTime {
-                planning.plannedDay = committed.plannedDay
-                planning.plannedTime = committed.plannedTime
-            }
-            if baseline.effortMinutes != committed.effortMinutes { planning.effortMinutes = committed.effortMinutes }
-        }
-        planning.focusSession = committed.focusSession
-        planning.order = committed.order
-        planning.recurrenceAnchor = committed.recurrenceAnchor
-        planning.completedAt = committed.completedAt
-        planning.previousOccurrenceID = committed.previousOccurrenceID
-        planning.nextOccurrenceID = committed.nextOccurrenceID
-        savedPlanning = committed
-    }
-
-    /// Immediate timing actions own only their fields. Pending notes, priority,
-    /// deadline, repeat and checklist edits remain in this recoverable draft.
-    func adoptImmediateTiming(from capture: Capture, schedule: Bool, duration: Bool) {
-        let committed = capture.taskPlanning ?? TaskPlanning()
-        planning.focusSession = committed.focusSession
-        savedPlanning.focusSession = committed.focusSession
-        if schedule {
-            planning.plannedDay = committed.plannedDay; planning.plannedTime = committed.plannedTime
-            planning.order = committed.order; planning.recurrenceAnchor = committed.recurrenceAnchor
-            savedPlanning.plannedDay = committed.plannedDay; savedPlanning.plannedTime = committed.plannedTime
-            savedPlanning.order = committed.order; savedPlanning.recurrenceAnchor = committed.recurrenceAnchor
-        }
-        if duration {
-            planning.effortMinutes = committed.effortMinutes
-            savedPlanning.effortMinutes = committed.effortMinutes
-        }
-    }
-
-    /// A newer Complete/Snooze action owns the reminder, while an unfinished
-    /// comment remains the user's draft until they save or discard it.
-    func adoptSavedReminder(from capture: Capture) {
-        reminderEnabled = capture.reminderAt != nil
-        reminderMode = .date
-        if let date = capture.reminderAt { reminderDate = date }
-        savedReminder = capture.reminderAt
-        committedReminderRevisionForRecovery = capture.reminderRevision
-        message = nil
-        hasError = false
-    }
-}
-
 @MainActor
 final class AppState: ObservableObject {
     let store: CaptureStore
@@ -293,6 +75,8 @@ final class AppState: ObservableObject {
     private let draftArchive: DraftArchive
     @Published private(set) var draftPersistenceError: String?
     private let manualInput: InputService
+    lazy var shelfInput = InputService(store: store)
+    @Published var isShelfFileImporting = false
     private let folderOpener: (URL) -> Bool
     let newTaskDraft = NewTaskDraft()
     @Published var newNoteText = "" {
@@ -318,6 +102,7 @@ final class AppState: ObservableObject {
         get { libraryProjectStorage }
         set {
             guard newValue != libraryProjectStorage else { return }
+            guard newValue.map({ !workspace.isProjectArchived($0) }) ?? true else { return }
             do {
                 try workspace.selectProject(newValue, unfiledOnly: workspace.explorerUnfiledOnly)
                 libraryProjectStorage = newValue
@@ -345,7 +130,7 @@ final class AppState: ObservableObject {
     @Published var globalSearchFocusRequest = 0
     @Published private(set) var isArchiveOperationRunning = false
     @Published private var isFileImporting = false
-    var isImporting: Bool { isFileImporting || manualInput.isBusy || explorerInput.isBusy }
+    var isImporting: Bool { isFileImporting || manualInput.isBusy || explorerInput.isBusy || shelfInput.isBusy || isShelfFileImporting }
     @Published private var undoRemovalIDs: [UUID] = []
     @Published private var undoScratchpadRemovalID: UUID?
     private var removalReturnWarning: (revision: UInt, message: AppStatusMessage)?
@@ -394,6 +179,10 @@ final class AppState: ObservableObject {
     @Published var weeklySearchActionsPresented = false
     @Published private(set) var autoCaptureSetupRequested = false
     @Published var selectedCapture: Capture?
+    @Published var showingProjectManagement = false
+    @Published var managedProjectName: String?
+    @Published var showingArchivedCards = false
+    @Published var pendingCardManagement: CardManagementRequest?
     @Published var pendingRemoval: Capture?
     @Published var pendingScratchpadRemoval: WorkspaceScratchpad?
     @Published private(set) var removingCaptureID: UUID?
@@ -498,6 +287,10 @@ final class AppState: ObservableObject {
         self.libraryProjectStorage = self.workspace.selectedProject
         self.manualInput = manualInput ?? InputService(store: store)
         self.folderOpener = folderOpener
+        self.clipboardRetention.additionalProtectedCaptureIDs = { [weak self] in
+            guard let self else { return [] }
+            return Set(self.drafts.compactMap { $0.value.hasRecoverableEdits ? $0.key : nil })
+        }
         self.clipboardRetention.onWillTrash = { [weak previews, weak contentIndex] capture in
             await previews?.cancel(for: capture.id)
             await contentIndex?.cancel(for: capture.id)
@@ -515,6 +308,10 @@ final class AppState: ObservableObject {
         $newNoteText.dropFirst().debounce(for: .milliseconds(150), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.persistDrafts() }.store(in: &subscriptions)
         newTaskDraft.objectWillChange.debounce(for: .milliseconds(150), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.persistDrafts() }.store(in: &subscriptions)
+        workspace.$pendingScratchpads.dropFirst()
+            .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
+            .removeDuplicates()
             .sink { [weak self] _ in self?.persistDrafts() }.store(in: &subscriptions)
         self.manualInput.onBusy = { [weak self] _ in self?.objectWillChange.send() }
         notifications.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -552,7 +349,13 @@ final class AppState: ObservableObject {
         newTaskDraft.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }.store(in: &subscriptions)
-        self.workspaceZoom.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
+        // Navigation availability changes at gesture boundaries. Typography
+        // ticks are observed by the workspace environment itself; forwarding
+        // each tick here rebuilds every unrelated AppState observer while a
+        // coupled native resize is measuring its table rows.
+        self.workspaceZoom.$isInteracting.dropFirst().sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &subscriptions)
         self.quickAccessSettings.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }.store(in: &subscriptions)
@@ -588,6 +391,7 @@ final class AppState: ObservableObject {
         var snapshot = DraftArchiveSnapshot()
         snapshot.note = newNoteText
         snapshot.noteDestination = newNoteDestination
+        snapshot.pendingScratchpads = workspace.pendingScratchpads.isEmpty ? nil : workspace.pendingScratchpads
         snapshot.task = ComposerSnapshot(text: newTaskDraft.text, planning: newTaskDraft.planning,
             reminderEnabled: newTaskDraft.reminderEnabled, reminderMode: newTaskDraft.reminderMode.rawValue,
             countdownHours: newTaskDraft.countdownHours, countdownMinutes: newTaskDraft.countdownMinutes,
@@ -595,7 +399,7 @@ final class AppState: ObservableObject {
             destination: newTaskDraft.destination ?? ComposerDestination(projectName: composerProjectContext),
             pendingChecklistText: newTaskDraft.pendingChecklistText)
         snapshot.details = drafts.compactMap { id, draft in
-            guard draft.hasChanges || !draft.commentComposer.isEmpty || draft.editingCommentID != nil else { return nil }
+            guard draft.hasRecoverableEdits else { return nil }
             return DetailDraftSnapshot(captureID: id, title: draft.title, comment: draft.comment, planning: draft.planning,
                 committedPlanning: draft.committedPlanningForRecovery,
                 committedReminderRevision: draft.committedReminderRevisionForRecovery,
@@ -610,6 +414,7 @@ final class AppState: ObservableObject {
 
     private func restoreDrafts() {
         guard let snapshot = draftArchive.load() else { draftPersistenceError = draftArchive.recoveryError; return }
+        workspace.restorePendingScratchpads(snapshot.pendingScratchpads ?? [:])
         // Older recovery files followed the selected Workspace project. Keep
         // that destination on migration and disclose it in the composer.
         newNoteDestination = snapshot.note.isEmpty ? nil :
@@ -624,6 +429,9 @@ final class AppState: ObservableObject {
         newTaskDraft.countdownHours = snapshot.task.countdownHours
         newTaskDraft.countdownMinutes = snapshot.task.countdownMinutes
         newTaskDraft.reminderDate = snapshot.task.reminderDate
+        // A destination alone is not an authored draft. A stale empty composer
+        // must not revive a project that was renamed, removed or archived.
+        if !newTaskDraft.hasChanges { newTaskDraft.destination = nil }
         for saved in snapshot.details {
             guard let capture = store.captures.first(where: { $0.id == saved.captureID }) else { continue }
             let draft = CaptureDraft(capture: capture)
@@ -656,6 +464,10 @@ final class AppState: ObservableObject {
         draft.objectWillChange.debounce(for: .milliseconds(150), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.persistDrafts() }.store(in: &subscriptions)
     }
+    var activeCaptures: [Capture] {
+        let visibility = CardArchiveVisibility(workspace: workspace, records: store.captures)
+        return store.captures.filter { !visibility.isArchived($0) }
+    }
     var dailyCaptures: [Capture] { captures(for: selectedDay) }
     var weeklyDays: [Date] {
         customWeeklyDays ?? WeeklyDateSelection.trailingWeek(ending: weekEndingDay)
@@ -668,7 +480,7 @@ final class AppState: ObservableObject {
 
     func allCaptures(for day: Date) -> [Capture] {
         let key = CaptureCalendar.dayString(day)
-        return store.captures.filter {
+        return activeCaptures.filter {
             $0.captureDay == key || isTaskAtTop($0, dayKey: key)
         }.sorted {
             let lhsAtTop = isTaskAtTop($0, dayKey: key), rhsAtTop = isTaskAtTop($1, dayKey: key)
@@ -812,26 +624,32 @@ final class AppState: ObservableObject {
             ?? weekEndingDay
     }
     var hasUnsavedDrafts: Bool {
-        workspace.hasUnsavedChanges || !newNoteText.isEmpty || newTaskDraft.hasChanges || drafts.values.contains(where: \.hasChanges)
+        workspace.hasUnsavedChanges || !newNoteText.isEmpty || newTaskDraft.hasChanges || drafts.values.contains { $0.hasRecoverableEdits }
     }
 
-    /// Receipt membership is independent of organization, task scheduling and
-    /// the filters on other workspaces.
+    /// Active receipts keep their original capture date, independent of task
+    /// scheduling and the filters on other workspaces.
     func receiptCaptures(for day: Date) -> [Capture] {
         receiptCaptures(dayKey: CaptureCalendar.dayString(day))
     }
     private func receiptCaptures(dayKey key: String) -> [Capture] {
-        return store.captures.filter { $0.captureDay == key }
+        return activeCaptures.filter { $0.captureDay == key }
             .sorted { $0.capturedAt == $1.capturedAt ? $0.id.uuidString < $1.id.uuidString : $0.capturedAt > $1.capturedAt }
     }
     var currentTodayCaptures: [Capture] { receiptCaptures(dayKey: currentDayKey) }
     static func todayReceiptItemID(_ id: UUID) -> String { "today-receipt:" + id.uuidString }
     var todayTimelineCaptures: [Capture] { receiptCaptures(for: selectedDay).filter { filter.includes($0) } }
-    var projectNames: [String] {
-        Set(store.captures.compactMap(\.projectName) + workspace.projectNames).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    var allProjectNames: [String] {
+        let byID = Dictionary(uniqueKeysWithValues: store.captures.map { ($0.id, $0) })
+        let names = store.captures.compactMap { capture -> String? in
+            if let parent = capture.parentTaskID.flatMap({ byID[$0] }) { return parent.projectName }
+            return capture.projectName
+        }
+        return Set(names + workspace.allProjectNames).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
+    var projectNames: [String] { allProjectNames.filter { !workspace.isProjectArchived($0) } }
     var libraryCaptures: [Capture] {
-        store.captures.filter {
+        activeCaptures.filter {
             $0.parentTaskID == nil && (libraryProject == nil || $0.projectName == libraryProject)
                 && (!libraryPinnedOnly || $0.isPinned) && filter.includes($0)
         }.sorted {
@@ -840,7 +658,7 @@ final class AppState: ObservableObject {
         }
     }
     var followUpCaptures: [Capture] {
-        store.captures.filter { ($0.isTask && !$0.isCompleted) || ($0.reminderAt != nil && !($0.isTask && $0.isCompleted)) }
+        activeCaptures.filter { ($0.isTask && !$0.isCompleted) || ($0.reminderAt != nil && !($0.isTask && $0.isCompleted)) }
             .sorted {
                 let lhs = $0.reminderAt ?? .distantFuture, rhs = $1.reminderAt ?? .distantFuture
                 if lhs != rhs { return lhs < rhs }
@@ -1145,6 +963,9 @@ final class AppState: ObservableObject {
         route = .searchNote
     }
     func showReminders() { refreshCurrentDay(); navigate(to: .reminders) }
+    /// Keep Settings exports tied to the view that opened it.
+    var settingsReturnRoute: BoardRoute { auxiliaryReturnRoute }
+
     func showSettings() {
         guard !isNavigationBlocked else { return }
         beginNavigation(); defer { endNavigation() }
@@ -1768,8 +1589,27 @@ final class AppState: ObservableObject {
         }
     }
 
+    private struct RestoredReminderAttempt {
+        let captureID: UUID
+        let revision: Int
+        let date: Date
+    }
+
+    private struct CaptureRestoreOutcome {
+        var reminders: [RestoredReminderAttempt] = []
+        var error: String? = nil
+    }
+
     func restoreCapture(_ capture: Capture) async {
-        guard removingCaptureID == nil, !isArchiveOperationRunning else { return }
+        if let outcome = await restoreCaptureOutcome(capture) {
+            presentCaptureRestoreOutcomes([outcome])
+        }
+    }
+
+    /// Restoring saved content commits before notification scheduling, which
+    /// can fail independently or yield while the user changes a reminder.
+    private func restoreCaptureOutcome(_ capture: Capture) async -> CaptureRestoreOutcome? {
+        guard removingCaptureID == nil, !isArchiveOperationRunning else { return nil }
         removingCaptureID = capture.id
         defer { removingCaptureID = nil }
         do {
@@ -1782,13 +1622,57 @@ final class AppState: ObservableObject {
             let family = store.captureFamily(for: restored)
             previews.process(family)
             contentIndex?.process(family)
+            var outcome = CaptureRestoreOutcome()
             for item in family {
                 if let due = item.reminderAt, due > Date(), !(item.isTask && item.isCompleted) {
+                    outcome.reminders.append(RestoredReminderAttempt(captureID: item.id,
+                        revision: item.reminderRevision, date: due))
                     await reminders.saveReminder(for: item)
                 }
             }
-            status = AppStatusMessage(text: "Capture restored to its original date and project.", severity: .success)
-        } catch { reportFailure("Could not restore this capture: \(error.localizedDescription)") }
+            return outcome
+        } catch { return CaptureRestoreOutcome(error: error.localizedDescription) }
+    }
+
+    /// A batch reports once, so a later success cannot erase an earlier failure.
+    /// Recheck reminder ownership here instead of retaining an obsolete warning
+    /// from before a later item's permission or scheduling request completed.
+    private func presentCaptureRestoreOutcomes(_ outcomes: [CaptureRestoreOutcome]) {
+        guard !outcomes.isEmpty else { return }
+        let failures = outcomes.compactMap(\.error)
+        let restoredCount = outcomes.count - failures.count
+        let now = Date()
+        let pending = outcomes.flatMap(\.reminders).compactMap { attempt -> Capture? in
+            guard let capture = store.captures.first(where: { $0.id == attempt.captureID }),
+                  capture.reminderRevision == attempt.revision, capture.reminderAt == attempt.date,
+                  attempt.date > now, !(capture.isTask && capture.isCompleted),
+                  ["denied", "pending", "failed"].contains(capture.notificationState) else { return nil }
+            return capture
+        }
+        var messages: [String] = []
+        if restoredCount > 0 {
+            messages.append(restoredCount == 1 ? "Capture restored to its original date and project."
+                : "Captures restored to their original dates and projects.")
+        }
+        if !failures.isEmpty {
+            messages.append(failures.count == 1 ? "Could not restore one capture: \(failures[0])"
+                : "Could not restore \(failures.count) captures: \(failures.joined(separator: "; "))")
+        }
+        if !pending.isEmpty {
+            messages.append(pending.count == 1 ? "One reminder needs attention."
+                : "\(pending.count) reminders need attention.")
+            if pending.contains(where: { $0.notificationState == "denied" }) {
+                messages.append("Enable DaBin notifications in System Settings to receive alerts.")
+            }
+            if pending.contains(where: { $0.notificationState != "denied" }) {
+                messages.append("Open the restored captures to retry their reminders.")
+            }
+        }
+        let reminderID = failures.isEmpty && pending.count == 1 ? pending.first?.id : nil
+        status = AppStatusMessage(text: messages.joined(separator: " "),
+            severity: !failures.isEmpty ? .error : pending.isEmpty ? .success : .warning,
+            reminderCaptureID: reminderID)
+        if let reminderID { reminderServiceFeedback = (reminderID, reminders.status) }
     }
 
     func undoLastRemoval() async {
@@ -1797,9 +1681,12 @@ final class AppState: ObservableObject {
             return
         }
         let ids = undoRemovalIDs
+        var outcomes: [CaptureRestoreOutcome] = []
         for id in ids {
-            if let capture = store.trashedCaptures.first(where: { $0.id == id }) { await restoreCapture(capture) }
+            if let capture = store.trashedCaptures.first(where: { $0.id == id }),
+               let outcome = await restoreCaptureOutcome(capture) { outcomes.append(outcome) }
         }
+        presentCaptureRestoreOutcomes(outcomes)
     }
 
     func permanentlyRemoveCapture(_ capture: Capture) async {
@@ -1855,12 +1742,28 @@ final class AppState: ObservableObject {
         defer { isArchiveOperationRunning = false }
         do {
             let result = try store.restoreBackup(from: url)
-            try workspace.reload()
-            previews.process(store.captures)
-            contentIndex?.process(store.captures)
-            Task { await reminders.reconcile() }
             captureLayoutRevision &+= 1
-            status = AppStatusMessage(text: "Restored \(result.addedCount) captures; \(result.existingCount) already present.", severity: .success)
+            do { try workspace.reload() }
+            catch {
+                let message = "The backup was restored, but its notes could not be refreshed. " + error.localizedDescription
+                status = AppStatusMessage(text: [result.warning, message].compactMap { $0 }.joined(separator: "\n"), severity: .warning)
+                return
+            }
+            // A committed restore may still own a recovery receipt. Preserve
+            // its exact metadata until startup verifies and retires that receipt.
+            if !store.hasPendingManagementRecovery {
+                previews.process(store.captures)
+                contentIndex?.process(store.captures)
+                Task { [weak self] in
+                    guard let self, !self.store.hasPendingManagementRecovery else { return }
+                    await self.reminders.reconcile()
+                }
+            }
+            if let warning = result.warning {
+                status = AppStatusMessage(text: warning, severity: .warning)
+            } else {
+                status = AppStatusMessage(text: "Restored \(result.addedCount) captures; \(result.existingCount) already present.", severity: .success)
+            }
         } catch { reportFailure("Could not restore the backup: \(error.localizedDescription)") }
     }
 
@@ -1958,7 +1861,9 @@ final class AppState: ObservableObject {
     }
     var canGoForward: Bool { navigationHistory.canGoForward }
     private var hasWorkspaceNavigationBlocker: Bool {
-        isTutorialPresented || pendingRemoval != nil || pendingScratchpadRemoval != nil || isArchiveOperationRunning || isDailyDropTargeted
+        isTutorialPresented || pendingRemoval != nil || pendingScratchpadRemoval != nil || pendingCardManagement != nil
+            || showingProjectManagement || showingArchivedCards || store.hasPendingManagementRecovery
+            || isArchiveOperationRunning || isDailyDropTargeted
             || navigationWindowInteractionBlocked || navigationValidationBlocked
     }
     var isWorkspaceInputBlocked: Bool {
@@ -2001,7 +1906,7 @@ final class AppState: ObservableObject {
 
     @discardableResult
     func navigateProject(_ project: String?, unfiledOnly: Bool = false) -> Bool {
-        guard !isNavigationBlocked else { return false }
+        guard !isNavigationBlocked, project.map({ !workspace.isProjectArchived($0) }) ?? true else { return false }
         let previousWorkspace = navigationSnapshot().workspace
         do { try workspace.selectProject(project, unfiledOnly: unfiledOnly) }
         catch { reportFailure(error.localizedDescription); return false }
@@ -2098,6 +2003,7 @@ final class AppState: ObservableObject {
     private struct NavigationLiveIdentities {
         var captureIDs: Set<UUID>
         var projects: Set<String>
+        var activeProjects: Set<String>
         var presentationIDs: Set<String>
         var todayReceiptIDs: Set<String>
         var noteKeys: Set<String>
@@ -2121,21 +2027,23 @@ final class AppState: ObservableObject {
             return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         var projectItemIDs: [String: Set<String>] = [:]
-        for capture in captures {
+        let visibility = CardArchiveVisibility(workspace: workspace, records: captures)
+        for capture in captures where !visibility.isArchived(capture) {
             let parent = capture.parentTaskID.flatMap { byID[$0] }
             let project = parent == nil ? capture.projectName : parent?.projectName
             projectItemIDs[WorkspaceSnapshot.projectKey(project), default: []].insert(ProjectWorkspaceIdentity.capture(capture.id))
         }
         for key in noteKeys {
             let text = workspace.pendingScratchpads[key] ?? workspace.snapshot.scratchpads[key]?.text ?? ""
-            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               !workspace.isNoteArchived(project: workspace.snapshot.scratchpads[key]?.projectName) {
                 projectItemIDs[key, default: []].insert("note:" + key)
             }
         }
         let live = NavigationLiveIdentities(captureIDs: captureIDs,
-            projects: Set(captures.compactMap(\.projectName)).union(workspace.projectNames),
+            projects: Set(allProjectNames), activeProjects: Set(projectNames),
             presentationIDs: Set(captureIDs.map(ProjectWorkspaceIdentity.capture)).union(noteKeys.map { "note:" + $0 }),
-            todayReceiptIDs: Set(captures.filter { $0.captureDay == currentDayKey }.map { Self.todayReceiptItemID($0.id) }),
+            todayReceiptIDs: Set(captures.filter { $0.captureDay == currentDayKey && !visibility.isArchived($0) }.map { Self.todayReceiptItemID($0.id) }),
             noteKeys: noteKeys, projectItemIDs: projectItemIDs)
         var result = history
         result.reconcile { resolveNavigation($0, live: live) }
@@ -2180,11 +2088,11 @@ final class AppState: ObservableObject {
         var next = snapshot
         let captureIDs = live.captureIDs
         let projects = live.projects
-        func project(_ name: String?) -> String? {
+        func project(_ name: String?, includingArchived: Bool = true) -> String? {
             guard var name else { return nil }
             var seen = Set<String>()
             while let renamed = projectRenames[name], seen.insert(name).inserted { name = renamed }
-            return projects.contains(name) ? name : nil
+            return (includingArchived ? projects : live.activeProjects).contains(name) ? name : nil
         }
         func noteKey(_ key: String) -> String {
             guard key.hasPrefix("project:"), let name = project(String(key.dropFirst(8))) else { return key }
@@ -2197,7 +2105,7 @@ final class AppState: ObservableObject {
         func anchor(_ value: NavigationViewportAnchor) -> NavigationViewportAnchor {
             NavigationViewportAnchor(itemID: itemID(value.itemID), offset: value.offset, neighbors: value.neighbors.map(itemID))
         }
-        next.project = project(next.project); next.searchProject = project(next.searchProject)
+        next.project = project(next.project, includingArchived: false); next.searchProject = project(next.searchProject)
         next.selectedNoteProjectKey = next.selectedNoteProjectKey.map(noteKey)
         next.searchSelectedResultID = next.searchSelectedResultID.map(itemID)
         next.searchColumnScrollIDs = next.searchColumnScrollIDs.mapValues(itemID)
@@ -2468,6 +2376,16 @@ final class AppState: ObservableObject {
         if !NSWorkspace.shared.open(url) { reportFailure("macOS could not open this original. Choose a compatible application in Finder.") }
     }
 
+    /// Cards open the folder containing DaBin's preserved original. The import
+    /// source may have moved or disappeared; the saved copy remains authoritative.
+    func openOriginalFolder(_ capture: Capture) {
+        guard capture.attachmentRelativePath != nil else {
+            reportFailure("This capture has no original file.")
+            return
+        }
+        showArchiveFolder(for: capture)
+    }
+
     func showArchiveFolder(for capture: Capture? = nil) {
         do {
             let folder = try store.localArchiveFolderURL(for: capture)
@@ -2504,5 +2422,270 @@ final class AppState: ObservableObject {
         Set(allCaptures(for: day).filter {
             $0.captureOrigin.isAutomatic && AutomaticHourKey(capture: $0) == hour
         }.map { $0.automaticActionID ?? $0.id }).count
+    }
+}
+
+// MARK: - Project and card organization
+
+@MainActor extension AppState {
+    func presentProjectManagement(project: String? = nil) {
+        // This sheet leaves the editor and its draft in place. An unfinished
+        // task's validation state must not prevent project archiving.
+        guard !hasWorkspaceNavigationBlocker, !workspaceZoom.isInteracting else { return }
+        managedProjectName = project ?? libraryProject
+        showingProjectManagement = true
+    }
+
+    func presentArchivedCards() {
+        guard !isNavigationBlocked else { return }
+        showingArchivedCards = true
+    }
+
+    func projectManagementItemCount(_ project: String) -> Int {
+        ProjectWorkspaceContents.itemCount(in: project, captures: store.captures,
+                                           scratchpad: workspace.scratchpad(project: project))
+    }
+
+    private func requireManagementAdmission(preservingDrafts: Bool = false) throws {
+        guard !isImporting, !autoCapture.hasPendingInput, !clipboardRetention.isRunning,
+              removingCaptureID == nil, !store.hasPendingManagementRecovery else {
+            throw NSError(domain: "DaBin.Management", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Wait for the current save or cleanup to finish, then try again."])
+        }
+        guard preservingDrafts || !hasUnsavedDrafts else {
+            throw NSError(domain: "DaBin.Management", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "Save or discard your open drafts before organizing these items."])
+        }
+    }
+
+    /// All awaits occur before the synchronous two-store commit. The final
+    /// admission check and commit run in one MainActor turn.
+    @discardableResult
+    func manageProject(name: String, action: ProjectManagementAction) async throws -> ProjectManagementResult {
+        guard !isArchiveOperationRunning, pendingRemoval == nil, pendingScratchpadRemoval == nil,
+              pendingCardManagement == nil else { throw ArchiveBackupError.busy }
+        // Archive/Restore changes visibility, not authored content. Unfinished
+        // composers and detail edits stay recoverable without validation prompts.
+        let preservesDrafts = action == .archive || action == .restore
+        try requireManagementAdmission(preservingDrafts: preservesDrafts)
+        if preservesDrafts { persistDrafts() }
+        isArchiveOperationRunning = true
+        defer { isArchiveOperationRunning = false }
+        let affected = ProjectWorkspaceContents.captures(in: name, from: store.captures)
+        let relocatesOriginals: Bool
+        switch action {
+        case .rename, .moveAll, .remove, .delete: relocatesOriginals = true
+        case .archive, .restore: relocatesOriginals = false
+        }
+        if relocatesOriginals {
+            for capture in affected {
+                await previews.cancel(for: capture.id)
+                await contentIndex?.cancel(for: capture.id)
+            }
+        }
+        do {
+            try Task.checkCancellation()
+            try requireManagementAdmission(preservingDrafts: preservesDrafts)
+            let result = try store.manageProject(name: name, action: action, workspace: workspace)
+            reconcileManagedProject(result)
+            if preservesDrafts { persistDrafts() }
+            captureLayoutRevision &+= 1
+            if action == .delete { reconcileRemovedCards(Set(result.affectedCaptureIDs)) }
+            let message: String
+            switch action {
+            case .rename: message = "Project renamed."
+            case .archive: message = "Project archived. Its content stays searchable."
+            case .restore: message = "Project restored."
+            case .moveAll: message = "All content moved to \(result.destinationProject ?? "Unfiled")."
+            case .remove: message = "Project removed. Its content is kept in Unfiled."
+            case .delete: message = "Project and contents moved to Recently Deleted."
+            }
+            status = AppStatusMessage(text: result.warning ?? message, severity: result.warning == nil ? .success : .warning)
+            if action == .delete {
+                for capture in affected { await reminders.clearForCapture(capture.id) }
+            } else if relocatesOriginals && !store.hasPendingManagementRecovery {
+                previews.process(affected); contentIndex?.process(affected)
+            }
+            return result
+        } catch {
+            if relocatesOriginals && !store.hasPendingManagementRecovery { previews.process(affected); contentIndex?.process(affected) }
+            throw error
+        }
+    }
+
+    func requestCardManagement(captures: [Capture], notes: [WorkspaceScratchpad] = [], action: CardManagementAction) {
+        guard !isArchiveOperationRunning, removingCaptureID == nil, pendingRemoval == nil,
+              pendingScratchpadRemoval == nil, pendingCardManagement == nil else { return }
+        let liveIDs = Set(store.captures.map(\.id))
+        let chosen = Array(Dictionary(captures.filter { liveIDs.contains($0.id) }.map { ($0.id, $0) },
+                                      uniquingKeysWith: { first, _ in first }).values)
+        let ids = Set(chosen.map(\.id))
+        let uniqueNotes = Dictionary(notes.map { (WorkspaceSnapshot.projectKey($0.projectName), $0) },
+                                     uniquingKeysWith: { first, _ in first }).values.sorted {
+            WorkspaceSnapshot.projectKey($0.projectName) < WorkspaceSnapshot.projectKey($1.projectName)
+        }
+        let count = chosen.filter { $0.parentTaskID.map { !ids.contains($0) } ?? true }.count + uniqueNotes.count
+        guard count > 0 else { return }
+        pendingCardManagement = CardManagementRequest(captureIDs: ids,
+            familyIDs: Set(chosen.flatMap { store.captureFamily(for: $0) }.map(\.id)),
+            notes: uniqueNotes, action: action, itemCount: count)
+    }
+
+    func confirmCardManagement() {
+        guard let request = pendingCardManagement else { return }
+        pendingCardManagement = nil
+        Task { await performCardManagement(request) }
+    }
+
+    /// Restore is reversible and needs no second confirmation in Archived cards.
+    @discardableResult
+    func restoreArchivedCards(captures: [Capture], notes: [WorkspaceScratchpad] = []) async -> Bool {
+        let ids = Set(captures.map(\.id))
+        let request = CardManagementRequest(captureIDs: ids,
+            familyIDs: Set(captures.flatMap { store.captureFamily(for: $0) }.map(\.id)),
+            notes: notes, action: .restore, itemCount: ids.count + notes.count)
+        return await performCardManagement(request)
+    }
+
+    @discardableResult private func performCardManagement(_ request: CardManagementRequest) async -> Bool {
+        guard !isArchiveOperationRunning else { return false }
+        do { try requireManagementAdmission() }
+        catch { reportFailure(error.localizedDescription); return false }
+        isArchiveOperationRunning = true
+        defer { isArchiveOperationRunning = false }
+        let affected = store.captures.filter { request.familyIDs.contains($0.id) }
+        if request.action == .trash {
+            for capture in affected {
+                await previews.cancel(for: capture.id)
+                await contentIndex?.cancel(for: capture.id)
+            }
+        }
+        do {
+            try Task.checkCancellation()
+            try requireManagementAdmission()
+            let current = store.captures.filter { request.captureIDs.contains($0.id) }
+            guard Set(current.map(\.id)) == request.captureIDs,
+                  Set(current.flatMap { store.captureFamily(for: $0) }.map(\.id)) == request.familyIDs else {
+                throw NSError(domain: "DaBin.Management", code: 3,
+                    userInfo: [NSLocalizedDescriptionKey: "The selected cards changed. Select them again to review the current items."])
+            }
+            let result = try store.manageCards(captureIDs: request.captureIDs, notes: request.notes,
+                                               action: request.action, workspace: workspace)
+            captureLayoutRevision &+= 1
+            if request.action == .trash { reconcileRemovedCards(Set(result.affectedCaptureIDs)) }
+            else { reconcileNavigationHistory() }
+            let message: String
+            switch request.action {
+            case .archive: message = "Items archived. Restore them from Archived cards."
+            case .restore: message = "Items restored."
+            case .trash: message = "Items moved to Recently Deleted."
+            }
+            status = AppStatusMessage(text: result.warning ?? message, severity: result.warning == nil ? .success : .warning)
+            if request.action == .trash {
+                for capture in affected { await reminders.clearForCapture(capture.id) }
+            }
+            return true
+        } catch {
+            if request.action == .trash && !store.hasPendingManagementRecovery { previews.process(affected); contentIndex?.process(affected) }
+            reportFailure(error.localizedDescription)
+            return false
+        }
+    }
+
+    private func reconcileRemovedCards(_ ids: Set<UUID>) {
+        for id in ids { drafts.removeValue(forKey: id) }
+        // The legacy Undo restores one capture family or one note. Do not
+        // advertise it for a mixed transaction that it could only partly undo.
+        undoRemovalIDs = []
+        undoScratchpadRemovalID = nil
+        dailyScrollID = nil
+        if let id = searchScrollID, ids.contains(id) { searchScrollID = nil }
+        if let capture = selectedCapture, ids.contains(capture.id) {
+            selectedCapture = nil; selectedDraft = nil; detailFocus = nil
+            if route == .detail { route = .library }
+        }
+        if let note = selectedSearchNote,
+           workspace.snapshot.scratchpads[WorkspaceSnapshot.projectKey(note.projectName)]?.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+            selectedSearchNote = nil
+            if route == .searchNote { route = .search }
+        }
+        reconcileNavigationHistory()
+    }
+
+    private func reconcileManagedProject(_ result: ProjectManagementResult) {
+        let source = result.sourceProject, destination = result.destinationProject
+        libraryProjectStorage = workspace.selectedProject
+        if result.action != .restore { explorerInput.invalidateUndoForManagedProject(source) }
+        switch result.action {
+        case .rename:
+            if let destination {
+                projectRenames[source] = destination
+                if let presentation = projectPresentation.removeValue(forKey: source) { projectPresentation[destination] = presentation }
+                if searchProject == source { searchProject = destination }
+            }
+        case .remove, .delete:
+            projectPresentation.removeValue(forKey: source)
+            if searchProject == source { searchProject = nil }
+        case .archive, .restore, .moveAll: break
+        }
+        switch result.action {
+        case .rename, .moveAll, .remove, .delete:
+            manualInput.remapPendingProject(from: source, to: destination)
+            autoCapture.remapPendingProject(from: source, to: destination)
+            shelfInput.remapPendingProject(from: source, to: destination)
+            if result.action == .delete {
+                if selectedSearchNote?.projectName == source { selectedSearchNote = nil; if route == .searchNote { route = .search } }
+            } else { relocateProjectNote(from: source, to: destination) }
+        case .archive:
+            manualInput.remapPendingProject(from: source, to: nil)
+            autoCapture.remapPendingProject(from: source, to: nil)
+            shelfInput.remapPendingProject(from: source, to: nil)
+        case .restore: break
+        }
+        if let note = selectedSearchNote {
+            selectedSearchNote = workspace.snapshot.scratchpads[WorkspaceSnapshot.projectKey(note.projectName)]
+        }
+        if result.action == .archive || result.action == .restore {
+            // Drafts retain their chosen project even when it is archived.
+            // Do not retarget unrelated work or discard partially edited fields.
+            if newNoteText.isEmpty { newNoteDestination = nil }
+            if !newTaskDraft.hasChanges { newTaskDraft.destination = nil }
+        } else {
+            newNoteDestination = nil; newTaskDraft.destination = nil
+        }
+        reconcileNavigationHistory()
+        projectRenames.removeAll()
+    }
+
+    private func relocateProjectNote(from source: String, to destination: String?) {
+        let oldKey = WorkspaceSnapshot.projectKey(source), newKey = WorkspaceSnapshot.projectKey(destination)
+        func item(_ id: String) -> String { id == "note:" + oldKey ? "note:" + newKey : id }
+        func anchor(_ value: NavigationViewportAnchor) -> NavigationViewportAnchor {
+            NavigationViewportAnchor(itemID: item(value.itemID), offset: value.offset, neighbors: value.neighbors.map(item))
+        }
+        func presentation(_ value: ProjectNavigationPresentation) -> ProjectNavigationPresentation {
+            var next = value
+            next.selectedIDs = Set(next.selectedIDs.map(item)); next.selectionAnchor = next.selectionAnchor.map(item)
+            next.focusedID = next.focusedID.map(item); next.viewport = next.viewport.map(anchor)
+            return next
+        }
+        searchSelectedResultID = searchSelectedResultID.map(item)
+        searchColumnScrollIDs = searchColumnScrollIDs.mapValues(item)
+        searchColumnViewports = searchColumnViewports.mapValues(anchor)
+        weeklyColumnViewports = weeklyColumnViewports.mapValues(anchor)
+        workspaceViewport = workspaceViewport.map(anchor)
+        projectPresentation = projectPresentation.mapValues(presentation)
+        if selectedSearchNote?.projectName == source { selectedSearchNote = workspace.snapshot.scratchpads[newKey] }
+        navigationHistory.reconcile { snapshot in
+            var next = snapshot
+            if next.selectedNoteProjectKey == oldKey { next.selectedNoteProjectKey = newKey }
+            next.searchSelectedResultID = next.searchSelectedResultID.map(item)
+            next.searchColumnScrollIDs = next.searchColumnScrollIDs.mapValues(item)
+            next.searchColumnViewports = next.searchColumnViewports.mapValues(anchor)
+            next.weeklyColumnViewports = next.weeklyColumnViewports.mapValues(anchor)
+            next.workspaceViewport = next.workspaceViewport.map(anchor)
+            next.projectPresentation = next.projectPresentation.map(presentation)
+            return next
+        }
     }
 }

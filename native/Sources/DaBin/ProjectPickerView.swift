@@ -252,6 +252,19 @@ struct ProjectPickerPanel: View {
                     Label("New project", systemImage: "folder.badge.plus")
                         .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 }.buttonStyle(.plain).accessibilityIdentifier("project-picker-new")
+                Button {
+                    onDismiss()
+                    state.presentProjectManagement(project: selectedProject)
+                } label: {
+                    Label("Manage projects…", systemImage: "folder.badge.gearshape")
+                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                }.buttonStyle(.plain).accessibilityIdentifier("project-picker-manage")
+                Button {
+                    onDismiss(); state.presentArchivedCards()
+                } label: {
+                    Label("Archived cards…", systemImage: "archivebox")
+                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                }.buttonStyle(.plain).accessibilityIdentifier("project-picker-archived")
             }
             if let error {
                 Text(error).font(.system(size: 12)).foregroundStyle(Palette.task)
@@ -314,7 +327,7 @@ struct ProjectPickerPanel: View {
         catch { self.error = error.localizedDescription }
     }
     private func create() {
-        if let message = ProjectNamePolicy.validationMessage(name, existing: projects) { error = message; return }
+        if let message = ProjectNamePolicy.validationMessage(name, existing: state.allProjectNames) { error = message; return }
         let value = ProjectNamePolicy.normalized(name)
         do {
             // Browsing can become blocked while this panel is already open.
@@ -465,6 +478,11 @@ struct ProjectPickerPanel: View {
                 .layoutPriority(-1)
                 .accessibilityIdentifier("capture-project-picker-\(capture.id.uuidString)")
             CaptureTaskPriorityTag(capture: capture).fixedSize()
+            if state.workspace.isCaptureArchived(capture, in: state.store.captures) {
+                Label("Archived", systemImage: "archivebox")
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.muted)
+                    .fixedSize().accessibilityIdentifier("capture-archived-" + capture.id.uuidString)
+            }
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .contain)

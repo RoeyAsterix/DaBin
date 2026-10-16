@@ -37,9 +37,7 @@ struct BoardView: View {
                 Text(error).font(.system(size: 11)).foregroundStyle(Palette.task).padding(8)
             }
             routeContent
-                .environment(\.workspaceZoom, state.route == .settings ? WorkspaceZoomLayout() :
-                    WorkspaceZoomLayout(factor: state.workspaceZoom.factor,
-                        isInteracting: state.workspaceZoom.isInteracting))
+                .workspaceZoomEnvironment(state.workspaceZoom, enabled: state.route != .settings)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .daBinTutorialAnchor(.routeBody)
             BoardCaptureStatus(state: state, service: state.autoCapture, settings: state.autoCapture.settings)
@@ -73,6 +71,22 @@ struct BoardView: View {
                     .zIndex(100)
             }
         }
+        .sheet(isPresented: $state.showingProjectManagement) {
+            ProjectManagementView(state: state)
+                .environment(\.daBinAccent, accent)
+        }
+        .sheet(isPresented: $state.showingArchivedCards) {
+            ArchivedCardsView(state: state).environment(\.daBinAccent, accent)
+        }
+        .alert(state.pendingCardManagement?.title ?? "Manage selected items?", isPresented: Binding(
+            get: { state.pendingCardManagement != nil },
+            set: { if !$0 { state.pendingCardManagement = nil } }
+        ), presenting: state.pendingCardManagement) { request in
+            Button("Cancel", role: .cancel) { state.pendingCardManagement = nil }
+            Button(request.confirmTitle, role: request.action == .trash ? .destructive : nil) {
+                state.confirmCardManagement()
+            }
+        } message: { request in Text(request.message) }
         .alert("Move this capture to Recently Deleted?", isPresented: Binding(
             get: { state.pendingRemoval != nil }, set: { if !$0 { state.pendingRemoval = nil } }
         ), presenting: state.pendingRemoval) { capture in
@@ -164,7 +178,12 @@ struct BoardView: View {
                 EmptyMessage(symbol: "tray", title: "Capture unavailable", message: "Open Projects to browse your saved captures.")
             }
         case .reminders: TodayPlanningScreen(state: state)
-        case .settings: SettingsScreen(state: state, theme: theme, runTutorial: { tutorial.start(in: state) })
+        case .settings:
+            SettingsScreen(state: state, theme: theme, runTutorial: { tutorial.start(in: state) },
+                dayExportController: dayExportController, exportDay: Self.exportDay(for: state),
+                exportContextIsWeekly: state.settingsReturnRoute == .weekly,
+                exportContextAllowsTimelineActions: state.settingsReturnRoute != .library,
+                tutorialTarget: tutorial.isPresented ? tutorial.step.targetCandidates.first : nil)
         case .trash: TrashScreen(state: state)
         }
     }
@@ -194,9 +213,12 @@ struct BoardView: View {
                         .disabled(state.isNavigationBlocked)
                 }
                 BuddyIconButton(symbol: "gearshape", title: "Settings", tooltipID: "board-settings-tooltip") { state.showSettings() }
+                    .background(state.route == .settings ? accent.opacity(0.10) : .clear,
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityAddTraits(state.route == .settings ? [.isSelected] : [])
                     .accessibilityIdentifier("board-settings")
                     .disabled(state.isNavigationBlocked)
-                exportManagementMenu
+                if state.route != .settings { exportManagementMenu }
                 BuddyIconButton(symbol: "arrow.up.left.and.arrow.down.right", title: "Expand or restore window",
                                 tooltipID: "window-expand-tooltip") {
                     state.onToggleExpandedWindow?()
@@ -220,7 +242,7 @@ struct BoardView: View {
                     navigationButton("Captions", symbol: "tray", selected: state.isInboxRoute,
                                      identifier: "primary-inbox") { state.openInbox() }
                 }.accessibilityElement(children: .contain).accessibilityLabel("Main views")
-            } else {
+            } else if state.route != .settings {
                 HStack(spacing: 8) {
                     historyControls
                     Text(routeTitle).font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
@@ -337,8 +359,9 @@ struct BoardView: View {
     }
 
     static func exportDay(for state: AppState) -> Date {
-        if state.route == .weekly { return state.weeklyActionDay }
-        guard state.route == .reminders else { return state.selectedDay }
+        let route = state.route == .settings ? state.settingsReturnRoute : state.route
+        if route == .weekly { return state.weeklyActionDay }
+        guard route == .reminders else { return state.selectedDay }
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -594,7 +617,7 @@ enum DaBinTutorialStep: String, CaseIterable, Identifiable {
         case .automation:
             return "Automatic capture starts off. Clipboard and Screenshots are separate, pausable choices, and excluded apps stay unread."
         case .localControl:
-            return "Your archive stays on this Mac. More app actions offers exports, Recently Deleted, backup, and restore; Settings opens the archive and controls shortcuts, appearance, and privacy."
+            return "Your archive stays on this Mac. Settings → Storage has exports, Recently Deleted, and backups. The other tabs cover capture, your buddy, appearance, shortcuts, and privacy."
         case .finish:
             return "That’s the loop: capture, find, plan, and move work into a project. Run this tutorial again anytime from Settings."
         }

@@ -12,6 +12,7 @@ final class PreviewService {
     static let linkPreviewPreference = "DaBin.linkPreviewsEnabled"
     private let store: CaptureStore
     private let defaults: UserDefaults
+    private let linkPreviewLoader: (@MainActor (URL) async -> PreviewResult)?
     private let thumbnailWriter: @Sendable (Data, URL, UUID) async -> String?
     private var queue: [PreviewJob] = []
     private var running: [UUID: Task<Void, Never>] = [:]
@@ -24,9 +25,11 @@ final class PreviewService {
     private let maximumConcurrentJobs = 2
 
     init(store: CaptureStore, defaults: UserDefaults = .standard,
+         linkPreviewLoader: (@MainActor (URL) async -> PreviewResult)? = nil,
          thumbnailWriter: (@Sendable (Data, URL, UUID) async -> String?)? = nil) {
         self.store = store
         self.defaults = defaults
+        self.linkPreviewLoader = linkPreviewLoader
         self.thumbnailWriter = thumbnailWriter ?? { png, root, id in
             await Self.writeThumbnail(png, root: root, id: id)
         }
@@ -192,6 +195,7 @@ final class PreviewService {
               ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
             return .unavailable("Website previews are off. The saved link is available.")
         }
+        if let linkPreviewLoader { return await linkPreviewLoader(url) }
         let provider = LPMetadataProvider()
         provider.timeout = 12
         providers[job.id] = provider
@@ -245,7 +249,9 @@ final class PreviewService {
             if !store.captures.contains(where: { $0.id == job.id }) { removeThumbnail(for: job.id) }
             return
         }
-        if let title = result.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+        // Conversion makes the current title authored task content, including
+        // its initial title. A late website result only owns preview metadata.
+        if !capture.isTask, let title = result.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
             capture.title = String(title.prefix(500))
         }
         if let description = result.description { capture.previewDescription = description }
@@ -303,7 +309,7 @@ private struct PreviewJob: Sendable {
     let networkGeneration: Int
 }
 
-private struct PreviewResult: Sendable {
+struct PreviewResult: Sendable {
     var title: String?
     var description: String?
     var png: Data?

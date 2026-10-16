@@ -9,20 +9,23 @@ final class ShelfCaptureController: ObservableObject {
 
     init(state: AppState) {
         self.state = state
-        input = InputService(store: state.store)
-        input.onBusy = { [weak self] in self?.isBusy = $0 }
+        input = state.shelfInput
+        input.onBusy = { [weak self, weak state] in
+            self?.isBusy = $0
+            state?.objectWillChange.send()
+        }
     }
 
     func paste(from pasteboard: NSPasteboard = .general) {
         guard !isBusy, !state.isArchiveOperationRunning else { return }
         let project = state.libraryProject
-        input.receive(pasteboard, completion: { [self] captures, failures in finish(captures, failures: failures, project: project) })
+        input.receive(pasteboard, projectName: project, completion: { [self] captures, failures in finish(captures, failures: failures) })
     }
 
     func receive(_ providers: [NSItemProvider]) -> Bool {
         guard !isBusy, !state.isArchiveOperationRunning, !providers.isEmpty else { return false }
         let project = state.libraryProject
-        input.receiveProviders(providers, completion: { [self] captures, failures in finish(captures, failures: failures, project: project) })
+        input.receiveProviders(providers, projectName: project, completion: { [self] captures, failures in finish(captures, failures: failures) })
         return true
     }
 
@@ -39,24 +42,22 @@ final class ShelfCaptureController: ObservableObject {
         let project = state.libraryProject
         let timestamp = Date()
         isBusy = true
+        state.isShelfFileImporting = true
         Task { @MainActor in
-            defer { isBusy = false }
+            defer { isBusy = false; state.isShelfFileImporting = false }
             var captured: [Capture] = []
             var failures: [String] = []
             for url in urls {
-                do { captured.append(try await state.store.importFile(url, at: timestamp)) }
+                do { captured.append(try await state.store.importFile(url, at: timestamp, projectName: project)) }
                 catch { failures.append("\(url.lastPathComponent): \(error.localizedDescription)") }
             }
-            finish(captured, failures: failures, project: project)
+            finish(captured, failures: failures)
         }
     }
 
-    private func finish(_ captures: [Capture], failures: [String], project: String?) {
+    private func finish(_ captures: [Capture], failures: [String]) {
         var errors = failures
         do {
-            if let project {
-                for capture in captures { try state.store.setOrganization(capture, pinned: false, projectName: project) }
-            }
             try state.workspace.setOnShelf(captures.map(\.id), included: true)
         } catch { errors.append("Items were captured, but couldn’t be added to this shelf: " + error.localizedDescription) }
         state.reportCaptureResult(captures, errors: errors)

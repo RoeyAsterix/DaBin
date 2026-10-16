@@ -383,6 +383,32 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     }
 }
 
+/// Keep zoom and width observations inside the grid. Toolbar actions, sheet
+/// content and project bookkeeping do not change with a typography tick.
+@MainActor private struct ProjectWorkspaceGrid<Content: View>: View {
+    let contentCache: ProjectWorkspaceContentCache
+    let compact: Bool
+    let content: (ProjectWorkspaceRows, Int) -> Content
+    @Environment(\.workspaceZoom) private var zoom
+    @State private var gestureColumns: Int?
+    @State private var settledColumns = 1
+
+    var body: some View {
+        GeometryReader { geometry in
+            let proposedColumns = WorkspaceZoomLayout(factor: zoom.factor).columns(for: geometry.size.width, compact: compact)
+            let columns = compact ? 1 : zoom.isInteracting ? (gestureColumns ?? settledColumns) : proposedColumns
+            let layout = contentCache.layout(columns: columns)
+            content(layout, columns)
+                .onAppear { settledColumns = proposedColumns }
+                .onChange(of: proposedColumns) { _, value in if !zoom.isInteracting { settledColumns = value } }
+                .onChange(of: zoom.isInteracting) { _, active in
+                    gestureColumns = active ? settledColumns : nil
+                    if !active { settledColumns = proposedColumns }
+                }
+        }
+    }
+}
+
 @MainActor struct ProjectWorkspaceView: View {
     @ObservedObject var state: AppState
     @ObservedObject private var workspace: WorkspaceStore
@@ -392,7 +418,6 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     let showsSearchEntry: Bool
     private let chooseExportDestination: @MainActor (ProjectWorkspaceExportDocument) -> URL?
     private let pasteboard: NSPasteboard
-    @Environment(\.workspaceZoom) private var zoom
     private var presentation: ProjectNavigationPresentation {
         get { state.projectPresentation[project] ?? ProjectNavigationPresentation() }
         nonmutating set { state.projectPresentation[project] = newValue }
@@ -417,8 +442,6 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         get { presentation.selectionAnchor }
         nonmutating set { presentation.selectionAnchor = newValue }
     }
-    @State private var gestureColumns: Int?
-    @State private var settledColumns = 1
     @State private var contentCache: ProjectWorkspaceContentCache
     @State private var browserActions = ProjectWorkspaceBrowserActions()
     @State private var targeted = false
@@ -456,9 +479,9 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         contentCache.items(key: project) { buildAllItems() }
     }
     private func buildAllItems() -> [ProjectWorkspaceItem] {
-        var items = ProjectWorkspaceContents.captures(in: project, from: store.captures).map(ProjectWorkspaceItem.capture)
+        var items = ProjectWorkspaceContents.captures(in: project, from: state.activeCaptures).map(ProjectWorkspaceItem.capture)
         let text = workspace.scratchpad(project: project)
-        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if !workspace.isNoteArchived(project: project), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let saved = workspace.snapshot.scratchpads[WorkspaceSnapshot.projectKey(project)]
             items.append(.note(WorkspaceScratchpad(text: text, projectName: project, updatedAt: saved?.updatedAt ?? Date())))
         }
@@ -485,17 +508,8 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         return VStack(spacing: 0) {
             header(all: all, selected: selected)
             selectionBar(all: all, visible: visible, selected: selected)
-            GeometryReader { geometry in
-                let proposedColumns = WorkspaceZoomLayout(factor: zoom.factor).columns(for: geometry.size.width, compact: compact)
-                let columns = compact ? 1 : zoom.isInteracting ? (gestureColumns ?? settledColumns) : proposedColumns
-                let layout = contentCache.layout(columns: columns)
+            ProjectWorkspaceGrid(contentCache: contentCache, compact: compact) { layout, columns in
                 browser(layout: layout, columns: columns, emptyProject: all.isEmpty)
-                    .onAppear { settledColumns = proposedColumns }
-                    .onChange(of: proposedColumns) { _, value in if !zoom.isInteracting { settledColumns = value } }
-                    .onChange(of: zoom.isInteracting) { _, active in
-                        gestureColumns = active ? settledColumns : nil
-                        if !active { settledColumns = proposedColumns }
-                    }
             }
             HStack(spacing: 6) {
                 Image(systemName: "lock").accessibilityHidden(true)
@@ -700,8 +714,22 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                 .disabled(busy || !selected.contains { $0.capture?.isTask == false })
                 .buddyHelp("Keeps each capture and file. Edit live project notes before saving them as a task.")
                 .accessibilityIdentifier("project-make-tasks")
-
+            Button("Archive", systemImage: "archivebox") { requestManagement(selected, action: .archive) }
+                .frame(minHeight: 32).disabled(busy || state.removingCaptureID != nil || state.isNavigationBlocked)
+                .accessibilityIdentifier("project-archive-selected")
+            Button("Delete", systemImage: "trash", role: .destructive) { requestManagement(selected, action: .trash) }
+                .frame(minHeight: 32).disabled(busy || state.removingCaptureID != nil || state.isNavigationBlocked)
+                .accessibilityHint("Moves selected items and task attachments to Recently Deleted.")
+                .accessibilityIdentifier("project-delete-selected")
         }
+    }
+
+    private func requestManagement(_ items: [ProjectWorkspaceItem], action: CardManagementAction) {
+        guard !busy, state.removingCaptureID == nil, !state.isNavigationBlocked else { return }
+        let notes = items.compactMap { item -> WorkspaceScratchpad? in
+            if case .note(let note) = item { return note }; return nil
+        }
+        state.requestCardManagement(captures: items.compactMap(\.capture), notes: notes, action: action)
     }
 
     private func browser(layout: ProjectWorkspaceRows, columns: Int, emptyProject: Bool) -> some View {

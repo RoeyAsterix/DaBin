@@ -76,7 +76,7 @@ import SwiftUI
 @main @MainActor private final class ExplorerCaptureCardPresentationTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
     private static var reports: [[String: Any]] = []
-    private var result: Int32 = 0
+    private var result: Int32 = 1
     static func main() {
         let app = NSApplication.shared
         let delegate = ExplorerCaptureCardPresentationTests()
@@ -86,8 +86,12 @@ import SwiftUI
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch { result = 1; fputs("Explorer card QA failed: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: ExplorerCaptureCardPresentationTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)
@@ -188,7 +192,7 @@ import SwiftUI
         let card = try await find(hosting, id: "fixture-explorer-card")
         let open = try await find(hosting, id: "workspace-item-\(capture.id.uuidString)")
         let category = capture.isTask ? "Task" : captureTypeLabel(capture.kind)
-        try expect(open.label == "Open \(capture.title.isEmpty ? "Untitled capture" : capture.title)"
+        try expect(open.label == "Open \(CaptureCardPreviewPolicy.title(capture))"
             && open.valueText == captureReceiptText(capture) + ", " + category, "Single selection target preserves title, exact capture receipt and category")
         try expect(abs(card.frame.width - width) < 1 && card.frame.height > 80
             && window.frame.insetBy(dx: -1, dy: -1).contains(card.frame), "Actual Explorer card fits its complete narrow/normal window")
@@ -213,15 +217,13 @@ import SwiftUI
                 }
             }
         }
-        let titleIconBudget: CGFloat = capture.isPinned ? 16 : 0
-        try expect(open.frame.width - titleIconBudget >= 119.5,
-                   "Title keeps at least 120 readable points after pinned metadata: width=\(open.frame.width), pinned=\(capture.isPinned)")
-        let stackedHeader = copy.frame.maxY < open.frame.minY
-        if stackedHeader {
-            try expect(abs(copy.frame.midY - trash.frame.midY) < 1 && abs(copy.frame.midY - more.frame.midY) < 1,
-                       "A narrow header moves one aligned action rail below the full-width title")
-        }
-        try expect(open.frame.maxY > project.frame.maxY, "The title leads project/priority and receipt metadata")
+        let titleIconBudget: CGFloat = capture.isTask ? 36 : 0
+        try expect(open.frame.width >= card.frame.width - 24 - titleIconBudget - 1,
+                   "Caption uses the full card width after task status: width=\(open.frame.width), pinned=\(capture.isPinned)")
+        let stackedHeader = copy.frame.minY >= open.frame.maxY - 1
+        try expect(stackedHeader && abs(copy.frame.midY - trash.frame.midY) < 1 && abs(copy.frame.midY - more.frame.midY) < 1,
+                   "The action row is aligned above the full-width caption")
+        try expect(project.frame.maxY > open.frame.maxY, "The project leads the card's title and preview")
         let expectedProject = ExplorerQuery.project(of: capture, in: state.store.captures) ?? "Unfiled"
         if let parentID = capture.parentTaskID, project.valueText.isEmpty {
             // A readonly SwiftUI group does not expose AXValue through these
@@ -261,11 +263,12 @@ import SwiftUI
         } else if capture.parentTaskID == nil { _ = try await find(hosting, label: "Turn into task") }
         let large = ExplorerCaptureCardPresentation.hasLargePreview(capture: capture, store: state.store)
         let previewWidth = card.frame.width - 24
-        let previewHeight = min(192, ExplorerCaptureCardPresentation.previewHeight(for: previewWidth / factor) * factor)
+        var previewHeight: CGFloat = 0
         if large {
             let preview = try await find(hosting, id: "explorer-preview-\(capture.id.uuidString)")
-            try expect(abs(preview.frame.height - previewHeight) < 1 && preview.frame.width >= previewWidth - 1,
-                       "Real media uses its bounded width-dependent preview height, without an oversized fixed hero")
+            previewHeight = preview.frame.height
+            try expect((79.5...200.5).contains(previewHeight) && preview.frame.width >= previewWidth - 1,
+                       "Media and filename fallbacks have a bounded preview area across narrow widths and zoom levels")
             try expect(card.frame.insetBy(dx: -1, dy: -1).contains(preview.frame) && !open.frame.intersects(preview.frame),
                        "Media preview is contained and independent from the title/action header")
         } else {
@@ -354,11 +357,13 @@ import SwiftUI
         try expect(converted.isTask && converted.kind == .image && state.canUndoTaskConversion, "Converted image task retains original visual kind and Undo")
         for kind in [CaptureKind.image, .video, .pdf, .document, .ai] {
             let capture = Capture(capturedAt: at, kind: kind, title: "Visual kind fixture")
-            try expect(!ExplorerCaptureCardPresentation.hasLargePreview(capture: capture, store: store), "A visual kind without local artwork reserves no empty hero")
+            try expect(ExplorerCaptureCardPresentation.hasLargePreview(capture: capture, store: store),
+                       "Missing media retains a visible unavailable-file fallback instead of disappearing")
         }
         try expect(!ExplorerCaptureCardPresentation.hasLargePreview(capture: text, store: store)
-            && !ExplorerCaptureCardPresentation.hasLargePreview(capture: file, store: store)
-            && !ExplorerCaptureCardPresentation.hasLargePreview(capture: link, store: store), "Text/file/link without local artwork do not gain an empty hero")
+            && ExplorerCaptureCardPresentation.hasLargePreview(capture: file, store: store)
+            && !ExplorerCaptureCardPresentation.hasLargePreview(capture: link, store: store),
+                   "Unsupported files keep a filename fallback; text and links reserve no empty media area")
         for capture in [file, link] {
             capture.thumbnailRelativePath = await PreviewService.writeThumbnail(landscape, root: root, id: capture.id)
             capture.previewState = "ready"; try store.save(captures: [capture])

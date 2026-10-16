@@ -358,7 +358,7 @@ private struct ExplorerBrowserScope: Equatable {
         guard workspace.explorerShowsDailyFiles else { documentError = nil; return }
         let project = state.libraryProject
         let unfiledOnly = workspace.explorerUnfiledOnly
-        let days = ExplorerQuery.projectDays(store.captures, in: store.captures)
+        let days = ExplorerQuery.projectDays(state.activeCaptures, in: store.captures)
         let archive = DailyArchive(root: store.root)
         do {
             let documents = try await Task.detached(priority: .userInitiated) {

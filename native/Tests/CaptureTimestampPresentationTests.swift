@@ -73,7 +73,7 @@ import SwiftUI
 /// geometry, including compact cards and the detail date navigation button.
 @main @MainActor private final class CaptureTimestampPresentationTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result = 0
+    private var result = 1
 
     static func main() {
         let application = NSApplication.shared
@@ -86,11 +86,15 @@ import SwiftUI
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch {
                 result = 1
                 fputs("Capture timestamp presentation QA failed: \(error)\n", stderr)
             }
+            if result == 0 { print("COMPLETE: CaptureTimestampPresentationTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
                 modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,

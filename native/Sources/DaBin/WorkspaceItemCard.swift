@@ -22,6 +22,9 @@ struct WorkspaceItemCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            CaptureProjectPriorityHeader(state: state, capture: capture)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
             CaptureCardHeaderLayout(minimumLeadingWidth: 120 + (capture.isTask ? 38 : 0) + (capture.isPinned ? 16 : 0)) {
                 HStack(alignment: .top, spacing: 4) {
                     if capture.isTask { TaskStatusButton(state: state, capture: capture) }
@@ -30,7 +33,7 @@ struct WorkspaceItemCard: View {
                         state.openCapture(capture.id)
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Text(alias ?? (capture.title.isEmpty ? "Untitled capture" : capture.title))
+                            Text(alias ?? CaptureCardPreviewPolicy.title(capture))
                                 .font(.system(size: zoom.fontSize(15), weight: .semibold))
                                 .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
                                 .strikethrough(capture.isTask && capture.isCompleted).lineLimit(2)
@@ -57,25 +60,16 @@ struct WorkspaceItemCard: View {
                         .accessibilityIdentifier("workspace-more-\(capture.id.uuidString)").buddyHelp("Item actions")
                 }
             }
-            CaptureProjectPriorityHeader(state: state, capture: capture)
-                .frame(maxWidth: .infinity, alignment: .leading)
             ExplorerCaptureActionsLayout {
                 CaptureReceiptView(capture: capture, category: capture.isTask ? (capture.isCompleted ? "Completed" : "Task") : captureTypeLabel(capture.kind))
                 CaptureTrailView(state: state, capture: capture)
             }
-            if let alias, alias != capture.title {
+            if let alias, alias != capture.title, !CaptureCardPreviewPolicy.isFilenameTitle(capture) {
                 Label(capture.title, systemImage: "text.badge.star")
                     .font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted).lineLimit(1)
             }
+            CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized)
             if !capture.isMinimized {
-                if CapturePreviewFileReference.thumbnail(store: state.store, capture: capture) != nil {
-                    Button { workspace.selectedCaptureID = capture.id; state.openCapture(capture.id) } label: {
-                        ExplorerCapturePreviewLayout(factor: zoom.factor) {
-                            CaptureThumbnail(store: state.store, capture: capture)
-                        }.clipShape(RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("Preview \(capture.title)")
-                        .captureDragSource(state: state, capture: capture)
-                }
                 if !capture.isTask, capture.kind == .text,
                    let content = capture.originalText, content.count > capture.title.count {
                     Text(content).font(.system(size: zoom.fontSize(12))).foregroundStyle(Palette.muted)

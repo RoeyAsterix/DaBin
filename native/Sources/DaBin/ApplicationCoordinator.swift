@@ -289,6 +289,7 @@ final class ApplicationCoordinator {
         startupDerivativeTask?.cancel()
         startupDerivativeTask = nil
         pendingStartupDerivativeCount = 0
+        state.clipboardRetention.shutdown()
         store.cancelArchiveRepair()
         lifecycle.stop()
         reminderAlerts.stop()

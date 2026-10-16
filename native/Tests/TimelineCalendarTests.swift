@@ -62,7 +62,7 @@ import SwiftUI
 
 @main @MainActor private final class TimelineCalendarTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result = 0
+    private var result = 1
     static func main() {
         let application = NSApplication.shared
         let delegate = TimelineCalendarTests()
@@ -73,8 +73,12 @@ import SwiftUI
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch { result = 1; fputs("FAIL: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: TimelineCalendarTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
                 modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,

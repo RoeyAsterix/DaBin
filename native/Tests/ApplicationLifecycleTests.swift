@@ -24,7 +24,7 @@ private final class WeakReference<Value: AnyObject> {
 @MainActor
 private final class ApplicationLifecycleTests: NSObject, NSApplicationDelegate {
     private var checks = 0
-    private var result = 0
+    private var result = 1
     static func main() {
         let app = NSApplication.shared
         let delegate = ApplicationLifecycleTests()
@@ -35,8 +35,12 @@ private final class ApplicationLifecycleTests: NSObject, NSApplicationDelegate {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await run() }
+            do {
+                try await run()
+                result = 0
+            }
             catch { result = 1; fputs("Application lifecycle QA failed: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: ApplicationLifecycleTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)

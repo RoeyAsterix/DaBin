@@ -1,6 +1,6 @@
 # DaBin privacy & your data
 
-Updated 6 October 2026
+Updated 13 October 2026
 
 ## Your daily board stays on your Mac
 
@@ -13,6 +13,8 @@ DaBin has no account, cloud sync, ads, analytics or external AI service. The dev
 DaBin uses Apple frameworks on this Mac to recognize text in saved images, screenshots, PDFs and supported text documents. It reads DaBin's own saved copy after the capture succeeds. Recognition does not record the live screen, contact a website, use an external AI service or upload the file or recognized text. It does not require Screen Recording permission.
 
 Recognized text is stored with the capture in the same local archive and is used by Search and text exports. A PDF with an existing text layer is read directly; image-only pages are recognized locally. DaBin limits the amount of very large documents it processes and reports a partial index when that limit applies. You can inspect recognized text in capture details and rebuild the local index from Settings. Moving a capture to Recently Deleted hides its recognized text from search; permanently deleting the capture also removes its recognized text.
+
+Search may also use a bounded, encrypted temporary index cache on this Mac. DaBin removes these cache files during a normal quit and keeps their encryption key only in memory. This cache does not encrypt your saved archive.
 
 ## Manual capture
 
@@ -36,7 +38,7 @@ For a single image seen through both the screenshot folder and clipboard within 
 
 Successful automatic saves produce a brief robot confirmation after the item has been saved. The confirmation uses the item type or a combined "Saved N items" acknowledgement rather than the saved text, image or file. Clicking the revealed robot opens DaBin, including while it moves. Quiet mode and Reduce Motion keep these confirmations still.
 
-When Auto Capture has a project destination, the persistent robot holds a sign with that project name. Pausing shows "Paused" alongside the destination; a destination without a project is labelled "Unfiled". These local labels can reveal a project name to someone viewing your screen. The menu bar uses a red recording symbol while capture is active, including when the board is closed or Quiet mode is on. The robot panels request exclusion from window capture, but macOS does not guarantee that every screenshot or third-party screen recorder will honor that exclusion.
+When Auto Capture is actively monitoring a named project, the persistent robot holds a sign with that project name. Pausing removes the recording sign and stops automatic capture; the robot remains available for manual actions. These local labels can reveal a project name to someone viewing your screen. The menu bar uses a red recording symbol while capture is active, including when the board is closed or Quiet mode is on. The robot panels request exclusion from window capture, but macOS does not guarantee that every screenshot or third-party screen recorder will honor that exclusion.
 
 Four or more successful automatic actions in the same capture hour appear as an expandable hourly group in Captions' Day view.
 
@@ -52,7 +54,7 @@ Turn Fetch link previews off in Settings to stop queued requests and cancel acti
 
 The direct GitHub build checks for updates only when you choose Check for Updates. That request contacts GitHub, which receives your IP address and ordinary connection information under GitHub's privacy policy. DaBin does not send captures, searches, comments, reminders, file names or archive contents.
 
-When you choose Download & install, DaBin downloads the published release package from GitHub into its sandbox. It verifies the package's HTTPS origin, exact size and SHA-256 checksum before opening the built-in installer. The installer asks before changing the application, verifies the app, backs up the previous installation and leaves the capture archive in place. DaBin does not check or download updates silently. Mac App Store builds receive updates through the App Store instead.
+When you choose Download & install, DaBin downloads the published release package from GitHub into its sandbox. It verifies the package's HTTPS origin, exact size and SHA-256 checksum before opening the built-in installer. The installer verifies the app's code signature against DaBin's Developer ID, asks before changing the application, backs up the previous installation and leaves the capture archive in place. DaBin does not check or download updates silently. Mac App Store builds receive updates through the App Store instead.
 
 ## Reminders
 
@@ -72,7 +74,7 @@ Removing this data folder removes DaBin's capture index, archive, copied origina
 
 ## Backups and security
 
-DaBin uses the macOS app sandbox. Its local data is not separately encrypted by DaBin; your Mac's account access and disk protection apply. Backups you create, including system backups, can contain your captures. You control their retention and removal.
+DaBin uses the macOS app sandbox. Saved archive data is not separately encrypted by DaBin; your Mac's account access and disk protection apply. Backups you create, including system backups, can contain your captures. You control their retention and removal.
 
 More → Back up archive creates a local .dabinbackup folder at the location you choose. It contains capture metadata, originals, saved previews, recognized text, notes, organization and Recently Deleted items. It does not include application preferences or screenshot-folder grants. Backup files are not separately encrypted. If you choose a folder synchronized by another service, that service may upload the backup under its own settings.
 

@@ -29,6 +29,11 @@ struct WeeklyScreen: View {
 
     var body: some View {
         let days = state.weeklyVisibleDays
+        let visible = days.flatMap { day in
+            HourlyCaptureFeed.cards(from: state.allCaptures(for: day), filter: state.filter).flatMap(\.captures)
+        }
+        CaptionSelectionScope(state: state, captures: visible,
+                              contextID: "weekly-" + state.weeklyDays.map { CaptureCalendar.dayString($0) }.joined(separator: ",")) {
         VStack(spacing: 0) {
             if days.isEmpty {
                 EmptyMessage(symbol: "calendar",
@@ -63,6 +68,7 @@ struct WeeklyScreen: View {
             }.font(.system(size: 11)).foregroundStyle(Palette.muted)
                 .padding(.horizontal, 17).padding(.vertical, 9)
                 .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+        }
         }
     }
 }
@@ -207,29 +213,31 @@ private struct WeeklyCollectionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button(action: toggle) {
-                VStack(alignment: .leading, spacing: 5) {
-                    if !isExpanded {
-                        CollectionPreviewMosaic(store: state.store, captures: captures, compact: true,
-                                                height: min(140, max(72, cardWidth * 0.7)))
-                    }
-                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-                    Text(subtitle).font(.system(size: 10)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                .accessibilityLabel(isExpanded ? (isBatch ? "Collapse batch items" : "Collapse actions") : (isBatch ? "Expand batch items" : "Expand actions, " + subtitle))
-                .accessibilityIdentifier(isBatch ? "collection-batch-summary" : "collection-hour-summary")
-                .captureDragSource(state: state, captures: captures, label: title)
-            HStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 4) {
+                Button(action: toggle) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
+                        Text(subtitle).font(.system(size: 10)).foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(isExpanded ? (isBatch ? "Collapse batch items" : "Collapse actions") : (isBatch ? "Expand batch items" : "Expand actions, " + subtitle))
+                    .accessibilityIdentifier(isBatch ? "collection-batch-summary" : "collection-hour-summary")
+                    .captureDragSource(state: state, captures: captures, label: title)
+                CaptionSelectionButton(state: state, captures: captures, isGroup: true,
+                    groupID: isBatch ? "batch-" + (captures.first?.id.uuidString ?? "") : "hour-" + hourIdentity)
+            }
+            BuddyActionFlow(spacing: 0) {
                 CaptureCopyButton(state: state, captures: captures, compact: true)
-                Spacer(minLength: 0)
                 if isBatch {
                     BuddyIconButton(symbol: "trash", title: "Move batch to Recently Deleted", action: requestRemoval)
                         .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
                         .accessibilityIdentifier("capture-trash-batch-" + (captures.first?.id.uuidString ?? ""))
                 } else {
                     Menu {
+                        Button("Archive visible captures…", systemImage: "archivebox") {
+                            state.requestCardManagement(captures: captures, notes: [], action: .archive)
+                        }.disabled(removalUnavailable)
                         Button("Delete \(captures.count) visible \(captures.count == 1 ? "capture" : "captures")…", systemImage: "trash", role: .destructive, action: requestRemoval)
                             .disabled(removalUnavailable)
                             .accessibilityIdentifier("capture-delete-hour-\(hourIdentity)")
@@ -242,6 +250,15 @@ private struct WeeklyCollectionCard: View {
                 }
                 BuddyIconButton(symbol: isExpanded ? "minus" : "chevron.down",
                                 title: isExpanded ? (isBatch ? "Collapse batch items" : "Collapse actions") : (isBatch ? "Expand batch items" : "Expand actions"), action: toggle)
+            }
+            if !isExpanded {
+                Button(action: toggle) {
+                    CollectionPreviewMosaic(store: state.store, captures: captures, compact: true,
+                                            height: min(140, max(72, cardWidth * 0.7)))
+                }.buttonStyle(.plain)
+                    .accessibilityLabel("Expand preview for " + title)
+                    .captureDragSource(state: state, captures: captures, label: title)
+                CaptureCollectionOriginalFolders(state: state, captures: captures)
             }
             if isExpanded {
                 if let actions {
@@ -314,13 +331,15 @@ private struct WeeklyCaptureCard: View {
     let cardWidth: CGFloat
     @State private var showsFocus = false
 
-    private var showsPreview: Bool { !capture.isTask && capture.kind != .text && capture.kind != .task }
     private var projectName: String? { ExplorerQuery.project(of: capture, in: state.store.captures) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            CaptureProjectPickerButton(state: state, capture: capture)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .top, spacing: 4) {
+                CaptureProjectPickerButton(state: state, capture: capture)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                CaptionSelectionButton(state: state, captures: [capture])
+            }
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(captureClock(capture)).font(.system(size: 11, weight: .medium)).monospacedDigit()
@@ -332,29 +351,30 @@ private struct WeeklyCaptureCard: View {
                 if capture.isTask { TaskStatusButton(state: state, capture: capture) }
             }
             CaptureTaskPriorityTag(capture: capture)
+            BuddyActionFlow(spacing: 0) {
+                CaptureCopyButton(state: state, captures: [capture], compact: true)
+                CaptureTrashButton(state: state, capture: capture)
+                CaptureControls(state: state, capture: capture)
+            }.padding(.top, 3).overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 0.5) }
             Button { state.openCapture(capture.id) } label: {
                 VStack(alignment: .leading, spacing: 5) {
-                    if showsPreview && !capture.isMinimized {
-                        CaptureThumbnail(store: state.store, capture: capture)
-                            .frame(height: min(180, max(72, cardWidth * 0.72)))
-                            .clipShape(RoundedRectangle(cornerRadius: 7))
-                    }
                     if !capture.isMinimized, let host = captureLinkHost(capture) {
                         Text(host).font(.system(size: 10)).foregroundStyle(Palette.muted).lineLimit(1)
                     }
-                    Text(capture.title.isEmpty ? "Untitled capture" : capture.title)
+                    Text(CaptureCardPreviewPolicy.title(capture))
                         .font(.system(size: zoom.fontSize(cardWidth < 175 ? 13 : 14), weight: .semibold))
                         .lineLimit(capture.isMinimized ? 2 : 4)
                         .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
                         .strikethrough(capture.isTask && capture.isCompleted, color: Palette.muted)
                         .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                    if !capture.isMinimized, !capture.isTask, !capture.previewDescription.isEmpty {
+                    if !capture.isMinimized, !capture.isTask, !CaptureCardPreviewPolicy.hasMedia(capture), !capture.previewDescription.isEmpty {
                         Text(capture.previewDescription).font(.system(size: zoom.fontSize(11)))
                             .foregroundStyle(Palette.muted).lineLimit(2).multilineTextAlignment(.leading)
                     }
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Open \(capture.title), captured at \(captureClock(capture))")
                 .captureDragSource(state: state, capture: capture)
+            CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized || cardWidth < 175)
             if !capture.isMinimized {
                 CaptureTrailView(state: state, capture: capture)
                 if !capture.comment.isEmpty {
@@ -383,12 +403,6 @@ private struct WeeklyCaptureCard: View {
                 }
                 CaptureConversionUndo(state: state, capture: capture)
             }
-            HStack(spacing: 0) {
-                CaptureCopyButton(state: state, captures: [capture], compact: true)
-                Spacer(minLength: 0)
-                CaptureTrashButton(state: state, capture: capture)
-                CaptureControls(state: state, capture: capture)
-            }.padding(.top, 3).overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 0.5) }
         }.padding(6).workspaceZoomItem("capture:" + capture.id.uuidString)
             .frame(maxWidth: .infinity, alignment: .leading)
             .projectCardBackground(workspace: state.workspace, projectName: projectName)

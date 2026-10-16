@@ -1,0 +1,323 @@
+import Foundation
+import Darwin
+
+/// Text is normalized once per immutable revision. A single packed string is
+/// cheap to restore after cache eviction; fixed-width ranges retain exact
+/// snippet spelling and ranking without recreating hundreds of objects.
+final class SearchTextIndex {
+    private let source: String
+    private let key = UUID()
+    private var backing: SearchTextBacking?
+
+    init(_ source: String) { self.source = source }
+    deinit { SearchTextCache.shared.remove(key) }
+
+    func contains(_ word: String) -> Bool {
+        guard !word.isEmpty, !word.contains(where: \.isWhitespace) else {
+            return CaptureSearch.normalized(source).contains(word)
+        }
+        return prepared().contains(CanonicalSearchNeedle(word))
+    }
+
+    func bestLine(matching words: [String]) -> String? {
+        prepared().bestLine(in: source, matching: words.map(CanonicalSearchNeedle.init))
+    }
+
+    private func prepared() -> PreparedSearchText {
+        if let value = SearchTextCache.shared.value(for: key) { return value }
+        let restored = backing?.read()
+        if backing != nil && restored == nil { backing = nil }
+        let value = restored ?? PreparedSearchText(source: source)
+        let retained = SearchTextCache.shared.insert(value, for: key) { [weak self] evicted in
+            if let self, self.backing == nil { self.backing = SearchTextBacking(evicted) }
+        }
+        if !retained && backing == nil { backing = SearchTextBacking(value) }
+        return value
+    }
+}
+
+struct PreparedSearchText {
+    private static let rowBytes = 5 * MemoryLayout<UInt64>.size
+    private static let headerBytes = 4 + 3 * MemoryLayout<UInt64>.size
+    let text: String
+    private let bodyEnd: Int
+    private let rows: Data
+    private let ascii: Bool
+
+    private struct Row {
+        let sourceLocation: Int
+        let sourceLength: Int
+        let searchLocation: Int
+        let searchLength: Int
+        let count: Int
+    }
+
+    init(source: String) {
+        var packed = ""
+        var ranges: [String: (Int, Int)] = [:]
+        func append(_ value: String) -> (Int, Int) {
+            if let range = ranges[value] { return range }
+            if !packed.isEmpty { packed.append("\n") }
+            let range = (packed.utf8.count, value.utf8.count)
+            packed.append(value)
+            ranges[value] = range
+            return range
+        }
+        func canonical(_ value: String) -> String {
+            value.utf8.allSatisfy { $0 < 0x80 } ? value : value.precomposedStringWithCanonicalMapping
+        }
+        // Whole-body folding preserves newline/orphan-mark normalization. A
+        // query word has no whitespace, so it cannot span the separating LF.
+        let foldedBody = canonical(CaptureSearch.normalized(source))
+        for line in foldedBody.components(separatedBy: .newlines) { _ = append(line) }
+        bodyEnd = packed.utf8.count
+        packed.makeContiguousUTF8()
+        // Reuse padded body lines for snippet matching when trimming leaves an
+        // exact, complete-grapheme slice. Keep the full body prefix unchanged;
+        // independently folded snippet exceptions still append below.
+        for (line, range) in Array(ranges) {
+            if let trimmed = Self.trimmedRange(of: line, at: range.0, in: packed),
+               ranges[trimmed.text] == nil {
+                ranges[trimmed.text] = (trimmed.location, trimmed.length)
+            }
+        }
+
+        var selected: [Row] = []
+        var foldedLines: [String: Int] = [:]
+        var originals = Set<String>()
+        let original = source as NSString
+        let trimSet = CharacterSet.whitespacesAndNewlines.inverted
+        var start = 0
+        while start < original.length {
+            let newline = original.rangeOfCharacter(from: .newlines,
+                range: NSRange(location: start, length: original.length - start))
+            let end = newline.location == NSNotFound ? original.length : newline.location
+            let lineRange = NSRange(location: start, length: end - start)
+            let first = original.rangeOfCharacter(from: trimSet, range: lineRange)
+            if first.location != NSNotFound {
+                let last = original.rangeOfCharacter(from: trimSet, options: .backwards, range: lineRange)
+                let range = NSRange(location: first.location, length: NSMaxRange(last) - first.location)
+                let candidate = original.substring(with: range)
+                if originals.insert(candidate).inserted {
+                    let folded = canonical(CaptureSearch.normalized(candidate))
+                    let search = append(folded)
+                    let row = Row(sourceLocation: range.location, sourceLength: range.length,
+                        searchLocation: search.0, searchLength: search.1, count: candidate.count)
+                    if let index = foldedLines[folded] {
+                        if row.count < selected[index].count { selected[index] = row }
+                    } else {
+                        foldedLines[folded] = selected.count
+                        selected.append(row)
+                    }
+                }
+            }
+            if newline.location == NSNotFound { break }
+            start = NSMaxRange(newline)
+        }
+        var metadata = Data(capacity: selected.count * Self.rowBytes)
+        for row in selected {
+            for value in [row.sourceLocation, row.sourceLength, row.searchLocation, row.searchLength, row.count] {
+                Self.append(value, to: &metadata)
+            }
+        }
+        packed.makeContiguousUTF8()
+        text = packed
+        rows = metadata
+        ascii = packed.utf8.allSatisfy { $0 < 0x80 }
+    }
+
+    private static func trimmedRange(of line: String, at offset: Int, in packed: String)
+        -> (text: String, location: Int, length: Int)? {
+        let whitespace = CharacterSet.whitespacesAndNewlines
+        guard let first = line.unicodeScalars.first, let last = line.unicodeScalars.last,
+              whitespace.contains(first) || whitespace.contains(last) else { return nil }
+        let trimmed = line.trimmingCharacters(in: whitespace)
+        guard !trimmed.isEmpty, let match = line.range(of: trimmed, options: .literal) else { return nil }
+        let relative = line.utf8.distance(from: line.utf8.startIndex, to: match.lowerBound)
+        let length = trimmed.utf8.count
+        guard relative <= packed.utf8.count, offset <= packed.utf8.count - relative else { return nil }
+        let location = offset + relative
+        guard let lower = packed.utf8.index(packed.utf8.startIndex, offsetBy: location,
+                                          limitedBy: packed.utf8.endIndex),
+              let upper = packed.utf8.index(lower, offsetBy: length, limitedBy: packed.utf8.endIndex),
+              String.Index(lower, within: packed) != nil, String.Index(upper, within: packed) != nil,
+              packed[lower..<upper].utf8.elementsEqual(trimmed.utf8) else { return nil }
+        return (trimmed, location, length)
+    }
+
+    private init(text: String, bodyEnd: Int, rows: Data) {
+        self.text = text; self.bodyEnd = bodyEnd; self.rows = rows
+        ascii = text.utf8.allSatisfy { $0 < 0x80 }
+    }
+
+    var cost: Int { 256 + rows.count + text.utf8.count * (ascii ? 1 : 2) }
+    var serializedByteCount: Int { Self.headerBytes + rows.count + text.utf8.count }
+
+    private func range(_ location: Int, _ length: Int) -> Range<String.Index> {
+        let start = text.utf8.index(text.utf8.startIndex, offsetBy: location)
+        let end = text.utf8.index(start, offsetBy: length)
+        return start..<end
+    }
+
+    func contains(_ needle: CanonicalSearchNeedle) -> Bool {
+        needle.isContained(in: text, printableASCII: ascii, range: range(0, bodyEnd))
+    }
+
+    func bestLine(in source: String, matching words: [CanonicalSearchNeedle]) -> String? {
+        var best: Row?
+        var bestScore = 0
+        rows.withUnsafeBytes { bytes in
+            for offset in stride(from: 0, to: rows.count, by: Self.rowBytes) {
+                let row = Self.row(bytes, at: offset)
+                let bounds = range(row.searchLocation, row.searchLength)
+                let score = words.reduce(0) {
+                    $0 + ($1.isContained(in: text, printableASCII: ascii, range: bounds) ? 1 : 0)
+                }
+                guard score > 0 else { continue }
+                if best == nil || score > bestScore || (score == bestScore &&
+                    (row.count < best!.count || (row.count == best!.count && row.sourceLocation < best!.sourceLocation))) {
+                    best = row; bestScore = score
+                }
+            }
+        }
+        guard let best else { return nil }
+        let original = source as NSString
+        guard best.sourceLocation <= original.length,
+              best.sourceLength <= original.length - best.sourceLocation else { return nil }
+        return original.substring(with: NSRange(location: best.sourceLocation, length: best.sourceLength))
+    }
+
+    func serialized() -> Data {
+        var data = Data(capacity: serializedByteCount)
+        data.append(contentsOf: [0x44, 0x53, 0x58, 0x32]) // DSX2
+        Self.append(text.utf8.count, to: &data)
+        Self.append(bodyEnd, to: &data)
+        Self.append(rows.count, to: &data)
+        data.append(contentsOf: text.utf8)
+        data.append(rows)
+        return data
+    }
+
+    static func decode(_ data: Data) -> PreparedSearchText? {
+        guard data.count >= headerBytes, data.prefix(4).elementsEqual([0x44, 0x53, 0x58, 0x32]) else { return nil }
+        let fields = data.withUnsafeBytes { bytes in
+            (integer(bytes, at: 4), integer(bytes, at: 12), integer(bytes, at: 20))
+        }
+        guard let textLength = fields.0, let bodyEnd = fields.1, let rowLength = fields.2,
+              textLength <= data.count - headerBytes, bodyEnd <= textLength,
+              rowLength == data.count - headerBytes - textLength, rowLength % rowBytes == 0 else { return nil }
+        let encodedText = data[headerBytes..<(headerBytes + textLength)]
+        // Foundation's data decoder consumes a leading BOM. The BOM is source
+        // content here, and every stored range is relative to its exact bytes.
+        let text = String(decoding: encodedText, as: UTF8.self)
+        guard text.utf8.count == textLength, text.utf8.elementsEqual(encodedText) else { return nil }
+        let rows = Data(data[(headerBytes + textLength)...])
+        func isBoundary(_ position: Int) -> Bool {
+            if position == 0 || position == textLength { return true }
+            // ASCII neighbors are separate graphemes except CRLF. Checking
+            // them directly avoids rescanning Unicode boundaries for every row.
+            let before = data[headerBytes + position - 1]
+            let after = data[headerBytes + position]
+            if before < 0x80 && after < 0x80 { return before != 13 || after != 10 }
+            let index = text.utf8.index(text.utf8.startIndex, offsetBy: position)
+            return String.Index(index, within: text) != nil
+        }
+        let valid = rows.withUnsafeBytes { bytes -> Bool in
+            for offset in stride(from: 0, to: rows.count, by: rowBytes) {
+                for field in 0..<5 where integer(bytes, at: offset + field * 8) == nil { return false }
+                let row = Self.row(bytes, at: offset)
+                guard row.searchLocation <= textLength, row.searchLength <= textLength - row.searchLocation,
+                      row.sourceLength <= Int.max - row.sourceLocation else { return false }
+                guard isBoundary(row.searchLocation),
+                      isBoundary(row.searchLocation + row.searchLength) else { return false }
+            }
+            return true
+        }
+        guard valid, isBoundary(bodyEnd) else { return nil }
+        return PreparedSearchText(text: text, bodyEnd: bodyEnd, rows: rows)
+    }
+
+    private static func append(_ value: Int, to data: inout Data) {
+        var number = UInt64(value).littleEndian
+        withUnsafeBytes(of: &number) { data.append(contentsOf: $0) }
+    }
+    private static func integer(_ bytes: UnsafeRawBufferPointer, at offset: Int) -> Int? {
+        let value = UInt64(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: UInt64.self))
+        return value <= UInt64(Int.max) ? Int(value) : nil
+    }
+    private static func row(_ bytes: UnsafeRawBufferPointer, at offset: Int) -> Row {
+        Row(sourceLocation: integer(bytes, at: offset)!, sourceLength: integer(bytes, at: offset + 8)!,
+            searchLocation: integer(bytes, at: offset + 16)!, searchLength: integer(bytes, at: offset + 24)!,
+            count: integer(bytes, at: offset + 32)!)
+    }
+}
+
+/// Native String containment compares canonically equivalent grapheme clusters.
+/// NFC plus literal search finds the same byte sequences; accepting only whole
+/// grapheme boundaries excludes partial emoji, CRLF and combining clusters.
+struct CanonicalSearchNeedle {
+    let text: String
+    let isEmpty: Bool
+    private let printableASCII: Bool
+
+    init(_ word: String) {
+        printableASCII = word.utf8.allSatisfy { $0 >= 0x20 && $0 <= 0x7e }
+        var canonical = printableASCII ? word : word.precomposedStringWithCanonicalMapping
+        canonical.makeContiguousUTF8()
+        text = canonical
+        isEmpty = word.isEmpty
+    }
+
+    func isContained(in text: String, printableASCII bodyIsASCII: Bool,
+                     range requestedRange: Range<String.Index>? = nil) -> Bool {
+        let bounds = requestedRange ?? (text.startIndex..<text.endIndex)
+        if isEmpty { return String(text[bounds]).contains(self.text) }
+        return text.utf8.withContiguousStorageIfAvailable { source in
+            self.text.utf8.withContiguousStorageIfAvailable { needle in
+                byteContains(in: text, source: source, needle: needle, bounds: bounds,
+                    ascii: bodyIsASCII && printableASCII)
+            } ?? foundationContains(in: text, bounds: bounds, ascii: bodyIsASCII && printableASCII)
+        } ?? foundationContains(in: text, bounds: bounds, ascii: bodyIsASCII && printableASCII)
+    }
+
+    private func byteContains(in text: String, source: UnsafeBufferPointer<UInt8>,
+                              needle: UnsafeBufferPointer<UInt8>, bounds: Range<String.Index>,
+                              ascii: Bool) -> Bool {
+        guard let base = source.baseAddress, let term = needle.baseAddress else { return false }
+        var start = text.utf8.distance(from: text.utf8.startIndex, to: bounds.lowerBound)
+        let end = text.utf8.distance(from: text.utf8.startIndex, to: bounds.upperBound)
+        var partials = 0
+        while needle.count <= end - start,
+              let found = Darwin.memmem(base.advanced(by: start), end - start, term, needle.count) {
+            if ascii { return true }
+            let position = base.distance(to: UnsafePointer(found.assumingMemoryBound(to: UInt8.self)))
+            let lower = text.utf8.index(text.utf8.startIndex, offsetBy: position)
+            let upper = text.utf8.index(lower, offsetBy: needle.count)
+            if String.Index(lower, within: text) != nil,
+               String.Index(upper, within: text) != nil { return true }
+            partials += 1
+            if partials == 32 { return String(text[bounds]).contains(self.text) }
+            // A valid UTF8 needle cannot begin with a continuation byte, so
+            // advancing one byte admits exactly the later scalar starts.
+            start = position + 1
+        }
+        return false
+    }
+
+    private func foundationContains(in text: String, bounds: Range<String.Index>, ascii: Bool) -> Bool {
+        if ascii { return text.range(of: self.text, options: .literal, range: bounds) != nil }
+        var start = bounds.lowerBound
+        var partials = 0
+        while start < bounds.upperBound,
+              let range = text.range(of: self.text, options: .literal, range: start..<bounds.upperBound) {
+            if String.Index(range.lowerBound, within: text) != nil,
+               String.Index(range.upperBound, within: text) != nil { return true }
+            // Bound repeated work for pathological strings consisting of very
+            // large combining clusters. The original predicate is exact here.
+            partials += 1
+            if partials == 32 { return String(text[bounds]).contains(self.text) }
+            start = text.unicodeScalars.index(after: range.lowerBound)
+        }
+        return false
+    }
+}

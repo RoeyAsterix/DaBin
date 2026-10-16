@@ -275,9 +275,9 @@ private final class PausedThumbnailWriter {
 
         let cancellingImage = try await store.importData(bytes as Data, filename: "cancelling-preview.png")
         let writer = PausedThumbnailWriter()
-        let cancellablePreviews = PreviewService(store: store, defaults: isolatedDefaults) { png, root, id in
+        let cancellablePreviews = PreviewService(store: store, defaults: isolatedDefaults, thumbnailWriter: { png, root, id in
             await writer.write(png, root: root, id: id)
-        }
+        })
         cancellablePreviews.process([cancellingImage])
         try await waitUntil { writer.started }
         var cancellationFinished = false
@@ -303,9 +303,9 @@ private final class PausedThumbnailWriter {
 
         let removedImage = try await store.importData(bytes as Data, filename: "removed-during-preview.png")
         let removalWriter = PausedThumbnailWriter()
-        let removalPreviews = PreviewService(store: store, defaults: isolatedDefaults) { png, root, id in
+        let removalPreviews = PreviewService(store: store, defaults: isolatedDefaults, thumbnailWriter: { png, root, id in
             await removalWriter.write(png, root: root, id: id)
-        }
+        })
         removalPreviews.process([removedImage])
         try await waitUntil { removalWriter.started }
         // Bypass the normal cancellation order deliberately to verify the

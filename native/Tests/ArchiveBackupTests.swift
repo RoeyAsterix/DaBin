@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// Backup fixtures are synthetic; no application-support archive is opened.
 @main
@@ -16,6 +17,19 @@ struct ArchiveBackupTests {
     }
     private static func inventory(_ root: URL) -> Set<String> {
         Set((files.enumerator(atPath: root.path)?.allObjects as? [String]) ?? [])
+    }
+
+    /// Shared recovery infrastructure may remain after a successful rollback.
+    /// Exclude only the exact, empty root; any live receipt or extra file still
+    /// makes the full inventory assertion fail.
+    @MainActor private static func rollbackInventory(_ root: URL) throws -> Set<String> {
+        var result = inventory(root)
+        let journal = root.appendingPathComponent(ManagementTransaction.directoryName)
+        if result.contains(ManagementTransaction.directoryName),
+           try files.contentsOfDirectory(atPath: journal.path).isEmpty {
+            result.remove(ManagementTransaction.directoryName)
+        }
+        return result
     }
 
     @MainActor private static func deletedNoteBackupTests(_ root: URL) throws {
@@ -72,6 +86,77 @@ struct ArchiveBackupTests {
         try expect(Set(targetWorkspace.deletedScratchpads.map(\.id)) == Set([receipt.id, local.id])
             && targetWorkspace.scratchpad(project: "Legacy project") == "Legacy workspace notes",
                    "Restoring a legacy workspace adds its notes and preserves all existing recovery receipts")
+    }
+
+    @MainActor private static func metadataBoundaryTests(_ root: URL) throws {
+        let directory = root.appendingPathComponent("MetadataBounds")
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        let exact = directory.appendingPathComponent("exact.bin")
+        let bytes = Data(repeating: 0x61, count: 4096)
+        try bytes.write(to: exact)
+        try expect(try ArchiveBackup.readMetadata(exact, maximumBytes: bytes.count, label: "Fixture") == bytes,
+                   "Metadata at the exact byte budget is returned intact")
+        try rejected({ _ = try ArchiveBackup.readMetadata(exact, maximumBytes: bytes.count - 1, label: "Fixture") },
+                     "Metadata one byte above its budget is refused before parsing")
+        let link = directory.appendingPathComponent("linked.bin")
+        try files.createSymbolicLink(at: link, withDestinationURL: exact)
+        try rejected({ _ = try ArchiveBackup.readMetadata(link, maximumBytes: bytes.count, label: "Fixture") },
+                     "The bounded descriptor reader refuses a symbolic link")
+        let fifo = directory.appendingPathComponent("pipe")
+        try expect(fifo.path.withCString { Darwin.mkfifo($0, mode_t(0o600)) } == 0,
+                   "Create an isolated special-file fixture")
+        try rejected({ _ = try ArchiveBackup.readMetadata(fifo, maximumBytes: bytes.count, label: "Fixture") },
+                     "Special metadata files are rejected without waiting for a writer")
+
+        let source = try CaptureStore(root: directory.appendingPathComponent("Source"), repairArchiveOnOpen: false)
+        let longText = String(repeating: "Saved authored text עברית 📝 ", count: 40_000)
+        let capture = try source.createNote(text: longText)
+        let sourceWorkspace = WorkspaceStore(root: source.root)
+        let scratchpadText = String(repeating: "Saved workspace notes עברית 📝 ", count: 20_000)
+        try sourceWorkspace.setScratchpad(text: scratchpadText, project: "Large notes")
+        let backup = directory.appendingPathComponent("Large.dabinbackup")
+        try source.exportBackup(to: backup)
+        let manifestURL = backup.appendingPathComponent("Manifest.json")
+        let checksumURL = backup.appendingPathComponent("Manifest.sha256")
+        let manifestBytes = try Data(contentsOf: manifestURL)
+        let checksumBytes = try Data(contentsOf: checksumURL)
+        try expect(manifestBytes.count > 1024 * 1024 && manifestBytes.count < ArchiveBackup.maximumManifestBytes,
+                   "The fixture includes legitimate multi-megabyte metadata with a scratchpad within its one-megabyte limit")
+        let target = try CaptureStore(root: directory.appendingPathComponent("Target"), repairArchiveOnOpen: false)
+        let sentinel = try target.createNote(text: "Keep this existing local note")
+        _ = try target.restoreBackup(from: backup)
+        try expect(target.captures.first { $0.id == capture.id }?.originalText == longText
+            && WorkspaceStore(root: target.root).scratchpad(project: "Large notes") == scratchpadText
+            && target.captures.first { $0.id == sentinel.id }?.originalText == sentinel.originalText,
+                   "Large valid metadata restores exact authored text and preserves existing data")
+        let baselineIDs = target.captures.map(\.id)
+        let baselineWorkspace = try Data(contentsOf: target.root.appendingPathComponent(WorkspaceStore.filename))
+        let baselineInventory = inventory(target.root)
+        for name in ["Manifest.sha256", "Manifest.json"] {
+            let file = backup.appendingPathComponent(name)
+            let limit = name == "Manifest.json" ? ArchiveBackup.maximumManifestBytes : ArchiveBackup.maximumChecksumBytes
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.truncate(atOffset: UInt64(limit + 1))
+            try handle.close()
+            var sizeRejected = false
+            do { _ = try target.restoreBackup(from: backup) }
+            catch { sizeRejected = error.localizedDescription.contains("metadata limit") }
+            try expect(sizeRejected, "Oversized \(name) is rejected at the file-size boundary")
+            try expect(target.captures.map(\.id) == baselineIDs && inventory(target.root) == baselineInventory
+                && (try Data(contentsOf: target.root.appendingPathComponent(WorkspaceStore.filename))) == baselineWorkspace,
+                       "Oversized metadata leaves captures, workspace bytes and archive inventory unchanged")
+            try (name == "Manifest.json" ? manifestBytes : checksumBytes).write(to: file)
+        }
+        for invalid in [Data(repeating: 0x66, count: 63), Data((String(repeating: "A", count: 64) + "\n").utf8),
+                        Data([0xff, 0xfe])] {
+            try invalid.write(to: checksumURL)
+            try rejected({ _ = try target.restoreBackup(from: backup) }, "Malformed digest format cannot reach restore writes")
+        }
+        try checksumBytes.write(to: checksumURL)
+        try expect(try Data(contentsOf: manifestURL) == manifestBytes,
+                   "Rejected attempts never change the supplied backup manifest")
+        try expect(try target.restoreBackup(from: backup).addedCount == 0,
+                   "The unchanged valid version-one backup remains retryable after refused inputs")
     }
 
     @MainActor static func main() throws {
@@ -146,7 +231,7 @@ struct ArchiveBackupTests {
             let before = inventory(failed.root)
             failed.backupFailureInjector = { if $0 == .beforeMetadataSave { throw CaptureStoreError.importVerificationFailed } }
             try rejected({ _ = try failed.restoreBackup(from: backup) }, "A failure after writing workspace data is reported")
-            try expect(failed.captures.isEmpty && inventory(failed.root) == before && (try? Data(contentsOf: workspaceURL)) == originalBytes,
+            try expect(failed.captures.isEmpty && (try rollbackInventory(failed.root)) == before && (try? Data(contentsOf: workspaceURL)) == originalBytes,
                        "Failed restore rolls back workspace bytes and capture files together")
         }
         let failedCommit = try CaptureStore(root: root.appendingPathComponent("FailedCommit"))
@@ -155,13 +240,19 @@ struct ArchiveBackupTests {
             _ = try ArchiveBackup.restore(from: backup, into: failedCommit.root, existing: [], validate: { _ in },
                 checkpoint: { _ in }, commit: { _ in throw CaptureStoreError.importVerificationFailed })
         }, "A metadata transaction failure is reported after workspace staging")
-        try expect(inventory(failedCommit.root) == originalInventory && (try WorkspaceStore.readSnapshot(at: failedCommit.root)) == nil,
+        try expect((try rollbackInventory(failedCommit.root)) == originalInventory && (try WorkspaceStore.readSnapshot(at: failedCommit.root)) == nil,
                    "A failed metadata commit removes only this attempt's workspace data")
 
         let editedDuringRestore = try CaptureStore(root: root.appendingPathComponent("EditedDuringRestore"))
         editedDuringRestore.backupFailureInjector = { point in
             if point == .beforeMetadataSave {
-                try WorkspaceStore(root: editedDuringRestore.root).setScratchpad(text: "An external edit must survive rollback", project: "Client A")
+                // An independent writer bypasses the app's correct pending-
+                // transaction admission guard; preserve those external bytes.
+                var external = WorkspaceStore(root: editedDuringRestore.root).snapshot
+                external.scratchpads[WorkspaceSnapshot.projectKey("Client A")] = WorkspaceScratchpad(
+                    text: "An external edit must survive rollback", projectName: "Client A", updatedAt: Date())
+                try JSONEncoder().encode(external).write(
+                    to: editedDuringRestore.root.appendingPathComponent(WorkspaceStore.filename), options: .atomic)
                 throw CaptureStoreError.importVerificationFailed
             }
         }
@@ -192,6 +283,7 @@ struct ArchiveBackupTests {
         try files.createSymbolicLink(at: dangling.root.appendingPathComponent(WorkspaceStore.filename), withDestinationURL: root.appendingPathComponent("Missing.json"))
         try rejected({ _ = try dangling.restoreBackup(from: backup) }, "Restore rejects dangling workspace links before writing")
         try deletedNoteBackupTests(root)
+        try metadataBoundaryTests(root)
         print("PASS: \(checks) workspace backup, conflict, rollback, restart, and legacy checks.")
     }
 }

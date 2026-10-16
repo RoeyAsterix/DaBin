@@ -63,6 +63,7 @@ private final class RequestProbe: @unchecked Sendable {
         try await bridgeChecks()
         try await directoryChecks()
         try await shutdownChecks()
+        try await convertedTaskTitleChecks()
         try receiptConsentChecks()
         print("PASS: \(checks) preview cancellation/shutdown checks; isolated callbacks, preferences and archive only")
     }
@@ -100,6 +101,57 @@ private final class RequestProbe: @unchecked Sendable {
         try expect(store.captures.allSatisfy { !$0.permitsWebsitePreview },
                    "Restored automatic receipts cannot gain manual website permission")
         previews.shutdown()
+    }
+
+    private static func convertedTaskTitleChecks() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("DaBinPreviewTaskTitles-\(UUID())")
+        let suite = "DaBin.PreviewTaskTitles.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { try? files.removeItem(at: root); defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: PreviewService.linkPreviewPreference)
+        for scenario in ["converted-default", "converted-edited", "ordinary-link"] {
+            let store = try CaptureStore(root: root.appendingPathComponent(scenario), repairArchiveOnOpen: false)
+            defer { store.cancelArchiveRepair() }
+            let capture = try store.capture(text: "https://example.invalid/" + scenario)[0]
+            let originalTitle = capture.title
+            let probe = RequestProbe()
+            let previews = PreviewService(store: store, defaults: defaults, linkPreviewLoader: { _ in
+                let title = await request(probe)
+                return PreviewResult(title: title, description: "Fictional website metadata",
+                                     png: nil, state: "ready", error: nil)
+            })
+            defer { previews.shutdown() }
+            previews.process([capture])
+            try await waitUntil { probe.counts.started == 1 }
+            let websiteTitle = "Late website title"
+            var expectedTitle = websiteTitle
+            if scenario != "ordinary-link" {
+                try store.convertToTask(capture)
+                expectedTitle = originalTitle
+                if scenario == "converted-edited" {
+                    expectedTitle = "Authored follow-up — עברית 日本語 📝"
+                    try store.update(capture, comment: capture.comment, reminderAt: nil,
+                                     reminderTimeZoneID: nil, title: expectedTitle)
+                }
+                try expect(capture.kind == .link && capture.isTask && capture.permitsWebsitePreview,
+                           "Converted tasks retain the exact origin/type conditions of the in-flight link preview")
+            }
+            probe.finish(websiteTitle)
+            try await waitUntil { capture.previewState == "ready" }
+            try expect(probe.counts.stopped == 0 && capture.title == expectedTitle
+                && capture.previewDescription == "Fictional website metadata",
+                "\(scenario): Late preview metadata completes without replacing task-owned titles")
+            let reopened = try CaptureStore(root: store.root, repairArchiveOnOpen: false)
+            defer { reopened.cancelArchiveRepair() }
+            try expect(reopened.captures.first(where: { $0.id == capture.id })?.title == expectedTitle,
+                       "\(scenario): The preserved task title or normal link enrichment survives reopening")
+            let native = try store.createTask(text: "Authored native task title")
+            previews.process([native])
+            try expect(native.title == "Authored native task title" && native.previewState == "ready"
+                && probe.counts.started == 1,
+                "Native task titles remain authored content without launching website work")
+        }
     }
 
     private static func directoryChecks() async throws {
@@ -206,9 +258,9 @@ private final class RequestProbe: @unchecked Sendable {
         var captures: [Capture] = []
         for index in 0..<3 { captures.append(try await store.importData(data, filename: "Fixture \(index).png")) }
         let writer = ShutdownWriter()
-        let previews = PreviewService(store: store, defaults: defaults) { data, root, id in
+        let previews = PreviewService(store: store, defaults: defaults, thumbnailWriter: { data, root, id in
             await writer.write(data, root: root, id: id)
-        }
+        })
         previews.process(captures)
         try await waitUntil { writer.started.count == 2 }
         let sidecars = try captures.map { try Data(contentsOf: store.archiveURL(for: $0)!.appendingPathComponent("Capture.json")) }

@@ -14,7 +14,7 @@ import QuartzCore
 @main @MainActor private final class AutoRecordIndicatorTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
     private static var maximumMotionDistance: CGFloat = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
 
     static func main() {
         let application = NSApplication.shared
@@ -27,11 +27,15 @@ import QuartzCore
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch {
                 result = 1
                 fputs("Auto Record indicator QA failed: \(error)\n", stderr)
             }
+            if result == 0 { print("COMPLETE: AutoRecordIndicatorTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
                 modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,

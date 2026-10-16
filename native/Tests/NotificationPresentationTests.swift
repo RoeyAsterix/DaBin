@@ -85,7 +85,7 @@ private actor MessageFixtureSleeper {
 /// notification permission, network, external application or desktop capture.
 @main @MainActor private final class NotificationPresentationTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
 
     static func main() {
         let app = NSApplication.shared
@@ -96,7 +96,11 @@ private actor MessageFixtureSleeper {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                print("COMPLETE: NotificationPresentationTests finished every fixture and cleanup")
+                result = 0
+            }
             catch { result = 1; fputs("Notification presentation QA failed: \(error)\n", stderr) }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
@@ -299,6 +303,11 @@ private actor MessageFixtureSleeper {
             return AXUIElementCopyAttributeValue(process, kAXWindowsAttribute as CFString, &windows)
         }.value
         try expect(activation == .success && fixtures.allSatisfy { $0.1.frame.maxX < 0 && !$0.1.isKeyWindow }, "Native message fixtures initialize only own offscreen non-key windows")
+        await settle(views)
+        guard let access = nodes(settings.0).first(where: { $0.identifier == "settings-tab-access" }) else {
+            throw failure("Settings notification feedback must remain reachable through its native Access tab")
+        }
+        try expect(access.press(), "The actual Access tab opens notification and shortcut settings")
         await settle(views)
         let reminderNodes = nodes(detail.0)
         try expect(["reminder-preset-15", "reminder-preset-60", "reminder-preset-tomorrow"].allSatisfy { id in

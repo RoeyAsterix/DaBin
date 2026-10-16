@@ -59,10 +59,56 @@ private struct ProjectWorkspaceHeaderLayout: Layout {
     }
 }
 
+/// Only typography and the media proposal depend on a zoom tick. Keep that
+/// observation below the card's controls and content resolution, so changing
+/// scale does not recreate their actions, focus bindings or receipt text.
+private struct ProjectWorkspaceZoomFont: ViewModifier {
+    @Environment(\.workspaceZoom) private var zoom
+    let size: CGFloat
+    var weight: Font.Weight? = nil
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: zoom.fontSize(size), weight: weight))
+    }
+}
+
+private struct ProjectWorkspaceZoomLineSpacing: ViewModifier {
+    @Environment(\.workspaceZoom) private var zoom
+    let points: CGFloat
+
+    func body(content: Content) -> some View {
+        content.lineSpacing(zoom.lineSpacing(points))
+    }
+}
+
+private struct ProjectWorkspaceCardTitle: View {
+    @Environment(\.workspaceZoom) private var zoom
+    let title: String
+    let completed: Bool
+
+    var body: some View {
+        Text(title).font(.system(size: zoom.fontSize(15), weight: .semibold))
+            .lineSpacing(zoom.lineSpacing(2)).lineLimit(2)
+            .strikethrough(completed, color: Palette.muted)
+            .foregroundStyle(completed ? Palette.muted : Palette.foreground)
+            .padding(.top, max(0, (32 - zoom.fontSize(15) * 1.2) / 2))
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading)
+            .multilineTextAlignment(.leading).contentShape(Rectangle())
+    }
+}
+
+private struct ProjectWorkspaceZoomPreview<Content: View>: View {
+    @Environment(\.workspaceZoom) private var zoom
+    let content: Content
+
+    var body: some View {
+        ExplorerCapturePreviewLayout(factor: zoom.factor) { content }
+    }
+}
+
 /// Title, selection and completion are independent 32-point targets. Real
 /// media has a bounded preview; text grows only to the lines it actually uses.
 @MainActor struct ProjectWorkspaceCard: View {
-    @Environment(\.workspaceZoom) private var zoom
     @Environment(\.layoutDirection) private var layoutDirection
     let state: AppState
     let item: ProjectWorkspaceItem
@@ -92,9 +138,11 @@ private struct ProjectWorkspaceHeaderLayout: Layout {
         case .note(let note): return note.projectName
         }
     }
-    private var hasMedia: Bool {
-        item.capture.map { CapturePreviewFileReference.thumbnail(store: state.store, capture: $0) != nil } ?? false
+    private var media: Capture? {
+        guard let capture = item.capture else { return nil }
+        return CaptureCardPreviewPolicy.primaryCapture(store: state.store, capture: capture)
     }
+    private var displayTitle: String { item.capture.map(CaptureCardPreviewPolicy.title) ?? item.title }
     private var excerpt: String {
         let text: String
         switch item {
@@ -117,7 +165,6 @@ private struct ProjectWorkspaceHeaderLayout: Layout {
     private var checklist: [TaskChecklistItem] {
         item.capture?.isTask == true ? Array((item.capture?.taskPlanning?.checklist ?? []).prefix(2)) : []
     }
-    private var hasBodyPreview: Bool { !compact && (hasMedia || !excerpt.isEmpty || !checklist.isEmpty) }
 
     var body: some View {
         Group {
@@ -132,17 +179,23 @@ private struct ProjectWorkspaceHeaderLayout: Layout {
         // Visible text, VoiceOver and hover help share this immutable receipt.
         // Formatting it once avoids three civil-date/clock formatter passes.
         let receiptText = receipt
+        // Resolve task attachments once for this rendering pass. This value
+        // lives only in the view description; the next pass reads live data.
+        let media = self.media
+        let excerpt = media == nil && !compact ? self.excerpt : ""
+        let checklist = media == nil && !compact ? self.checklist : []
+        let hasBodyPreview = media != nil || !excerpt.isEmpty || !checklist.isEmpty
         return VStack(alignment: .leading, spacing: 8) {
+            if let capture = item.capture, capture.isTask { taskProjectLine(capture) }
+            else if let projectName, !projectName.isEmpty {
+                Label(projectName, systemImage: "folder.fill")
+                    .modifier(ProjectWorkspaceZoomFont(size: 11, weight: .medium)).foregroundStyle(color)
+                    .lineLimit(1).truncationMode(.middle).buddyHelp(projectName)
+            }
             ProjectWorkspaceHeaderLayout(direction: layoutDirection) {
                 selectionButton
                 Button(action: details) {
-                    Text(item.title).font(.system(size: zoom.fontSize(15), weight: .semibold))
-                        .lineSpacing(zoom.lineSpacing(2)).lineLimit(2)
-                        .strikethrough(completed, color: Palette.muted)
-                        .foregroundStyle(completed ? Palette.muted : Palette.foreground)
-                        .padding(.top, max(0, (32 - zoom.fontSize(15) * 1.2) / 2))
-                        .frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading)
-                        .multilineTextAlignment(.leading).contentShape(Rectangle())
+                    ProjectWorkspaceCardTitle(title: displayTitle, completed: completed)
                 }.buttonStyle(.plain).accessibilityLabel("Details for \(item.title)")
                     .accessibilityIdentifier("project-details-\(item.id)").buddyHelp(item.title)
                     .nativeContentDrag(label: item.title, items: drag,
@@ -150,18 +203,13 @@ private struct ProjectWorkspaceHeaderLayout: Layout {
                 if let capture = item.capture, capture.isTask { taskCompletionButton(capture) }
                 actionsMenu
             }
-            if let capture = item.capture, capture.isTask { taskProjectLine(capture) }
-            else if let projectName, !projectName.isEmpty {
-                Label(projectName, systemImage: "folder.fill")
-                    .font(.system(size: zoom.fontSize(11), weight: .medium)).foregroundStyle(color)
-                    .lineLimit(1).truncationMode(.middle).buddyHelp(projectName)
-            }
-            if hasBodyPreview { preview }
+            if hasBodyPreview { preview(media: media, excerpt: excerpt, checklist: checklist, hasBodyPreview: true) }
+            if let media { CaptureOriginalFolderButton(state: state, capture: media) }
             HStack(alignment: .center, spacing: 8) {
-                if !hasBodyPreview { preview }
+                if !hasBodyPreview { preview(media: media, excerpt: excerpt, checklist: checklist, hasBodyPreview: false) }
                 VStack(alignment: .leading, spacing: 6) {
                     roleBadge
-                    Text(receiptText).font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted)
+                    Text(receiptText).modifier(ProjectWorkspaceZoomFont(size: 10)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel(receiptText).buddyHelp(receiptText)
                         .accessibilityIdentifier("project-receipt-\(item.id)")
@@ -191,7 +239,7 @@ private struct ProjectWorkspaceHeaderLayout: Layout {
         HStack(spacing: 6) {
             if let name = ExplorerQuery.project(of: capture, in: state.store.captures), !name.isEmpty {
                 Label(name, systemImage: "folder.fill")
-                    .font(.system(size: zoom.fontSize(11), weight: .medium)).foregroundStyle(color)
+                    .modifier(ProjectWorkspaceZoomFont(size: 11, weight: .medium)).foregroundStyle(color)
                     .lineLimit(1).truncationMode(.middle)
                     .accessibilityIdentifier("project-task-project-\(item.id)").buddyHelp(name)
             }
@@ -212,27 +260,31 @@ private struct ProjectWorkspaceHeaderLayout: Layout {
             .buddyHelp(selected ? "Deselect item" : "Select item · Shift-click for a range")
     }
 
-    private var preview: some View {
-        Button(action: open) {
+    private func preview(media: Capture?, excerpt: String, checklist: [TaskChecklistItem],
+                         hasBodyPreview: Bool) -> some View {
+        Button {
+            // A retained button must resolve again after attachment changes.
+            if let media = self.media, media.id != item.capture?.id { state.openCapture(media.id) }
+            else { open() }
+        } label: {
             Group {
-                if hasMedia, let capture = item.capture {
-                    if compact {
-                        CaptureThumbnail(store: state.store, capture: capture)
-                            .frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 8))
+                if let capture = media {
+                    if compact || CaptureCardPreviewPolicy.requests(store: state.store, capture: capture).isEmpty {
+                        CaptureCardThumbnail(store: state.store, capture: capture)
+                            .frame(height: 80).clipShape(RoundedRectangle(cornerRadius: 8))
                     } else {
-                        ExplorerCapturePreviewLayout(factor: zoom.factor) {
-                            CaptureThumbnail(store: state.store, capture: capture)
-                        }.clipShape(RoundedRectangle(cornerRadius: 8))
+                        ProjectWorkspaceZoomPreview(content: CaptureCardThumbnail(store: state.store, capture: capture))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                 } else if hasBodyPreview {
                     VStack(alignment: .leading, spacing: 6) {
                         if !excerpt.isEmpty {
-                            Text(excerpt).font(.system(size: zoom.fontSize(12)))
-                                .foregroundStyle(Palette.muted).lineSpacing(zoom.lineSpacing(2)).lineLimit(3)
+                            Text(excerpt).modifier(ProjectWorkspaceZoomFont(size: 12))
+                                .foregroundStyle(Palette.muted).modifier(ProjectWorkspaceZoomLineSpacing(points: 2)).lineLimit(3)
                         }
                         ForEach(checklist) { entry in
                             Label(entry.text, systemImage: entry.isCompleted ? "checkmark.square" : "square")
-                                .font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted).lineLimit(1)
+                                .modifier(ProjectWorkspaceZoomFont(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
                         }
                     }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                         .multilineTextAlignment(.leading)
@@ -245,16 +297,20 @@ private struct ProjectWorkspaceHeaderLayout: Layout {
             }.contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel("Open \(role.title.lowercased()), \(item.title)\(completed ? ", completed" : "")")
-            .accessibilityValue(hasBodyPreview && !hasMedia ? excerpt : "")
+            .accessibilityValue(hasBodyPreview && media == nil ? excerpt : "")
             .accessibilityIdentifier("project-preview-\(item.id)")
             .buddyHelp(item.capture?.attachmentRelativePath != nil ? "Open saved file" : "Open item")
-            .nativeContentDrag(label: item.title, items: drag,
-                onError: { state.reportFailure($0.localizedDescription) }, onEnd: dragEnded)
+            .nativeContentDrag(label: item.title, items: {
+                if let media = self.media, media.id != item.capture?.id {
+                    return try ExplorerTransfer.pasteboardWriters(for: [media], store: state.store)
+                }
+                return try drag()
+            }, onError: { state.reportFailure($0.localizedDescription) }, onEnd: dragEnded)
     }
 
     private var roleBadge: some View {
         Label(completed ? "Task · Done" : role.title, systemImage: completed ? "checkmark.square.fill" : role.symbol)
-            .font(.system(size: zoom.fontSize(10), weight: .medium)).foregroundStyle(roleAccent)
+            .modifier(ProjectWorkspaceZoomFont(size: 10, weight: .medium)).foregroundStyle(roleAccent)
             .lineLimit(1).fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .ignore).accessibilityLabel(role.title)
             .accessibilityValue(role == .task ? (completed ? "Completed" : "To do") : "")

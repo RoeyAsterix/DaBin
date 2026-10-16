@@ -53,7 +53,7 @@ import SwiftUI
 /// captures/preferences are temporary; no real clipboard or user archive.
 @main @MainActor private final class ExplorerKeyboardTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
 
     static func main() {
         let app = NSApplication.shared
@@ -66,8 +66,12 @@ import SwiftUI
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch { result = 1; fputs("Explorer keyboard QA failed: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: ExplorerKeyboardTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)

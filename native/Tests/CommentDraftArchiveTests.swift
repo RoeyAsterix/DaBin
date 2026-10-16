@@ -21,9 +21,43 @@ import Foundation
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try archiveCompatibility(root.appendingPathComponent("Archive"))
+        try scratchpadCompatibility(root.appendingPathComponent("Scratchpads"))
         try composerIntegration(root.appendingPathComponent("AppState"))
         try pendingChecklistIntegration(root.appendingPathComponent("Checklist"))
-        print("PASS: \(checks) comment draft checks; legacy compatibility, recoverable composer/edit identity, posting/failure and unrelated task-draft preservation.")
+        print("PASS: \(checks) draft recovery checks; legacy compatibility, oversized project-note recovery, malformed-key preservation, composer/edit identity, posting/failure and unrelated task-draft preservation.")
+    }
+
+    @MainActor private static func scratchpadCompatibility(_ root: URL) throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let archive = DraftArchive(root: root), file = root.appendingPathComponent("Drafts.json")
+        var snapshot = DraftArchiveSnapshot()
+        let text = "  " + String(repeating: "🦉", count: 250_001) + "\n\t"
+        snapshot.pendingScratchpads = ["project:Fictional notes": text, "inbox:": " Unfiled draft\n"]
+        try archive.save(snapshot)
+        try expect(DraftArchive(root: root).load()?.pendingScratchpads == snapshot.pendingScratchpads,
+                   "Oversized project notes recover verbatim without applying committed-note validation")
+        let saved = try Data(contentsOf: file)
+        snapshot.pendingScratchpads = ["not-a-project-key": "Invalid fixture"]
+        var rejected = false
+        do { try archive.save(snapshot) } catch { rejected = true }
+        let afterRejectedSave = try Data(contentsOf: file)
+        try expect(rejected && afterRejectedSave == saved, "Invalid recovery keys cannot replace a valid draft archive")
+        var json = try JSONSerialization.jsonObject(with: saved) as! [String: Any]
+        json.removeValue(forKey: "pendingScratchpads")
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        try expect(DraftArchive(root: root).load()?.pendingScratchpads == nil,
+                   "Existing draft archives without project-note recovery remain readable")
+        json["pendingScratchpads"] = ["project:": "Invalid project name"]
+        let malformed = try JSONSerialization.data(withJSONObject: json)
+        try malformed.write(to: file)
+        let damaged = DraftArchive(root: root)
+        try expect(damaged.load() == nil && damaged.recoveryError != nil,
+                   "Malformed project-note recovery keys report a recoverable archive error")
+        rejected = false
+        do { try damaged.save(DraftArchiveSnapshot()) } catch { rejected = true }
+        let afterRejectedRecovery = try Data(contentsOf: file)
+        try expect(rejected && afterRejectedRecovery == malformed,
+                   "Malformed note recovery data stays intact for recovery instead of being overwritten")
     }
 
     @MainActor private static func archiveCompatibility(_ root: URL) throws {

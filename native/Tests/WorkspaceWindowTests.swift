@@ -1070,96 +1070,89 @@ import SwiftUI
             state.showReminders(); await settleNavigation()
             for scope in ["today", "later", "done"] {
                 state.todayPlanningScope = scope; settle()
-                let receiptsHeading = try find(hosting, id: "today-receipts-heading")
-                try expect(visible.contains(receiptsHeading.frame), "Captured today remains visible before the \(scope) work plan at \(Int(size.width))-point width")
-                try expect(visible.contains(try find(hosting, id: "today-receipts-count").frame),
-                    "Today's receipt count stays visible for the \(scope) work plan at \(Int(size.width))-point width")
+                try expect(!nodes(hosting).contains { $0.identifier == "today-receipts-heading"
+                    || $0.identifier?.hasPrefix("today-receipt-card-") == true },
+                    "Tasks does not repeat the Captions list in the \(scope) view")
+                let summary = try find(hosting, id: "today-plan-summary")
+                try expect(visible.contains(summary.frame) && summary.label == "0 items in this task view",
+                    "A notes-only project has an accurate visible zero count in \(scope)")
+                for (id, label) in [("today", "Today"), ("later", "Upcoming"), ("done", "Completed")] {
+                    let tab = try find(hosting, id: "task-view-" + id)
+                    try expect(tab.label == label && tab.interactionFrame.height >= 32
+                        && visible.insetBy(dx: -1, dy: -1).contains(tab.interactionFrame),
+                        "The labeled \(label) tab stays reachable at \(Int(size.width))-point width")
+                }
             }
             state.todayPlanningScope = "today"; settle()
-            guard let receipt = state.currentTodayCaptures.first, let receiptText = receipt.originalText else {
-                throw NSError(domain: "WorkspaceWindowTests", code: 12,
-                    userInfo: [NSLocalizedDescriptionKey: "Today compact receipt fixture is missing its current text capture"])
-            }
-            try expect(receiptText == "Fictional incoming project capture" && state.workspaceZoom.factor == 1,
-                "Compact receipt geometry uses the first actual short receipt at 100 percent zoom")
-            let receiptCard = try find(hosting, id: "today-receipt-card-\(receipt.id.uuidString)")
-            let compactReceipt = try find(hosting, id: "capture-compact-receipt-\(receipt.id.uuidString)")
-            try expect(receiptCard.frame.width > 0 && receiptCard.frame.height > 0 && receiptCard.frame.height <= 140
-                && compactReceipt.frame.width > 0 && compactReceipt.frame.height > 0
-                && visible.insetBy(dx: -1, dy: -1).contains(receiptCard.frame),
-                "The first compact receipt fits wholly inside the \(Int(size.width))×\(Int(size.height)) viewport and stays at most 140 points tall: \(receiptCard.frame)")
-            let copyReceipt = try find(hosting, id: CaptureCopyButton.accessibilityIdentifier(for: [receipt]))
-            let openReceipt = try find(hosting, id: "capture-compact-open-\(receipt.id.uuidString)")
-            let moreReceipt = try find(hosting, id: "capture-more-\(receipt.id.uuidString)")
-            for action in [copyReceipt, openReceipt, moreReceipt] {
-                try expect(action.isEnabled && action.interactionFrame.width > 0 && action.interactionFrame.height >= 28
-                    && visible.insetBy(dx: -1, dy: -1).contains(action.interactionFrame),
-                    "Compact receipt action \(action.identifier ?? "unknown") has a visible usable native target at \(Int(size.width))-point width")
-            }
-            let copiesBefore = copiedPayloads.count
-            try expect(copyReceipt.press(), "Compact receipt Copy supports direct accessible activation")
-            await settleNavigation()
-            try expect(copiedPayloads.count == copiesBefore + 1 && copiedPayloads.last?.items == [.text(receiptText)]
-                && state.route == .reminders,
-                "Compact receipt Copy writes its full original text through the private clipboard handler and keeps Today open")
-            try expect(openReceipt.press(), "Compact receipt title supports direct accessible activation")
-            await settleNavigation()
-            try expect(state.route == .detail && state.selectedCapture?.id == receipt.id,
-                "The compact receipt title opens the exact captured item")
-            state.back(); await settleNavigation()
-            try expect(state.route == .reminders && state.todayPlanningScope == "today"
-                && state.libraryProject == longProject && state.currentTodayCaptures.first?.id == receipt.id,
-                "Back from a receipt restores Today, its work plan scope and project without changing receipt membership")
             let todayProject = try find(hosting, id: "today-project-picker")
-            try expect(visible.insetBy(dx: -1, dy: -1).contains(todayProject.interactionFrame), "Long Today project remains inside the \(Int(size.width))-point window")
-            try expect(todayProject.label?.contains(longProject) == true, "Today exposes the full project name to accessibility")
-            try expect(visible.contains(try find(hosting, id: "today-plan-summary").frame), "Today's task count stays visible beside a long project name")
-            let add = try find(hosting, id: "today-add-task")
-            try expect(add.frame.width >= 28 && add.frame.height >= 28 && visible.contains(add.frame), "Today Add has a visible usable hit target")
+            try expect(visible.insetBy(dx: -1, dy: -1).contains(todayProject.interactionFrame),
+                "Long Tasks project remains inside the \(Int(size.width))-point window")
+            try expect(todayProject.label?.contains(longProject) == true,
+                "The visible project picker retains the full project name in accessibility")
+            let add = try find(hosting, id: "timeline-action-add")
+            try expect(add.frame.width >= 28 && add.frame.height >= 28 && visible.contains(add.frame)
+                && !nodes(hosting).contains { $0.identifier == "today-add-task" },
+                "Tasks has one reachable New task entry in the Board header")
+            try expect(store.captures.contains { $0.id == incoming.id && $0.originalText == "Fictional incoming project capture" },
+                "Removing duplicate receipt presentation does not remove or alter the captured item")
             try saveImage(hosting, to: evidence.appendingPathComponent("today-long-project-\(Int(size.width))x\(Int(size.height))-light.png"))
         }
-        // Keep the actual compact Board fixed at minimum width while its
-        // receipt content grows. Window coupling must not mask a clipped action.
-        window.setContentSize(NSSize(width: 380, height: 680)); await settleNavigation()
-        guard let zoomReceipt = state.currentTodayCaptures.first, let zoomReceiptText = zoomReceipt.originalText else {
-            throw NSError(domain: "WorkspaceWindowTests", code: 13,
-                userInfo: [NSLocalizedDescriptionKey: "Today zoom fixture is missing its current text receipt"])
-        }
-        for factor in [CGFloat(1.5), 2] {
+        // Use a real task in the fixed compact Board. Its original receipt is
+        // also from today, but Tasks must render one work card, not two cards.
+        let zoomTask = try store.createTask(text: "Fictional focused next step",
+            planning: TaskPlanning(plannedDay: state.currentDayKey), projectName: longProject)
+        window.setContentSize(NSSize(width: 380, height: 680)); state.showReminders(); await settleNavigation()
+        for factor in [CGFloat(1), 1.5, 2] {
             state.workspaceZoom.setFactor(factor); await settleNavigation()
+            let card = try await scrollControlIntoView(hosting, id: "today-task-card-\(zoomTask.id.uuidString)", window: window)
             let scroll = try listScrollView(in: hosting)
             let viewport = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
-            let receiptCard = try find(hosting, id: "today-receipt-card-\(zoomReceipt.id.uuidString)")
-            let compactReceipt = try find(hosting, id: "capture-compact-receipt-\(zoomReceipt.id.uuidString)")
             try expect(state.workspaceZoom.factor == factor && abs(hosting.bounds.width - 380) <= 1,
-                "Today zoom check renders \(Int(factor * 100)) percent in the actual 380-point Board")
-            for surface in [receiptCard, compactReceipt] {
-                try expect(surface.frame.width > 0 && surface.frame.height > 0
-                    && viewport.insetBy(dx: -1, dy: -1).contains(surface.frame),
-                    "The first receipt surface stays fully inside the native Today viewport at \(Int(factor * 100)) percent: \(surface.frame) in \(viewport)")
-            }
-            let copyReceipt = try find(hosting, id: CaptureCopyButton.accessibilityIdentifier(for: [zoomReceipt]))
-            let moreReceipt = try find(hosting, id: "capture-more-\(zoomReceipt.id.uuidString)")
-            for action in [copyReceipt, moreReceipt] {
-                try expect(action.isEnabled && action.interactionFrame.width > 0 && action.interactionFrame.height >= 28
+                "Tasks renders \(Int(factor * 100)) percent in the actual 380-point Board")
+            try expect(card.frame.width > 0 && card.frame.height > 0
+                && card.frame.minX >= viewport.minX - 1 && card.frame.maxX <= viewport.maxX + 1,
+                "The task card fits the compact content width at \(Int(factor * 100)) percent")
+            try expect(!nodes(hosting).contains { $0.identifier?.hasPrefix("today-receipt-card-") == true },
+                "A task captured today has no duplicate receipt card at \(Int(factor * 100)) percent")
+            let summary = try find(hosting, id: "today-plan-summary")
+            try expect(summary.label == "1 item in this task view", "The displayed task count includes the card once")
+            let openTask = try await scrollControlIntoView(hosting, id: "today-plan-task-\(zoomTask.id.uuidString)", window: window)
+            let more = try find(hosting, id: "capture-more-\(zoomTask.id.uuidString)")
+            for action in [openTask, more] {
+                try expect(action.isEnabled && action.interactionFrame.width >= 28 && action.interactionFrame.height >= 28
                     && viewport.insetBy(dx: -1, dy: -1).contains(action.interactionFrame),
-                    "Compact receipt \(action.identifier ?? "unknown") remains visible inside the native content width at \(Int(factor * 100)) percent: \(action.interactionFrame) in \(viewport)")
+                    "Task title and More remain reachable at \(Int(factor * 100)) percent")
             }
-            try saveImage(hosting, to: evidence.appendingPathComponent("today-compact-receipt-380x680-zoom-\(Int(factor * 100))-light.png"))
-            let copiesBefore = copiedPayloads.count
-            try expect(copyReceipt.press(), "Compact receipt Copy activates at \(Int(factor * 100)) percent")
+            try saveImage(hosting, to: evidence.appendingPathComponent("today-task-380x680-zoom-\(Int(factor * 100))-light.png"))
+            try expect(openTask.press(), "The actual task title opens its existing detail editor")
             await settleNavigation()
-            try expect(copiedPayloads.count == copiesBefore + 1 && copiedPayloads.last?.items == [.text(zoomReceiptText)]
-                && state.route == .reminders,
-                "Zoomed Copy writes the full receipt text through the private handler without navigating")
+            try expect(state.route == .detail && state.selectedCapture?.id == zoomTask.id,
+                "Task opening preserves exact capture identity")
+            state.back(); await settleNavigation()
+            try expect(state.route == .reminders && state.todayPlanningScope == "today" && state.libraryProject == longProject,
+                "Back restores the task scope and selected project")
         }
         state.workspaceZoom.reset(); await settleNavigation()
-        try expect(state.workspaceZoom.factor == 1, "Today zoom fixture restores 100 percent before subsequent task checks")
-        let addToday = try find(hosting, id: "today-add-task")
-        try expect(addToday.press(), "Today Add supports accessible activation")
+        let addTask = try find(hosting, id: "timeline-action-add")
+        try expect(addTask.press(), "The single Board New task action supports native activation")
         settle()
-        try expect(state.route == .newTask && state.newTaskDraft.planning.plannedDay == CaptureCalendar.dayString(Date()),
-            "Today Add opens a composer planned for today")
+        try expect(state.route == .newTask && state.newTaskProject == longProject
+            && state.newTaskDraft.planning == TaskPlanning(),
+            "New task preserves its project and starts without an implicit schedule")
+        let planningDisclosure = try find(hosting, id: "task-planning-disclosure")
+        _ = try find(hosting, id: "new-task-reminder-disclosure")
+        try expect(!nodes(hosting).contains { $0.identifier == "task-checklist-new" || $0.identifier == "reminder-enabled" },
+            "A fresh task composer begins with its title and optional detail summaries")
+        try expect(planningDisclosure.press(), "Work plan details support native disclosure")
+        await settleNavigation()
+        _ = try await scrollControlIntoView(hosting, id: "task-checklist-new", window: window)
+        try expect(state.newTaskDraft.planning == TaskPlanning(), "Opening planning details does not modify the draft")
+        let reminderToggle = try await scrollControlIntoView(hosting, id: "new-task-reminder-disclosure", window: window)
+        try expect(reminderToggle.press(), "Reminder details support native disclosure")
+        await settleNavigation()
+        _ = try await scrollControlIntoView(hosting, id: "reminder-enabled", window: window)
+        try expect(!state.newTaskDraft.reminderEnabled, "Opening reminder details does not schedule a notification")
+        state.cancelNewTask(); await settleNavigation()
         state.libraryProject = "Client A"
         try store.planTask(task, on: CaptureCalendar.dayString(Date()))
         let nextTask = try store.createTask(text: "Confirm the project delivery date")

@@ -25,12 +25,12 @@ def source_group(path):
     name = path.stem
     if name in {"DaBinMain", "AppDelegate", "AppComposition", "AppEnvironment", "AppDependencies", "StatusBarController"} or "Composition" in name or name.startswith("Application"):
         return "Application"
-    if name in {"Domain", "AppState", "AutoCaptureSettings", "HourlyCaptureFeed", "DayExport"}:
+    if name in {"Domain", "AppState", "CaptureDrafts", "AutoCaptureSettings", "HourlyCaptureFeed", "DayExport", "TaskPlanning", "CardArchiveVisibility", "SearchTextIndex", "SearchTextCache"}:
         return "State and Domain"
-    if name in {"CaptureStore", "CaptureRepository", "CaptureRemoval", "DailyArchive", "OriginalFileStorage"}:
+    if name in {"CaptureStore", "CaptureRepository", "CaptureRemoval", "DailyArchive", "OriginalFileStorage", "WorkspaceStore", "DraftArchive", "ArchiveBackup", "ProjectManagement", "CardManagement", "ManagementTransaction"}:
         return "Storage"
     if name in {"InputService", "PreviewService", "ContentIndexService", "ReminderService", "ReminderLifecycle", "PreviewRequest",
-                "AutoCaptureService", "AutoCaptureFingerprint", "CaptureClipboard", "ScreenshotFolderMonitor"}:
+                "AutoCaptureService", "AutoCaptureFingerprint", "CaptureClipboard", "ScreenshotFolderMonitor", "ClipboardRetentionService"}:
         return "Services"
     if name in {"CornerController", "RobotView", "WindowDragHandle", "DailyCaptureView",
                 "AutoCaptureRobotPresenter", "AutoCaptureRobotCelebration", "RobotLifecycle", "RobotAppFrameView"}:

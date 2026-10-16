@@ -31,6 +31,21 @@ struct CapturePreviewImageRequest: Hashable, Sendable {
     let maximumPixelSize: Int
     /// A regenerated thumbnail keeps its path, but changes preview state.
     let revision: String
+    /// Progressive pixels must belong to the same file version as their geometry.
+    let expectedFileStamp: String?
+
+    init(file: CapturePreviewFileReference, maximumPixelSize: Int, revision: String,
+         expectedFileStamp: String? = nil) {
+        self.file = file
+        self.maximumPixelSize = maximumPixelSize
+        self.revision = revision
+        self.expectedFileStamp = expectedFileStamp
+    }
+}
+
+struct CapturePreviewImageMetadata: Sendable, Equatable {
+    let size: CGSize
+    let fileStamp: String
 }
 
 /// CGImage is immutable after decoding, and can cross back to the view safely.
@@ -45,13 +60,17 @@ final class DecodedCapturePreview: @unchecked Sendable {
 actor CapturePreviewImageCache {
     typealias Decoder = @Sendable (URL, Int) -> DecodedCapturePreview?
     static let shared = CapturePreviewImageCache()
-    private let images = NSCache<NSString, DecodedCapturePreview>()
+    private var images: [String: DecodedCapturePreview] = [:]
+    private var recency: [String] = []
+    private let byteLimit: Int
+    private let countLimit: Int
+    private(set) var retainedBytes = 0
     private let decoder: Decoder
     private var archives: [URL: DailyArchive] = [:]
 
     init(byteLimit: Int = 32 * 1_024 * 1_024, countLimit: Int = 128, decoder: Decoder? = nil) {
-        images.totalCostLimit = byteLimit
-        images.countLimit = countLimit
+        self.byteLimit = max(0, byteLimit)
+        self.countLimit = max(0, countLimit)
         self.decoder = decoder ?? { url, size in Self.decode(url, maximumPixelSize: size) }
     }
 
@@ -68,14 +87,62 @@ actor CapturePreviewImageCache {
         return url
     }
 
+    /// Read oriented geometry without allocating a full raster. The same safe
+    /// archive resolution and replacement checks used for pixels apply here.
+    func metadata(for file: CapturePreviewFileReference) async -> CapturePreviewImageMetadata? {
+        guard let url = await resolvedURL(for: file), !Task.isCancelled,
+              let stamp = Self.fileStamp(url) else { return nil }
+        let size: CGSize? = autoreleasepool {
+            if let source = CGImageSourceCreateWithURL(url as CFURL,
+                [kCGImageSourceShouldCache: false] as CFDictionary),
+               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+               let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
+               let height = properties[kCGImagePropertyPixelHeight] as? NSNumber {
+                let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+                let size = CGSize(width: width.doubleValue, height: height.doubleValue)
+                return (5...8).contains(orientation)
+                    ? CGSize(width: size.height, height: size.width) : size
+            }
+            // Preserve AppKit-supported vector formats such as SVG. Their
+            // authored extent is available before bounded rasterization.
+            return NSImage(contentsOf: url)?.size
+        }
+        guard !Task.isCancelled, Self.fileStamp(url) == stamp, let size,
+              size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
+        return CapturePreviewImageMetadata(size: size, fileStamp: stamp)
+    }
+
     func image(for request: CapturePreviewImageRequest) async -> DecodedCapturePreview? {
         guard let url = await resolvedURL(for: request.file), !Task.isCancelled,
-              let stamp = Self.fileStamp(url) else { return nil }
-        let key = "\(url.path)|\(request.maximumPixelSize)|\(stamp)" as NSString
-        if let cached = images.object(forKey: key) { return cached }
+              let stamp = Self.fileStamp(url),
+              request.expectedFileStamp == nil || request.expectedFileStamp == stamp else { return nil }
+        let key = "\(url.path)|\(request.maximumPixelSize)|\(stamp)"
+        if let cached = images[key] {
+            recency.removeAll { $0 == key }; recency.append(key)
+            return cached
+        }
         let decoded = autoreleasepool { decoder(url, request.maximumPixelSize) }
         guard !Task.isCancelled, let decoded, Self.fileStamp(url) == stamp else { return nil }
-        images.setObject(decoded, forKey: key, cost: decoded.cost)
+        // NSCache cost limits are advisory. Enforce a real retained-byte budget,
+        // and return large visible previews without retaining an extra owner.
+        if decoded.cost <= byteLimit, countLimit > 0 {
+            while !recency.isEmpty && (retainedBytes > byteLimit - decoded.cost || images.count >= countLimit) {
+                let oldest = recency.removeFirst()
+                if let removed = images.removeValue(forKey: oldest) { retainedBytes -= removed.cost }
+            }
+            images[key] = decoded; recency.append(key); retainedBytes += decoded.cost
+        }
+        return decoded
+    }
+
+    /// Uses the same serial worker as base previews, so scrolling and zooming
+    /// cannot launch simultaneous large ImageIO decodes. Region tiles are owned
+    /// only by the visible loader; they never enter the thumbnail cache.
+    func region(for request: CaptureImageRegionRequest) async -> DecodedCaptureImageRegion? {
+        guard let url = await resolvedURL(for: request.file), !Task.isCancelled,
+              Self.fileStamp(url) == request.expectedFileStamp else { return nil }
+        let decoded = autoreleasepool { CaptureImageRegionDecoder.decode(url, request: request) }
+        guard !Task.isCancelled, Self.fileStamp(url) == request.expectedFileStamp else { return nil }
         return decoded
     }
 
@@ -90,6 +157,7 @@ actor CapturePreviewImageCache {
 
     nonisolated static func decode(_ url: URL, maximumPixelSize: Int) -> DecodedCapturePreview? {
         guard maximumPixelSize > 0 else { return nil }
+        let maximumPixelSize = min(maximumPixelSize, CaptureImageResolution.maximumDecodePixels)
         if let source = CGImageSourceCreateWithURL(url as CFURL,
             [kCGImageSourceShouldCache: false] as CFDictionary) {
             let options: [CFString: Any] = [

@@ -33,7 +33,7 @@ import SwiftUI
 }
 
 @MainActor private struct ProjectCardFixture: View {
-    let state: AppState
+    @ObservedObject var state: AppState
     let item: ProjectWorkspaceItem
     let compact: Bool
     let actions: ProjectCardActions
@@ -121,7 +121,7 @@ import SwiftUI
 /// injected open/clipboard/notification behavior. Never reads the user's archive.
 @main @MainActor private final class ProjectWorkspaceCardTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
 
     static func main() {
         let app = NSApplication.shared
@@ -133,8 +133,12 @@ import SwiftUI
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch { result = 1; fputs("Project card QA failed: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: ProjectWorkspaceCardTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)
@@ -303,8 +307,9 @@ import SwiftUI
                            "Compact metadata exposes the complete saved date/time and category: expected=\(expected), label=\(receipt.label), value=\(receipt.valueText)")
             }
             if compact {
-                try expect(preview.frame.height <= 65 && preview.frame.height >= 32,
-                           "Compact cards have a useful 32–64-point open target without a fixed 80-point slot")
+                let showsMedia = item.capture.map(CaptureCardPreviewPolicy.hasMedia) ?? false
+                try expect(preview.frame.height <= (showsMedia ? 81 : 65) && preview.frame.height >= 32,
+                           "Compact media remains visible in an 80-point preview; text keeps its smaller open target")
             } else {
                 try expect(preview.frame.height < 193,
                            "Text sizes to its content; actual media stays below the 192-point preview cap")
@@ -378,10 +383,11 @@ import SwiftUI
         let previews = PreviewService(store: store, defaults: defaults)
         let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
             pasteboardProvider: { fatalError("Project card QA must not read the clipboard") }, sourceApplicationProvider: { nil })
+        var openedFolders: [URL] = []
         let state = AppState(store: store, previews: previews,
             reminders: ReminderService(store: store, client: ProjectCardNotifications()), autoCapture: auto,
             captureClipboard: CaptureClipboardService(writer: { _ in fatalError("Project card QA must not write the clipboard") }),
-            folderOpener: { _ in fatalError("Project card QA must not open Finder") })
+            folderOpener: { openedFolders.append($0); return true })
         defer { previews.shutdown(); auto.shutdown(); state.focusSessions.shutdown(); store.cancelArchiveRepair() }
         let task = try store.createTask(text: "Review the launch artwork", planning: TaskPlanning(priority: .high, checklist: [
             TaskChecklistItem(text: "Check the final colors", isCompleted: true),
@@ -562,6 +568,65 @@ import SwiftUI
                    "Presentation does not convert either manual or automatic captured text")
         try expect(actions.opened == 1 && actions.selected == 1 && actions.detailed == 0,
                    "Passive light/dark and compact rendering invokes no capture actions")
+        // Keep one native card alive while membership changes. Observation
+        // belongs to the enclosing browser in production; the isolated fixture
+        // observes AppState so it receives those same committed store changes.
+        let attachmentTask = try store.createTask(text: "Review changing synthetic attachments")
+        let attachmentItem = ProjectWorkspaceItem.capture(attachmentTask)
+        let attachmentActions = ProjectCardActions()
+        state.openLibrary()
+        try await withFixture(state: state, items: [attachmentItem], compact: false, dark: false,
+                              actions: attachmentActions) { view in
+            let previewID = "project-preview-" + attachmentItem.id
+            let empty = try await find(previewID, in: view)
+            try expect(empty.press() && attachmentActions.opened == 1,
+                       "An initially empty task preview invokes the parent open action")
+            let base = Date(timeIntervalSince1970: 1_800_000_000)
+            let first = try await store.importData(png, filename: "first-live-child.png", at: base,
+                parentTask: attachmentTask)
+            let second = try await store.importData(png, filename: "second-live-child.png", at: base.addingTimeInterval(1),
+                parentTask: attachmentTask)
+            try await settle(view)
+            try await checkImagePreview(attachmentItem, in: view)
+            let folder = try await find("capture-original-folder-" + first.id.uuidString, in: view)
+            let expectedFolder = try store.localArchiveFolderURL(for: first)
+            try expect(folder.press() && openedFolders.last == expectedFolder,
+                       "The rendered folder control targets the same first attachment as the preview")
+            let firstPreview = try await find(previewID, in: view)
+            try expect(firstPreview.press() && state.selectedCapture?.id == first.id,
+                       "Attached media opens its detail while the card retains the parent title")
+            try await settle(view)
+            let retainedPreview = try await find(previewID, in: view)
+            try store.moveToTrash(first)
+            // Intentionally press before yielding for another rendering pass.
+            try expect(retainedPreview.press() && state.selectedCapture?.id == second.id,
+                       "A retained preview action re-resolves current attachments before opening")
+            try await settle(view)
+            let nextFolder = try await find("capture-original-folder-" + second.id.uuidString, in: view)
+            try expect(nextFolder.press() && openedFolders.last == (try store.localArchiveFolderURL(for: second)),
+                       "The next rendering pass updates the original-folder target after child removal")
+            let retainedSecond = try await find(previewID, in: view)
+            try store.moveToTrash(second)
+            try expect(retainedSecond.press() && attachmentActions.opened == 2,
+                       "A retained media button falls back to opening the parent when no child remains")
+            let trashed = store.trashedCaptures.first { $0.id == first.id }!
+            try store.restoreFromTrash(trashed)
+            let restored = store.captures.first { $0.id == first.id }!
+            try await settle(view)
+            let restoredPreview = try await find(previewID, in: view)
+            try expect(restoredPreview.press() && state.selectedCapture === restored && restored !== first,
+                       "A restored preview opens the new current capture instance, never the pre-trash object")
+            try await settle(view)
+            try store.convertToTask(restored)
+            try await settle(view)
+            try expect(!nodes(view).contains { $0.identifier == "capture-original-folder-" + restored.id.uuidString },
+                       "A child promoted to an independent task leaves its former parent's folder controls")
+            let parentPreview = try await find(previewID, in: view)
+            try expect(parentPreview.press() && attachmentActions.opened == 3,
+                       "The parent returns to its text preview after child promotion")
+            try expect(attachmentActions.selected == 0 && attachmentActions.detailed == 0,
+                       "Attachment updates and opening leave independent selection/details callbacks untouched")
+        }
         print("PASS: \(checks) project card checks; Task/Note/Capture semantics, real live task updates, light/dark/grid/320-point compact fixtures, original previews and independent selection; no personal archive, clipboard, network, or external opening.")
     }
 }

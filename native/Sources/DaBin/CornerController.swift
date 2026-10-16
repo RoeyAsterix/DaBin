@@ -324,6 +324,7 @@ final class CornerController: NSObject {
     private var companionEncounterActive = false
     private var idlePeeking = false
     private var timer: Timer?
+    private var pointerTimerIsPaused = false
     private(set) var isShutDown = false
     private var activeScreen: NSScreen?
     private var activeTarget: RobotRevealTarget = .corner(.bottomRight)
@@ -356,7 +357,7 @@ final class CornerController: NSObject {
     private var recordingSignState: RecordingSignState?
     var hasPersistentProjectRecording: Bool { robot.recordingProjectName != nil }
     private var emittedCapturePause: Bool?
-    private var isRobotPresentationPaused: Bool { emittedCapturePause ?? state.autoCapture.settings.isPaused }
+    private var isCapturePaused: Bool { emittedCapturePause ?? state.autoCapture.settings.isPaused }
     private let appearanceSettings: ThemeSettings
     private let placementDefaults: UserDefaults?
     private var boardTopLeft: NSPoint?
@@ -551,11 +552,11 @@ final class CornerController: NSObject {
         // the slower clock remains responsible for animation and retreat time.
         // Mouse-only monitors need no access to other applications' keystrokes.
         localPointerMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .leftMouseDown]) { [weak self] event in
-            MainActor.assumeIsolated { self?.sampleCompanionPointer(at: pointerPosition()) }
+            MainActor.assumeIsolated { self?.handleNativePointer(at: pointerPosition()) }
             return event
         }
         globalPointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sampleCompanionPointer(at: pointerPosition()) }
+            MainActor.assumeIsolated { self?.handleNativePointer(at: pointerPosition()) }
         }
         // Global pointer position needs no global key monitor, clipboard poll or Accessibility grant.
         let timer = Timer(timeInterval: 0.10, repeats: true) { [weak self] _ in
@@ -564,6 +565,23 @@ final class CornerController: NSObject {
         timer.tolerance = 0.025
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        updatePointerTimerPause()
+    }
+
+    /// Paused capture needs no idle clock while both manual surfaces are hidden.
+    /// Native pointer movement can reveal the companion and wake its retreat clock.
+    private func updatePointerTimerPause() {
+        guard let timer else { return }
+        let paused = isCapturePaused && !bin.isVisible && !board.isVisible && robotTransitionTarget == nil
+        guard paused != pointerTimerIsPaused else { return }
+        pointerTimerIsPaused = paused
+        timer.fireDate = paused ? .distantFuture : Date()
+    }
+
+    func handleNativePointer(at point: NSPoint) {
+        guard !isShutDown else { return }
+        if pointerTimerIsPaused { pollPointer(at: point) }
+        else { sampleCompanionPointer(at: point) }
     }
 
     func sampleCompanionPointer(at point: NSPoint) {
@@ -630,11 +648,7 @@ final class CornerController: NSObject {
     func pollPointer(at simulatedPoint: NSPoint? = nil, now: Date = Date(), pressedMouseButtons: Int = NSEvent.pressedMouseButtons) {
         if state.quickAccessSettings.quietMode { cancelIdlePeek() }
         guard !isShutDown else { return }
-        if isRobotPresentationPaused {
-            cancelIdlePeek()
-            hideRobot(force: true)
-            return
-        }
+        defer { updatePointerTimerPause() }
         ensureProjectRecordingRobot()
         let point = simulatedPoint ?? NSEvent.mouseLocation
         sampleCompanionPointer(at: point)
@@ -754,7 +768,7 @@ final class CornerController: NSObject {
     }
 
     /// The sign describes actual monitoring, rather than the stored preference.
-    /// Pause hides the robot and sign without changing the selected project.
+    /// Pause removes the recording sign without disabling manual robot access.
     func setCapturePaused(_ paused: Bool) {
         // Published values arrive before their stored setting changes. Latch
         // the emitted value before receipt/timer hide callbacks can reenter us.
@@ -764,8 +778,9 @@ final class CornerController: NSObject {
 
     func refreshProjectRecording() {
         guard !isShutDown else { return }
+        defer { updatePointerTimerPause() }
         let settings = state.autoCapture.settings
-        let paused = isRobotPresentationPaused
+        let paused = isCapturePaused
         let normalized = state.libraryProject?.trimmingCharacters(in: .whitespacesAndNewlines)
             .precomposedStringWithCanonicalMapping
         let project = normalized.flatMap { $0.isEmpty ? nil : String($0.prefix(180)) }
@@ -777,8 +792,7 @@ final class CornerController: NSObject {
         let next = RecordingSignState(project: project, colorHex: colorHex,
                                       enabled: showsStatus, paused: paused, status: status)
         guard next != recordingSignState else {
-            if paused { hidePausedRobot() }
-            else { ensureProjectRecordingRobot() }
+            ensureProjectRecordingRobot()
             return
         }
         recordingSignState = next
@@ -789,16 +803,17 @@ final class CornerController: NSObject {
         appFrame.setProjectRecording(projectName: project, color: color, isEnabled: showsStatus,
                                      isPaused: paused, statusText: status)
         onProjectRecordingChanged?(showsStatus ? project : nil, paused)
-        if paused { hidePausedRobot(); return }
         if !hasPersistentProjectRecording {
-            if wasEnabled { hideRobot() }
+            // A paused companion follows its normal hover/drag retreat; a
+            // preference refresh must not remove a manual input target.
+            if wasEnabled && !paused { hideRobot() }
             return
         }
         ensureProjectRecordingRobot()
     }
 
     private func ensureProjectRecordingRobot() {
-        guard !isRobotPresentationPaused, hasPersistentProjectRecording, !isShutDown, !NSApp.isHidden,
+        guard !isCapturePaused, hasPersistentProjectRecording, !isShutDown, !NSApp.isHidden,
               !board.isVisible, robotTransitionTarget == nil else { return }
         if isTaskTimerRobotVisible() || isCaptureRobotVisible() {
             if bin.isVisible { hideRobot() }
@@ -925,7 +940,8 @@ final class CornerController: NSObject {
 
     func reveal(on screen: NSScreen, target: RobotRevealTarget, focus: Bool = false, pointer: NSPoint? = nil,
                 companion: Bool = false) {
-        guard !isShutDown, !isRobotPresentationPaused, robotTransitionTarget == nil else { return }
+        guard !isShutDown, robotTransitionTarget == nil else { return }
+        defer { updatePointerTimerPause() }
         if !companion { companionEncounter.reset(); companionEncounterActive = false }
         let initializingCompanion = companion && !companionEncounterActive
         cancelIdlePeek()
@@ -948,7 +964,7 @@ final class CornerController: NSObject {
         let original = CornerGeometry.robotFrame(target: target, on: screen)
         robot.orbitContentOffset = hasPersistentProjectRecording && target == .cameraIsland
             ? CGPoint(x: original.minX - frame.minX, y: original.minY - frame.minY) : .zero
-        if !bin.isVisible || changed || robot.isOrbitRetreating || initializingCompanion {
+        if !bin.isVisible || changed || bin.frame != frame || robot.isOrbitRetreating || initializingCompanion {
             let entering = !bin.isVisible
             bin.cameraStageDisplayFrame = target == .cameraIsland ? screen.frame : nil
             bin.setFrame(frame, display: true)
@@ -996,7 +1012,6 @@ final class CornerController: NSObject {
 
     func focusRobot() {
         guard !isShutDown else { return }
-        if isRobotPresentationPaused { showBoard(immediate: true); return }
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
         if hasPersistentProjectRecording { beginProjectRecordingInteraction() }
         else { onRobotInteractionBegan?() }
@@ -1230,7 +1245,7 @@ final class CornerController: NSObject {
         onRobotInteractionEnded?()
         robotLifecycle.send(.openRequested)
         NSApp.activate(ignoringOtherApps: true)
-        if wasVisible || !animateRobotTransitions || immediate || state.quickAccessSettings.quietMode || isRobotPresentationPaused {
+        if wasVisible || !animateRobotTransitions || immediate || state.quickAccessSettings.quietMode {
             robotLifecycle.send(.interrupt(toward: .fullScreen))
             appFrame.cancelTransition(open: true)
             board.makeKeyAndOrderFront(nil)
@@ -1295,6 +1310,7 @@ final class CornerController: NSObject {
     }
 
     private func settleRobotTransition(open: Bool) {
+        defer { updatePointerTimerPause() }
         robotTransitionSerial &+= 1
         robotTransitionTask?.cancel(); robotTransitionTask = nil
         let target = robotTransitionTarget
@@ -1684,7 +1700,7 @@ final class CornerController: NSObject {
         let destination = robotTransitionTarget ?? board.frame
         let ongoingSource = robotTransitionSource
         robotLifecycle.send(.closeRequested)
-        guard animateRobotTransitions, !isRobotPresentationPaused, let screen = boardScreen() else {
+        guard animateRobotTransitions, let screen = boardScreen() else {
             settleRobotTransition(open: false)
             return
         }
@@ -1692,15 +1708,9 @@ final class CornerController: NSObject {
         beginRobotTransition(source: source, destination: destination, opening: false)
     }
 
-    private func hidePausedRobot() {
-        cancelIdlePeek()
-        dismissMessage()
-        feedbackUntil = .distantPast
-        hideRobot(force: true)
-    }
-
-    private func hideRobot(animated: Bool = false, force: Bool = false) {
-        guard force || (!saving && !dragActive) else { return }
+    private func hideRobot(animated: Bool = false) {
+        guard !saving && !dragActive else { return }
+        defer { updatePointerTimerPause() }
         companionEncounter.reset()
         companionEncounterActive = false
         recordingInteractionActive = false
@@ -1712,6 +1722,7 @@ final class CornerController: NSObject {
                 self.bin.orderOut(nil)
                 self.keyboardHold = false
                 self.onRobotInteractionEnded?()
+                self.updatePointerTimerPause()
             }
             return
         }
@@ -1728,7 +1739,7 @@ final class CornerController: NSObject {
         orbitDwell.reset(to: robot.orbitPerch)
         keyboardHold = false
         feedbackUntil = Date().addingTimeInterval(errors.isEmpty ? 1.3 : 4)
-        if !isRobotPresentationPaused { robot.digest(success: !captures.isEmpty, partial: !errors.isEmpty) }
+        robot.digest(success: !captures.isEmpty, partial: !errors.isEmpty)
         state.reportCaptureResult(captures, errors: errors)
         if !errors.isEmpty {
             if let summary = state.notificationMessage?.text { showMessage(summary) }
@@ -1861,6 +1872,7 @@ final class CornerController: NSObject {
     }
 
     @objc private func updateBoardVisibility() {
+        defer { updatePointerTimerPause() }
         let visible = board.isVisible && !NSApp.isHidden && board.occlusionState.contains(.visible)
         if !visible { state.workspaceZoom.finishInteraction() }
         if state.isBoardVisible != visible { state.isBoardVisible = visible }

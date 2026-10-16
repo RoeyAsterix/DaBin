@@ -3,6 +3,30 @@ import Carbon
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum SettingsCategory: String, CaseIterable, Identifiable {
+    case capture, buddy, appearance, access, storage, privacy
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var symbol: String {
+        switch self {
+        case .capture: return "tray"
+        case .buddy: return "face.smiling"
+        case .appearance: return "eye"
+        case .access: return "keyboard"
+        case .storage: return "archivebox"
+        case .privacy: return "checkmark.shield"
+        }
+    }
+    static func category(for target: DaBinTutorialTarget?) -> Self? {
+        switch target {
+        case .settingsTutorial: return .access
+        case .automaticCapture: return .capture
+        case .boardMore: return .storage
+        default: return nil
+        }
+    }
+}
+
 @MainActor
 struct SettingsScreen: View {
     @Environment(\.daBinAccent) private var accent
@@ -15,6 +39,12 @@ struct SettingsScreen: View {
     @ObservedObject private var autoCapture: AutoCaptureService
     @ObservedObject private var autoCaptureSettings: AutoCaptureSettings
     @ObservedObject private var workspaceZoom: WorkspaceZoomSettings
+    @ObservedObject private var dayExportController: DayExportActionController
+    private let suppliedExportDay: Date?
+    private let exportContextIsWeekly: Bool
+    private let exportContextAllowsTimelineActions: Bool
+    private let tutorialTarget: DaBinTutorialTarget?
+    @State private var selectedCategory: SettingsCategory
     private let quitApplication: @MainActor () -> Void
     private let runTutorial: @MainActor () -> Void
     @State private var showPrivacyPolicy = false
@@ -24,11 +54,22 @@ struct SettingsScreen: View {
 
     init(state: AppState, theme: ThemeSettings,
          quitApplication: @escaping @MainActor () -> Void = { NSApplication.shared.terminate(nil) },
-         runTutorial: @escaping @MainActor () -> Void = {}) {
+         runTutorial: @escaping @MainActor () -> Void = {},
+         dayExportController: DayExportActionController? = nil,
+         exportDay: Date? = nil,
+         exportContextIsWeekly: Bool = false,
+         exportContextAllowsTimelineActions: Bool = true,
+         tutorialTarget: DaBinTutorialTarget? = nil) {
         self.state = state
         self.theme = theme
         self.quitApplication = quitApplication
         self.runTutorial = runTutorial
+        self.dayExportController = dayExportController ?? .live()
+        suppliedExportDay = exportDay
+        self.exportContextIsWeekly = exportContextIsWeekly
+        self.exportContextAllowsTimelineActions = exportContextAllowsTimelineActions
+        self.tutorialTarget = tutorialTarget
+        _selectedCategory = State(initialValue: SettingsCategory.category(for: tutorialTarget) ?? .capture)
         updates = state.updates
         robotPlacement = state.robotPlacement
         autoCapture = state.autoCapture
@@ -41,279 +82,29 @@ struct SettingsScreen: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                SettingsSoftwareUpdateSection(updates: updates)
-                SettingsTutorialSection(runTutorial: runTutorial)
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Navigation and zoom", systemImage: "arrow.left.arrow.right")
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    Toggle("Trackpad Back and Forward", isOn: $workspaceZoom.trackpadNavigationEnabled)
-                        .toggleStyle(.switch).controlSize(.small)
-                        .accessibilityIdentifier("settings-trackpad-navigation")
-                    Text("Use your Mac's page-swipe gesture to revisit views.")
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Toggle("Resize window with workspace zoom", isOn: $workspaceZoom.resizeWindowWithZoom)
-                        .toggleStyle(.switch).controlSize(.small)
-                        .accessibilityIdentifier("settings-workspace-resize")
-                    Text("Make room as content gets larger. Expanded windows keep their size.")
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Pinch or use ⌘+ and ⌘− in the workspace. Reset with ⌘0.")
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }.font(.system(size: 14))
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Automatic capture").font(.system(size: 16, weight: .semibold, design: .rounded))
-                    Text("Choose what to save. Both are off until you turn them on.")
-                        .font(.system(size: 14)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Toggle("Clipboard", isOn: Binding(
-                        get: { autoCaptureSettings.isClipboardEnabled },
-                        set: { requestCapture(.clipboard, enabled: $0) }
-                    ))
-                    .toggleStyle(.switch).controlSize(.small)
-                    .font(.system(size: 14, weight: .medium))
-                    .accessibilityIdentifier("settings-capture-clipboard")
-                    Text("Save future copied text, links, images and files.")
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                    Toggle("Screenshots", isOn: Binding(
-                        get: { autoCaptureSettings.isScreenshotsEnabled },
-                        set: { requestCapture(.screenshots, enabled: $0) }
-                    ))
-                    .toggleStyle(.switch).controlSize(.small)
-                    .font(.system(size: 14, weight: .medium))
-                    .accessibilityIdentifier("settings-capture-screenshots")
-                    Text("Save new images from the screenshot folder you choose.")
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 7) {
-                        Circle().fill(autoCaptureStatusColor).frame(width: 7, height: 7)
-                            .accessibilityHidden(true)
-                        Text(autoCaptureStatusText).font(.system(size: 12, weight: .medium))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                    if autoCaptureSettings.isScreenshotsEnabled {
-                        HStack(spacing: 8) {
-                            if let folder = autoCaptureSettings.screenshotFolderDisplayName {
-                                Label(folder, systemImage: "folder")
-                                    .font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
-                            }
-                            Button {
-                                chooseScreenshotFolder(enableAfterSelection: false)
-                            } label: {
-                                Text(needsScreenshotPermission ? "Choose screenshot folder…" : "Change folder…")
-                                    .frame(minHeight: 32).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
-                        }
-                    }
-                    if autoCaptureSettings.isEnabled {
-                        Button {
-                            autoCapture.setPaused(!autoCaptureSettings.isPaused)
-                        } label: {
-                            Text(autoCaptureSettings.isPaused ? "Resume capture" : "Pause capture")
-                                .frame(minHeight: 32).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(accent)
-                        .buddyHelp("Pause or resume your selected capture sources together")
-                    }
-                    Button { showExcludedApplications = true } label: {
-                        Text("Excluded applications…").frame(minHeight: 32).contentShape(Rectangle())
-                    }
-                        .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
-                    Text("Existing clipboard contents and screenshots are never imported when capture starts. DaBin and common password managers are excluded by default. Captures stay in your local archive.")
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    settingsHeader.id("settings-top")
+                    categoryTabs
+                    Divider()
+                    categoryContent
                 }
-                .daBinTutorialAnchor(.automaticCapture)
-                Divider()
-                ClipboardRetentionSettings(service: state.clipboardRetention, store: state.store)
-                Divider()
-                quickAccessSection
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Appearance").font(.system(size: 16, weight: .semibold, design: .rounded))
-                    Toggle("Dark mode", isOn: Binding(
-                        get: { theme.darkModeEnabled },
-                        set: { theme.setDarkMode($0) }
-                    ))
-                    .toggleStyle(.switch).controlSize(.small)
-                    .font(.system(size: 14))
-                    .accessibilityHint("Switches DaBin between dark and light appearance")
-                    Toggle("Show tooltips", isOn: Binding(
-                        get: { theme.showTooltips },
-                        set: { theme.setShowTooltips($0) }
-                    ))
-                    .toggleStyle(.switch).controlSize(.small)
-                    .font(.system(size: 14))
-                    .accessibilityIdentifier("settings-show-tooltips")
-                    .accessibilityHint("Shows names when hovering over icons; accessibility labels are always available")
-                    Text("Show helpful labels when hovering over controls. Turn off to hide them; accessibility labels stay available.")
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack {
-                            Text("Transparency").font(.system(size: 14))
-                            Spacer()
-                            Text("\(Int((theme.boardOpacity * 100).rounded()))% opacity")
-                                .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.muted)
-                        }
-                        Slider(value: Binding(
-                            get: { theme.boardOpacity },
-                            set: { theme.setBoardOpacity($0) }
-                        ), in: ThemeSettings.minimumBoardOpacity...ThemeSettings.maximumBoardOpacity, step: 0.05) {
-                            Text("Background opacity")
-                        } minimumValueLabel: {
-                            Image(systemName: "circle.dotted").accessibilityLabel("More transparent")
-                        } maximumValueLabel: {
-                            Image(systemName: "circle.fill").accessibilityLabel("More solid")
-                        }
-                        .controlSize(.small)
-                        .accessibilityValue("\(Int((theme.boardOpacity * 100).rounded())) percent opaque")
-                        if reduceTransparency || colorSchemeContrast == .increased {
-                            Text("macOS accessibility contrast or transparency settings are using a solid background. Your opacity preference is kept.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Palette.muted)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Text("Lower opacity lets the desktop show through and can make text harder to read. Cards and navigation stay solid.")
-                            .font(.system(size: 14)).foregroundStyle(Palette.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if theme.boardOpacity < 1 {
-                            Button { theme.setBoardOpacity(1) } label: {
-                                Label("Use solid background", systemImage: "circle.fill")
-                                    .frame(minHeight: 32).contentShape(Rectangle())
-                            }
-                                .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
-                                .accessibilityIdentifier("settings-solid-background")
-                        }
-                    }
-                }
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Theme color").font(.system(size: 16, weight: .semibold, design: .rounded))
-                        Spacer()
-                        Text(selectedName).font(.system(size: 14)).foregroundStyle(Palette.muted)
-                    }
-                    HStack(spacing: 8) {
-                        ForEach(ThemePreset.allCases) { preset in
-                            let selected = theme.selectedHex == preset.hex
-                            Button { theme.select(preset) } label: {
-                                Circle().fill(preset.swatch)
-                                    .padding(4)
-                                    .overlay {
-                                        Circle().strokeBorder(selected ? accent : .clear, lineWidth: 2)
-                                    }
-                                    .frame(width: 28, height: 28)
-                                    .frame(width: 32, height: 32)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .buddyHelp(preset.name)
-                            .accessibilityLabel("\(preset.name) theme")
-                            .accessibilityValue(selected ? "Selected" : "Not selected")
-                            .accessibilityAddTraits(selected ? .isSelected : [])
-                            .accessibilityRemoveTraits(selected ? [] : .isSelected)
-                        }
-                    }
-                    HStack(spacing: 8) {
-                        ColorPicker("Custom color", selection: Binding(get: { theme.selection }, set: { theme.setColor($0) }), supportsOpacity: false)
-                            .font(.system(size: 14)).controlSize(.small)
-                            .accessibilityLabel("Custom theme color")
-                        Button { theme.select(.purple) } label: {
-                            Text("Reset").frame(minHeight: 32).contentShape(Rectangle())
-                        }
-                            .font(.system(size: 14)).buttonStyle(.plain).foregroundStyle(accent)
-                            .disabled(theme.selectedHex == ThemeSettings.defaultHex)
-                            .buddyHelp("Reset theme color to Purple")
-                    }
-                }
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Local archive").font(.system(size: 16, weight: .semibold, design: .rounded))
-                    Text("Saved on this Mac, organized by year, month and day. Images, PDFs and supported text documents are made searchable on this Mac; recognized text is never sent to a service.")
-                        .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { localArchiveActions }
-                        VStack(alignment: .leading, spacing: 8) { localArchiveActions }
-                    }
-                    .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
-                    if let index = state.contentIndex, index.isBusy {
-                        HStack(spacing: 7) {
-                            ProgressView().controlSize(.small)
-                            Text(index.pendingCount == 1
-                                 ? "Making 1 capture searchable…"
-                                 : "Making \(index.pendingCount) captures searchable…")
-                        }
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Fetch link previews", isOn: Binding(get: { state.previews.enabled }, set: { state.setLinkPreviews($0) }))
-                        .toggleStyle(.switch).controlSize(.small).font(.system(size: 16, weight: .semibold, design: .rounded))
-                    Text("Off by default. Turning this on contacts websites for earlier manually saved links that need previews and for new manual links. Websites receive the requested URL and your IP address. Automatically captured links never fetch previews. Links still save without previews. Turn it off to stop further preview requests.")
-                        .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                }
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Privacy & your data").font(.system(size: 16, weight: .semibold, design: .rounded))
-                    Text("No account or analytics. Your captures stay in your local archive until you remove them.")
-                        .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    Button { showPrivacyPolicy = true } label: {
-                        Label("Privacy policy & data controls", systemImage: "hand.raised")
-                            .frame(minHeight: 32).contentShape(Rectangle())
-                    }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
-                    if let url = PrivacyInformation.configuredURL(for: PrivacyInformation.supportURLKey) {
-                        Link(destination: url) {
-                            Text("Contact & support").frame(minHeight: 32).contentShape(Rectangle())
-                        }
-                            .font(.system(size: 14)).foregroundStyle(accent)
-                    }
-                }
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Notifications").font(.system(size: 16, weight: .semibold, design: .rounded))
-                    Text(state.reminders.visibleStatus ?? "Permission is requested when you first save a reminder. Alerts keep capture contents private.")
-                        .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("settings-reminder-feedback")
-                    Button {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { NSWorkspace.shared.open(url) }
-                    } label: {
-                        Text("Open notification settings").frame(minHeight: 32).contentShape(Rectangle())
-                    }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
-                }
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Your quiet corner").font(.system(size: 16, weight: .semibold, design: .rounded))
-                    Picker("Robot home", selection: Binding(
-                        get: { robotPlacement.home },
-                        set: { robotPlacement.setHome($0) }
-                    )) {
-                        ForEach(RobotHome.allCases) { home in Text(home.title).tag(home) }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityHint("Choose whether DaBin appears from screen corners or around a built-in camera island")
-                    Text(robotHomeDescription)
-                        .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    Text("Drop onto the robot, or hover over it and press ⌃V or ⌘V. Double-click opens DaBin.")
-                        .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                }
-                Divider()
-                SettingsQuitSection(quitApplication: quitApplication)
-            }.padding(12)
+                .padding(18)
                 .frame(maxWidth: 680, alignment: .leading)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.75))
-                .padding(.horizontal, 12).padding(.bottom, 12)
                 .frame(maxWidth: .infinity, alignment: .top)
+            }
+            .onChange(of: selectedCategory) { _, _ in
+                scroll.scrollTo("settings-top", anchor: .top)
+            }
+            .onChange(of: tutorialTarget, initial: true) { _, target in
+                guard let category = SettingsCategory.category(for: target) else { return }
+                selectedCategory = category
+                Task { @MainActor in
+                    await Task.yield()
+                    scroll.scrollTo(tutorialScrollID(for: target), anchor: .top)
+                }
+            }
         }
         .sheet(isPresented: $showPrivacyPolicy) {
             PrivacyPolicySheet(dataFolder: state.store.root)
@@ -338,6 +129,490 @@ struct SettingsScreen: View {
                 .hoverTooltips()
         }
         .onAppear { beginRequestedAutoCaptureSetup() }
+        .onChange(of: state.autoCaptureSetupRequested) { _, requested in
+            if requested { beginRequestedAutoCaptureSetup() }
+        }
+    }
+
+    private var settingsHeader: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text("Settings").font(.system(size: 25, weight: .semibold, design: .rounded))
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("settings-title")
+            Spacer(minLength: 0)
+            Button { state.back() } label: {
+                Label("Back", systemImage: "arrow.left")
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(minHeight: 32).contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(Palette.foreground)
+                .disabled(!state.canGoBack || state.isNavigationBlocked)
+                .accessibilityIdentifier("settings-back")
+                .buddyHelp("Return to the previous view")
+        }.accessibilityElement(children: .contain)
+    }
+
+    private var categoryTabs: some View {
+        ViewThatFits(in: .horizontal) {
+            categoryGrid(columnCount: 3).frame(minWidth: 320)
+            categoryGrid(columnCount: 2)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings-categories")
+    }
+
+    private func categoryGrid(columnCount: Int) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columnCount), spacing: 8) {
+            ForEach(SettingsCategory.allCases) { category in
+                let selected = selectedCategory == category
+                Button {
+                    guard !state.isNavigationBlocked, NSApp.modalWindow == nil,
+                          !NSApp.windows.contains(where: { $0.isVisible && $0.sheetParent != nil }) else { return }
+                    selectedCategory = category
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: category.symbol).font(.system(size: 15))
+                            .frame(width: 18)
+                            .accessibilityHidden(true)
+                        Text(category.title).font(.system(size: 13)).lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundStyle(selected ? Palette.foreground : Palette.muted)
+                    .padding(.horizontal, 2)
+                    .frame(maxWidth: .infinity, minHeight: 42)
+                    .background(selected ? Palette.surface : Color.clear, in: RoundedRectangle(cornerRadius: 11))
+                    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? Palette.line : .clear, lineWidth: 1))
+                    .contentShape(RoundedRectangle(cornerRadius: 11))
+                }.buttonStyle(.plain)
+                    .disabled(state.isNavigationBlocked || showPrivacyPolicy || showAutoCaptureExplanation || showExcludedApplications)
+                    .accessibilityLabel(category.title)
+                    .accessibilityValue(selected ? "Selected" : "Not selected")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityRemoveTraits(selected ? [] : .isSelected)
+                    .accessibilityIdentifier("settings-tab-" + category.rawValue)
+            }
+        }.accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var categoryContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            switch selectedCategory {
+            case .capture:
+                settingsCard { automaticCaptureSection }.id("settings-capture-content")
+                settingsCard { ClipboardRetentionSettings(service: state.clipboardRetention, store: state.store) }
+            case .buddy:
+                settingsCard { robotHomeSection }
+                settingsCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Quiet mode").font(.system(size: 22, weight: .semibold, design: .rounded))
+                        Toggle("Quiet mode", isOn: Binding(
+                            get: { state.quickAccessSettings.quietMode },
+                            set: { state.quickAccessSettings.setQuietMode($0) }
+                        ))
+                        .toggleStyle(.switch).controlSize(.small).font(.system(size: 14))
+                        Text("Open quickly and keep robot confirmations still.")
+                            .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    }
+                }
+            case .appearance:
+                settingsCard { appearanceSection }
+                settingsCard { themeColorSection }
+            case .access:
+                settingsCard { quickAccessSection }
+                settingsCard { navigationSection }
+                settingsCard { notificationSection }
+                SettingsSoftwareUpdateSection(updates: updates)
+                SettingsTutorialSection(runTutorial: runTutorial).id("settings-tutorial-content")
+                settingsCard { SettingsQuitSection(quitApplication: quitApplication) }
+            case .storage:
+                settingsCard { storageActions }.id("settings-storage-actions")
+                settingsCard { localArchiveSection }
+            case .privacy:
+                settingsCard { linkPreviewSection }
+                settingsCard { privacySection }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings-content-" + selectedCategory.rawValue)
+    }
+
+    private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content().frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+    }
+
+    private func informationBanner(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "shield.lefthalf.filled").font(.system(size: 17)).accessibilityHidden(true)
+            Text(text).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+        }.foregroundStyle(Palette.muted).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14).background(Palette.soft, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func tutorialScrollID(for target: DaBinTutorialTarget?) -> String {
+        switch target {
+        case .settingsTutorial: return "settings-tutorial-content"
+        case .automaticCapture: return "settings-capture-content"
+        case .boardMore: return "settings-storage-actions"
+        default: return "settings-top"
+        }
+    }
+
+    private var effectiveExportDay: Date { suppliedExportDay ?? BoardView.exportDay(for: state) }
+    private var dayDocument: DayExportDocument { DayExportDocument.make(captures: state.store.captures, selectedDate: effectiveExportDay) }
+    private var weekDocument: WeekExportDocument { WeekExportDocument.make(captures: state.store.captures, selectedDays: state.weeklyDays) }
+    private func reportExport(_ result: DayExportSaveOutcome) {
+        if case .failed(let message) = result { state.reportFailure(message) }
+    }
+
+    private var storageActions: some View {
+        let hasDay = DayExportDocument.hasCaptures(captures: state.store.captures, selectedDate: effectiveExportDay)
+        let hasWeek = WeekExportDocument.hasCaptures(captures: state.store.captures, selectedDays: state.weeklyDays)
+        let archiveBusy = state.isArchiveOperationRunning || state.isImporting || state.removingCaptureID != nil
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Saved items & exports").font(.system(size: 22, weight: .semibold, design: .rounded))
+            if exportContextIsWeekly {
+                settingsAction("Search selected day", symbol: "calendar", id: "settings-search-day") { state.openSearch(day: state.weeklyActionDay) }
+                settingsAction("Search selected week", symbol: "rectangle.stack", id: "settings-search-week") { state.openSearch(week: state.weeklyDays) }
+                Divider()
+            }
+            if exportContextAllowsTimelineActions {
+                settingsAction("Copy day · \(effectiveExportDay.formatted(.dateTime.month(.abbreviated).day()))", symbol: "doc.on.doc", id: "settings-copy-day", disabled: !hasDay) { dayExportController.copy(dayDocument) }
+                settingsAction("Export day · \(effectiveExportDay.formatted(.dateTime.month(.abbreviated).day()))…", symbol: "doc.badge.arrow.up", id: "settings-export-day", disabled: !hasDay) { reportExport(dayExportController.save(dayDocument)) }
+                settingsAction("Copy selected week", symbol: "doc.on.doc.fill", id: "settings-copy-week", disabled: !hasWeek) { dayExportController.copy(weekDocument) }
+                settingsAction("Export selected week…", symbol: "square.and.arrow.up", id: "settings-export-week", disabled: !hasWeek) { reportExport(dayExportController.save(weekDocument)) }
+                if let feedback = dayExportController.visibleFeedback {
+                    Label(feedback.message, systemImage: feedback.symbol)
+                        .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("settings-export-feedback")
+                }
+                Divider()
+            }
+            settingsAction("Manage projects…", symbol: "folder", id: "settings-manage-projects") { state.presentProjectManagement() }
+            settingsAction("Archived cards…", symbol: "archivebox", id: "settings-archived-cards") { state.presentArchivedCards() }
+            settingsAction("Recently Deleted", symbol: "trash", id: "settings-recently-deleted") { state.showTrash() }
+            settingsAction("Back up archive…", symbol: "externaldrive", id: "settings-backup-archive", disabled: archiveBusy) { state.exportArchiveBackup() }
+            settingsAction("Restore archive backup…", symbol: "tray.and.arrow.up", id: "settings-restore-archive", disabled: archiveBusy) { state.restoreArchiveBackup() }
+        }
+        .disabled(state.isNavigationBlocked)
+        .daBinTutorialAnchor(.boardMore)
+    }
+
+    private func settingsAction(_ title: String, symbol: String, id: String, disabled: Bool = false,
+                                action: @escaping @MainActor () -> Void) -> some View {
+        Button {
+            guard !disabled, !state.isNavigationBlocked, NSApp.modalWindow == nil,
+                  !NSApp.windows.contains(where: { $0.isVisible && $0.sheetParent != nil }) else { return }
+            action()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 15)).frame(width: 20).accessibilityHidden(true)
+                Text(title).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }.frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(accent).disabled(disabled)
+            .accessibilityLabel(title).accessibilityIdentifier(id)
+    }
+
+    private var navigationSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Navigation and zoom", systemImage: "arrow.left.arrow.right")
+                .font(.system(size: 22, weight: .semibold, design: .rounded))
+            Toggle("Trackpad Back and Forward", isOn: $workspaceZoom.trackpadNavigationEnabled)
+                .toggleStyle(.switch).controlSize(.small)
+                .accessibilityIdentifier("settings-trackpad-navigation")
+            Text("Use your Mac's page-swipe gesture to revisit views.")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Toggle("Resize window with workspace zoom", isOn: $workspaceZoom.resizeWindowWithZoom)
+                .toggleStyle(.switch).controlSize(.small)
+                .accessibilityIdentifier("settings-workspace-resize")
+            Text("Make room as content gets larger. Expanded windows keep their size.")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Pinch or use ⌘+ and ⌘− in the workspace. Reset with ⌘0.")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }.font(.system(size: 14))
+    }
+
+    private var automaticCaptureSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Auto capture", systemImage: "tray")
+                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                .accessibilityAddTraits(.isHeader)
+            informationBanner("Optional sources. Existing content is never imported when enabling or resuming.")
+            Toggle(isOn: Binding(
+                get: { autoCaptureSettings.isClipboardEnabled },
+                set: { requestCapture(.clipboard, enabled: $0) }
+            )) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Clipboard").font(.system(size: 14, weight: .semibold))
+                    Text("Save future copied text, links, images and files.")
+                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch).controlSize(.small)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel("Clipboard")
+            .accessibilityHint("Save future copied text, links, images and files.")
+            .accessibilityIdentifier("settings-capture-clipboard")
+            Toggle(isOn: Binding(
+                get: { autoCaptureSettings.isScreenshotsEnabled },
+                set: { requestCapture(.screenshots, enabled: $0) }
+            )) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Screenshots").font(.system(size: 14, weight: .semibold))
+                    Text("Save new images from the screenshot folder you choose.")
+                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch).controlSize(.small)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel("Screenshots")
+            .accessibilityHint("Save new images from the screenshot folder you choose.")
+            .accessibilityIdentifier("settings-capture-screenshots")
+            HStack(spacing: 7) {
+                Circle().fill(autoCaptureStatusColor).frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text(autoCaptureStatusText).font(.system(size: 12, weight: .medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            if autoCaptureSettings.isScreenshotsEnabled {
+                HStack(spacing: 8) {
+                    if let folder = autoCaptureSettings.screenshotFolderDisplayName {
+                        Label(folder, systemImage: "folder")
+                            .font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
+                    }
+                    Button {
+                        chooseScreenshotFolder(enableAfterSelection: false)
+                    } label: {
+                        Text(needsScreenshotPermission ? "Choose screenshot folder…" : "Change folder…")
+                            .frame(minHeight: 32).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
+                }
+            }
+            if autoCaptureSettings.isEnabled {
+                Button {
+                    autoCapture.setPaused(!autoCaptureSettings.isPaused)
+                } label: {
+                    Text(autoCaptureSettings.isPaused ? "Resume capture" : "Pause capture")
+                        .frame(minHeight: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(accent)
+                .buddyHelp("Pause or resume your selected capture sources together")
+            }
+            Button { showExcludedApplications = true } label: {
+                Text("Excluded applications…").frame(minHeight: 32).contentShape(Rectangle())
+            }
+                .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
+            Text("Existing clipboard contents and screenshots are never imported when capture starts. DaBin and common password managers are excluded by default. Captures stay in your local archive. Both are off until you turn them on.")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .daBinTutorialAnchor(.automaticCapture)
+    }
+
+    private var appearanceSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Appearance").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Toggle("Dark mode", isOn: Binding(
+                get: { theme.darkModeEnabled },
+                set: { theme.setDarkMode($0) }
+            ))
+            .toggleStyle(.switch).controlSize(.small)
+            .font(.system(size: 14))
+            .accessibilityHint("Switches DaBin between dark and light appearance")
+            Toggle("Show tooltips", isOn: Binding(
+                get: { theme.showTooltips },
+                set: { theme.setShowTooltips($0) }
+            ))
+            .toggleStyle(.switch).controlSize(.small)
+            .font(.system(size: 14))
+            .accessibilityIdentifier("settings-show-tooltips")
+            .accessibilityHint("Shows names when hovering over icons; accessibility labels are always available")
+            Text("Show helpful labels when hovering over controls. Turn off to hide them; accessibility labels stay available.")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text("Transparency").font(.system(size: 14))
+                    Spacer()
+                    Text("\(Int((theme.boardOpacity * 100).rounded()))% opacity")
+                        .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.muted)
+                }
+                Slider(value: Binding(
+                    get: { theme.boardOpacity },
+                    set: { theme.setBoardOpacity($0) }
+                ), in: ThemeSettings.minimumBoardOpacity...ThemeSettings.maximumBoardOpacity, step: 0.05) {
+                    Text("Background opacity")
+                } minimumValueLabel: {
+                    Image(systemName: "circle.dotted").accessibilityLabel("More transparent")
+                } maximumValueLabel: {
+                    Image(systemName: "circle.fill").accessibilityLabel("More solid")
+                }
+                .controlSize(.small)
+                .accessibilityValue("\(Int((theme.boardOpacity * 100).rounded())) percent opaque")
+                if reduceTransparency || colorSchemeContrast == .increased {
+                    Text("macOS accessibility contrast or transparency settings are using a solid background. Your opacity preference is kept.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Lower opacity lets the desktop show through and can make text harder to read. Cards and navigation stay solid.")
+                    .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                if theme.boardOpacity < 1 {
+                    Button { theme.setBoardOpacity(1) } label: {
+                        Label("Use solid background", systemImage: "circle.fill")
+                            .frame(minHeight: 32).contentShape(Rectangle())
+                    }
+                        .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
+                        .accessibilityIdentifier("settings-solid-background")
+                }
+            }
+        }
+    }
+
+    private var themeColorSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Theme color").font(.system(size: 22, weight: .semibold, design: .rounded))
+                Spacer()
+                Text(selectedName).font(.system(size: 14)).foregroundStyle(Palette.muted)
+            }
+            HStack(spacing: 8) {
+                ForEach(ThemePreset.allCases) { preset in
+                    let selected = theme.selectedHex == preset.hex
+                    Button { theme.select(preset) } label: {
+                        Circle().fill(preset.swatch)
+                            .padding(4)
+                            .overlay {
+                                Circle().strokeBorder(selected ? accent : .clear, lineWidth: 2)
+                            }
+                            .frame(width: 28, height: 28)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .buddyHelp(preset.name)
+                    .accessibilityLabel("\(preset.name) theme")
+                    .accessibilityValue(selected ? "Selected" : "Not selected")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityRemoveTraits(selected ? [] : .isSelected)
+                }
+            }
+            HStack(spacing: 8) {
+                ColorPicker("Custom color", selection: Binding(get: { theme.selection }, set: { theme.setColor($0) }), supportsOpacity: false)
+                    .font(.system(size: 14)).controlSize(.small)
+                    .accessibilityLabel("Custom theme color")
+                Button { theme.select(.purple) } label: {
+                    Text("Reset").frame(minHeight: 32).contentShape(Rectangle())
+                }
+                    .font(.system(size: 14)).buttonStyle(.plain).foregroundStyle(accent)
+                    .disabled(theme.selectedHex == ThemeSettings.defaultHex)
+                    .buddyHelp("Reset theme color to Purple")
+            }
+        }
+    }
+
+    private var localArchiveSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Local archive").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("Saved on this Mac, organized by year, month and day. Images, PDFs and supported text documents are made searchable on this Mac; recognized text is never sent to a service.")
+                .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { localArchiveActions }
+                VStack(alignment: .leading, spacing: 8) { localArchiveActions }
+            }
+            .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
+            if let index = state.contentIndex, index.isBusy {
+                HStack(spacing: 7) {
+                    ProgressView().controlSize(.small)
+                    Text(index.pendingCount == 1
+                         ? "Making 1 capture searchable…"
+                         : "Making \(index.pendingCount) captures searchable…")
+                }
+                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private var linkPreviewSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Fetch link previews", isOn: Binding(get: { state.previews.enabled }, set: { state.setLinkPreviews($0) }))
+                .toggleStyle(.switch).controlSize(.small).font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("Off by default. Turning this on contacts websites for earlier manually saved links that need previews and for new manual links. Websites receive the requested URL and your IP address. Automatically captured links never fetch previews. Links still save without previews. Turn it off to stop further preview requests.")
+                .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var privacySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Privacy & your data").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("No account or analytics. Your captures stay in your local archive until you remove them.")
+                .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Button { showPrivacyPolicy = true } label: {
+                Label("Privacy policy & data controls", systemImage: "hand.raised")
+                    .frame(minHeight: 32).contentShape(Rectangle())
+            }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
+            if let url = PrivacyInformation.configuredURL(for: PrivacyInformation.supportURLKey) {
+                Link(destination: url) {
+                    Text("Contact & support").frame(minHeight: 32).contentShape(Rectangle())
+                }
+                    .font(.system(size: 14)).foregroundStyle(accent)
+            }
+        }
+    }
+
+    private var notificationSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Notifications").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text(state.reminders.visibleStatus ?? "Permission is requested when you first save a reminder. Alerts keep capture contents private.")
+                .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("settings-reminder-feedback")
+            Button {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { NSWorkspace.shared.open(url) }
+            } label: {
+                Text("Open notification settings").frame(minHeight: 32).contentShape(Rectangle())
+            }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
+        }
+    }
+
+    private var robotHomeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Your quiet corner").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("Robot home").font(.system(size: 14))
+            ViewThatFits(in: .horizontal) {
+                robotHomePicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+                robotHomePicker.pickerStyle(.menu)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(robotHomeDescription)
+                .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text("Drop onto the robot, or hover over it and press ⌃V or ⌘V. Double-click opens DaBin.")
+                .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var robotHomePicker: some View {
+        Picker("Robot home", selection: Binding(
+            get: { robotPlacement.home },
+            set: { robotPlacement.setHome($0) }
+        )) {
+            ForEach(RobotHome.allCases) { home in Text(home.title).tag(home) }
+        }
+        .labelsHidden()
+        .accessibilityLabel("Robot home")
+        .accessibilityHint("Choose whether DaBin appears from screen corners or around a built-in camera island")
     }
 
     @ViewBuilder
@@ -406,7 +681,7 @@ struct SettingsScreen: View {
     private func beginRequestedAutoCaptureSetup() {
         // Opening setup shows the two independent choices; it never selects a
         // source or requests folder access on the user's behalf.
-        _ = state.consumeAutoCaptureSetupRequest()
+        if state.consumeAutoCaptureSetupRequest() { selectedCategory = .capture }
     }
 
     private func requestCapture(_ channel: AutoCaptureChannel, enabled: Bool) {
@@ -440,12 +715,13 @@ struct SettingsScreen: View {
 
     private var quickAccessSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Quick access").font(.system(size: 16, weight: .semibold, design: .rounded))
+            Text("Quick access").font(.system(size: 22, weight: .semibold, design: .rounded))
             Toggle("Global shortcuts", isOn: Binding(
                 get: { state.quickAccessSettings.isEnabled },
                 set: { state.quickAccessSettings.setEnabled($0) }
             ))
             .toggleStyle(.switch).controlSize(.small).font(.system(size: 14))
+            Text("Search and clipboard keys").font(.system(size: 14))
             Picker("Search and clipboard keys", selection: Binding(
                 get: { state.quickAccessSettings.shortcutStyle },
                 set: { state.quickAccessSettings.setShortcutStyle($0) }
@@ -455,35 +731,40 @@ struct SettingsScreen: View {
                 }
             }
             .font(.system(size: 14)).controlSize(.small)
+            .labelsHidden()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel("Search and clipboard keys")
             Text("Search: \(state.quickAccessSettings.shortcutStyle.searchLabel) · Save clipboard: \(state.quickAccessSettings.shortcutStyle.captureLabel)")
                 .font(.system(size: 12)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(ConfigurableShortcutAction.allCases) { action in
-                HStack(spacing: 8) {
+                SettingsShortcutRowLayout {
                     Text(action.title).font(.system(size: 13))
-                    Spacer(minLength: 0)
-                    ShortcutRecorderControl(
-                        shortcut: state.quickAccessSettings.binding(for: action),
-                        actionTitle: action.title,
-                        identifier: action == .fullScreen ? "settings-shortcut-full-screen" : "settings-shortcut-recording",
-                        onCommit: { state.quickAccessSettings.setShortcut($0, for: action) },
-                        onEditingChanged: {
-                            state.quickAccessSettings.isEditingShortcut = $0
-                            if $0 { state.quickAccessSettings.shortcutEditError = nil }
-                        },
-                        onInvalidKey: {
-                            state.quickAccessSettings.shortcutEditError = "Use a key with Command, Control or Option. Esc cancels."
-                        }
-                    ).frame(width: 126, height: 32)
-                    Button {
-                        _ = state.quickAccessSettings.setShortcut(nil, for: action)
-                    } label: {
-                        Image(systemName: "xmark.circle").frame(width: 32, height: 32)
-                    }.buttonStyle(.plain).foregroundStyle(Palette.muted)
-                        .disabled(state.quickAccessSettings.binding(for: action) == nil)
-                        .accessibilityLabel("Disable \(action.title.lowercased()) shortcut")
-                        .accessibilityIdentifier(action == .fullScreen ? "settings-shortcut-disable-full-screen" : "settings-shortcut-disable-recording")
-                        .buddyHelp("Disable this shortcut")
+                        .fixedSize(horizontal: true, vertical: false)
+                    HStack(spacing: 8) {
+                        ShortcutRecorderControl(
+                            shortcut: state.quickAccessSettings.binding(for: action),
+                            actionTitle: action.title,
+                            identifier: action == .fullScreen ? "settings-shortcut-full-screen" : "settings-shortcut-recording",
+                            onCommit: { state.quickAccessSettings.setShortcut($0, for: action) },
+                            onEditingChanged: {
+                                state.quickAccessSettings.isEditingShortcut = $0
+                                if $0 { state.quickAccessSettings.shortcutEditError = nil }
+                            },
+                            onInvalidKey: {
+                                state.quickAccessSettings.shortcutEditError = "Use a key with Command, Control or Option. Esc cancels."
+                            }
+                        ).frame(width: 126, height: 32)
+                        Button {
+                            _ = state.quickAccessSettings.setShortcut(nil, for: action)
+                        } label: {
+                            Image(systemName: "xmark.circle").frame(width: 32, height: 32)
+                        }.buttonStyle(.plain).foregroundStyle(Palette.muted)
+                            .disabled(state.quickAccessSettings.binding(for: action) == nil)
+                            .accessibilityLabel("Disable \(action.title.lowercased()) shortcut")
+                            .accessibilityIdentifier(action == .fullScreen ? "settings-shortcut-disable-full-screen" : "settings-shortcut-disable-recording")
+                            .buddyHelp("Disable this shortcut")
+                    }
                 }
             }
             Text("Click a shortcut and press your new keys. Esc cancels. Full screen expands or restores the window. Recording uses your selected capture sources.")
@@ -503,13 +784,7 @@ struct SettingsScreen: View {
                 Text(error).font(.system(size: 12)).foregroundStyle(Palette.task)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Toggle("Quiet mode", isOn: Binding(
-                get: { state.quickAccessSettings.quietMode },
-                set: { state.quickAccessSettings.setQuietMode($0) }
-            ))
-            .toggleStyle(.switch).controlSize(.small).font(.system(size: 14))
-            Text("Open quickly and keep robot confirmations still.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+
         }
     }
 
@@ -523,6 +798,41 @@ struct SettingsScreen: View {
             }
             return "No camera island is detected, so DaBin uses the top-right corner. Your choice stays ready for a compatible display."
         }
+    }
+}
+
+/// Reflow one pair of shortcut controls without replacing the native recorder
+/// or interrupting its first-responder and key-release lifecycle.
+private struct SettingsShortcutRowLayout: Layout {
+    private let horizontalSpacing: CGFloat = 8
+    private let verticalSpacing: CGFloat = 6
+
+    private func metrics(width: CGFloat?, subviews: Subviews) -> (width: CGFloat, title: CGSize, controls: CGSize, stacked: Bool) {
+        let title = subviews[0].sizeThatFits(.unspecified)
+        let controls = subviews[1].sizeThatFits(.unspecified)
+        let requiredWidth = title.width + horizontalSpacing + controls.width
+        let availableWidth = width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? requiredWidth
+        return (availableWidth, title, controls, availableWidth < max(280, requiredWidth))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let row = metrics(width: proposal.width, subviews: subviews)
+        return CGSize(width: row.width, height: row.stacked
+            ? row.title.height + verticalSpacing + row.controls.height
+            : max(row.title.height, row.controls.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let row = metrics(width: bounds.width, subviews: subviews)
+        let titleY = row.stacked ? bounds.minY : bounds.midY - row.title.height / 2
+        let controlsX = row.stacked ? bounds.minX : bounds.maxX - row.controls.width
+        let controlsY = row.stacked ? bounds.minY + row.title.height + verticalSpacing : bounds.midY - row.controls.height / 2
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: titleY), anchor: .topLeading,
+                          proposal: ProposedViewSize(row.title))
+        subviews[1].place(at: CGPoint(x: controlsX, y: controlsY), anchor: .topLeading,
+                          proposal: ProposedViewSize(row.controls))
     }
 }
 
@@ -542,7 +852,7 @@ private struct SettingsTutorialSection: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Run tutorial")
                         .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    Text("Let the robot guide you through capture, planning, search, and projects on the real interface.")
+                    Text("A quick tour of captures, tasks, search, and projects.")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)

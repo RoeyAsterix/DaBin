@@ -219,7 +219,7 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
         let filename = maximumPixelDimension == nil ? "\(name)@2x.png" : "\(name).png"
         try png.write(to: directory.appendingPathComponent(filename))
     }
-    private var result: Int32 = 0
+    private var result: Int32 = 1
     static func main() {
         let app = NSApplication.shared
         let delegate = RobotWindowTransitionTests()
@@ -230,8 +230,12 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
-            do { try await Self.runChecks() }
+            do {
+                try await Self.runChecks()
+                result = 0
+            }
             catch { result = 1; fputs("FAIL: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: RobotWindowTransitionTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
                 modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,

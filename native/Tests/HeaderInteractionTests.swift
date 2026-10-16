@@ -49,6 +49,15 @@ private struct HeaderAccessibilityNode {
         }
         return nil
     }
+    func accessibilityValue() -> String? {
+        (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String)
+    }
+    func accessibilityEnabled() -> Bool {
+        let selector = NSSelectorFromString("isAccessibilityEnabled")
+        guard object.responds(to: selector) else { return attribute("AXEnabled") as? Bool ?? false }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
+    }
     func accessibilityFrame() -> NSRect {
         let selector = NSSelectorFromString("accessibilityFrame")
         if object.responds(to: selector) {
@@ -169,6 +178,37 @@ private enum HeaderInteractionTests {
         try expect(control.accessibilityPerformPress(), "\(identifier) exposes a native press action")
         settle()
     }
+    /// Measure the physical switch itself, rather than SwiftUI's broad Toggle
+    /// accessibility row, so a full-width label cannot hide a misplaced glyph.
+    @MainActor private static func settingsSwitchFrame(in hosting: NSView, window: NSWindow,
+                                                      identifier: String, context: String) throws -> NSRect {
+        let identified = try element(hosting, identifier: identifier)
+        var controls: [NSView] = []
+        var visited = Set<ObjectIdentifier>()
+        func visit(_ node: HeaderAccessibilityNode, depth: Int) {
+            guard depth < 20, visited.insert(ObjectIdentifier(node.object)).inserted else { return }
+            if let view = node.object as? NSView,
+               view is NSSwitch || ["AXSwitch", "AXCheckBox"].contains(node.accessibilityRole() ?? "") {
+                controls.append(view)
+            }
+            for child in node.children {
+                if let object = child as? NSObject {
+                    visit(HeaderAccessibilityNode(object: object), depth: depth + 1)
+                }
+            }
+        }
+        visit(identified, depth: 0)
+        guard controls.count == 1, let control = controls.first else {
+            throw NSError(domain: "HeaderInteractionTests", code: 24,
+                userInfo: [NSLocalizedDescriptionKey: "\(identifier) must resolve exactly one real native switch for \(context); found \(controls.map { String(describing: type(of: $0)) })"])
+        }
+        try expect(control.window === window && control.isDescendant(of: hosting) && !control.isHiddenOrHasHiddenAncestor,
+                   "\(identifier) remains mounted in the isolated fixture for \(context)")
+        let frame = window.convertToScreen(control.convert(control.bounds, to: nil))
+        try expect(frame.width >= 20 && frame.width <= 80 && frame.height >= 12 && frame.height <= 40,
+                   "\(identifier) measures the compact native switch rather than its label row for \(context): \(NSStringFromRect(frame))")
+        return frame
+    }
     @MainActor private static func choose(_ title: String, in hosting: NSView, identifier: String) throws {
         let control = try element(hosting, identifier: identifier).object
         let popups = elements(in: hosting).compactMap { node in
@@ -280,8 +320,8 @@ private enum HeaderInteractionTests {
             try expect(!settings.isEnabled && !settings.isClipboardEnabled && !settings.isScreenshotsEnabled
                         && !state.autoCapture.isRunning && Set(state.store.captures.map(\.id)) == captureIDs,
                        "\(interaction): opening setup starts no capture channel and preserves saved data")
-            try press(hosting, identifier: "board-back")
-            try expect(state.route == .daily, "\(interaction): Back restores the daily board")
+            try press(hosting, identifier: "settings-back")
+            try expect(state.route == .daily, "\(interaction): Settings Back restores the daily board")
         }
         // SwiftUI button keyboard focus follows macOS Keyboard navigation.
         // Do not change that user preference or substitute AXPress for Space.
@@ -434,9 +474,28 @@ private enum HeaderInteractionTests {
         state.onToggleExpandedWindow = { expansions += 1 }
         var dismissals = 0
         state.onDismiss = { dismissals += 1 }
+        let exportPasteboard = NSPasteboard(name: .init(suite + ".SettingsExports"))
+        exportPasteboard.clearContents()
+        defer { exportPasteboard.releaseGlobally() }
+        var copiedExports: [String] = []
+        var savedExports: [(Data, URL)] = []
+        var selectedExportPeriods: [TimelineExportPeriod] = []
+        let exportController = DayExportActionController(pasteboardWriter: { text in
+            copiedExports.append(text)
+            exportPasteboard.clearContents()
+            return exportPasteboard.setString(text, forType: .string)
+        }, destinationChooser: { period, filename in
+            selectedExportPeriods.append(period)
+            return .selected(root.appendingPathComponent(filename))
+        }, fileWriter: { data, destination in
+            // Capture the write request without touching any archive record or
+            // starting a native file chooser in this interaction fixture.
+            savedExports.append((data, destination))
+        })
+        defer { exportController.dismiss() }
         let size = NSSize(width: 380, height: 560)
         let theme = ThemeSettings(defaults: defaults)
-        let hosting = NSHostingView(rootView: BoardView(state: state, theme: theme)
+        let hosting = NSHostingView(rootView: BoardView(state: state, theme: theme, dayExportController: exportController)
             .frame(width: size.width, height: size.height))
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = DaBinPanel(contentRect: NSRect(x: 80, y: 80, width: size.width, height: size.height),
@@ -444,6 +503,10 @@ private enum HeaderInteractionTests {
         window.becomesKeyOnlyIfNeeded = false
         window.isReleasedWhenClosed = false
         window.contentView = hosting
+        // Match CornerController's explicit native appearance propagation.
+        let appearance = NSAppearance(named: theme.darkModeEnabled ? .darkAqua : .aqua)
+        window.appearance = appearance
+        hosting.appearance = appearance
         application.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         let previousMenu = application.mainMenu
@@ -492,7 +555,7 @@ private enum HeaderInteractionTests {
         let menuIDs: Set<String> = ["board-more"]
         let primaryIDs = ["primary-inbox", "primary-today", "primary-workspace"]
         for layoutSize in [NSSize(width: 380, height: 430), size, NSSize(width: 760, height: 760)] {
-            hosting.rootView = BoardView(state: state, theme: theme)
+            hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
                 .frame(width: layoutSize.width, height: layoutSize.height)
             window.setContentSize(layoutSize)
             hosting.frame = NSRect(origin: .zero, size: layoutSize)
@@ -538,7 +601,7 @@ private enum HeaderInteractionTests {
             }
         }
         state.openInbox()
-        hosting.rootView = BoardView(state: state, theme: theme).frame(width: size.width, height: size.height)
+        hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController).frame(width: size.width, height: size.height)
         window.setContentSize(size); hosting.frame = NSRect(origin: .zero, size: size); settle()
         try expect(state.route == .inbox, "Initial route is the capture Inbox")
         let evidence = ProcessInfo.processInfo.environment["DABIN_HEADER_QA_DIR"].map {
@@ -612,12 +675,282 @@ private enum HeaderInteractionTests {
         try expect(expansions == 1 && dismissals == 0, "Expand remains independent of Close")
         try press(hosting, identifier: "board-settings")
         try expect(state.route == .settings, "Gear opens Settings directly")
-        let settingsHeaderFrames = try (toolbarIDs + ["board-back"]).map { try element(hosting, identifier: $0).accessibilityFrame() }
-        try expect(settingsHeaderFrames.reduce(NSRect.null) { $0.union($1) }.height <= 74,
-                   "Settings uses a compact toolbar and Back row")
+        let settingsToolbarFrames = try toolbarIDs.filter { $0 != "board-more" }.map { try element(hosting, identifier: $0).accessibilityFrame() }
+        try expect(settingsToolbarFrames.reduce(NSRect.null) { $0.union($1) }.height <= 40,
+                   "Settings retains the compact existing global toolbar as one aligned row")
+        let settingsBack = try element(hosting, identifier: "settings-back")
+        try expect(settingsBack.accessibilityFrame().width >= 28 && settingsBack.accessibilityFrame().height >= 28,
+                   "The dedicated Settings Back button retains a usable native target")
+        try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "board-back" || $0.accessibilityIdentifier() == "board-more" },
+                   "Settings presents its own Back header and omits the moved More menu")
         try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "primary-inbox" },
                    "Settings does not reserve an unrelated primary navigation row")
 
+        let settingsCategories = ["capture", "buddy", "appearance", "access", "storage", "privacy"]
+        let settingsEncoder = JSONEncoder(); settingsEncoder.outputFormatting = [.sortedKeys]
+        let settingsSnapshotsBefore = try Dictionary(uniqueKeysWithValues: store.captures.map {
+            ($0.id, try settingsEncoder.encode(CaptureSnapshot($0)))
+        })
+        let originalDarkMode = theme.darkModeEnabled
+        for dark in [false, true] {
+            theme.setDarkMode(dark)
+            let mode = dark ? "dark" : "light"
+            let nativeAppearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            window.appearance = nativeAppearance; hosting.appearance = nativeAppearance
+            for settingsSize in [NSSize(width: 320, height: 560), NSSize(width: 380, height: 560), NSSize(width: 600, height: 650), NSSize(width: 760, height: 760)] {
+                hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
+                    .frame(width: settingsSize.width, height: settingsSize.height)
+                window.setContentSize(settingsSize); hosting.frame = NSRect(origin: .zero, size: settingsSize)
+                settle()
+                for category in settingsCategories {
+                    try press(hosting, identifier: "settings-tab-" + category)
+                    let nodes = elements(in: hosting)
+                    let identifiers = Set(nodes.compactMap { $0.accessibilityIdentifier() })
+                    let context = "\(category), \(mode), \(Int(settingsSize.width))pt"
+                    try snapshot(hosting, at: evidence.appendingPathComponent("settings-\(category)-\(mode)-\(Int(settingsSize.width)).png"))
+                    for candidate in settingsCategories {
+                        let tab = try element(hosting, identifier: "settings-tab-" + candidate)
+                        try expect(tab.accessibilityRole() == "AXButton" && tab.supportsAccessiblePress()
+                            && tab.accessibilityLabel() == candidate.capitalized
+                            && tab.accessibilityValue() == (candidate == category ? "Selected" : "Not selected"),
+                                   "Each native Settings category exposes its real selected state for \(context)")
+                        try expect(identifiers.contains("settings-content-" + candidate) == (candidate == category),
+                                   "Only the chosen Settings category body is mounted for \(context)")
+                        let frame = tab.interactionFrame()
+                        try expect(frame.width >= 32 && frame.height >= 32
+                            && window.frame.insetBy(dx: -1, dy: -1).contains(frame),
+                                   "Each of the six Settings category buttons remains visible and usable for \(context)")
+                    }
+                    let tabs = try settingsCategories.map { try element(hosting, identifier: "settings-tab-" + $0).interactionFrame() }
+                    for left in tabs.indices {
+                        for right in tabs.indices where right > left {
+                            try expect(!tabs[left].insetBy(dx: 0.5, dy: 0.5).intersects(tabs[right].insetBy(dx: 0.5, dy: 0.5)),
+                                       "Settings category targets never overlap for \(context)")
+                        }
+                    }
+                    let title = try element(hosting, identifier: "settings-title")
+                    let back = try element(hosting, identifier: "settings-back")
+                    try expect(title.accessibilityLabel() == "Settings" && title.accessibilityFrame().width > 0
+                        && abs(title.accessibilityFrame().midY - back.interactionFrame().midY) <= 3
+                        && title.accessibilityFrame().maxX <= back.interactionFrame().minX + 1,
+                               "Settings title and its own Back control align without overlap for \(context)")
+                    // Measure against the actual hosting viewport, not the category's
+                    // proposed width: an oversized native picker can enlarge the whole
+                    // scroll document and push its header outside a narrow window.
+                    let viewport = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
+                    for (label, frame) in [("title", title.accessibilityFrame()), ("Back", back.interactionFrame())] {
+                        try expect(frame.width > 0 && frame.height > 0
+                            && viewport.insetBy(dx: -1, dy: -1).contains(frame)
+                            && frame.minX - viewport.minX >= 8 && viewport.maxX - frame.maxX >= 8,
+                                   "Settings \(label) remains visible with horizontal breathing room for \(context): frame=\(NSStringFromRect(frame)), viewport=\(NSStringFromRect(viewport))")
+                    }
+                    let contentFrame = try element(hosting, identifier: "settings-content-" + category).accessibilityFrame()
+                    try expect(contentFrame.width > 0 && contentFrame.height > 0
+                        && contentFrame.minX - viewport.minX >= 8 && viewport.maxX - contentFrame.maxX >= 8,
+                               "The mounted \(category) category fits the horizontal viewport with padding for \(context): content=\(NSStringFromRect(contentFrame)), viewport=\(NSStringFromRect(viewport))")
+                    try expect(!identifiers.contains("board-more") && !identifiers.contains("board-back"),
+                               "Settings has its own header without a duplicate More or Board history row")
+                    try expect(identifiers.contains("settings-capture-clipboard") == (category == "capture")
+                        && identifiers.contains("settings-capture-screenshots") == (category == "capture")
+                        && identifiers.contains("settings-show-tooltips") == (category == "appearance")
+                        && identifiers.contains("settings-reminder-feedback") == (category == "access")
+                        && identifiers.contains("settings-open-local-archive") == (category == "storage")
+                        && identifiers.contains("settings-manage-projects") == (category == "storage")
+                        && identifiers.contains("settings-archived-cards") == (category == "storage"),
+                               "Original capture, theme, notification and archive controls stay in their chosen categories")
+                    if category == "capture" {
+                        let clipboardFrame = try settingsSwitchFrame(in: hosting, window: window,
+                            identifier: "settings-capture-clipboard", context: context)
+                        let screenshotsFrame = try settingsSwitchFrame(in: hosting, window: window,
+                            identifier: "settings-capture-screenshots", context: context)
+                        let contentFrame = try element(hosting, identifier: "settings-content-capture").accessibilityFrame()
+                        try expect(abs(clipboardFrame.maxX - screenshotsFrame.maxX) <= 2,
+                                   "The two actual Capture switches align at their trailing edge for \(context): \(NSStringFromRect(clipboardFrame)), \(NSStringFromRect(screenshotsFrame))")
+                        for frame in [clipboardFrame, screenshotsFrame] {
+                            let trailingInset = contentFrame.maxX - frame.maxX
+                            try expect(contentFrame.width > 200 && frame.minX >= contentFrame.minX
+                                && trailingInset >= 12 && trailingInset <= 24,
+                                       "Each actual Capture switch sits near its card's trailing inner edge for \(context): switch=\(NSStringFromRect(frame)), content=\(NSStringFromRect(contentFrame))")
+                        }
+                    }
+                    if category == "storage" {
+                        for action in ["settings-copy-day", "settings-export-day", "settings-copy-week", "settings-export-week",
+                                       "settings-manage-projects", "settings-archived-cards", "settings-recently-deleted",
+                                       "settings-backup-archive", "settings-restore-archive"] {
+                            let control = try element(hosting, identifier: action)
+                            try expect(control.supportsAccessiblePress() && !(control.accessibilityLabel() ?? "").isEmpty,
+                                       "Moved Storage action \(action) retains its native control and accessible name")
+                        }
+                    }
+                }
+            }
+        }
+        theme.setDarkMode(originalDarkMode)
+        window.appearance = NSAppearance(named: originalDarkMode ? .darkAqua : .aqua)
+        hosting.appearance = window.appearance
+        hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
+            .frame(width: size.width, height: size.height)
+        window.setContentSize(size); hosting.frame = NSRect(origin: .zero, size: size)
+        settle()
+        let settingsSnapshotsAfter = try Dictionary(uniqueKeysWithValues: store.captures.map {
+            ($0.id, try settingsEncoder.encode(CaptureSnapshot($0)))
+        })
+        try expect(settingsSnapshotsBefore == settingsSnapshotsAfter && copiedExports.isEmpty && savedExports.isEmpty
+            && !settings.isEnabled && !autoCapture.isRunning,
+                   "Category navigation and rendered light/dark fixtures never edit captures, copy/export content or start recording")
+
+        let originalSettingsDay = state.selectedDay, originalSettingsWeekEnd = state.weekEndingDay
+        try press(hosting, identifier: "settings-back")
+        try expect(state.route == .daily, "The new Settings Back restores its exact daily origin before moved-action checks")
+        state.selectedDay = now
+        try press(hosting, identifier: "timeline-mode-weekly")
+        state.selectWeeklyActionDay(yesterday)
+        let selectedWeek = state.weeklyDays
+        let selectedDayKey = CaptureCalendar.dayString(state.weeklyActionDay)
+        let expectedDay = DayExportDocument.make(captures: store.captures, selectedDate: state.weeklyActionDay)
+        let expectedWeek = WeekExportDocument.make(captures: store.captures, selectedDays: selectedWeek)
+        try press(hosting, identifier: "board-settings")
+        try expect(state.route == .settings && state.settingsReturnRoute == .weekly,
+                   "Settings retains the actual Week origin for selected-date Search and Export actions")
+        try press(hosting, identifier: "settings-tab-storage")
+        try press(hosting, identifier: "settings-copy-day")
+        try expect(copiedExports == [expectedDay.text] && exportPasteboard.string(forType: .string) == expectedDay.text,
+                   "Native Storage Copy day writes the selected Week receipt day exactly once to a private pasteboard")
+        try press(hosting, identifier: "settings-export-day")
+        try expect(savedExports.count == 1 && savedExports[0].0 == expectedDay.utf8Data
+            && savedExports[0].1.lastPathComponent == expectedDay.filename && selectedExportPeriods == [.day],
+                   "Native Storage Export day preserves the existing selected-day filename, bytes and destination action")
+        try press(hosting, identifier: "settings-copy-week")
+        try expect(copiedExports == [expectedDay.text, expectedWeek.text]
+            && exportPasteboard.string(forType: .string) == expectedWeek.text,
+                   "Native Storage Copy week uses the original complete selected Week scope rather than the active day")
+        try press(hosting, identifier: "settings-export-week")
+        try expect(savedExports.count == 2 && savedExports[1].0 == expectedWeek.utf8Data
+            && savedExports[1].1.lastPathComponent == expectedWeek.filename && selectedExportPeriods == [.day, .week],
+                   "Native Storage Export week preserves exact week bytes and passes the Week period to its injected destination chooser")
+        try press(hosting, identifier: "settings-search-day")
+        try expect(state.route == .search && state.searchScope == .day(selectedDayKey),
+                   "The moved native Search selected day action retains Week's selected receipt date")
+        try press(hosting, identifier: "board-back")
+        try expect(state.route == .settings && state.settingsReturnRoute == .weekly && state.weeklyDays == selectedWeek,
+                   "Search Back restores Settings and its unchanged Week export context")
+        try press(hosting, identifier: "settings-tab-storage")
+        try press(hosting, identifier: "settings-search-week")
+        try expect(state.route == .search && state.searchScope == .week(Set(selectedWeek.map { CaptureCalendar.dayString($0) })),
+                   "The moved native Search selected week action retains all exact selected receipt dates")
+        try press(hosting, identifier: "board-back")
+        try press(hosting, identifier: "settings-back")
+        try expect(state.route == .weekly && state.weeklyDays == selectedWeek,
+                   "Settings Back preserves the Week route and selected date range after moved searches")
+        try press(hosting, identifier: "primary-today")
+        state.selectedDay = yesterday
+        try press(hosting, identifier: "board-settings")
+        try expect(state.settingsReturnRoute == .reminders,
+                   "Settings records the Tasks/Today origin even with an unrelated saved calendar selection")
+        try press(hosting, identifier: "settings-tab-storage")
+        let currentDay = DayExportDocument.make(captures: store.captures, selectedDate: now)
+        try press(hosting, identifier: "settings-copy-day")
+        try expect(copiedExports.last == currentDay.text && exportPasteboard.string(forType: .string) == currentDay.text
+            && !currentDay.text.contains(older.originalText!),
+                   "Settings Copy day opened from Tasks/Today uses current-day receipts instead of the stale selected calendar date")
+        try press(hosting, identifier: "settings-export-day")
+        try expect(savedExports.last?.0 == currentDay.utf8Data && selectedExportPeriods.last == .day,
+                   "Tasks/Today Settings Export day uses the same current-day bytes as Copy day")
+        try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "settings-search-day"
+            || $0.accessibilityIdentifier() == "settings-search-week" },
+                   "Week-specific Search actions appear only for the retained Week origin")
+        try press(hosting, identifier: "settings-back")
+        state.openLibrary(); settle()
+        try press(hosting, identifier: "board-settings")
+        try press(hosting, identifier: "settings-tab-storage")
+        try expect(state.settingsReturnRoute == .library
+            && !elements(in: hosting).contains { ["settings-copy-day", "settings-export-day", "settings-copy-week", "settings-export-week"].contains($0.accessibilityIdentifier() ?? "") },
+                   "Project-origin Settings retains its archive management actions without adding unrelated timeline export controls")
+        state.navigationWindowInteractionBlocked = true; settle()
+        for identifier in ["settings-backup-archive", "settings-restore-archive", "settings-recently-deleted", "settings-tab-capture", "settings-back"] {
+            let control = try element(hosting, identifier: identifier)
+            try expect(!control.accessibilityEnabled(),
+                       "Moved Settings control \(identifier) obeys the original window/navigation blocker")
+        }
+        state.navigationWindowInteractionBlocked = false; settle()
+        try press(hosting, identifier: "settings-recently-deleted")
+        try expect(state.route == .trash && store.trashedCaptures.isEmpty,
+                   "Native Storage Recently Deleted opens the existing recoverable archive view without deleting any fixture")
+        try press(hosting, identifier: "board-back")
+        try expect(state.route == .settings, "Recently Deleted Back restores Settings")
+        try press(hosting, identifier: "settings-back")
+        state.openDaily()
+        let emptyDate = Date(timeIntervalSince1970: 86_400)
+        let emptyDayKey = CaptureCalendar.dayString(emptyDate)
+        state.setWeekEndingDay(emptyDate)
+        state.selectedDay = emptyDate
+        state.selectTimelineMode(.weekly); settle()
+        let emptyExportDay = BoardView.exportDay(for: state)
+        try expect(state.route == .weekly && state.weeklyDays.count == 7
+            && state.weeklyDays.last.map { CaptureCalendar.dayString($0) } == emptyDayKey
+            && CaptureCalendar.dayString(state.selectedDay) == emptyDayKey
+            && CaptureCalendar.dayString(emptyExportDay) == emptyDayKey,
+                   "The empty-export fixture resolves the intended historical Week and selected export day before checking availability")
+        try expect(DayExportDocument.make(captures: store.captures, selectedDate: emptyExportDay).actionCount == 0
+            && WeekExportDocument.make(captures: store.captures, selectedDays: state.weeklyDays).actionCount == 0,
+                   "Both resolved historical export scopes contain zero actions before testing disabled native controls")
+        try press(hosting, identifier: "board-settings")
+        try press(hosting, identifier: "settings-tab-storage")
+        let copiesBeforeEmpty = copiedExports.count, savesBeforeEmpty = savedExports.count
+        for identifier in ["settings-copy-day", "settings-export-day", "settings-copy-week", "settings-export-week"] {
+            let action = try element(hosting, identifier: identifier)
+            try expect(!action.accessibilityEnabled(), "Empty selected dates disable the moved \(identifier) action")
+            _ = action.accessibilityPerformPress()
+        }
+        settle()
+        try expect(copiedExports.count == copiesBeforeEmpty && savedExports.count == savesBeforeEmpty,
+                   "Attempting disabled empty exports cannot write a pasteboard or request a destination")
+        try press(hosting, identifier: "settings-back")
+        state.weekEndingDay = originalSettingsWeekEnd; state.selectedDay = originalSettingsDay
+        state.openDaily(); settle()
+        try press(hosting, identifier: "board-settings")
+        let movedActionSnapshots = try Dictionary(uniqueKeysWithValues: store.captures.map {
+            ($0.id, try settingsEncoder.encode(CaptureSnapshot($0)))
+        })
+        try expect(movedActionSnapshots == settingsSnapshotsBefore && store.trashedCaptures.isEmpty,
+                   "Moved Settings searches, exact copy/export requests, empty-state guards and archive navigation preserve every original capture snapshot")
+
+        try press(hosting, identifier: "settings-tab-access")
+        let liveRecorderNode = try element(hosting, identifier: "settings-shortcut-full-screen")
+        guard let liveRecorder = (liveRecorderNode.object as? ShortcutRecorderButton)
+                ?? ((liveRecorderNode.object as? NSCell)?.controlView as? ShortcutRecorderButton) else {
+            throw NSError(domain: "HeaderInteractionTests", code: 23,
+                userInfo: [NSLocalizedDescriptionKey: "The Access category must retain its real native shortcut recorder"])
+        }
+        _ = liveRecorder.scrollToVisible(liveRecorder.bounds.insetBy(dx: -4, dy: -8))
+        settle()
+        application.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        for _ in 0..<30 where !window.isKeyWindow {
+            await Task.yield(); try await Task.sleep(for: .milliseconds(10)); settle(0.01)
+        }
+        window.recalculateKeyViewLoop()
+        let liveRecorderFrame = window.convertToScreen(liveRecorder.convert(liveRecorder.bounds, to: nil))
+        print("Access recorder activation: AX=\(type(of: liveRecorderNode.object)), role=\(liveRecorderNode.accessibilityRole() ?? "missing"), button=\(type(of: liveRecorder)), frame=\(NSStringFromRect(liveRecorderFrame))")
+        try expect(window.isKeyWindow && liveRecorder.window === window && liveRecorder.isDescendant(of: hosting)
+            && liveRecorder.isEnabled && !liveRecorder.isHiddenOrHasHiddenAncestor
+            && !liveRecorder.visibleRect.isEmpty && window.frame.insetBy(dx: -1, dy: -1).contains(liveRecorderFrame),
+                   "The enabled real Access recorder is visible in the key fixture window before native activation")
+        try expect(liveRecorder.target === liveRecorder && liveRecorder.action != nil,
+                   "The Access recorder retains its actual native button target/action")
+        // AppKit may expose the NSButtonCell as the identified AX object. Send
+        // the owning NSButton's normal action, rather than a cell AXPress that
+        // can return false or a direct recording/state setter.
+        liveRecorder.performClick(nil)
+        settle()
+        try expect(liveRecorder.isRecording && state.quickAccessSettings.isEditingShortcut
+            && window.firstResponder === liveRecorder,
+                   "Recording from the real Access category owns keyboard focus and suspends global shortcuts")
+        try press(hosting, identifier: "settings-tab-appearance")
+        try expect(!liveRecorder.isRecording && !state.quickAccessSettings.isEditingShortcut,
+                   "Switching away from Access dismantles its recorder and always restores global shortcuts")
+        try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "settings-shortcut-full-screen" },
+                   "Inactive Access recorders do not remain mounted or intercept keyboard input")
+        try press(hosting, identifier: "settings-tab-access")
         func shortcutButtons(in view: NSView) -> [ShortcutRecorderButton] {
             ((view as? ShortcutRecorderButton).map { [$0] } ?? []) + view.subviews.flatMap { shortcutButtons(in: $0) }
         }
@@ -660,10 +993,20 @@ private enum HeaderInteractionTests {
             .inbox, .library, .inbox, .daily, .weekly, .inbox, .reminders,
             .library, .search, .settings, .settings, .settings
         ]
-        for route in tutorialRouteChecks {
+        for (index, route) in tutorialRouteChecks.enumerated() {
             try press(hosting, identifier: "tutorial-next")
             try expect(state.route == route, "Tutorial presents its \(route) chapter on the real route")
             _ = try element(hosting, identifier: "dabin-tutorial-overlay")
+            let targets = DaBinTutorialStep.ordered[index + 1].targetCandidates
+            let category = targets.contains(.automaticCapture) ? "capture"
+                : targets.contains(.boardMore) ? "storage"
+                : targets.contains(.settingsTutorial) ? "access" : nil
+            if let category {
+                let tab = try element(hosting, identifier: "settings-tab-" + category)
+                _ = try element(hosting, identifier: "settings-content-" + category)
+                try expect(tab.accessibilityValue() == "Selected",
+                           "The tutorial mounts its actual \(category) Settings category before highlighting the preserved chapter anchor")
+            }
         }
         try press(hosting, identifier: "tutorial-next")
         try expect(state.route == .settings
@@ -677,7 +1020,7 @@ private enum HeaderInteractionTests {
                    && state.searchDateAnchor == tutorialSearchAnchor
                    && !state.isDailyDropTargeted,
                    "Walking every tutorial chapter leaves captures, project selection, capture settings and search state untouched")
-        try press(hosting, identifier: "board-back")
+        try press(hosting, identifier: "settings-back")
         try expect(state.route == .daily, "Settings Back preserves the Activity route")
         state.openDaily(); settle()
         let add = try element(hosting, identifier: "timeline-action-add")
@@ -723,7 +1066,7 @@ private enum HeaderInteractionTests {
         }
         state.query = "Today"; settle()
         try snapshot(hosting, at: evidence.appendingPathComponent("search-global-380.png"))
-        hosting.rootView = BoardView(state: state, theme: theme).frame(width: 380, height: 430)
+        hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController).frame(width: 380, height: 430)
         window.setContentSize(NSSize(width: 380, height: 430))
         hosting.frame = NSRect(x: 0, y: 0, width: 380, height: 430); settle()
         for id in ["search-filters", "search-scope-summary"] {
@@ -733,7 +1076,7 @@ private enum HeaderInteractionTests {
                        "\(id) fits the minimum-height 380×430 Search window")
         }
         try snapshot(hosting, at: evidence.appendingPathComponent("search-global-380-430.png"))
-        hosting.rootView = BoardView(state: state, theme: theme).frame(width: size.width, height: size.height)
+        hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController).frame(width: size.width, height: size.height)
         window.setContentSize(size); hosting.frame = NSRect(origin: .zero, size: size); settle()
         try press(hosting, identifier: "search-filters")
         let datesWindow = application.windows.first { candidate in

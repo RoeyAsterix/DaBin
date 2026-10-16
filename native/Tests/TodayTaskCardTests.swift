@@ -101,7 +101,7 @@ import SwiftUI
 @main @MainActor private final class TodayTaskCardTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
     private static var geometry: [[String: Any]] = []
-    private var result: Int32 = 0
+    private var result: Int32 = 1
     @MainActor private struct Fixture {
         let hosting: NSHostingView<AnyView>
         let window: NSWindow
@@ -122,8 +122,12 @@ import SwiftUI
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch { result = 1; fputs("Today task card QA failed: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: TodayTaskCardTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)
@@ -370,7 +374,8 @@ import SwiftUI
         let toolbar = try await find(fixture.hosting, id: "today-toolbar")
         let visible = fixture.window.frame.insetBy(dx: -1, dy: -1)
         var controls: [TodayCardAX] = []
-        for id in ["task-view-today", "task-view-later", "task-view-done", "today-project-picker", "today-add-task"] {
+        let tabIDs = ["task-view-today", "task-view-later", "task-view-done"]
+        for id in tabIDs + ["today-project-picker"] {
             _ = try await find(fixture.hosting, id: id)
             let matches = nodes(fixture.hosting).filter { $0.identifier == id }
             guard let control = matches.first(where: {
@@ -379,37 +384,35 @@ import SwiftUI
             }) else { throw failure("Task toolbar needs an actionable native control for \(id)") }
             try expect(control.frame.width > 0 && control.frame.height > 0 && visible.contains(control.frame)
                 && visible.contains(control.interactionFrame), "Task toolbar control \(id) stays inside its compact viewport")
-            if id != "today-project-picker" {
-                try expect(control.interactionFrame.width >= 28 && control.interactionFrame.height >= 28,
-                           "Task toolbar button \(id) retains a usable native target")
-            }
+            let minimumHeight: CGFloat = id == "today-project-picker" ? 32 : 28
+            try expect(control.interactionFrame.width >= 28 && control.interactionFrame.height >= minimumHeight,
+                       "Task toolbar control \(id) retains a usable native target: \(NSStringFromRect(control.interactionFrame)), minimum height \(minimumHeight)")
             controls.append(control)
         }
-        let add = controls.last!
-        try expect(controls.allSatisfy { abs($0.frame.midY - add.frame.midY) <= 2 },
-                   "Task views, project filter and Add share one line at \(Int(fixture.hosting.bounds.width)) points")
-        let horizontal = controls.map(\.frame).sorted { $0.minX < $1.minX }
+        let tabs = controls.filter { tabIDs.contains($0.identifier ?? "") }
+        try expect(controls.allSatisfy { abs($0.frame.midY - tabs[0].frame.midY) <= 2 },
+                   "Project and the three visibly named task tabs share one row at \(Int(fixture.hosting.bounds.width)) points")
+        let horizontal = controls.map(\.interactionFrame).sorted { $0.minX < $1.minX }
         try expect(zip(horizontal, horizontal.dropFirst()).allSatisfy { $0.0.maxX <= $0.1.minX + 1 },
-                   "Task toolbar icons remain distinct without overlap")
-        try expect(toolbar.frame.height > 0 && toolbar.frame.height <= 44
+                   "Project and labeled task tabs remain distinct without overlap")
+        try expect(toolbar.frame.height >= 32 && toolbar.frame.height <= 64
             && controls.allSatisfy { toolbar.frame.insetBy(dx: -1, dy: -1).contains($0.frame) },
-                   "Task toolbar retains a single compact row containing every control")
+                   "Task toolbar keeps project and named tabs on one compact row with a small count below")
         let projectControl = controls.first { $0.identifier == "today-project-picker" }!
-        try expect(projectControl.label.contains(project), "Icon-only project filter exposes its complete selected project name")
+        try expect(projectControl.label.contains(project), "Project filter exposes its complete selected project name")
         let summary = try await find(fixture.hosting, id: "today-plan-summary")
         try expect(summary.frame.width > 0 && summary.frame.height > 0 && visible.contains(summary.frame)
-            && abs(summary.frame.midY - add.frame.midY) <= 3,
-                   "Task summary stays on the same visible line without wrapping")
+            && summary.frame.maxY <= controls.map(\.interactionFrame.minY).min()! + 1,
+                   "Task count stays below the shared project and tabs row without wrapping")
         try expect(controls.allSatisfy { control in
-            let overlap = control.frame.intersection(summary.frame)
+            let overlap = control.interactionFrame.intersection(summary.frame)
             return overlap.isNull || overlap.width <= 1 || overlap.height <= 1
-        }, "Task summary never overlaps an actionable icon")
-        try expect(!nodes(fixture.hosting).contains {
-            $0.role == "AXStaticText" && ["Tasks", "Work plan view"].contains($0.accessibleValue ?? $0.label)
-        }, "Tasks has neither a repeated heading nor a visible Work plan view label")
+        }, "Task count never overlaps an actionable control")
+        try expect(!nodes(fixture.hosting).contains { $0.identifier == "today-add-task" },
+                   "Tasks adds no duplicate creation action beneath the shared BoardView plus")
         for (id, label) in [("task-view-today", "Today"), ("task-view-later", "Upcoming"), ("task-view-done", "Completed")] {
             try expect(controls.first { $0.identifier == id }?.label == label,
-                       "Task view icon \(id) retains its descriptive accessibility label")
+                       "Named task tab \(id) retains its complete accessibility label")
         }
         geometry.append(["surface": "task-toolbar", "width": fixture.hosting.bounds.width,
                          "toolbar": NSStringFromRect(toolbar.frame), "summary": NSStringFromRect(summary.frame),
@@ -432,7 +435,10 @@ import SwiftUI
                 try await assertToolbar(screen, project: project)
                 try snapshot(screen.hosting, at: evidence.appendingPathComponent("task-toolbar-\(Int(width))-\(dark ? "dark" : "light")@2x.png"))
                 screen.close()
-            } catch { screen.close(); throw error }
+            } catch {
+                try? snapshot(screen.hosting, at: evidence.appendingPathComponent("task-toolbar-\(Int(width))-\(dark ? "dark" : "light")-failure@2x.png"))
+                screen.close(); throw error
+            }
         } }
         let screen = try await fixture(TodayPlanningScreen(state: state), size: NSSize(width: 380, height: 1400))
         defer { screen.close() }
@@ -466,11 +472,21 @@ import SwiftUI
         try expect(state.libraryProject == project, "Native project icon menu selects the complete project name")
         try expect(!nodes(screen.hosting).contains { $0.identifier == cardID(unfiledTask) },
                    "Project selection immediately filters the displayed task cards")
-        let add = try await find(screen.hosting, id: "today-add-task")
-        try expect(add.press(), "The aligned plus retains its native action")
-        await settle(screen.hosting)
-        try expect(state.route == .newTask && state.newTaskDraft.planning.plannedDay == state.currentDayKey
-            && state.newTaskProject == project, "Toolbar plus creates a task planned for today in the selected project")
+        try expect(!nodes(screen.hosting).contains { $0.identifier == "today-add-task" },
+                   "The standalone task page has no duplicate Add action")
+        let suite = "DaBinTodaySharedAdd.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let board = try await fixture(BoardView(state: state, theme: ThemeSettings(defaults: defaults)),
+                                      size: NSSize(width: 380, height: 1100))
+        defer { board.close() }
+        let add = try await find(board.hosting, id: "timeline-action-add")
+        try expect(add.press(), "The single shared BoardView plus retains its native creation action")
+        await settle(board.hosting)
+        try expect(state.route == .newTask && state.newTaskProject == project,
+                   "Shared plus creates a task in the selected project")
+        try expect(state.newTaskDraft.planning.plannedDay == nil,
+                   "The shared creation action leaves optional planning for the user")
     }
 
 

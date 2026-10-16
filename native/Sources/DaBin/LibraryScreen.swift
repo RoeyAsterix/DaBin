@@ -27,7 +27,7 @@ struct LibraryScreen: View {
             filter: state.filter, query: "", pinnedOnly: state.libraryPinnedOnly)
     }
     private var projects: [String] { Set(state.projectNames + workspace.projectNames).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
-    private var applications: [String] { Set(state.store.captures.compactMap(WorkspaceQuery.sourceName)).sorted() }
+    private var applications: [String] { Set(state.activeCaptures.compactMap(WorkspaceQuery.sourceName)).sorted() }
     private var shelfItems: [Capture] {
         WorkspaceQuery.shelfItems(state.store.captures, workspace: workspace, project: state.libraryProject)
     }
@@ -45,7 +45,12 @@ struct LibraryScreen: View {
                     .padding(.horizontal, 16).padding(.bottom, 8)
             }
             if workspace.mode == .scratchpad {
-                ScratchpadView(state: state, workspace: workspace)
+                if workspace.isNoteArchived(project: state.libraryProject) {
+                    VStack(spacing: 12) {
+                        EmptyMessage(symbol: "archivebox", title: "Notes archived", message: "Restore these notes to continue editing.")
+                        Button("Open Archived cards") { state.presentArchivedCards() }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else { ScratchpadView(state: state, workspace: workspace) }
             } else if workspace.mode == .collection {
                 if let project = state.libraryProject {
                     ProjectWorkspaceView(state: state, project: project, showsSearchEntry: false).id(project)

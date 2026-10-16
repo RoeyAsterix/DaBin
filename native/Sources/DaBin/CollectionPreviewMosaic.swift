@@ -97,7 +97,7 @@ struct CollectionPreviewMosaicLayout {
     }
 }
 
-/// Only already-generated local thumbnails are decoded by CaptureThumbnail's
+/// Generated thumbnails and bounded original previews use the shared
 /// bounded background cache. This surface has no buttons, players or IO of its
 /// own, so a parent collection can make the whole preview its expansion target.
 @MainActor
@@ -115,10 +115,10 @@ struct CollectionPreviewMosaic: View {
         // Canonical saved references only; image decoding remains in the
         // bounded background thumbnail cache.
         let hasThumbnail = selection.previews.contains {
-            CapturePreviewFileReference.thumbnail(store: store, capture: $0) != nil
+            !CaptureCardPreviewPolicy.requests(store: store, capture: $0).isEmpty
         }
         let hasFallback = selection.previews.contains {
-            CapturePreviewFileReference.thumbnail(store: store, capture: $0) == nil
+            CaptureCardPreviewPolicy.requests(store: store, capture: $0).isEmpty
         }
         let naturalHeight = CollectionPreviewLayout.previewHeight(compact: compact, zoom: zoom,
             count: selection.previews.count, hasThumbnail: hasThumbnail)
@@ -194,16 +194,20 @@ private struct CollectionPreviewCell: View {
         let content = capture.originalText ?? capture.previewDescription
         return String(content.prefix(600)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    private var hasStoredThumbnail: Bool {
-        CapturePreviewFileReference.thumbnail(store: store, capture: capture) != nil
+    private var hasMedia: Bool {
+        !CaptureCardPreviewPolicy.requests(store: store, capture: capture).isEmpty
     }
 
     var body: some View {
         ZStack {
             Palette.soft
-            if hasStoredThumbnail {
-                CaptureThumbnail(store: store, capture: capture)
-                    .overlay(alignment: .bottom) { thumbnailCaption }
+            if hasMedia {
+                CaptureCardThumbnail(store: store, capture: capture, compactFallback: size.height < 64)
+                    .overlay(alignment: .bottom) {
+                        if !CaptureCardPreviewPolicy.isFilenameTitle(capture), !capture.title.isEmpty {
+                            thumbnailCaption
+                        }
+                    }
             } else {
                 fallback
             }

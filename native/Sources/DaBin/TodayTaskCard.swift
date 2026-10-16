@@ -20,7 +20,7 @@ struct TodayTaskCard: View {
     private var running: Bool { capture.taskPlanning?.focusSession?.isRunning == true && !capture.isCompleted }
     private var checklist: [TaskChecklistItem] { capture.taskPlanning?.checklist ?? [] }
     private var attachments: [Capture] { state.store.attachments(for: capture) }
-    private var title: String { capture.title.isEmpty ? "Untitled task" : capture.title }
+    private var title: String { CaptureCardPreviewPolicy.title(capture) }
     private var hasSummary: Bool {
         capture.taskPlanning?.deadline != nil || capture.reminderAt != nil || !checklist.isEmpty
             || !attachments.isEmpty || capture.taskPlanning?.plannedTime != nil
@@ -29,6 +29,7 @@ struct TodayTaskCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            CaptureProjectPriorityHeader(state: state, capture: capture)
             HStack(alignment: .top, spacing: 8) {
                 completion
                 Button { state.openCapture(capture.id, focus: capture.isTask ? "task" : nil) } label: {
@@ -45,9 +46,10 @@ struct TodayTaskCard: View {
                     .accessibilityLabel("Open \(title), saved \(prettyDay(capture.captureDay)) at \(captureClock(capture))")
                     .accessibilityIdentifier("\(capture.isTask ? "today-plan-task" : "today-follow-up-open")-\(capture.id.uuidString)")
                     .captureDragSource(state: state, capture: capture).buddyHelp(title)
+                CaptionSelectionButton(state: state, captures: [capture])
                 more
             }
-            CaptureProjectPriorityHeader(state: state, capture: capture)
+            CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized)
             if !capture.isMinimized {
                 if hasSummary { summary }
                 if !capture.comment.isEmpty {

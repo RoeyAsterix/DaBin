@@ -398,13 +398,13 @@ final class ExplorerCaptureController: ObservableObject {
                 return
             }
             let transferFailures = failures
-            input.receive(filtered, fileURLTransfer: transfer, completion: { [self] captures, importFailures in
+            input.receive(filtered, projectName: project, fileURLTransfer: transfer, completion: { [self] captures, importFailures in
                 filtered.releaseGlobally()
                 finish(captures, moved: moved, failures: transferFailures + importFailures, project: project, operation: operation)
             })
             return
         }
-        input.receive(pasteboard, completion: { [self] captures, failures in
+        input.receive(pasteboard, projectName: project, completion: { [self] captures, failures in
             finish(captures, moved: [], failures: failures, project: project, operation: operation)
         })
     }
@@ -433,7 +433,7 @@ final class ExplorerCaptureController: ObservableObject {
             let moved = move(references, project: project, failures: &failures)
             guard !external.isEmpty else { finish([], moved: moved, failures: failures, project: project, operation: operation); return }
             let transferFailures = failures
-            input.receiveProviders(external, at: receivedAt) { [self] captures, importFailures in
+            input.receiveProviders(external, projectName: project, at: receivedAt) { [self] captures, importFailures in
                 finish(captures, moved: moved, failures: transferFailures + importFailures, project: project, operation: operation)
             }
         }
@@ -456,7 +456,7 @@ final class ExplorerCaptureController: ObservableObject {
             var captures: [Capture] = []
             var failures: [String] = []
             for url in urls {
-                do { captures.append(try await state.store.importFile(url, at: timestamp)) }
+                do { captures.append(try await state.store.importFile(url, at: timestamp, projectName: project)) }
                 catch { failures.append("\(url.lastPathComponent): \(error.localizedDescription)") }
             }
             finish(captures, moved: [], failures: failures, project: project, operation: operation)
@@ -552,6 +552,12 @@ final class ExplorerCaptureController: ObservableObject {
         return moved
     }
 
+    func invalidateUndoForManagedProject(_ project: String) {
+        guard undoMoves.contains(where: { $0.before == project || $0.after == project }) else { return }
+        undoMoves.removeAll()
+        canUndoMove = false
+    }
+
     func undoLastMove() {
         guard let state, !isBusy, !state.isArchiveOperationRunning, !undoMoves.isEmpty else { return }
         var restored = 0
@@ -584,18 +590,16 @@ final class ExplorerCaptureController: ObservableObject {
         resumeCompletion(operation)
         defer { finishOperation(operation) }
         guard let state else { return }
-        var errors = failures
-        var assigned: [Capture] = []
-        for capture in captures {
-            do {
-                try state.store.setOrganization(capture, pinned: capture.isPinned, projectName: project)
-                assigned.append(capture)
-            } catch { errors.append("\(capture.title) was saved in Unfiled, but could not be added to \(project ?? "Unfiled"): \(error.localizedDescription)") }
-        }
+        let errors = failures
         state.didCapture(captures)
-        let affected = assigned + moved
-        onResult?(affected, project)
-        let destination = project ?? "Unfiled"
+        let affected = captures + moved
+        // InputService owns accepted destinations, including late promises
+        // remapped by project management. Never reapply a stale closure value.
+        let committedProject: String?
+        if let first = affected.first { committedProject = first.projectName }
+        else { committedProject = project }
+        onResult?(affected, committedProject)
+        let destination = committedProject ?? "Unfiled"
         let success = "\(captures.count) saved, \(moved.count) moved to \(destination)."
         if !errors.isEmpty {
             state.status = AppStatusMessage(text: (captures.isEmpty && moved.isEmpty ? "Couldn’t add these items. " : success + " ") + errors.joined(separator: "\n"),

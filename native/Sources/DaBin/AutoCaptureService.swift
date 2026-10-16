@@ -68,6 +68,14 @@ final class AutoCaptureService: ObservableObject {
     /// that event so later navigation cannot redirect an already observed copy.
     var projectProvider: () -> String? = { nil }
 
+    /// A project command must not race an event whose destination is frozen.
+    var hasPendingInput: Bool {
+        input.isBusy || isProcessingEvent || !queue.isEmpty || !delayedClipboardImages.isEmpty
+    }
+    func remapPendingProject(from source: String, to destination: String?) {
+        input.remapPendingProject(from: source, to: destination)
+    }
+
     private let input: InputService
     private let pasteboardProvider: () -> NSPasteboard
     private let sourceApplicationProvider: () -> AutoCaptureSourceApplication?
@@ -506,7 +514,9 @@ final class AutoCaptureService: ObservableObject {
                         origin: event.origin,
                         capturedAt: event.receivedAt,
                         sourceApplication: event.sourceApplication,
-                        projectName: event.projectName,
+                        // A late promised file may have followed a project
+                        // rename/removal after the event was accepted.
+                        projectName: captures[0].projectName,
                         captures: captures
                     )
                     self.onCommitted?(action)

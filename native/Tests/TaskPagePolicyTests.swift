@@ -1,0 +1,86 @@
+import Foundation
+
+@main @MainActor struct TaskPagePolicyTests {
+    private static var checks = 0
+    private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) throws {
+        checks += 1
+        if !condition() { throw NSError(domain: "TaskPagePolicyTests", code: checks, userInfo: [NSLocalizedDescriptionKey: message]) }
+    }
+
+    static func main() throws {
+        let now = ISO8601DateFormatter().date(from: "2026-10-12T12:00:00Z")!
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = .gmt
+        func task(_ title: String, day: String? = nil, deadline: Date? = nil, project: String? = "Studio") -> Capture {
+            let capture = Capture(capturedAt: now, timeZone: .gmt, kind: .task, originalText: title, title: title)
+            capture.projectName = project
+            capture.setTaskPlanning(TaskPlanning(plannedDay: day, deadline: deadline))
+            return capture
+        }
+        let planned = task("Plan", day: "2026-10-12", deadline: now.addingTimeInterval(-60))
+        planned.reminderAt = now.addingTimeInterval(-120)
+        let overdue = task("Overdue without date", deadline: now.addingTimeInterval(-60))
+        overdue.reminderAt = now.addingTimeInterval(-120)
+        let past = task("Unfinished past work", day: "2026-10-11")
+        let unplanned = task("Unplanned")
+        let future = task("Future work", day: "2026-10-13")
+        let futureDeadline = task("Future deadline without work date", deadline: now.addingTimeInterval(86_400))
+        let dueBeforeWork = task("Reminder before future work", day: "2026-10-14")
+        dueBeforeWork.reminderAt = now.addingTimeInterval(-60)
+        let completed = task("Done"); completed.isCompleted = true
+        let unfiled = task("Unfiled", project: nil)
+        let other = task("Other project", project: "Other")
+        let deleted = task("Trash"); deleted.deletedAt = now
+        let child = task("Child"); child.setParentTaskID(planned.id)
+        let receipt = Capture(capturedAt: now, timeZone: .gmt, kind: .text, originalText: "Ordinary receipt", title: "Receipt")
+        receipt.projectName = "Studio"
+        let followUp = Capture(capturedAt: now, timeZone: .gmt, kind: .text, originalText: "Follow-up", title: "Follow-up")
+        followUp.projectName = "Studio"; followUp.reminderAt = now.addingTimeInterval(-60)
+        let upcomingFollowUp = Capture(capturedAt: now, timeZone: .gmt, kind: .text, originalText: "Upcoming follow-up", title: "Upcoming follow-up")
+        upcomingFollowUp.projectName = "Studio"; upcomingFollowUp.reminderAt = now.addingTimeInterval(86_400)
+        let values = [planned, overdue, past, unplanned, future, futureDeadline, dueBeforeWork, completed,
+                      unfiled, other, deleted, child, receipt, followUp, upcomingFollowUp]
+        let page = TaskPageSections(captures: values, project: "Studio", todayKey: "2026-10-12", now: now, calendar: calendar)
+        func ids(_ sections: [TaskPageSections.Section]) -> [UUID] { sections.flatMap { $0.items.map(\.id) } }
+        try expect(Set(ids(page.today)) == Set([planned, overdue, past, unplanned, futureDeadline, dueBeforeWork, followUp].map(\.id)),
+            "Today retains planned, overdue, past, unplanned and due reminder records without the receipt-only list")
+        try expect(Set(ids(page.upcoming)) == Set([future, futureDeadline, dueBeforeWork, upcomingFollowUp].map(\.id)),
+            "Upcoming retains future work, deadlines and reminders even when work is also actionable today")
+        try expect(ids(page.completed) == [completed.id], "Completed shows only finished tasks in the selected project")
+        try expect(page.today.first?.items.map(\.id) == [planned.id] && page.today.first?.reorderable == true,
+            "The planned section retains its existing manual reorder contract")
+        for scope in ["today", "later", "done"] {
+            let shown = ids(page.sections(for: scope))
+            try expect(Set(shown).count == shown.count && page.count(for: scope) == shown.count,
+                "\(scope) has unique cards and an exact displayed count")
+            try expect(!shown.contains(receipt.id) && !shown.contains(deleted.id) && !shown.contains(child.id),
+                "\(scope) excludes ordinary receipts, trash and attached child rows")
+        }
+        let all = TaskPageSections(captures: values, project: nil, todayKey: "2026-10-12", now: now, calendar: calendar)
+        let reachable = Set(ids(all.today) + ids(all.upcoming) + ids(all.completed))
+        let tasks = Set(values.filter { $0.isTask && $0.deletedAt == nil && $0.parentTaskID == nil }.map(\.id))
+        try expect(tasks.isSubset(of: reachable), "Removing captured receipts does not hide any top-level task from all task views")
+        try expect(reachable.contains(unfiled.id) && reachable.contains(other.id), "All projects includes both Unfiled and named projects")
+        let duplicates = TaskPageSections(captures: values + [planned, followUp], project: "Studio", todayKey: "2026-10-12", now: now, calendar: calendar)
+        try expect(Set(ids(duplicates.today)) == Set(ids(page.today)) && duplicates.count(for: "today") == page.count(for: "today"),
+            "A repeated input identity cannot duplicate its rendered card or count")
+
+        var plan = TaskPlanning(plannedDay: "2026-10-13", plannedTime: "10:30", deadline: now.addingTimeInterval(86_400),
+                                priority: .high, effortMinutes: 25, recurrence: .weekly,
+                                checklist: [TaskChecklistItem(text: "Saved step")])
+        let before = plan
+        let summary = TaskPlanningSummary.text(plan, pendingStep: "  Pending step  ")
+        try expect(summary.contains("10:30") && summary.contains("High priority") && summary.contains("Deadline set")
+            && summary.contains("Every week") && summary.contains("25 min focus") && summary.contains("2 steps"),
+            "Collapsed planning still describes every populated optional field, including a pending checklist step")
+        try expect(plan == before && !TaskPlanningSummary.needsAttention(plan, pendingStep: "Pending step"),
+            "Summary and disclosure validation do not mutate valid draft values")
+        plan.plannedTime = "25:70"
+        try expect(TaskPlanningSummary.needsAttention(plan, pendingStep: ""), "An invalid hidden work time forces its controls visible")
+        try expect(TaskPlanningSummary.needsAttention(before, pendingStep: String(repeating: "x", count: 501)),
+            "An invalid pending checklist step cannot stay hidden behind a collapsed section")
+        let committed = try ChecklistDraftPolicy.committing("  Pending step  ", to: before)
+        try expect(committed.checklist.map(\.text) == ["Saved step", "Pending step"] && before.checklist.count == 1,
+            "Existing save policy commits a collapsed pending step once without changing the draft prematurely")
+        print("PASS: \(checks) task-view membership, count, disclosure and pending-step checks.")
+    }
+}

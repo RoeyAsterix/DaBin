@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Security
 import zlib
 
 /// Preflight the deliberately small ZIP feature set used by DaBin packages
@@ -399,5 +400,43 @@ enum DaBinUpdateArchiveValidator {
     private static func invalid(_ message: String) -> NSError {
         NSError(domain: "DaBinUpdateArchive", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "The update ZIP could not be verified. " + message])
+    }
+}
+
+/// A valid ad-hoc signature only proves integrity. Updates must be Developer ID
+/// applications issued by Apple's certificate chain to DaBin's configured team.
+/// Keep this constant aligned with Config/AppStoreSigning.json; neither feed
+/// metadata nor the downloaded application's own plist chooses its publisher.
+enum DaBinUpdatePublisherTrust {
+    static let expectedTeamID = "8QG4967CSU"
+
+    static func requirement(identifier: String) throws -> SecRequirement {
+        guard ["com.dabin.mac", "com.dabin.mac.updater.local"].contains(identifier) else {
+            throw failure("The update has an unexpected signing identifier.")
+        }
+        let expression = "anchor apple generic and identifier \"\(identifier)\""
+            + " and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+            + " and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+            + " and certificate leaf[subject.OU] = \"\(expectedTeamID)\""
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString(expression as CFString, [], &requirement) == errSecSuccess,
+              let requirement else { throw failure("The update publisher requirement could not be created.") }
+        return requirement
+    }
+
+    static func validate(_ application: URL, identifier: String) throws {
+        let requirement = try requirement(identifier: identifier)
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(application as CFURL, [], &code) == errSecSuccess, let code else {
+            throw failure("The update signature could not be inspected.")
+        }
+        let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode)
+        guard SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess else {
+            throw failure("The update must be signed with DaBin’s Developer ID (team \(expectedTeamID)). Local ad-hoc builds cannot authenticate an update publisher.")
+        }
+    }
+
+    private static func failure(_ message: String) -> NSError {
+        NSError(domain: "DaBinUpdatePublisher", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }

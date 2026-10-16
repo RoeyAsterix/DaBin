@@ -29,12 +29,13 @@ struct ExplorerProjectDay: Hashable, Sendable {
 
     static func items(_ captures: [Capture], workspace: WorkspaceStore, project: String?,
                       filter: CaptureFilter, pinnedOnly: Bool, now: Date = Date(), query: String? = nil) -> [Capture] {
+        let visibility = CardArchiveVisibility(workspace: workspace, records: captures)
         let words = CaptureSearch.normalized(query ?? workspace.explorerQuery).split(whereSeparator: \.isWhitespace).map(String.init)
         let parents = Dictionary(uniqueKeysWithValues: captures.map { ($0.id, $0) })
         return captures.filter { capture in
             let parent = capture.parentTaskID.flatMap { parents[$0] }
             let projectName = parent == nil ? capture.projectName : parent?.projectName
-            guard capture.deletedAt == nil, project == nil || projectName == project,
+            guard capture.deletedAt == nil, !visibility.isArchived(capture), project == nil || projectName == project,
                   !(workspace.explorerUnfiledOnly && project == nil) || projectName == nil,
                   filter.includes(capture), !pinnedOnly || capture.isPinned,
                   workspace.sourceApplication == nil || WorkspaceQuery.sourceName(capture) == workspace.sourceApplication,
@@ -47,8 +48,7 @@ struct ExplorerProjectDay: Hashable, Sendable {
                 capture.originalFilename ?? "", capture.comment, projectName ?? "", capture.captureDay,
                 WorkspaceQuery.sourceName(capture) ?? "", workspace.snippetName(for: capture.id) ?? ""].joined(separator: " "))
             return words.allSatisfy {
-                haystack.contains($0) || capture.normalizedOriginalTextForSearch.contains($0)
-                    || capture.normalizedIndexedTextForSearch.contains($0)
+                haystack.contains($0) || capture.bodyContains($0)
             }
         }.sorted { $0.capturedAt == $1.capturedAt ? $0.id.uuidString < $1.id.uuidString : $0.capturedAt > $1.capturedAt }
     }

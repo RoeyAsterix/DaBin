@@ -131,7 +131,7 @@ private final class VideoCompletion: @unchecked Sendable {
     private static var nativeButtonPresses = 0
     private static var unavailableControls: [String] = []
     private static var accessibilityStatus: Int32?
-    private var result: Int32 = 0
+    private var result: Int32 = 1
     static func main() {
         let application = NSApplication.shared
         let delegate = VideoPlaybackIntegrationTests()
@@ -141,8 +141,12 @@ private final class VideoCompletion: @unchecked Sendable {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch { result = 1; fputs("Video playback integration failed: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: VideoPlaybackIntegrationTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
                 modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,

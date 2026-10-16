@@ -69,7 +69,7 @@ import SwiftUI
 /// clipboard, global pointer events, permission requests or network.
 @main @MainActor private final class LocalFileLocationTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
     private static let files = FileManager.default
     @MainActor private struct Fixture {
         let hosting: NSHostingView<AnyView>
@@ -86,7 +86,11 @@ import SwiftUI
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                print("COMPLETE: LocalFileLocationTests finished every fixture and cleanup")
+                result = 0
+            }
             catch { result = 1; fputs("Local file location QA failed: \(error)\n", stderr) }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
@@ -370,6 +374,7 @@ import SwiftUI
         let settings = try await fixture(SettingsScreen(state: state, theme: ThemeSettings(defaults: defaults)),
             size: NSSize(width: 600, height: 2_600))
         defer { settings.close() }
+        try await press(settings.hosting, id: "settings-tab-storage")
         let settingsOpens = opened.count
         try await press(settings.hosting, id: "settings-open-local-archive")
         try expect(opened.count == settingsOpens + 1 && opened.last == store.root,

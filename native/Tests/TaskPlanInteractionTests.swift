@@ -126,7 +126,7 @@ import Darwin
 @main @MainActor private final class TaskPlanInteractionTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
     private static var evidence: [[String: Any]] = []
-    private var result = 0
+    private var result = 1
 
     @MainActor private final class Services {
         let root: URL
@@ -175,8 +175,12 @@ import Darwin
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch { result = 1; fputs("Task plan interaction QA failed: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: TaskPlanInteractionTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
                 modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
@@ -725,8 +729,12 @@ import Darwin
             services.state.openLibrary(); services.state.openNewTask()
             services.state.newTaskDraft.text = "Fictional native task with pending step"
             await settle(host)
+            try expect(!nodes(host).contains { $0.identifier == "task-checklist-new" },
+                "New-task optional planning starts collapsed while the primary task title stays available")
+            try await press(host, id: "task-planning-disclosure")
             try await enter("Fictional new-task pending step", id: "task-checklist-new", in: host)
             services.state.showSettings(); await settle(host); services.state.back(); await settle(host)
+            try await press(host, id: "task-planning-disclosure")
             let newField = try nativeControl(try await find(host, id: "task-checklist-new"), in: host, type: NSTextField.self)
             try expect(services.state.route == .newTask && newField.stringValue == "Fictional new-task pending step",
                 "New-task Back remounts its native pending-step composer without losing typed text")

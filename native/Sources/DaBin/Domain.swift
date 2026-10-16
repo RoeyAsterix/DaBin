@@ -110,7 +110,10 @@ final class Capture: ObservableObject, Identifiable {
     /// Searchable text derived locally from the saved original. It is metadata,
     /// never a replacement for the immutable image or document bytes.
     @Published var indexedText: String {
-        didSet { normalizedIndexedTextCache = nil }
+        didSet {
+            // Canonically equivalent source spellings can display differently.
+            if !oldValue.utf8.elementsEqual(indexedText.utf8) { indexedSearchIndex = nil }
+        }
     }
     @Published var contentIndexState: String
     @Published var contentIndexError: String?
@@ -136,8 +139,8 @@ final class Capture: ObservableObject, Identifiable {
     @Published var notificationState: String
     private(set) var createdAt: Date
     @Published var updatedAt: Date
-    private var normalizedIndexedTextCache: String?
-    private var normalizedOriginalTextCache: String?
+    private var indexedSearchIndex: SearchTextIndex?
+    private var originalSearchIndex: SearchTextIndex?
     var kind: CaptureKind { CaptureKind(rawValue: kindRaw) ?? .file }
     var isTask: Bool { kind == .task || convertedToTask }
     var captureOrigin: CaptureOrigin { CaptureOrigin(rawValue: captureOriginRaw) ?? .manual }
@@ -158,20 +161,45 @@ final class Capture: ObservableObject, Identifiable {
     var focusOccurrence: CaptureFocusOccurrence? {
         taskPlanning?.focusSession?.completedAlertID.map { CaptureFocusOccurrence(captureID: id, completionID: $0) }
     }
-    var normalizedIndexedTextForSearch: String {
-        if let cached = normalizedIndexedTextCache { return cached }
-        let normalized = CaptureSearch.normalized(indexedText)
-        normalizedIndexedTextCache = normalized
-        return normalized
+    var normalizedIndexedTextForSearch: String { CaptureSearch.normalized(indexedText) }
+    var normalizedOriginalTextForSearch: String { CaptureSearch.normalized(originalText ?? "") }
+
+    func originalTextContains(_ word: String) -> Bool {
+        guard let originalText, !originalText.isEmpty else { return "".contains(word) }
+        if originalSearchIndex == nil { originalSearchIndex = SearchTextIndex(originalText) }
+        return originalSearchIndex!.contains(word)
     }
 
-    /// Original text is immutable. Fold it once when a search first needs it,
-    /// rather than copying and folding long captured notes on every keystroke.
-    var normalizedOriginalTextForSearch: String {
-        if let cached = normalizedOriginalTextCache { return cached }
-        let normalized = CaptureSearch.normalized(originalText ?? "")
-        normalizedOriginalTextCache = normalized
-        return normalized
+    private var searchableIndexedText: SearchTextIndex {
+        if let indexedSearchIndex { return indexedSearchIndex }
+        // Some captures intentionally have identical original and indexed text.
+        // Reuse its index only for identical bytes, preserving snippet spelling.
+        if let originalText, originalText.utf8.elementsEqual(indexedText.utf8) {
+            if originalSearchIndex == nil { originalSearchIndex = SearchTextIndex(originalText) }
+            indexedSearchIndex = originalSearchIndex
+        } else {
+            indexedSearchIndex = SearchTextIndex(indexedText)
+        }
+        return indexedSearchIndex!
+    }
+
+    func bodyContains(_ word: String) -> Bool {
+        if originalTextContains(word) { return true }
+        guard !indexedText.isEmpty else { return "".contains(word) }
+        let index = searchableIndexedText
+        // A miss in a shared original/indexed body is already conclusive.
+        guard index !== originalSearchIndex else { return false }
+        return index.contains(word)
+    }
+
+    func indexedTextContains(_ word: String) -> Bool {
+        guard !indexedText.isEmpty else { return "".contains(word) }
+        return searchableIndexedText.contains(word)
+    }
+
+    func indexedTextBestLine(matching words: [String]) -> String? {
+        guard !indexedText.isEmpty else { return nil }
+        return searchableIndexedText.bestLine(matching: words)
     }
 
     init(id: UUID = UUID(), capturedAt: Date = Date(), timeZone: TimeZone = .current,
@@ -492,7 +520,24 @@ enum CaptureSearch {
     }
 
     static func normalized(_ text: String) -> String {
-        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        // ASCII has no diacritics or context-dependent case folding. Swift's
+        // native ASCII lowercasing avoids Foundation's Unicode setup for the
+        // short metadata strings inspected for every capture on each query.
+        if text.utf8.allSatisfy({ $0 < 0x80 }) { return text.lowercased() }
+        return text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    /// Search bodies are already folded by the existing model accessors.
+    /// Printable ASCII has no canonical-equivalence or grapheme ambiguity, so
+    /// literal Foundation matching avoids repeating Unicode comparison work.
+    /// Every other input keeps the original contains behavior. No text is cached.
+    static func containsNormalizedBodyText(_ text: String, word: String) -> Bool {
+        guard !text.isEmpty, !word.isEmpty,
+              word.utf8.allSatisfy({ $0 >= 0x20 && $0 <= 0x7e }),
+              text.utf8.allSatisfy({ $0 >= 0x20 && $0 <= 0x7e }) else {
+            return text.contains(word)
+        }
+        return text.range(of: word, options: .literal) != nil
     }
 
     static func groups(captures: [Capture], query: String, filter: CaptureFilter,
@@ -523,8 +568,7 @@ enum CaptureSearch {
                                            item.captureOrigin == .automaticScreenshot ? "screenshot screen capture" : "",
                                            additionalText[item.id] ?? "",
                                            item.taskPlanning?.checklist.map(\.text).joined(separator: " ") ?? ""].joined(separator: " "))
-                return words.allSatisfy { metadata.contains($0) || item.normalizedOriginalTextForSearch.contains($0)
-                    || item.normalizedIndexedTextForSearch.contains($0) }
+                return words.allSatisfy { metadata.contains($0) || item.bodyContains($0) }
             })
             guard !hits.isEmpty else { return nil }
             var included = hits
@@ -538,25 +582,15 @@ enum CaptureSearch {
                 let isMatch = hits.contains($0)
                 return SearchEntry(capture: items[$0], isMatch: isMatch,
                     indexedTextMatch: isMatch && !words.isEmpty
-                        ? indexedTextSnippet(items[$0].indexedText, words: words) : nil)
+                        ? indexedTextSnippet(items[$0], words: words) : nil)
             })
         }
     }
 
     /// Prefer the recognized line containing the most query terms. This avoids
     /// manufacturing a summary and gives the user direct evidence for a hit.
-    private static func indexedTextSnippet(_ text: String, words: [String]) -> String? {
-        guard !text.isEmpty else { return nil }
-        let candidates = text.components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        let scored = candidates.compactMap { candidate -> (String, Int)? in
-            let folded = normalized(candidate)
-            let score = words.reduce(0) { $0 + (folded.contains($1) ? 1 : 0) }
-            return score > 0 ? (candidate, score) : nil
-        }
-        guard let best = scored.max(by: { lhs, rhs in
-            lhs.1 == rhs.1 ? lhs.0.count > rhs.0.count : lhs.1 < rhs.1
-        })?.0 else { return nil }
+    private static func indexedTextSnippet(_ capture: Capture, words: [String]) -> String? {
+        guard let best = capture.indexedTextBestLine(matching: words) else { return nil }
         let compact = best.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         guard compact.count > 180 else { return compact }
         // A long PDF paragraph or TXT line can match far beyond its opening.

@@ -6,13 +6,14 @@ struct InboxScreen: View {
     @ObservedObject var state: AppState
     @Environment(\.daBinTutorialTargets) private var tutorialTargets
     private var items: [Capture] {
-        state.store.captures.filter {
+        state.activeCaptures.filter {
             $0.parentTaskID == nil && $0.projectName == nil && !$0.isCompleted
             && !state.workspace.processedInboxIDs.contains($0.id)
             && (!$0.isTask || $0.taskPlanning?.plannedDay == nil) && state.filter.includes($0)
         }.sorted { $0.capturedAt > $1.capturedAt }
     }
     var body: some View {
+        CaptionSelectionScope(state: state, captures: items, contextID: "inbox") {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 8) {
@@ -69,6 +70,7 @@ struct InboxScreen: View {
                     }
                 }
             }.daBinTutorialAnchor(.captureFeed)
+        }
         }
     }
     private func saveQuick(asTask: Bool) {

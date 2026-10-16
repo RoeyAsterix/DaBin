@@ -27,7 +27,9 @@ final class ClipboardRetentionService: ObservableObject {
     private let store: CaptureStore
     private let workspace: WorkspaceStore
     private var unreadable = false
+    private var hasShutDown = false
     private var settingsReadError: String?
+    private static let stoppedMessage = "Clipboard cleanup has stopped for this session. Reopen DaBin to try again."
     @Published private(set) var period: ClipboardRetentionPeriod = .never
     @Published private(set) var isRunning = false
     @Published private(set) var error: String?
@@ -38,6 +40,9 @@ final class ClipboardRetentionService: ObservableObject {
     var visibleResultMessage: String? { feedback.visibleMessage }
     private var feedbackSubscription: AnyCancellable?
     var onWillTrash: ((Capture) async -> Void)?
+    /// Read live editor ownership both when listing candidates and after any
+    /// awaited derivative cancellation, before committing a trash operation.
+    var additionalProtectedCaptureIDs: (() -> Set<UUID>)?
     var settingsFailureInjector: (() throws -> Void)?
 
     init(store: CaptureStore, workspace: WorkspaceStore) {
@@ -62,6 +67,10 @@ final class ClipboardRetentionService: ObservableObject {
     }
 
     func setPeriod(_ value: ClipboardRetentionPeriod) throws {
+        guard !hasShutDown else {
+            throw NSError(domain: "DaBin.ClipboardRetention", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: Self.stoppedMessage])
+        }
         guard !unreadable else { throw WorkspaceError.invalidArchive }
         do {
             let url = try DailyArchive(root: store.root).safeURL(Self.filename)
@@ -75,7 +84,7 @@ final class ClipboardRetentionService: ObservableObject {
     }
 
     var clearCandidates: [Capture] {
-        guard workspace.error == nil else { return [] }
+        guard !hasShutDown, workspace.error == nil else { return [] }
         let protected = protectedIDs
         return store.captures.filter { isUnfiledCopy($0, protected: protected) }.sorted { $0.capturedAt < $1.capturedAt }
     }
@@ -88,6 +97,7 @@ final class ClipboardRetentionService: ObservableObject {
     }
 
     func cleanup(at now: Date = Date()) async -> ClipboardCleanupResult {
+        guard !hasShutDown else { return ClipboardCleanupResult(movedCount: 0, remainingCount: 0, error: Self.stoppedMessage) }
         guard !isRunning else { return ClipboardCleanupResult(movedCount: 0, remainingCount: 0, error: nil) }
         guard !unreadable else { return ClipboardCleanupResult(movedCount: 0, remainingCount: 0, error: settingsReadError) }
         guard period != .never else { return ClipboardCleanupResult(movedCount: 0, remainingCount: 0, error: nil) }
@@ -98,6 +108,9 @@ final class ClipboardRetentionService: ObservableObject {
     /// Caller presents the exact count for these IDs before starting. New copies
     /// arriving while the confirmation is open are never included implicitly.
     func clearUnfiledHistory(confirmedIDs: [UUID]) async -> ClipboardCleanupResult {
+        guard !hasShutDown else {
+            return ClipboardCleanupResult(movedCount: 0, remainingCount: confirmedIDs.count, error: Self.stoppedMessage)
+        }
         guard !isRunning else { return ClipboardCleanupResult(movedCount: 0, remainingCount: confirmedIDs.count, error: "Cleanup is already running.") }
         return await move(Array(Set(confirmedIDs)), remainingBeyondBatch: 0)
     }
@@ -105,6 +118,18 @@ final class ClipboardRetentionService: ObservableObject {
     private var protectedIDs: Set<UUID> {
         workspace.shelfCaptureIDs.union(workspace.snapshot.snippetNames.keys.compactMap(UUID.init(uuidString:)))
             .union(workspace.processedInboxIDs)
+            .union(workspace.snapshot.archivedCaptureIDs ?? [])
+            .union(additionalProtectedCaptureIDs?() ?? [])
+    }
+
+    /// Stop admission and invalidate a cleanup suspended in derivative teardown.
+    /// Previously committed trash remains recoverable; later items stay active.
+    func shutdown() {
+        guard !hasShutDown else { return }
+        hasShutDown = true
+        feedback.shutdown()
+        onWillTrash = nil
+        additionalProtectedCaptureIDs = nil
     }
 
     private func isUnfiledCopy(_ capture: Capture, protected: Set<UUID>) -> Bool {
@@ -127,12 +152,12 @@ final class ClipboardRetentionService: ObservableObject {
         var failure: String?
         var protected = protectedIDs
         for (index, id) in ids.enumerated() {
-            if Task.isCancelled { failure = "Cleanup paused. Remaining copies were kept."; break }
+            if hasShutDown || Task.isCancelled { failure = "Cleanup paused. Remaining copies were kept."; break }
             guard workspace.error == nil else { failure = "Workspace references could not be verified. Copies were kept."; break }
             guard let capture = store.captures.first(where: { $0.id == id }), isUnfiledCopy(capture, protected: protected) else { continue }
             do {
                 await onWillTrash?(capture)
-                if Task.isCancelled { failure = "Cleanup paused. Remaining copies were kept."; break }
+                if hasShutDown || Task.isCancelled { failure = "Cleanup paused. Remaining copies were kept."; break }
                 protected = protectedIDs
                 guard store.captures.contains(where: { $0 === capture }), workspace.error == nil,
                       isUnfiledCopy(capture, protected: protected), remainsInactive(capture, at: retentionNow) else { continue }
@@ -146,8 +171,10 @@ final class ClipboardRetentionService: ObservableObject {
         let remaining = store.captures.filter { confirmed.contains($0.id) && isUnfiledCopy($0, protected: protected)
             && remainsInactive($0, at: retentionNow) }.count + remainingBeyondBatch
         let result = ClipboardCleanupResult(movedCount: moved, remainingCount: remaining, error: failure)
-        lastResult = result
-        error = failure ?? settingsReadError
+        if !hasShutDown {
+            lastResult = result
+            error = failure ?? settingsReadError
+        }
         return result
     }
 }

@@ -1,0 +1,210 @@
+import AppKit
+import Foundation
+import ImageIO
+import PDFKit
+
+/// Synthetic originals only. Exercise the actual card request/loader/cache
+/// path, including fallback, conversion, attachment selection and deletion.
+@main @MainActor struct CaptureCardPreviewTests {
+    private static var checks = 0
+    private static func expect(_ value: @autoclosure () -> Bool, _ message: String) throws {
+        checks += 1
+        guard value() else { throw NSError(domain: "CaptureCardPreviewTests", code: 1,
+            userInfo: [NSLocalizedDescriptionKey: message]) }
+    }
+
+    static func main() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("DaBinCardPreview-\(UUID())")
+        defer { try? files.removeItem(at: root) }
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let sourceBytes = try png()
+        let capture = try await store.importData(sourceBytes, filename: "Synthetic screenshot.png")
+        let cache = CapturePreviewImageCache()
+        let originalRequest = CaptureCardPreviewPolicy.requests(store: store, capture: capture)
+        try expect(originalRequest.count == 1 && originalRequest[0].maximumPixelSize == 600,
+            "An image without a generated thumbnail immediately requests a bounded original")
+        let original = await CaptureCardPreviewLoader.image(for: originalRequest, cache: cache)
+        try expect(original?.image.width == 600 && original?.image.height == 400,
+            "The actual card loader downsamples a 2400×1600 screenshot")
+        try expect((original?.cost ?? Int.max) <= 600 * 400 * 8,
+            "The card retains bounded decoded pixels rather than the original bitmap")
+        try expect(CaptureCardPreviewPolicy.title(capture) == captureTypeLabel(.image),
+            "A previewable image heading does not repeat its filename")
+        let originalPath = capture.attachmentRelativePath
+        try store.convertToTask(capture)
+        try expect(capture.kind == .image && capture.isTask && capture.attachmentRelativePath == originalPath,
+            "Real conversion preserves the image's original content type and reference")
+        try expect(CaptureCardPreviewPolicy.title(capture) == captureTypeLabel(.image) + " task",
+            "An imported filename becomes a concise image-task heading")
+        try expect(CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: []) === capture,
+            "A converted media task keeps its own preview")
+        capture.isMinimized = true
+        try expect(CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: []) === capture,
+            "Minimization never removes the media selection")
+        capture.title = "Review the onboarding layout"
+        try expect(CaptureCardPreviewPolicy.title(capture) == "Review the onboarding layout",
+            "A meaningful renamed task title remains visible")
+        capture.title = "Synthetic screenshot"
+        try expect(CaptureCardPreviewPolicy.isFilenameTitle(capture),
+            "Extensionless import names are recognized without changing saved metadata")
+
+        capture.thumbnailRelativePath = "Previews/\(capture.id.uuidString)/thumbnail.png"
+        let thumbnailURL = root.appendingPathComponent(capture.thumbnailRelativePath!)
+        try files.createDirectory(at: thumbnailURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let pendingRequests = CaptureCardPreviewPolicy.requests(store: store, capture: capture)
+        try expect(pendingRequests.count == 2 && pendingRequests[0].file.relativePath.hasPrefix("Previews/"),
+            "The generated thumbnail is preferred while the safe original remains a fallback")
+        let missingThumbnail = await CaptureCardPreviewLoader.image(for: pendingRequests, cache: cache)
+        try expect(missingThumbnail != nil, "A pending/missing generated thumbnail still shows the original")
+        try Data("not an image".utf8).write(to: thumbnailURL)
+        let corruptThumbnail = await CaptureCardPreviewLoader.image(for: pendingRequests, cache: cache)
+        try expect(corruptThumbnail != nil, "A failed generated thumbnail falls back to the original")
+        try sourceBytes.write(to: thumbnailURL)
+        let readyThumbnail = await CaptureCardPreviewLoader.image(for: pendingRequests, cache: cache)
+        try expect(readyThumbnail?.image.width == 600, "A regenerated thumbnail becomes usable through the same request")
+
+        let document = try await store.importData(pdf(), filename: "Synthetic pages.pdf")
+        let pdfRequests = CaptureCardPreviewPolicy.requests(store: store, capture: document)
+        let page = await CaptureCardPreviewLoader.image(for: pdfRequests, cache: cache)
+        try expect(page != nil && max(page!.image.width, page!.image.height) <= 600,
+            "A PDF without a generated thumbnail has an actual bounded page preview")
+        try expect(hasPaintedPixels(page?.image), "The PDF preview contains rendered page pixels, not an empty allocation")
+        try expect(CaptureCardPreviewPolicy.title(document) == captureTypeLabel(.pdf),
+            "A PDF's filename is not repeated above its page preview")
+
+        let task = Capture(kind: .task, originalText: "Send a concise update", title: "Send a concise update")
+        let unsupported = try await store.importData(Data([0, 1, 2, 3]), filename: "Synthetic archive.bin")
+        let selected = CaptureCardPreviewPolicy.primaryCapture(capture: task, attachments: [unsupported, document, capture])
+        try expect(selected === document, "A text task chooses its first supported page/image attachment over a generic file")
+        try expect(CaptureCardPreviewPolicy.title(task) == task.title,
+            "The parent task keeps its meaningful title while showing an attachment")
+        try expect(CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: [document]) === capture,
+            "An original on the parent takes priority over a child attachment")
+        try expect(CaptureCardPreviewPolicy.primaryCapture(capture: task, attachments: [unsupported]) === unsupported,
+            "A task with only unsupported attachments exposes a filename fallback")
+        try expect(CaptureCardPreviewPolicy.requests(store: store, capture: unsupported).isEmpty,
+            "Generic binary originals are not decoded as scrolling images")
+        try expect(CaptureCardPreviewPolicy.fallbackFilename(unsupported) == "Synthetic archive.bin",
+            "Unsupported-file fallback retains the exact saved filename")
+        let note = Capture(kind: .text, originalText: "A useful pasted paragraph", title: "A useful pasted paragraph")
+        let link = Capture(kind: .link, originalURL: "https://example.invalid/fixture", title: "Example reference")
+        for text in [note, link, task] {
+            try expect(CaptureCardPreviewPolicy.primaryCapture(capture: text, attachments: []) == nil,
+                "Text, link and unattached task content does not gain an empty media tile")
+            try expect(CaptureCardPreviewPolicy.title(text) == text.title, "Text and link headings remain intact")
+        }
+
+        try await storeSelectionChanges()
+
+        let invalid = Capture(kind: .image, attachmentRelativePath: "../outside.png",
+            originalFilename: "outside.png", title: "outside.png")
+        invalid.thumbnailRelativePath = "Previews/other/thumbnail.png"
+        try expect(CaptureCardPreviewPolicy.requests(store: store, capture: invalid).isEmpty,
+            "Card fallback cannot bypass canonical reference validation")
+        let cancelled = Task { await CaptureCardPreviewLoader.image(for: pdfRequests, cache: cache) }
+        cancelled.cancel()
+        let cancelledImage = await cancelled.value
+        try expect(cancelledImage == nil, "Cancelled card work does not publish a cached or fallback image")
+        let originalURL = store.root.appendingPathComponent(capture.attachmentRelativePath!)
+        let preservedBytes = try Data(contentsOf: originalURL)
+        try expect(preservedBytes == sourceBytes, "Previewing and task conversion preserve original file bytes")
+        try files.removeItem(at: thumbnailURL)
+        try files.removeItem(at: originalURL)
+        let removed = await CaptureCardPreviewLoader.image(for: pendingRequests, cache: cache)
+        try expect(removed == nil, "Deleted originals and thumbnails cannot display a stale cached image on reload")
+        try expect(CaptureCardPreviewPolicy.fallbackFilename(capture) == "Synthetic screenshot.png",
+            "A missing original has an explicit filename fallback despite a concise heading")
+        print("PASS: \(checks) preview-first card policy and real bounded loader checks")
+    }
+
+    /// Real store operations replace trashed/restored objects and change child
+    /// membership. Each new rendering pass must resolve the current selection.
+    private static func storeSelectionChanges() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinCardSelection-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { store.cancelArchiveRepair() }
+        let task = try store.createTask(text: "Review synthetic references")
+        func selected() -> Capture? { CaptureCardPreviewPolicy.primaryCapture(store: store, capture: task) }
+        try expect(selected() == nil, "An unattached text task starts without a media selection")
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let link = try store.capture(text: "https://example.invalid/selection-fixture", at: base,
+            parentTask: task)[0]
+        let generic = try await store.importData(Data([0, 1, 2, 3]), filename: "selection.bin",
+            at: base.addingTimeInterval(1), parentTask: task)
+        try expect(selected() === generic, "An unsupported attached original remains an actionable fallback")
+        let page = try await store.importData(pdf(), filename: "selection.pdf",
+            at: base.addingTimeInterval(2), parentTask: task)
+        try expect(selected() === page, "A newly attached PDF replaces the generic fallback without changing its parent")
+        let image = try await store.importData(png(), filename: "selection.png",
+            at: base.addingTimeInterval(3), parentTask: task)
+        try expect(selected() === page, "The earliest supported media wins over a later image")
+        link.thumbnailRelativePath = "Previews/\(link.id.uuidString)/thumbnail.png"
+        try store.save(captures: [link])
+        try expect(selected() === link, "A generated thumbnail makes an older link the live primary preview")
+        link.thumbnailRelativePath = nil
+        try store.save(captures: [link])
+        try expect(selected() === page, "Removing thumbnail availability selects the next supported attachment")
+        let previousID = page.id
+        try store.moveToTrash(page)
+        try expect(selected() === image, "Trashed children immediately leave primary selection")
+        let trashed = store.trashedCaptures.first { $0.id == previousID }!
+        try store.restoreFromTrash(trashed)
+        let restored = store.captures.first { $0.id == previousID }!
+        try expect(restored !== page && selected() === restored,
+            "Restoring a child selects its current model, never the retained pre-trash instance")
+        try store.convertToTask(restored)
+        try expect(restored.parentTaskID == nil && selected() === image,
+            "Promoting a child to an independent task removes it from its former parent's preview")
+        try expect(CaptureCardPreviewPolicy.primaryCapture(store: store, capture: restored) === restored,
+            "A converted PDF task keeps its own original as its primary preview")
+        let child = try await store.importData(png(), filename: "child-of-pdf-task.png", parentTask: restored)
+        try expect(child.parentTaskID == restored.id
+            && CaptureCardPreviewPolicy.primaryCapture(store: store, capture: restored) === restored,
+            "An original-bearing parent stays primary even after an image child arrives")
+        let tiedA = try await store.importData(png(), filename: "tie-a.png", at: base, parentTask: task)
+        let tiedB = try await store.importData(png(), filename: "tie-b.png", at: base, parentTask: task)
+        let expectedTie = tiedA.id.uuidString < tiedB.id.uuidString ? tiedA : tiedB
+        try expect(selected() === expectedTie, "Equal capture dates retain deterministic UUID ordering")
+        try store.moveToTrash(expectedTie)
+        let remainingTie = expectedTie === tiedA ? tiedB : tiedA
+        try expect(selected() === remainingTie, "Removing a tied winner selects the remaining current child")
+    }
+
+    private static func png() throws -> Data {
+        guard let context = CGContext(data: nil, width: 2400, height: 1600, bitsPerComponent: 8,
+            bytesPerRow: 9600, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw NSError(domain: "Fixture", code: 1) }
+        context.setFillColor(CGColor(red: 0.12, green: 0.5, blue: 0.85, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 2400, height: 1600))
+        let data = NSMutableData()
+        guard let image = context.makeImage(), let target = CGImageDestinationCreateWithData(data,
+            "public.png" as CFString, 1, nil) else { throw NSError(domain: "Fixture", code: 2) }
+        CGImageDestinationAddImage(target, image, nil)
+        guard CGImageDestinationFinalize(target) else { throw NSError(domain: "Fixture", code: 3) }
+        return data as Data
+    }
+
+    private static func pdf() throws -> Data {
+        let document = PDFDocument()
+        let image = NSImage(size: NSSize(width: 300, height: 420), flipped: false) { bounds in
+            NSColor.white.setFill(); bounds.fill()
+            NSColor.systemPurple.setFill(); bounds.insetBy(dx: 20, dy: 20).fill()
+            return true
+        }
+        guard let page = PDFPage(image: image) else { throw NSError(domain: "Fixture", code: 4) }
+        document.insert(page, at: 0)
+        guard let data = document.dataRepresentation() else { throw NSError(domain: "Fixture", code: 5) }
+        return data
+    }
+
+    private static func hasPaintedPixels(_ image: CGImage?) -> Bool {
+        guard let image else { return false }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        guard let color = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?
+            .usingColorSpace(.deviceRGB) else { return false }
+        let channels = [color.redComponent, color.greenComponent, color.blueComponent]
+        return color.alphaComponent > 0.9 && (channels.max()! - channels.min()!) > 0.08
+    }
+}

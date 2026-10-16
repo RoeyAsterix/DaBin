@@ -78,7 +78,7 @@ import SwiftUI
 /// clipboard, notification authorization, network or global pointer events.
 @main @MainActor private final class TaskPriorityTagTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
     private struct Fixture {
         let hosting: NSHostingView<AnyView>
         let window: NSWindow
@@ -94,8 +94,12 @@ import SwiftUI
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch { result = 1; fputs("Task priority tag QA failed: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: TaskPriorityTagTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)

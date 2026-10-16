@@ -100,7 +100,7 @@ import SwiftUI
 /// global pointer events, user archive, network, or general clipboard writes.
 @main @MainActor private final class NativeContentDragTests: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private static var checks = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
     private var manualWindow: NSWindow?
     private var manualRoot: URL?
 
@@ -122,8 +122,12 @@ import SwiftUI
             return
         }
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch { result = 1; fputs("Native content drag QA failed: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: NativeContentDragTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)

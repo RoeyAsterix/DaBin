@@ -6,10 +6,14 @@ private final class TaskNotificationClient: ReminderNotificationClient {
     var requests: [String: ScheduledReminder] = [:]
     var authorizationValue: ReminderAuthorization = .allowed
     var failScheduling = false
+    var failSchedulingCaptureIDs: Set<UUID> = []
     var pauseAuthorization = false
+    var pauseOnAuthorizationCall: Int?
+    private(set) var authorizationCalls = 0
     var authorizationContinuation: CheckedContinuation<Void, Never>?
     func authorization() async -> ReminderAuthorization {
-        if pauseAuthorization {
+        authorizationCalls += 1
+        if pauseAuthorization || pauseOnAuthorizationCall == authorizationCalls {
             await withCheckedContinuation { authorizationContinuation = $0 }
         }
         return authorizationValue
@@ -17,6 +21,7 @@ private final class TaskNotificationClient: ReminderNotificationClient {
 
     func resumeAuthorization() {
         pauseAuthorization = false
+        pauseOnAuthorizationCall = nil
         let continuation = authorizationContinuation
         authorizationContinuation = nil
         continuation?.resume()
@@ -24,11 +29,43 @@ private final class TaskNotificationClient: ReminderNotificationClient {
     func requestAuthorization() async throws -> Bool { fatalError("Task tests must not request notification permission") }
     func pending() async -> [ScheduledReminder] { Array(requests.values) }
     func add(_ reminder: ScheduledReminder) async throws {
-        if failScheduling { throw NSError(domain: "TaskReminderFailure", code: 1) }
+        if failScheduling || failSchedulingCaptureIDs.contains(reminder.captureID) {
+            throw NSError(domain: "TaskReminderFailure", code: 1)
+        }
         requests[reminder.identifier] = reminder
     }
     func removePending(_ identifiers: [String]) { identifiers.forEach { requests.removeValue(forKey: $0) } }
     func removeDelivered(_ identifiers: [String]) {}
+}
+
+@MainActor private final class TaskRestoreFixture {
+    let store: CaptureStore
+    let client = TaskNotificationClient()
+    let reminders: ReminderService
+    let previews: PreviewService
+    let state: AppState
+    private let suite = "DaBinTaskRestore.\(UUID())"
+    private let defaults: UserDefaults
+
+    init(root: URL) throws {
+        defaults = UserDefaults(suiteName: suite)!
+        store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        reminders = ReminderService(store: store, client: client)
+        previews = PreviewService(store: store, defaults: defaults)
+        // These tests own reminder restoration; no thumbnail providers are needed.
+        previews.shutdown()
+        state = AppState(store: store, previews: previews, reminders: reminders,
+            autoCapture: AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults),
+                input: InputService(store: store), pasteboardProvider: { fatalError("Restore tests must not read a clipboard") }))
+    }
+
+    func close() {
+        state.autoCapture.shutdown()
+        state.focusSessions.shutdown()
+        state.shutdownNotificationPresentation()
+        store.cancelArchiveRepair()
+        defaults.removePersistentDomain(forName: suite)
+    }
 }
 
 @main
@@ -531,6 +568,180 @@ struct TaskStateTests {
         try expect(!state.isTaskAtTop(scheduled), "A reminder cannot promote on the following local date")
     }
 
+    @MainActor private static func checkRestoredReminderFeedback(root: URL) async throws {
+        let due = Date().addingTimeInterval(7_200)
+        for mode in ["denied", "failed", "scheduled"] {
+            let fixture = try TaskRestoreFixture(root: root.appendingPathComponent(mode))
+            defer { fixture.close() }
+            let store = fixture.store, state = fixture.state, client = fixture.client
+            let project = "Fictional restored project"
+            let received = Date().addingTimeInterval(-3_600)
+            let task = try store.createTask(text: "Fictional restored task \(mode)", reminderAt: due,
+                reminderTimeZoneID: "Europe/London", at: received,
+                planning: TaskPlanning(priority: .high, checklist: [TaskChecklistItem(text: "Retained step")]),
+                projectName: project)
+            try store.update(task, comment: "Retained task comment", reminderAt: due, reminderTimeZoneID: "Europe/London")
+            let original = Data("Exact restored attachment bytes — 雪\nSecond line.".utf8)
+            let attachment = try await store.importData(original, filename: "Fictional original.txt", at: received,
+                parentTask: task)
+            let originalTask = CaptureSnapshot(task)
+            let originalAttachment = CaptureSnapshot(attachment)
+            try store.moveToTrash(task)
+            let removed = store.trashedCaptures.first { $0.id == task.id }!
+            client.authorizationValue = mode == "denied" ? .denied : .allowed
+            client.failScheduling = mode == "failed"
+            state.showTrash()
+            await state.restoreCapture(removed)
+            let restored = store.captures.first { $0.id == task.id }!
+            try expect(restored.notificationState == mode && store.trashedCaptures.isEmpty
+                       && state.route == .trash && state.removingCaptureID == nil,
+                       "\(mode): Restore commits content and releases busy state independently of notification scheduling")
+            if mode == "scheduled" {
+                try expect(state.status?.severity == .success && state.status?.text.contains("needs attention") == false
+                           && client.requests[ReminderService.identifier(task.id)]?.date == due,
+                           "Successful restored reminder scheduling retains ordinary restore success feedback")
+            } else {
+                try expect(state.status?.severity == .warning && state.notificationMessage?.severity == .warning
+                           && state.status?.text.contains("restored") == true
+                           && state.status?.text.contains(mode == "denied" ? "System Settings" : "retry") == true,
+                           "\(mode): The current Trash screen reports restored content and actionable reminder warning")
+            }
+            let reopened = try CaptureStore(root: store.root, repairArchiveOnOpen: false)
+            defer { reopened.cancelArchiveRepair() }
+            let recovered = reopened.captures.first { $0.id == task.id }!
+            let recoveredAttachment = reopened.captures.first { $0.id == attachment.id }!
+            let savedBytes = try Data(contentsOf: reopened.managedURL(for: recoveredAttachment)!)
+            try expect(reopened.trashedCaptures.isEmpty && reopened.captures.count == 2
+                       && recovered.capturedAt == originalTask.capturedAt && recovered.captureDay == originalTask.captureDay
+                       && recovered.projectName == project && recovered.title == originalTask.title
+                       && recovered.comment == originalTask.comment && recovered.taskPlanning == originalTask.taskPlanning
+                       && recovered.reminderAt == due && recovered.reminderTimeZoneID == "Europe/London"
+                       && recoveredAttachment.parentTaskID == task.id
+                       && recoveredAttachment.capturedAt == originalAttachment.capturedAt && savedBytes == original,
+                       "\(mode): Reopening retains the exact restored task receipt, project, planning, reminder and attachment original")
+            if mode == "failed" {
+                try expect(state.setDetailReminder(restored, date: nil), "A restored reminder warning can be explicitly cleared")
+                await fixture.reminders.reconcile()
+                try expect(state.status == nil && restored.reminderAt == nil,
+                           "Clearing a restored reminder also clears its now-obsolete single-item warning")
+            }
+        }
+
+        // A later successful family member cannot erase an earlier failed reminder.
+        do {
+            let fixture = try TaskRestoreFixture(root: root.appendingPathComponent("family"))
+            defer { fixture.close() }
+            let store = fixture.store, state = fixture.state, client = fixture.client
+            let task = try store.createTask(text: "Fictional restored family", reminderAt: due)
+            let later = try store.capture(text: "Fictional attached future reminder", parentTask: task)[0]
+            try store.update(later, comment: "", reminderAt: due, reminderTimeZoneID: "UTC")
+            let past = try store.capture(text: "Fictional attached past reminder", parentTask: task)[0]
+            try store.update(past, comment: "", reminderAt: Date().addingTimeInterval(-60), reminderTimeZoneID: "UTC")
+            _ = try store.capture(text: "Fictional attachment without a reminder", parentTask: task)
+            try store.moveToTrash(task)
+            client.failSchedulingCaptureIDs = [task.id]
+            await state.restoreCapture(store.trashedCaptures.first { $0.id == task.id }!)
+            try expect(state.status?.severity == .warning && state.status?.text.contains("One reminder needs attention") == true
+                       && client.authorizationCalls == 2 && client.requests.count == 1
+                       && client.requests[ReminderService.identifier(later.id)] != nil
+                       && store.captures.count == 4 && store.trashedCaptures.isEmpty,
+                       "A restored family aggregates its failed future reminder while skipping past and absent reminders")
+        }
+
+        // Completed and past top-level tasks remain restored without requesting scheduling.
+        do {
+            let fixture = try TaskRestoreFixture(root: root.appendingPathComponent("ineligible"))
+            defer { fixture.close() }
+            let completed = try fixture.store.createTask(text: "Fictional completed task", reminderAt: due)
+            try fixture.store.setTaskCompleted(completed, completed: true)
+            let overdue = try fixture.store.createTask(text: "Fictional past task")
+            try fixture.store.update(overdue, comment: "", reminderAt: Date().addingTimeInterval(-60), reminderTimeZoneID: "UTC")
+            await fixture.state.removeCaptures([completed, overdue])
+            await fixture.state.undoLastRemoval()
+            try expect(fixture.state.status?.severity == .success && fixture.client.authorizationCalls == 0
+                       && fixture.store.captures.count == 2 && fixture.store.trashedCaptures.isEmpty,
+                       "Batch restore does not warn or schedule for completed and past reminders")
+        }
+
+        for mode in ["warning-then-success", "failure-then-success", "cleared-while-waiting"] {
+            let fixture = try TaskRestoreFixture(root: root.appendingPathComponent(mode))
+            defer { fixture.close() }
+            let store = fixture.store, state = fixture.state, client = fixture.client
+            let first = try store.createTask(text: "Fictional first batch item", reminderAt: mode == "failure-then-success" ? nil : due)
+            let second = try store.createTask(text: "Fictional second batch item", reminderAt: mode == "failure-then-success" ? nil : due)
+            await state.removeCaptures([first, second])
+            let firstID = store.trashedCaptures[0].id
+            let secondID = store.trashedCaptures[1].id
+            if mode == "failure-then-success" {
+                var rejected = false
+                store.failureInjector = { checkpoint in
+                    if checkpoint == .beforeMetadataSave && !rejected {
+                        rejected = true
+                        throw NSError(domain: "TaskRestoreFailure", code: 1,
+                            userInfo: [NSLocalizedDescriptionKey: "Fictional first restore write failure"])
+                    }
+                }
+                await state.undoLastRemoval()
+                store.failureInjector = nil
+                try expect(rejected && store.trashedCaptures.map(\.id) == [firstID]
+                           && store.captures.map(\.id) == [secondID] && state.canUndoRemoval
+                           && state.status?.severity == .error && state.status?.text.contains("restored") == true
+                           && state.status?.text.contains("Fictional first restore write failure") == true,
+                           "A later batch restore success preserves an earlier durable-write error and retryable trash identity")
+                let reopened = try CaptureStore(root: store.root, repairArchiveOnOpen: false)
+                defer { reopened.cancelArchiveRepair() }
+                try expect(reopened.trashedCaptures.map(\.id) == [firstID] && reopened.captures.map(\.id) == [secondID],
+                           "A partial batch restore reopens with exactly its committed success and untouched failed original")
+                await state.undoLastRemoval()
+                try expect(store.trashedCaptures.isEmpty && store.captures.count == 2 && state.status?.severity == .success,
+                           "Retry restores the failed batch item without duplicating the earlier success")
+            } else {
+                client.failSchedulingCaptureIDs = [firstID]
+                if mode == "cleared-while-waiting" {
+                    client.pauseOnAuthorizationCall = 2
+                    let restoring = Task { await state.undoLastRemoval() }
+                    try await waitUntil { client.authorizationContinuation != nil }
+                    let firstRestored = store.captures.first { $0.id == firstID }!
+                    try expect(firstRestored.notificationState == "failed"
+                               && state.setDetailReminder(firstRestored, date: nil),
+                               "The first restored reminder can be cleared while a later batch authorization waits")
+                    client.resumeAuthorization()
+                    await restoring.value
+                    await fixture.reminders.reconcile()
+                    try expect(state.status?.severity == .success && state.status?.text.contains("needs attention") == false
+                               && firstRestored.reminderAt == nil && firstRestored.notificationState == "none",
+                               "Batch feedback rechecks revision and date instead of retaining an obsolete warning")
+                } else {
+                    await state.undoLastRemoval()
+                    try expect(state.status?.severity == .warning && state.status?.text.contains("One reminder needs attention") == true
+                               && client.requests[ReminderService.identifier(secondID)] != nil,
+                               "A successful later batch item cannot erase the first restored reminder's failure")
+                }
+                try expect(store.captures.count == 2 && store.trashedCaptures.isEmpty && state.removingCaptureID == nil,
+                           "\(mode): Both original batch records remain restored and busy state is released")
+            }
+        }
+
+        do {
+            let fixture = try TaskRestoreFixture(root: root.appendingPathComponent("single-cleared"))
+            defer { fixture.close() }
+            let task = try fixture.store.createTask(text: "Fictional delayed restored reminder", reminderAt: due)
+            try fixture.store.moveToTrash(task)
+            fixture.client.authorizationValue = .denied
+            fixture.client.pauseAuthorization = true
+            let restoring = Task { await fixture.state.restoreCapture(fixture.store.trashedCaptures[0]) }
+            try await waitUntil { fixture.client.authorizationContinuation != nil }
+            let restored = fixture.store.captures.first { $0.id == task.id }!
+            try expect(fixture.state.setDetailReminder(restored, date: nil), "A single restored reminder can be cleared during authorization")
+            fixture.client.resumeAuthorization()
+            await restoring.value
+            await fixture.reminders.reconcile()
+            try expect(fixture.state.status?.severity == .success && restored.reminderAt == nil
+                       && restored.notificationState == "none" && fixture.client.requests.isEmpty,
+                       "A stale denied response does not warn about a single restored reminder that was cleared")
+        }
+    }
+
     @MainActor static func main() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinTaskState-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -680,6 +891,7 @@ struct TaskStateTests {
         try await checkCarryover(root: root.appendingPathComponent("Carryover"))
         try checkReminderDay(root: root.appendingPathComponent("ReminderDay"))
         try await checkBuddyTaskIntegration(root: root.appendingPathComponent("BuddyTasks"))
+        try await checkRestoredReminderFeedback(root: root.appendingPathComponent("RestoreFeedback"))
         print("PASS: \(checks) task workflow checks; isolated store and fake notifications.")
     }
 }

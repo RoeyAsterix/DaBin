@@ -34,7 +34,7 @@ import Foundation
 /// and main-runloop intervals, not physical input latency or display refresh.
 @main @MainActor private final class WorkspaceZoomPerformanceTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private var result: Int32 = 0
+    private var result: Int32 = 1
     static func main() {
         let app = NSApplication.shared
         let delegate = WorkspaceZoomPerformanceTests()
@@ -44,8 +44,12 @@ import Foundation
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch { result = 1; fputs("Workspace zoom performance QA failed: \(error)\n", stderr) }
+            if result == 0 { print("COMPLETE: WorkspaceZoomPerformanceTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)

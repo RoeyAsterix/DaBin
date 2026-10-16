@@ -256,6 +256,7 @@ private final class DaBinInstaller {
             throw UpdateFailure.message("This update must contain an Apple Silicon ARM64 build.")
         }
         _ = try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", source.path])
+        try DaBinUpdatePublisherTrust.validate(source, identifier: daBinBundleIdentifier)
         return identity
     }
 
@@ -327,6 +328,7 @@ private final class DaBinInstaller {
             throw UpdateFailure.message("The staged update identity changed while copying.")
         }
         _ = try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", stage.path])
+        try DaBinUpdatePublisherTrust.validate(stage, identifier: daBinBundleIdentifier)
 
         if files.fileExists(atPath: destination.path) {
             let backups = applications.appendingPathComponent(".DaBinBackups", isDirectory: true)
@@ -342,6 +344,7 @@ private final class DaBinInstaller {
 
         try DaBinUpdateCommit.install(stage: stage, destination: destination, backup: backup) { destination in
             _ = try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", destination.path])
+            try DaBinUpdatePublisherTrust.validate(destination, identifier: daBinBundleIdentifier)
             let installed = try AppIdentity(app: destination, requireRelease: true)
             guard installed.version == sourceIdentity.version,
                   installed.build == sourceIdentity.build else {

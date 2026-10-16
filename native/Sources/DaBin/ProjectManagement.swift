@@ -1,0 +1,246 @@
+import Foundation
+
+enum ProjectManagementAction: Equatable, Sendable {
+    case rename(String)
+    case archive
+    case restore
+    case moveAll(to: String)
+    case remove
+    case delete
+}
+
+struct ProjectManagementResult: Sendable {
+    let sourceProject: String
+    let destinationProject: String?
+    let action: ProjectManagementAction
+    let affectedCaptureIDs: [UUID]
+    let movedNote: Bool
+    var warning: String?
+    var changedCaptureCount: Int { affectedCaptureIDs.count }
+}
+
+enum ProjectManagementError: LocalizedError {
+    case invalid(String), missingProject(String), archivedDestination(String), sameProject, notesTooLarge
+    var errorDescription: String? {
+        switch self {
+        case .invalid(let reason): return reason
+        case .missingProject(let name): return "The project \(name) is no longer available."
+        case .archivedDestination(let name): return "Restore \(name) before moving content into it."
+        case .sameProject: return "Choose a different destination project."
+        case .notesTooLarge: return "The combined project notes exceed the supported size. Your notes and projects were kept unchanged."
+        }
+    }
+}
+
+/// A pure, validated change. Capture payloads keep every field except their
+/// project and modification date; no original, task, reminder or receipt moves
+/// until the metadata/workspace transaction has committed.
+@MainActor struct ProjectManagementPlan {
+    let before: [CaptureSnapshot]
+    let after: [CaptureSnapshot]
+    let workspace: WorkspaceSnapshot
+    let result: ProjectManagementResult
+
+    static func make(name: String, action: ProjectManagementAction, captures: [CaptureSnapshot],
+                     workspace original: WorkspaceSnapshot, now: Date = Date()) throws -> Self {
+        _ = try original.validated()
+        guard now.timeIntervalSinceReferenceDate.isFinite,
+              WorkspaceStore.isValidProjectName(name),
+              Set(captures.map(\.id)).count == captures.count else {
+            throw ProjectManagementError.invalid("The project change could not be prepared safely.")
+        }
+        let byID = Dictionary(uniqueKeysWithValues: captures.map { ($0.id, $0) })
+        let names = Set(captures.filter { $0.deletedAt == nil }.compactMap { capture in
+            if let parentID = capture.parentTaskID, let parent = byID[parentID] { return parent.projectName }
+            return capture.projectName
+        }
+            + original.scratchpads.values.compactMap(\.projectName))
+        guard names.contains(name) else { throw ProjectManagementError.missingProject(name) }
+        if action == .delete {
+            let members = Set(captures.filter { capture in
+                let parent = capture.parentTaskID.flatMap { byID[$0] }
+                let effective = parent.map { $0.projectName } ?? capture.projectName
+                return capture.deletedAt == nil && effective == name
+            }.map(\.id))
+            let note = original.scratchpads[WorkspaceSnapshot.projectKey(name)]
+            let notes = note.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [$0] } ?? []
+            let deleted = try CardManagementPlan.make(captureIDs: members, notes: notes, action: .trash,
+                                                      captures: captures, workspace: original, now: now)
+            var workspace = deleted.workspace
+            let key = WorkspaceSnapshot.projectKey(name)
+            workspace.scratchpads.removeValue(forKey: key)
+            workspace.projectColors?.removeValue(forKey: name)
+            workspace.archivedProjects?.removeAll { $0 == name }
+            workspace.projectSelections?.removeValue(forKey: key)
+            workspace.projectItemOrders?.removeValue(forKey: key)
+            if workspace.selectedProject == name {
+                workspace.selectedProject = nil; workspace.selectedCaptureID = nil; workspace.explorerUnfiledOnly = true
+            }
+            return Self(before: deleted.before, after: deleted.after, workspace: try workspace.validated(),
+                result: ProjectManagementResult(sourceProject: name, destinationProject: nil, action: action,
+                    affectedCaptureIDs: deleted.result.affectedCaptureIDs, movedNote: !notes.isEmpty, warning: nil))
+        }
+        let destination: String?
+        let changesContent: Bool
+        switch action {
+        case .rename(let requested):
+            let target = ProjectNamePolicy.normalized(requested)
+            if let message = ProjectNamePolicy.validationMessage(target, existing: Array(names.filter { $0 != name })) {
+                throw ProjectManagementError.invalid(message)
+            }
+            destination = target; changesContent = target != name
+        case .moveAll(let target):
+            guard target != name else { throw ProjectManagementError.sameProject }
+            guard names.contains(target), WorkspaceStore.isValidProjectName(target) else {
+                throw ProjectManagementError.missingProject(target)
+            }
+            guard original.archivedProjects?.contains(target) != true else {
+                throw ProjectManagementError.archivedDestination(target)
+            }
+            destination = target; changesContent = true
+        case .remove: destination = nil; changesContent = true
+        case .delete: throw ProjectManagementError.invalid("The deletion plan could not be prepared.")
+        case .archive, .restore: destination = name; changesContent = false
+        }
+        let removesSourceIdentity: Bool
+        switch action { case .rename, .remove: removesSourceIdentity = changesContent; default: removesSourceIdentity = false }
+        var before: [CaptureSnapshot] = [], after: [CaptureSnapshot] = []
+        var affected: [CaptureSnapshot] = []
+        if changesContent {
+            for capture in captures {
+                let parent = capture.parentTaskID.flatMap { byID[$0] }
+                let effective = parent.map { $0.projectName } ?? capture.projectName
+                let target: String?
+                if effective == name { target = destination }
+                else if removesSourceIdentity, capture.projectName == name, let parent {
+                    // A child follows its parent. Clean a stale raw project
+                    // without moving another project's task or attachment.
+                    target = parent.projectName
+                } else { continue }
+                affected.append(capture)
+                guard capture.projectName != target else { continue }
+                before.append(capture)
+                after.append(try reassigned(capture, project: target, updatedAt: now))
+            }
+        }
+        let transformed = try original.managingProject(name: name, action: action,
+            destination: destination, affectedCaptures: affected, now: now)
+        let hasNote = !(original.scratchpads[WorkspaceSnapshot.projectKey(name)]?.text.isEmpty ?? true)
+        return Self(before: before, after: after, workspace: transformed,
+                    result: ProjectManagementResult(sourceProject: name, destinationProject: destination,
+                        action: action, affectedCaptureIDs: affected.map(\.id), movedNote: changesContent && hasNote, warning: nil))
+    }
+
+    /// Round-trip the versioned payload, rather than rebuilding a Capture,
+    /// which would migrate optional legacy fields as an unrelated side effect.
+    static func reassigned(_ snapshot: CaptureSnapshot, project: String?, updatedAt: Date) throws -> CaptureSnapshot {
+        let encoder = JSONEncoder()
+        var object = try JSONSerialization.jsonObject(with: encoder.encode(snapshot)) as! [String: Any]
+        object["projectName"] = project
+        object["updatedAt"] = updatedAt.timeIntervalSinceReferenceDate
+        return try JSONDecoder().decode(CaptureSnapshot.self, from: JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]))
+    }
+}
+
+@MainActor extension WorkspaceSnapshot {
+    /// Rename is an identity change. Move keeps an empty source project;
+    /// removal keeps all content under Unfiled. Authored text is never replaced.
+    func managingProject(name: String, action: ProjectManagementAction, destination: String?,
+                         affectedCaptures: [CaptureSnapshot], now: Date) throws -> WorkspaceSnapshot {
+        var value = self
+        let sourceKey = Self.projectKey(name)
+        let destinationKey = Self.projectKey(destination)
+        var archived = Set(value.archivedProjects ?? [])
+        func ensureMarker(_ project: String?) {
+            let key = Self.projectKey(project)
+            if value.scratchpads[key] == nil {
+                value.scratchpads[key] = WorkspaceScratchpad(text: "", projectName: project, updatedAt: now)
+            }
+        }
+        switch action {
+        case .archive:
+            ensureMarker(name); archived.insert(name)
+            if value.selectedProject == name {
+                value.selectedProject = nil; value.selectedCaptureID = nil; value.explorerUnfiledOnly = true
+            }
+        case .restore:
+            ensureMarker(name); archived.remove(name)
+        case .rename:
+            guard name != destination else { return try value.validated() }
+            let sourceNote = value.scratchpads[sourceKey] ?? WorkspaceScratchpad(text: "", projectName: name, updatedAt: now)
+            value.scratchpads.removeValue(forKey: sourceKey)
+            value.scratchpads[destinationKey] = WorkspaceScratchpad(text: sourceNote.text, projectName: destination, updatedAt: sourceNote.updatedAt)
+            if let color = value.projectColors?.removeValue(forKey: name), let destination {
+                value.projectColors?[destination] = color
+            }
+            if archived.remove(name) != nil, let destination { archived.insert(destination) }
+            value = value.rehomingProjectReferences(from: name, to: destination, keepSource: false)
+        case .delete: throw ProjectManagementError.invalid("Delete requires a recoverable content plan.")
+        case .moveAll, .remove:
+            let sourceText = value.scratchpads[sourceKey]?.text ?? ""
+            ensureMarker(destination)
+            if !sourceText.isEmpty {
+                let targetText = value.scratchpads[destinationKey]?.text ?? ""
+                let merged = targetText.isEmpty ? sourceText
+                    : targetText + "\n\n---\n\nNotes moved from \(name):\n\n" + sourceText
+                guard merged.utf8.count <= 1_000_000 else { throw ProjectManagementError.notesTooLarge }
+                value.scratchpads[destinationKey] = WorkspaceScratchpad(text: merged, projectName: destination, updatedAt: now)
+            }
+            let keepSource = action != .remove
+            if keepSource {
+                value.scratchpads[sourceKey] = WorkspaceScratchpad(text: "", projectName: name, updatedAt: now)
+            } else {
+                value.scratchpads.removeValue(forKey: sourceKey)
+                value.projectColors?.removeValue(forKey: name)
+                archived.remove(name)
+            }
+            value = value.rehomingProjectReferences(from: name, to: destination, keepSource: keepSource)
+            if destination == nil {
+                // Project content deliberately kept by Remove must never turn
+                // into an unattended automatic copy eligible for retention.
+                var protected = Set(value.processedInboxIDs)
+                value.processedInboxIDs += affectedCaptures.filter {
+                    $0.captureOriginRaw == CaptureOrigin.automaticClipboard.rawValue && protected.insert($0.id).inserted
+                }.map(\.id)
+            }
+        }
+        value.archivedProjects = archived.isEmpty ? nil : archived.sorted()
+        return try value.validated()
+    }
+
+    private func rehomingProjectReferences(from source: String, to destination: String?, keepSource: Bool) -> WorkspaceSnapshot {
+        var value = self
+        let sourceKey = Self.projectKey(source), destinationKey = Self.projectKey(destination)
+        if value.archivedNoteProjectKeys?.contains(sourceKey) == true {
+            value.archivedNoteProjectKeys?.removeAll { $0 == sourceKey }
+            if value.archivedNoteProjectKeys?.contains(destinationKey) != true {
+                value.archivedNoteProjectKeys = (value.archivedNoteProjectKeys ?? []) + [destinationKey]
+            }
+        }
+        if let deleted = value.deletedScratchpads {
+            value.deletedScratchpads = deleted.map { receipt in
+                guard receipt.note.projectName == source else { return receipt }
+                return WorkspaceDeletedScratchpad(id: receipt.id,
+                    note: WorkspaceScratchpad(text: receipt.note.text, projectName: destination, updatedAt: receipt.note.updatedAt),
+                    deletedAt: receipt.deletedAt)
+            }
+        }
+        if value.selectedProject == source {
+            value.selectedProject = destination
+            value.explorerUnfiledOnly = destination == nil
+        }
+        if let selected = value.projectSelections?.removeValue(forKey: sourceKey),
+           value.projectSelections?[destinationKey] == nil {
+            value.projectSelections?[destinationKey] = selected
+        }
+        if let order = value.projectItemOrders?.removeValue(forKey: sourceKey) {
+            let sourceNoteID = ProjectWorkspaceIdentity.note(project: source)
+            let destinationNoteID = ProjectWorkspaceIdentity.note(project: destination)
+            let moved = order.map { $0 == sourceNoteID ? destinationNoteID : $0 }
+            var seen = Set(value.projectItemOrders?[destinationKey] ?? [])
+            value.projectItemOrders?[destinationKey, default: []] += moved.filter { seen.insert($0).inserted }
+            if keepSource { value.projectItemOrders?[sourceKey] = [] }
+        }
+        return value
+    }
+}

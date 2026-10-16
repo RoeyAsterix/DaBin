@@ -107,7 +107,7 @@ import SwiftUI
 @main @MainActor private final class CaptureDetailReadabilityTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
     private static var evidence: [[String: Any]] = []
-    private var result = 0
+    private var result = 1
 
     static func main() {
         let application = NSApplication.shared
@@ -120,11 +120,15 @@ import SwiftUI
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
-            do { try await Self.run() }
+            do {
+                try await Self.run()
+                result = 0
+            }
             catch {
                 result = 1
                 fputs("Capture detail readability QA failed: \(error)\n", stderr)
             }
+            if result == 0 { print("COMPLETE: CaptureDetailReadabilityTests finished every fixture and cleanup") }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero,
                 modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,

@@ -50,6 +50,21 @@ final class InputService {
     var onResult: (([Capture], [String]) -> Void)?
     var isBusy: Bool { operations > 0 }
     private var operations = 0
+    private var acceptedBatches: [WeakInputBatch] = []
+
+    /// Timed-out file promises retain their accepted destination until they
+    /// deliver. A successful project change moves that destination explicitly.
+    func remapPendingProject(from source: String, to destination: String?) {
+        acceptedBatches.removeAll { $0.value == nil }
+        for reference in acceptedBatches where reference.value?.projectName == source {
+            reference.value?.projectName = destination
+        }
+    }
+
+    private func remember(_ batch: InputBatch) {
+        acceptedBatches.removeAll { $0.value == nil }
+        acceptedBatches.append(WeakInputBatch(batch))
+    }
     private let promiseTimeout: TimeInterval
     private let stagingRoot: URL
     private let promiseReader: (NSPasteboard) -> [InputFilePromise]
@@ -173,6 +188,7 @@ final class InputService {
                                fileURLTransfer: fileURLTransfer, commitGuard: commitGuard,
                                remaining: (payloads.isEmpty ? 0 : 1) + receivers.count,
                                completion: completion)
+        remember(batch)
         setBusy(1)
         if !payloads.isEmpty {
             Task { @MainActor in
@@ -197,6 +213,7 @@ final class InputService {
                                projectName: projectName, parentTask: task,
                                fileURLTransfer: InputFileURLTransfer(retaining: []), remaining: 1,
                                completion: completion)
+        remember(batch)
         setBusy(1)
         Task { @MainActor in
             for provider in providers {
@@ -389,6 +406,7 @@ final class InputService {
                                 fileURLTransfer: batch.fileURLTransfer,
                                 commitGuard: batch.commitGuard,
                                 remaining: 1, completion: batch.completion)
+            remember(target)
             setBusy(1)
         } else {
             target = batch
@@ -420,11 +438,16 @@ final class InputService {
     }
 }
 
+@MainActor private final class WeakInputBatch {
+    weak var value: InputBatch?
+    init(_ value: InputBatch) { self.value = value }
+}
+
 @MainActor private final class InputBatch {
     let date: Date
     let zone: TimeZone
     let receipt: CaptureReceiptContext
-    let projectName: String?
+    var projectName: String?
     let parentTask: Capture?
     /// Retains the NSURL readers, and therefore Finder's sandbox transfer grant,
     /// through all asynchronous file imports in this batch.

@@ -1,0 +1,198 @@
+import Foundation
+import Darwin
+
+/// Kills only a child copy of this test, inside a marked disposable archive.
+/// Production recovery must distinguish precommit from committed metadata and
+/// fail closed when externally replaced evidence cannot be trusted.
+@main @MainActor struct ManagementRecoveryTests {
+    private static let files = FileManager.default
+    private static var checks = 0
+    private static func expect(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
+        checks += 1
+        if try !value() { throw NSError(domain: "ManagementRecoveryTests", code: checks,
+                                        userInfo: [NSLocalizedDescriptionKey: message]) }
+    }
+    private static func encoded<T: Encodable>(_ value: T) throws -> Data {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(value)
+    }
+    private static func snapshots(_ store: CaptureStore) throws -> [UUID: Data] {
+        try Dictionary(uniqueKeysWithValues: (store.captures + store.trashedCaptures).map { ($0.id, try encoded(CaptureSnapshot($0))) })
+    }
+    private static let checkpoints: [(String, ManagementCheckpoint)] = [
+        ("prepared", .afterJournalPrepared), ("before-workspace", .beforeWorkspacePublish),
+        ("workspace", .afterWorkspacePublish), ("before-metadata", .beforeMetadataSave),
+        ("metadata", .afterMetadataCommit), ("marker", .afterCommitMarkerPublish), ("finish", .beforeFinish)
+    ]
+    private struct Fixture {
+        let root: URL
+        let task: UUID
+        let child: UUID
+        let unrelated: UUID
+        let priorTrash: UUID
+        let originalURL: URL
+        let bytes: Data
+        let captures: [UUID: Data]
+        let workspace: WorkspaceSnapshot
+    }
+    private static func fixture(_ root: URL) async throws -> Fixture {
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false); defer { store.cancelArchiveRepair() }
+        let workspace = WorkspaceStore(root: root)
+        try workspace.createProject(name: "Source", colorHex: "556677")
+        try workspace.createProject(name: "Other", colorHex: "8899AA")
+        try workspace.setScratchpad(text: "Crash-safe authored notes\nעברית 日本語", project: "Source")
+        let task = try store.createTask(text: "Owned child-process fixture", reminderAt: Date().addingTimeInterval(86_400), projectName: "Source")
+        let bytes = Data((0..<8192).map { UInt8(truncatingIfNeeded: $0 &* 11 &+ 5) })
+        let child = try await store.importData(bytes, filename: "Owned.bin", projectName: "Source", parentTask: task)
+        let unrelated = try store.createNote(text: "Unrelated content stays exact", projectName: "Other")
+        let prior = try store.createNote(text: "Earlier trash stays separate", projectName: "Other")
+        try store.moveToTrash(prior)
+        try Data("owned management crash fixture".utf8).write(to: root.appendingPathComponent(".management-qa-owned"))
+        return Fixture(root: root, task: task.id, child: child.id, unrelated: unrelated.id, priorTrash: prior.id,
+            originalURL: store.managedURL(for: child)!, bytes: bytes, captures: try snapshots(store), workspace: workspace.snapshot)
+    }
+    private static func child(_ arguments: [String]) throws {
+        guard arguments.count == 5 else { throw NSError(domain: "ManagementRecoveryTests", code: -1) }
+        let root = URL(fileURLWithPath: arguments[2]).standardizedFileURL
+        let checkpoint = arguments[3], operation = arguments[4]
+        guard root.deletingLastPathComponent().lastPathComponent.hasPrefix("DaBinManagementRecovery-"),
+              try Data(contentsOf: root.appendingPathComponent(".management-qa-owned")) == Data("owned management crash fixture".utf8),
+              let hook = checkpoints.first(where: { $0.0 == checkpoint })?.1 else {
+            throw NSError(domain: "ManagementRecoveryTests", code: -2)
+        }
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let workspace = WorkspaceStore(root: root)
+        store.managementFailureInjector = { value in
+            if value == hook {
+                try Data(checkpoint.utf8).write(to: root.appendingPathComponent(".checkpoint-reached"), options: .atomic)
+                guard Darwin.kill(Darwin.getpid(), SIGKILL) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+                fatalError("SIGKILL returned without terminating the owned child")
+            }
+        }
+        switch operation {
+        case "rename": _ = try store.manageProject(name: "Source", action: .rename("Renamed"), workspace: workspace)
+        case "archive":
+            _ = try store.manageCards(captureIDs: Set(store.captures.filter { $0.projectName == "Source" }.map(\.id)),
+                notes: [workspace.snapshot.scratchpads[WorkspaceSnapshot.projectKey("Source")]!], action: .archive, workspace: workspace)
+        case "trash":
+            _ = try store.manageCards(captureIDs: Set(store.captures.filter { $0.projectName == "Source" }.map(\.id)),
+                notes: [workspace.snapshot.scratchpads[WorkspaceSnapshot.projectKey("Source")]!], action: .trash, workspace: workspace)
+        default: throw NSError(domain: "ManagementRecoveryTests", code: -3)
+        }
+        throw NSError(domain: "ManagementRecoveryTests", code: -4,
+                      userInfo: [NSLocalizedDescriptionKey: "Requested crash checkpoint was never reached"])
+    }
+    private static func crash(_ f: Fixture, checkpoint: String, operation: String) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
+        process.arguments = ["--owned-crash", f.root.path, checkpoint, operation]
+        process.environment = ProcessInfo.processInfo.environment
+        try process.run()
+        let deadline = Date().addingTimeInterval(12)
+        while process.isRunning && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+        if process.isRunning { process.terminate(); throw NSError(domain: "ManagementRecoveryTests", code: -5) }
+        process.waitUntilExit()
+        try expect(process.terminationReason == .uncaughtSignal && process.terminationStatus == SIGKILL,
+                   "Owned child exits by actual SIGKILL at \(operation)/\(checkpoint)")
+        try expect(try Data(contentsOf: f.root.appendingPathComponent(".checkpoint-reached")) == Data(checkpoint.utf8),
+                   "Child reached the requested production transaction boundary")
+    }
+    private static func recover(_ f: Fixture, operation: String, committed: Bool) throws {
+        let store = try CaptureStore(root: f.root, repairArchiveOnOpen: false); defer { store.cancelArchiveRepair() }
+        let workspace = WorkspaceStore(root: f.root)
+        try expect(!store.hasPendingManagementRecovery, "Valid interrupted organization automatically recovers")
+        let captures = try snapshots(store)
+        try expect(captures[f.unrelated] == f.captures[f.unrelated] && captures[f.priorTrash] == f.captures[f.priorTrash],
+                   "Recovery leaves unrelated live and deleted content exact")
+        if !committed {
+            try expect(captures == f.captures && workspace.snapshot == f.workspace, "Precommit crash restores complete old capture and workspace state")
+        } else if operation == "rename" {
+            try expect(store.captures.filter { [f.task, f.child].contains($0.id) }.allSatisfy { $0.projectName == "Renamed" }
+                       && !workspace.allProjectNames.contains("Source") && workspace.allProjectNames.contains("Renamed")
+                       && workspace.scratchpad(project: "Renamed") == f.workspace.scratchpads[WorkspaceSnapshot.projectKey("Source")]?.text,
+                       "Committed rename recovers complete family and exact authored note under the new identity")
+        } else if operation == "trash" {
+            try expect(store.captures.map(\.id) == [f.unrelated] && Set(store.trashedCaptures.map(\.id)) == [f.task, f.child, f.priorTrash]
+                       && workspace.scratchpad(project: "Source").isEmpty
+                       && workspace.deletedScratchpads.contains { $0.note == f.workspace.scratchpads[WorkspaceSnapshot.projectKey("Source")] },
+                       "Committed mixed deletion recovers both task family and exact note receipt")
+        } else {
+            try expect(captures == f.captures && Set(workspace.snapshot.archivedCaptureIDs ?? []) == [f.task]
+                       && workspace.isNoteArchived(project: "Source"), "Committed workspace-only archive keeps its flags and leaves all capture payloads exact")
+        }
+        let child = (store.captures + store.trashedCaptures).first { $0.id == f.child }!
+        try expect(try child.parentTaskID == f.task && store.managedURL(for: child) != nil
+                   && store.managedURL(for: child).map { try Data(contentsOf: $0) } == f.bytes,
+                   "Recovery retains attachment membership and exact managed original bytes")
+        let reopened = try CaptureStore(root: f.root, repairArchiveOnOpen: false); defer { reopened.cancelArchiveRepair() }
+        try expect(try snapshots(reopened) == captures && WorkspaceStore(root: f.root).snapshot == workspace.snapshot
+                   && !reopened.hasPendingManagementRecovery, "Recovery is idempotent on the next open")
+    }
+    private static func tamperedReceipt(_ root: URL, kind: String) async throws {
+        let f = try await fixture(root)
+        try crash(f, checkpoint: "workspace", operation: "rename")
+        let pending = root.appendingPathComponent(ManagementTransaction.directoryName)
+        let active = try files.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil).first { UUID(uuidString: $0.lastPathComponent) != nil }!
+        let receipt = active.appendingPathComponent("Transaction.json")
+        let original = try Data(contentsOf: receipt)
+        let workspaceURL = root.appendingPathComponent(WorkspaceStore.filename)
+        switch kind {
+        case "receipt-inode":
+            // Byte-identical replacement has a different inode.
+            try original.write(to: receipt, options: .atomic)
+        case "receipt-payload":
+            let handle = try FileHandle(forWritingTo: receipt)
+            try handle.truncate(atOffset: 0)
+            try handle.write(contentsOf: Data("{malformed external recovery bytes".utf8))
+            try handle.close()
+        case "external-workspace":
+            var external = try JSONDecoder().decode(WorkspaceSnapshot.self, from: Data(contentsOf: workspaceURL))
+            external.scratchpads[WorkspaceSnapshot.projectKey("Renamed")] = WorkspaceScratchpad(
+                text: "A separate writer owns this exact note", projectName: "Renamed", updatedAt: Date())
+            try encoded(external).write(to: workspaceURL, options: .atomic)
+        default: throw NSError(domain: "ManagementRecoveryTests", code: -6)
+        }
+        let preservedReceipt = try Data(contentsOf: receipt)
+        let workspaceBytes = try Data(contentsOf: workspaceURL)
+        var refused = false
+        var opened: CaptureStore?
+        do { opened = try CaptureStore(root: root, repairArchiveOnOpen: false) }
+        catch { refused = true }
+        defer { opened?.cancelArchiveRepair() }
+        if let store = opened {
+            refused = store.hasPendingManagementRecovery
+            if refused {
+                var blocked = false
+                do { _ = try store.manageProject(name: "Source", action: .delete, workspace: WorkspaceStore(root: root)) }
+                catch { blocked = true }
+                try expect(blocked, "Unverified journal prevents later organization mutations")
+            }
+        }
+        try expect(refused, "Recovery fails closed on unverified \(kind) evidence")
+        try expect(try Data(contentsOf: receipt) == preservedReceipt && Data(contentsOf: workspaceURL) == workspaceBytes
+                   && Data(contentsOf: f.originalURL) == f.bytes,
+                   "Refused recovery preserves the complete evidence, workspace and saved original")
+    }
+    static func main() async throws {
+        if CommandLine.arguments.dropFirst().first == "--owned-crash" { try child(CommandLine.arguments); return }
+        let root = files.temporaryDirectory.appendingPathComponent("DaBinManagementRecovery-" + UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: root) }
+        for (checkpoint, _) in checkpoints {
+            let f = try await fixture(root.appendingPathComponent("rename-" + checkpoint))
+            try crash(f, checkpoint: checkpoint, operation: "rename")
+            try recover(f, operation: "rename", committed: ["metadata", "marker", "finish"].contains(checkpoint))
+        }
+        for operation in ["trash", "archive"] {
+            for checkpoint in ["workspace", "metadata", "marker"] {
+                let f = try await fixture(root.appendingPathComponent(operation + "-" + checkpoint))
+                try crash(f, checkpoint: checkpoint, operation: operation)
+                try recover(f, operation: operation, committed: checkpoint == "marker" || (operation == "trash" && checkpoint == "metadata"))
+            }
+        }
+        for kind in ["receipt-inode", "receipt-payload", "external-workspace"] {
+            try await tamperedReceipt(root.appendingPathComponent(kind), kind: kind)
+        }
+        print("PASS: \(checks) checks across 16 owned SIGKILL interruptions, complete old/new recovery, note/original preservation, idempotence and changed-evidence fail-closed behavior.")
+    }
+}

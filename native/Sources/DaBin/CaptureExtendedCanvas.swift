@@ -39,7 +39,7 @@ final class CaptureZoomState: ObservableObject {
 
     var zoomPercent: Int { Int((scale * 100).rounded()) }
     var canZoomIn: Bool { scale < Self.maximumScale }
-    var canZoomOut: Bool { scale > Self.minimumScale }
+    var canZoomOut: Bool { scale > min(Self.minimumScale, fittedScale) }
     var canPan: Bool {
         scaledContentSize.width > viewportSize.width + 0.5 ||
             scaledContentSize.height > viewportSize.height + 0.5
@@ -62,7 +62,7 @@ final class CaptureZoomState: ObservableObject {
             scale = 1
             pan = clampedPan(pan)
         case .custom:
-            scale = Self.clampScale(scale)
+            scale = Self.clampScale(scale, minimum: min(Self.minimumScale, scale))
             pan = clampedPan(pan)
         }
     }
@@ -98,8 +98,9 @@ final class CaptureZoomState: ObservableObject {
     /// point stays under the pointer while zoom changes.
     func zoom(by factor: CGFloat, anchor: CGPoint? = nil) {
         guard factor.isFinite, factor > 0 else { return }
-        let oldScale = max(Self.minimumScale, scale)
-        let nextScale = Self.clampScale(oldScale * factor)
+        let oldScale = max(CGFloat.leastNormalMagnitude, scale)
+        let minimum = min(Self.minimumScale, fittedScale, oldScale)
+        let nextScale = Self.clampScale(oldScale * factor, minimum: minimum)
         mode = .custom
         guard nextScale != oldScale else {
             scale = nextScale
@@ -121,7 +122,7 @@ final class CaptureZoomState: ObservableObject {
     /// and image-canvas zoom without replacing the user's current page.
     func adoptNativeScale(_ value: CGFloat) {
         guard value.isFinite, value > 0 else { return }
-        let next = Self.clampScale(value)
+        let next = Self.clampScale(value, minimum: min(Self.minimumScale, fittedScale, scale))
         guard abs(next - scale) > 0.0001 || mode != .custom else { return }
         mode = .custom
         scale = next
@@ -132,7 +133,7 @@ final class CaptureZoomState: ObservableObject {
     /// result visible in the toolbar without turning Fit into custom zoom.
     func adoptFittedScale(_ value: CGFloat) {
         guard mode == .fit, value.isFinite, value > 0 else { return }
-        let next = Self.clampScale(value)
+        let next = Self.clampScale(value, minimum: .leastNormalMagnitude)
         guard abs(next - scale) > 0.0001 else { return }
         scale = next
         pan = .zero
@@ -167,7 +168,7 @@ final class CaptureZoomState: ObservableObject {
         guard viewportSize.width > 0, viewportSize.height > 0,
               contentSize.width > 0, contentSize.height > 0 else { return 1 }
         return Self.clampScale(min(viewportSize.width / contentSize.width,
-                                   viewportSize.height / contentSize.height))
+                                   viewportSize.height / contentSize.height), minimum: .leastNormalMagnitude)
     }
 
     private func clampedPan(_ candidate: CGSize) -> CGSize {
@@ -187,8 +188,8 @@ final class CaptureZoomState: ObservableObject {
                height: size.height.isFinite ? max(0, size.height) : 0)
     }
 
-    private static func clampScale(_ value: CGFloat) -> CGFloat {
-        min(maximumScale, max(minimumScale, value.isFinite ? value : 1))
+    private static func clampScale(_ value: CGFloat, minimum: CGFloat) -> CGFloat {
+        min(maximumScale, max(minimum, value.isFinite ? value : 1))
     }
 
     private static func clampTextFont(_ value: CGFloat) -> CGFloat {
@@ -346,21 +347,36 @@ private struct ExtendedCaptureImage: View {
     let file: CapturePreviewFileReference
     let title: String
     @ObservedObject var zoom: CaptureZoomState
-    @State private var image: NSImage?
-    @State private var imageSize = CGSize.zero
+    @Environment(\.displayScale) private var displayScale
+    @StateObject private var loader = CaptureProgressiveImageLoader()
+
+    private var request: CapturePreviewImageRequest? {
+        guard loader.file == file, let stamp = loader.fileStamp,
+              zoom.viewportSize.width > 0, zoom.viewportSize.height > 0,
+              let pixels = CaptureImageResolution.maximumPixelSize(content: loader.contentSize,
+                  scale: min(zoom.scale, min(zoom.viewportSize.width / loader.contentSize.width,
+                                            zoom.viewportSize.height / loader.contentSize.height)),
+                  displayScale: displayScale) else { return nil }
+        return CapturePreviewImageRequest(file: file, maximumPixelSize: pixels, revision: "extended-original",
+                                          expectedFileStamp: stamp)
+    }
+
+    private var regionRequest: CaptureImageRegionRequest? {
+        guard let request, let stamp = loader.fileStamp,
+              let plan = CaptureImageRegionPlan.make(content: loader.contentSize, viewport: zoom.viewportSize,
+                  scale: zoom.scale, pan: zoom.pan, displayScale: displayScale,
+                  basePixelSize: request.maximumPixelSize) else { return nil }
+        return CaptureImageRegionRequest(file: file, expectedFileStamp: stamp, plan: plan)
+    }
 
     var body: some View {
         GeometryReader { geometry in
             ZStack {
                 Palette.soft
-                if let image {
-                    Image(nsImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: imageSize.width, height: imageSize.height)
-                        .scaleEffect(zoom.scale)
-                        .offset(zoom.pan)
-                        .accessibilityLabel(title)
+                if loader.file == file, let image = loader.image {
+                    CaptureImageViewport(image: image, contentSize: loader.contentSize,
+                        scale: zoom.scale, pan: zoom.pan, title: title, region: loader.region)
+                        .frame(width: geometry.size.width, height: geometry.size.height)
                 } else {
                     ProgressView().controlSize(.small).accessibilityLabel("Loading full image")
                 }
@@ -372,22 +388,17 @@ private struct ExtendedCaptureImage: View {
             .clipped()
             .onAppear { updateGeometry(geometry.size) }
             .onChange(of: geometry.size) { _, size in updateGeometry(size) }
-            .onChange(of: imageSize) { _, _ in updateGeometry(geometry.size) }
         }
-        .task(id: file) {
-            image = nil
-            imageSize = .zero
-            let request = CapturePreviewImageRequest(file: file, maximumPixelSize: 8_192,
-                                                     revision: "extended-original")
-            guard let decoded = await CapturePreviewImageCache.shared.image(for: request),
-                  !Task.isCancelled else { return }
-            imageSize = CGSize(width: decoded.image.width, height: decoded.image.height)
-            image = NSImage(cgImage: decoded.image, size: imageSize)
+        .task(id: file) { await loader.prepare(file, zoom: zoom) }
+        .task(id: request) {
+            guard let request else { return }
+            await loader.load(request, zoom: zoom)
         }
+        .task(id: regionRequest) { await loader.loadRegion(regionRequest, zoom: zoom) }
     }
 
     private func updateGeometry(_ viewport: CGSize) {
-        zoom.updateGeometry(viewport: viewport, content: imageSize)
+        zoom.updateGeometry(viewport: viewport, content: loader.file == file ? loader.contentSize : .zero)
     }
 }
 

@@ -37,12 +37,18 @@ struct TaskAttachmentsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Button { state.openCapture(item.id) } label: {
                                 VStack(alignment: .leading, spacing: 7) {
-                                    CaptureThumbnail(store: state.store, capture: item).frame(height: thumbnailHeight)
-                                        .clipShape(RoundedRectangle(cornerRadius: 9))
-                                    Text(item.title).font(.system(size: 12, weight: .medium)).lineLimit(2)
+                                    Group {
+                                        if CaptureCardPreviewPolicy.hasMedia(item) {
+                                            CaptureCardThumbnail(store: state.store, capture: item)
+                                        } else {
+                                            CaptureThumbnail(store: state.store, capture: item)
+                                        }
+                                    }.frame(height: thumbnailHeight).clipShape(RoundedRectangle(cornerRadius: 9))
+                                    Text(CaptureCardPreviewPolicy.title(item)).font(.system(size: 12, weight: .medium)).lineLimit(2)
                                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                             }.buttonStyle(.plain).accessibilityLabel("Open attachment \(item.title)")
                                 .captureDragSource(state: state, capture: item)
+                            CaptureOriginalFolderButton(state: state, capture: item)
                             HStack {
                                 CaptureSourceIcon(capture: item, size: 14)
                                 Text(captureClock(item)).font(.system(size: 10)).foregroundStyle(Palette.muted)

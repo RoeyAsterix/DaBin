@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// Explorer uses existing local thumbnails, including visual captures promoted
-/// to tasks. Text-only notes remain compact rather than gaining an empty hero.
+/// Media keeps its preview when promoted to a task or attached to one.
+/// Text-only notes remain compact rather than gaining an empty hero.
 enum ExplorerCaptureCardPresentation {
     @MainActor static func hasLargePreview(capture: Capture, store: CaptureStore) -> Bool {
-        CapturePreviewFileReference.thumbnail(store: store, capture: capture) != nil
+        CaptureCardPreviewPolicy.primaryCapture(store: store, capture: capture) != nil
     }
 
     static func previewHeight(for width: CGFloat) -> CGFloat {
@@ -33,11 +33,12 @@ struct ExplorerCapturePreviewLayout: Layout {
     }
 }
 
-/// Keeps the title readable and preserves one lifetime for the native actions
-/// when a narrow card needs a second header row.
+/// Preserves one lifetime for native actions. Caption cards place them above
+/// full-width content; shelf cards can keep an adaptive inline header.
 struct CaptureCardHeaderLayout: Layout {
     var minimumLeadingWidth: CGFloat = 120
     var spacing: CGFloat = 6
+    var actionsAboveContent = false
 
     private func arrangement(width proposed: CGFloat?, subviews: Subviews)
         -> (width: CGFloat, leading: CGSize, actions: CGSize, stacked: Bool) {
@@ -47,7 +48,7 @@ struct CaptureCardHeaderLayout: Layout {
         let idealActions = subviews[1].sizeThatFits(.unspecified)
         let width = proposed.flatMap { $0.isFinite ? max(0, $0) : nil }
             ?? (minimumLeadingWidth + spacing + idealActions.width)
-        let stacked = width - idealActions.width - spacing < minimumLeadingWidth
+        let stacked = actionsAboveContent || width - idealActions.width - spacing < minimumLeadingWidth
         let actions = subviews[1].sizeThatFits(ProposedViewSize(width: min(width, idealActions.width), height: nil))
         let leading = subviews[0].sizeThatFits(ProposedViewSize(
             width: stacked ? width : max(0, width - actions.width - spacing), height: nil))
@@ -64,10 +65,11 @@ struct CaptureCardHeaderLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 2 else { return }
         let value = arrangement(width: bounds.width, subviews: subviews)
-        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading,
+        subviews[0].place(at: CGPoint(x: bounds.minX,
+                                     y: bounds.minY + (actionsAboveContent ? value.actions.height + spacing : 0)), anchor: .topLeading,
                           proposal: ProposedViewSize(value.leading))
         subviews[1].place(at: CGPoint(x: bounds.maxX - value.actions.width,
-                                     y: value.stacked ? bounds.minY + value.leading.height + spacing : bounds.minY),
+                                     y: value.stacked && !actionsAboveContent ? bounds.minY + value.leading.height + spacing : bounds.minY),
                           anchor: .topLeading, proposal: ProposedViewSize(value.actions))
     }
 }
@@ -119,24 +121,19 @@ struct ExplorerCaptureActionsLayout: Layout {
     let select: () -> Void
     @Environment(\.daBinAccent) private var accent
     private var projectName: String? { ExplorerQuery.project(of: capture, in: state.store.captures) }
-    private var hasLargePreview: Bool {
-        ExplorerCaptureCardPresentation.hasLargePreview(capture: capture, store: state.store)
-    }
-    private var title: String { capture.title.isEmpty ? "Untitled capture" : capture.title }
+    private var title: String { CaptureCardPreviewPolicy.title(capture) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CaptureCardHeaderLayout(minimumLeadingWidth: 120 + (capture.isTask ? 38 : 0) + (capture.isPinned ? 16 : 0)) {
+            CaptureProjectPriorityHeader(state: state, capture: capture)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            CaptureCardHeaderLayout(minimumLeadingWidth: 120 + (capture.isTask ? 38 : 0), actionsAboveContent: true) {
                 HStack(alignment: .top, spacing: 4) {
                     if capture.isTask { taskCompletion }
                     Button(action: select) {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Text(title).font(.system(size: zoom.fontSize(15), weight: .semibold)).lineLimit(2)
                                 .strikethrough(capture.isTask && capture.isCompleted)
-                            if capture.isPinned {
-                                Image(systemName: "pin.fill").font(.system(size: zoom.fontSize(10)))
-                                    .foregroundStyle(accent).accessibilityLabel("Pinned")
-                            }
                         }.padding(.top, max(0, (32 - zoom.fontSize(15) * 1.2) / 2))
                             .frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading)
                             .contentShape(Rectangle())
@@ -149,6 +146,10 @@ struct ExplorerCaptureActionsLayout: Layout {
                         .captureDragSource(state: state, capture: capture)
                 }
                 HStack(alignment: .top, spacing: 4) {
+                    if capture.isPinned {
+                        Image(systemName: "pin.fill").font(.system(size: zoom.fontSize(10)))
+                            .foregroundStyle(accent).frame(height: 32).accessibilityLabel("Pinned")
+                    }
                     CaptureCopyButton(state: state, captures: [capture])
                     CaptureTrashButton(state: state, capture: capture)
                     Menu { ExplorerCaptureActions(state: state, workspace: workspace, capture: capture) } label: {
@@ -159,23 +160,15 @@ struct ExplorerCaptureActionsLayout: Layout {
                         .accessibilityIdentifier("explorer-more-\(capture.id.uuidString)").buddyHelp("Item actions")
                 }
             }
-            CaptureProjectPriorityHeader(state: state, capture: capture)
-                .frame(maxWidth: .infinity, alignment: .leading)
             ExplorerCaptureActionsLayout {
                 CaptureReceiptView(capture: capture, category: category)
                 CaptureTrailView(state: state, capture: capture)
             }
-            if hasLargePreview {
-                Button(action: select) {
-                    ExplorerCapturePreviewLayout(factor: zoom.factor) {
-                        CaptureThumbnail(store: state.store, capture: capture)
-                    }.clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line, lineWidth: 0.5))
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Preview \(title)")
-                    .accessibilityIdentifier("explorer-preview-\(capture.id.uuidString)")
-                    .captureDragSource(state: state, capture: capture)
-            }
+            CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized,
+                previewIdentifier: "explorer-preview-\(capture.id.uuidString)") { media in
+                    if media.id == capture.id { select() }
+                    else { state.openCapture(media.id) }
+                }
             if capture.parentTaskID != nil {
                 Label("Task attachment", systemImage: "paperclip")
                     .font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted)
@@ -327,6 +320,7 @@ struct ExplorerCaptureActionsLayout: Layout {
             }
         }
         Divider()
+        CaptureProjectMenu(state: state, capture: capture)
         CaptureReturnToInboxMenuItem(state: state, capture: capture)
         Button(workspace.shelfCaptureIDs.contains(capture.id) ? "Remove from shelf; keep capture" : "Add to shelf", systemImage: "tray") {
             do { try workspace.setOnShelf([capture.id], included: !workspace.shelfCaptureIDs.contains(capture.id)) }
@@ -348,6 +342,7 @@ struct ExplorerCaptureActionsLayout: Layout {
             }
         }
         Divider()
+        CaptureArchiveMenuItem(state: state, capture: capture)
         Button("Move to Recently Deleted…", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
     }
 

@@ -42,6 +42,26 @@ extension EnvironmentValues {
     }
 }
 
+/// Observe continuous zoom at the environment boundary, without invalidating
+/// the board's navigation, sheets and other application-state observers.
+/// Consumers still receive every scale and interaction update synchronously.
+private struct WorkspaceZoomEnvironment: ViewModifier {
+    @ObservedObject var settings: WorkspaceZoomSettings
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        content.environment(\.workspaceZoom, enabled
+            ? WorkspaceZoomLayout(factor: settings.factor, isInteracting: settings.isInteracting)
+            : WorkspaceZoomLayout())
+    }
+}
+
+extension View {
+    func workspaceZoomEnvironment(_ settings: WorkspaceZoomSettings, enabled: Bool = true) -> some View {
+        modifier(WorkspaceZoomEnvironment(settings: settings, enabled: enabled))
+    }
+}
+
 /// The stable identity and logical offset survive row-height changes and a
 /// final grid reflow. No offscreen view or thumbnail is instantiated.
 struct WorkspaceZoomItemAnchor: Equatable {

@@ -47,6 +47,9 @@ struct HourlyCaptureCard: View {
                                  colorHex: hasMixedProjects ? nil : resolvedProjectColor)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Menu {
+                    Button("Archive visible captures…", systemImage: "archivebox") {
+                        state.requestCardManagement(captures: group.captures, notes: [], action: .archive)
+                    }.disabled(removalUnavailable)
                     Button("Delete \(group.visibleCaptureCount) visible \(group.visibleCaptureCount == 1 ? "capture" : "captures")…", systemImage: "trash", role: .destructive) {
                         requestRemoval(group.captures, scope: "hour")
                     }.disabled(removalUnavailable)
@@ -55,6 +58,7 @@ struct HourlyCaptureCard: View {
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .foregroundStyle(accent).accessibilityLabel("More actions for \(summaryTitle)")
                     .accessibilityIdentifier("capture-more-hour-\(hourIdentity)")
+                CaptionSelectionButton(state: state, captures: group.captures, isGroup: true, groupID: "hour-" + hourIdentity)
             }
             if isExpanded {
                 expandedHeader
@@ -89,6 +93,7 @@ struct HourlyCaptureCard: View {
                 .accessibilityIdentifier("collection-hour-summary")
                 .captureDragSource(state: state, captures: group.captures, label: summaryTitle)
                 .buddyHelp("Open collection")
+                CaptureCollectionOriginalFolders(state: state, captures: group.captures)
             }
         }
         .padding(compact ? 10 : 12)
@@ -187,8 +192,8 @@ struct HourlyCaptureCard: View {
     }
 
     private var moreLabel: some View {
-        Text("More").font(.system(size: zoom.fontSize(11)))
-            .padding(.horizontal, 6).frame(minWidth: 32, minHeight: 32).contentShape(Rectangle())
+        Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold))
+            .frame(width: 32, height: 32).contentShape(Rectangle())
     }
 
     private func requestRemoval(_ captures: [Capture], scope: String) {
