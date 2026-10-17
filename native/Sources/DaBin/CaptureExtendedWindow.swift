@@ -175,10 +175,15 @@ struct CaptureExtendedScreen: View {
     }
 
     private var canvas: some View {
-        VStack(spacing: 0) {
+        let primary = CaptureCardPreviewPolicy.primaryReadingCapture(store: state.store, capture: capture)
+        return VStack(spacing: 0) {
             CaptureZoomControls(zoom: zoom).padding(.horizontal, 10).padding(.vertical, 8)
             Divider()
-            ExtendedCaptureCanvas(store: state.store, capture: capture, zoom: zoom)
+            ExtendedCaptureCanvas(store: state.store, capture: primary, zoom: zoom,
+                textContentOverride: primary.id == capture.id && capture.kind == .task
+                    ? DetailTaskReadingContent.text(capture: capture, draft: draft) : nil,
+                onOpenOriginal: { state.openOriginal(primary) })
+                .id(primary.id)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("extended-capture-canvas")
         }

@@ -1,0 +1,130 @@
+{
+  "affectedStore": {
+    "checksBySuite": {
+      "CaptureCardPreviewTests": 74,
+      "ClipboardRetentionTests": 59,
+      "ExplorerCaptureCardPresentationTests": 1014,
+      "ProjectWorkspaceCardTests": 1011
+    },
+    "finishedAtUTC": "2026-10-17T10:16:48.318322+00:00",
+    "fixtureRootAdapter": false,
+    "keyboardBypass": false,
+    "reportedChecks": 2158,
+    "scope": "Native card AX role/default action exactly once, actual disabled/re-enabled behavior, inherited states, ready previews and unavailable filename fallbacks; not full 146 or physical input qualification.",
+    "separateExecutionInputsUnchanged": true,
+    "sourceChangedDuringRun": false,
+    "startedAtUTC": "2026-10-17T10:13:47.902733+00:00",
+    "status": "passed",
+    "suiteResults": [
+      {
+        "completionVerified": null,
+        "name": "ClipboardRetentionTests",
+        "reportedChecks": 59,
+        "status": "passed"
+      },
+      {
+        "completionVerified": null,
+        "name": "CaptureCardPreviewTests",
+        "reportedChecks": 74,
+        "status": "passed"
+      },
+      {
+        "completionVerified": true,
+        "name": "ProjectWorkspaceCardTests",
+        "reportedChecks": 1011,
+        "status": "passed"
+      },
+      {
+        "completionVerified": true,
+        "name": "ExplorerCaptureCardPresentationTests",
+        "reportedChecks": 1014,
+        "status": "passed"
+      }
+    ],
+    "suites": 4
+  },
+  "candidate": {
+    "build": "139",
+    "version": "0.4.83"
+  },
+  "nativeFixtureVisualReview": {
+    "images": [
+      {
+        "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-4/renders/dabin_project_workspace_card_qa_output/completed-image-task-light@2x.png",
+        "sha256": "7829a2de1907fad8a49fa5ea00bd07a661e960ef13ef33054adafb7e5e6638a3"
+      },
+      {
+        "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-4/renders/dabin_explorer_card_qa_output/unsupported-file-320-zoom100-light@2x.png",
+        "sha256": "9355c88454f38763c77c90966560b56ec6492695d6a7468dd6bc7510419e5462"
+      },
+      {
+        "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-4/renders/dabin_explorer_card_qa_output/indexed-file-excerpt-320-zoom100-light@2x.png",
+        "sha256": "e5dff57eca3d4b2a96ead43f96dc31485747510c2d8f71c94a91e7609510016a"
+      },
+      {
+        "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-4/renders/dabin_explorer_card_qa_output/unavailable-pdf-metadata-320-zoom100-light@2x.png",
+        "sha256": "044777b017acb33b9d5a330d86e998cbec155b491b77f84d4558d9aa624efd69"
+      }
+    ],
+    "observations": [
+      "Completed image task has its preview and no extra filename row.",
+      "Unsupported file visibly retains Fallback.bin.",
+      "Indexed excerpt preserves authored Readable.rtf mentions as content text.",
+      "Unavailable PDF retains PDF document and Unreadable.pdf fallback metadata."
+    ],
+    "scope": "Four actual native fixture PNGs reviewed by the QA owner. These are not screen/compositor/physical-input evidence or current App Store screenshots.",
+    "status": "RECORDED_QA_OWNER_REVIEW_PASS"
+  },
+  "privacyScope": "Only synthetic counts, scoped statuses, fictional fixture labels and relative receipt/image hashes; no source/backup inventories, clipboard content, private paths or process IDs.",
+  "python": {
+    "blockedOperations": 0,
+    "failed": 0,
+    "finishedAtUTC": "2026-10-17T10:16:23.764394+00:00",
+    "fixtureRootRemoved": true,
+    "loadedAuditGuards": 4,
+    "metadataDefault": "PASS",
+    "metadataHistorical137WordingFixedBeforeRun": true,
+    "metadataStrict": "EXPECTED_FAIL_OWNER_EXTERNAL_GATES",
+    "nativePythonTests": 89,
+    "ownedFixtureDittoCalls": 2,
+    "scriptPythonTests": 63,
+    "skipped": 0,
+    "sourceChangedDuringRun": false,
+    "status": "passed",
+    "submissionReady": false,
+    "tests": 152
+  },
+  "qualificationBoundary": "Current four affected Store suites, Python tooling/metadata and guarded static source packaging pass on their recorded frozen inputs. Full 146, 57 window/current Search build gate, timing, Sandbox/Xcode distribution acceptance and app build/install remain pending. Source 139 screenshots/Store upload are not established.",
+  "schemaVersion": 1,
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-4/report.json",
+      "sha256": "ab4fdff611664fe0ef44e16edfe57d790ca1f726da0e209b94a85253e676e936"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-4/execution.json",
+      "sha256": "4465f3a6e6166697e56d12616ac5b81baa1cb9ad71f4280e01331e99b1779c97"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/tooling/python-final-139-20261017T101623Z-7ix7u4zr/receipt.json",
+      "sha256": "af4c78b46ad39b53bb01ed9105083b79b9b2186c21505c6e730afdccfb4652b1"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/static-final-139-gb7t_1b9/receipt.json",
+      "sha256": "bd6ca8ea4b52a635c50cd11cd4aa03a21d22d68992ef3dc6c91e097f3bc37831"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/static-final-139-gb7t_1b9/output.log",
+      "sha256": "fe6b5f2161d5d33553e661d66d43ca01c86946cb45121a61b9b010533312e4e6"
+    }
+  ],
+  "staticPreflight": {
+    "checks": 30,
+    "exitCode": 0,
+    "finishedAtUTC": "2026-10-17T10:16:23.203373+00:00",
+    "inputsUnchanged": true,
+    "scope": "Static source packaging checks only; no signing, Xcode build, sandbox runtime or Apple approval",
+    "status": "passed"
+  },
+  "status": "CURRENT_SOURCE_SCOPED_PASSES"
+}

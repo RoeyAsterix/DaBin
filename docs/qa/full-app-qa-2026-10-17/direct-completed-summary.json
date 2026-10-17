@@ -1,0 +1,121 @@
+{
+  "candidate": {
+    "build": "139",
+    "version": "0.4.83"
+  },
+  "configuration": "Release",
+  "distribution": "direct",
+  "failedSuiteResults": [
+    {
+      "completionVerified": null,
+      "name": "WindowTests",
+      "reportedSummary": "FAIL: 2 of 272 window checks failed across 2 real screen(s). All independent checks were attempted.",
+      "seconds": 7.278,
+      "status": "failed"
+    },
+    {
+      "completionVerified": false,
+      "name": "PreviewReadingPerformanceTests",
+      "reportedSummary": "Preview reading performance QA failed: Error Domain=ReadingPerformance Code=4 \"Synthetic preview input-to-layout p95 117.88233334664255 ms exceeds the unchanged 50 ms budget; Active zoom native main-runloop p95 62.61762499343604 ms exceeds the unchanged 33 ms budget\" UserInfo={NSLocalizedDescription=Synthetic preview input-to-layout p95 117.88233334664255 ms exceeds the unchanged 50 ms budget; Active zoom native main-runloop p95 62.61762499343604 ms exceeds the unchanged 33 ms budget}",
+      "seconds": 32.515,
+      "status": "failed"
+    },
+    {
+      "completionVerified": false,
+      "name": "WorkspaceZoomPerformanceTests",
+      "reportedSummary": "Workspace zoom performance QA failed: Error Domain=WorkspaceZoomPerformanceTests Code=1 \"Steady zoom main-runloop p95 must stay within the existing 33 ms budget; report: ../../../../../full-app-qa-2026-10-17/final-direct/renders/dabin_zoom_performance_qa_output\" UserInfo={NSLocalizedDescription=Steady zoom main-runloop p95 must stay within the existing 33 ms budget; report: ../../../../../full-app-qa-2026-10-17/final-direct/renders/dabin_zoom_performance_qa_output}",
+      "seconds": 34.775,
+      "status": "failed"
+    }
+  ],
+  "failedSuites": 3,
+  "finishedAtUTC": "2026-10-17T09:28:53.231409+00:00",
+  "firstCompletionInputDelta": {
+    "changedKeys": [
+      {
+        "afterSHA256": "1636009a259b467e8461ce2f03b277414d96cc15fa6d2448b547cf318aa8b1d9",
+        "beforeSHA256": "cff9222aaaf359644ce0000b86eca300b46ee5456b1376f5b8cd5213ad5dfdc2",
+        "key": "../README.md"
+      }
+    ],
+    "reason": "UpdateConfigurationTests consumes README.md; run_qa.py correctly includes that parent document in input_snapshot. A QA-progress sentence changed during the run. The original invalidated status is retained, not rewritten as a clean full pass.",
+    "scope": "Initial comparison of all 333 frozen runner inputs before the later WindowTests patch found only this README prose change. Subsequent test edits belong to follow-up attempts, not this original invalidation."
+  },
+  "fixtureRootAdapter": false,
+  "fixtureScope": "Isolated fictional fixtures; normal Foundation temporary directory",
+  "keyboardBypass": false,
+  "passedSuites": 143,
+  "previewTiming": {
+    "automaticCommittedCaptures": 15,
+    "checks": 151,
+    "durationSeconds": 30.841257499996573,
+    "inputSamples": 30,
+    "inputToLayoutP95Milliseconds": 117.88233334664255,
+    "limitations": [
+      "Synthetic window-local input; no physical driver or input-to-display timestamps",
+      "Input timing includes two native layout flushes around a1ms scheduling yield; intentional discrete animation completion is awaited separately",
+      "Native run-loop phase labels describe callback delivery and may include preceding operations",
+      "Navigation durations include explicit settling waits and readiness polling; they are not input-to-display measurements",
+      "128KiB text is a bounded diagnostic corpus, not unlimited-document certification",
+      "RSS includes generated captures, preview caches, native text layout and bounded measurement arrays",
+      "Power/thermal readings are provenance; this is not a lowest-supported-Mac or battery-energy validation"
+    ],
+    "percentileMethod": "nearest-rank: ceil(p * count) - 1",
+    "performanceGates": {
+      "inputToLayoutP95MaximumMilliseconds": 50,
+      "passed": false,
+      "steadyZoomTimerP95MaximumMilliseconds": 33
+    },
+    "requestedDurationSeconds": 30,
+    "steadyZoomTimerP95Milliseconds": 62.61762499343604
+  },
+  "privacyScope": "No production source inventory, capture/note content, private archive fingerprints, fixture tokens or process IDs copied.",
+  "qualification": "Completed attempted full registry with 143 passing suites and 3 failures; invalidated by a parent README input change. Native execution inputs stayed unchanged. This is not a clean full acceptance, not Store qualification, and not a 600-second workspace pass. Original all-sample raw performance records remain bound by hashes.",
+  "requestedSuites": 146,
+  "runnerSourceChangedDuringRun": true,
+  "schemaVersion": 1,
+  "separateNativeExecutionInputsUnchanged": true,
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/final-direct/report.json",
+      "sha256": "24d7fd74af3623ddb63150c288cf27ba55de387eb2bdd7ac13066337dc24115a"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/final-direct/execution.json",
+      "sha256": "9b8893261ce28dd2cccdc3f84476679f2d4812aada51aee037eac9abaf8b4dfa"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/final-direct/renders/dabin_preview_reading_qa_output/performance.json",
+      "sha256": "4a5171ff167683d7c547a215bd41a5bb4549c47a76f6d9610160a1be0656e0b5"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/final-direct/renders/dabin_zoom_performance_qa_output/performance.json",
+      "sha256": "3314e49678dcbf118380d05877e73df641999700f06378093394f1248e584d3a"
+    }
+  ],
+  "startedAtUTC": "2026-10-17T08:58:11.871297+00:00",
+  "status": "invalidated_by_source_changes",
+  "workspaceTiming": {
+    "automaticArrivals": 114,
+    "durableSaveP95Milliseconds": 11.891166679561138,
+    "durationSeconds": 30.00404683337547,
+    "fullTenMinuteRun": false,
+    "initialRecords": 5000,
+    "inputSamples": 160,
+    "inputToLayoutP95Milliseconds": 37.164541659876704,
+    "limitations": [
+      "No physical trackpad or mouse-driver coverage",
+      "Offscreen native rendering cannot measure presentation timestamps",
+      "RSS includes the growing fixture archive, caches and retained timing arrays"
+    ],
+    "percentileMethod": "nearest-rank: ceil(p * count) - 1",
+    "performanceGates": {
+      "inputToLayoutP95MaximumMilliseconds": 50,
+      "passed": false,
+      "steadyZoomTimerP95MaximumMilliseconds": 33
+    },
+    "requestedDurationSeconds": 30,
+    "retainedCaptureModels": 5114,
+    "steadyZoomTimerP95Milliseconds": 48.55529160704464
+  }
+}

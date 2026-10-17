@@ -27,9 +27,12 @@ import SwiftUI
         textView = editor
         let key = WorkspaceSnapshot.projectKey(note.projectName)
         guard changedEditor || loadedProject != key || lastData != note.richTextRTFD || lastText != note.text else { return }
-        let changedProject = loadedProject != key
         loadedProject = key; lastData = note.richTextRTFD; lastText = note.text
         loading = true
+        // An autosave echo exits above and keeps Undo. Any accepted replacement
+        // is a different document, including deleting/restoring this project's
+        // notes; its old native edit ranges must never replay into the new text.
+        finishNativeUndoGroup(); documentUndoManager.removeAllActions()
         let selection = editor.selectedRange()
         let document: NSAttributedString
         if let data = note.richTextRTFD {
@@ -47,7 +50,6 @@ import SwiftUI
         editor.textStorage?.setAttributedString(RichNoteDocument.fittingAttachments(document))
         acceptedDocument = NSAttributedString(attributedString: editor.attributedString())
         editor.setSelectedRange(NSRange(location: min(selection.location, editor.string.utf16.count), length: 0))
-        if changedProject || changedEditor { finishNativeUndoGroup(); editor.undoManager?.removeAllActions() }
         loading = false
     }
 

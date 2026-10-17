@@ -2,7 +2,7 @@
 
 DaBin is a native desktop buddy for Apple Silicon Macs running macOS 14 or later. Save ideas, links, images and files, keep them with projects, and turn useful captures into tasks. Storage, document text extraction, OCR and search run locally on your Mac.
 
-**Current local candidate: 0.4.82 (138).** Settings → Access → **Workspace zoom** can lock the current app scale while keeping capture previews zoomable. [Current release notes](docs/RELEASE_NOTES_0.4.82.md). DaBin is completely free, with no advertising or in-app purchases. The [App Store QA and materials](docs/qa/app-store-readiness-2026-10-16/REPORT.txt) are frozen to build 137 and retain their open release gates; they do not certify this newer local source. Downloadable releases and TestFlight require their own verified receipts.
+**Current source candidate: 0.4.83 (139), under QA.** This source adds narrow note editing, transfer and recovery fixes; its build, installation and final qualification are pending. The last verified local installation remains build 138. [Current release notes](docs/RELEASE_NOTES_0.4.83.md) · [17 October QA campaign](docs/qa/full-app-qa-2026-10-17/REPORT.txt). DaBin is completely free, with no advertising or in-app purchases. The [App Store materials](docs/app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) are frozen to build 137; downloadable releases and TestFlight require their own verified receipts.
 
 ## Capture, plan and organize
 
@@ -31,13 +31,15 @@ Archive cards or projects to hide them without deleting their content. Deleted c
 
 **Rich notes require build 136 or newer.** Builds 135 and older do not preserve rich-note data when rewriting the workspace; downgrading after rich-note editing is unsupported. Create and verify a current-format backup before changing versions.
 
-Settings groups appearance, robot/shortcuts, capture, local storage/search, privacy and update controls. See the [native guide](native/README.md) for detailed flows and the [architecture](native/ARCHITECTURE.md) for code ownership.
+Settings groups appearance, robot/shortcuts, capture, local storage/search, privacy and update controls. Settings → Access → **Workspace zoom** locks the current app scale while keeping image/document preview zoom available. See the [native guide](native/README.md) for detailed flows, the [architecture](native/ARCHITECTURE.md) for code ownership and the [debugging guide](native/DEBUGGING.md) for operation traces and recovery boundaries.
 
 ## Current QA status
 
-**Not ready for App Store submission.** Build 137's final ten affected functional suites and fresh 887-check Search gate pass on their recorded source. Build 138's [workspace zoom setting checks](docs/qa/workspace-zoom-setting-2026-10-16/REPORT.txt) pass: four selected native suites (1,931 assertions), a fresh 887-check Search gate, verified local build/install and ten live Settings checks including restart persistence. Strict zoom timing, long-document first-search latency and native List reentrancy remain open, alongside distribution validation, reference-device acceptance, public policy parity and owner declarations.
+**Build 139 QA is in progress; not ready for App Store submission.** The [current campaign](docs/qa/full-app-qa-2026-10-17/REPORT.txt) retains baseline failures, expected regression failures and incomplete attempts separately. Final source-bound Direct/Store, native input, resource/timing, Sandbox, Xcode and local installation acceptance remains pending. Native keyboard acceptance requires an unlocked, logged-in session. The earlier locked-session failure remains recorded; focused native input/editor checks now pass in an unlocked session, while full window acceptance remains pending.
 
-The 16 October campaign covers all registered native Store Release suites, including real search typing/paste, tasks, notes, bulk actions, project management, recovery and stress. Its [current report](docs/qa/app-store-readiness-2026-10-16/REPORT.txt) records completed scope, failures, source bindings and installation status. Interrupted runs and failed attempts remain evidence. Tests use fictional data; the personal archive is not a stress fixture.
+Historical build 137's final ten affected functional suites and fresh 887-check Search gate pass on their recorded source. Build 138's [workspace zoom setting checks](docs/qa/workspace-zoom-setting-2026-10-16/REPORT.txt) pass: four selected native suites (1,931 assertions), a fresh 887-check Search gate, verified local build/install and ten live Settings checks including restart persistence. These results do not qualify changed build 139 sources. Strict zoom timing, long-document first-search latency and native List reentrancy remain open, alongside distribution validation, reference-device acceptance, public policy parity and owner declarations.
+
+The historical 16 October campaign covers the then-registered native Store Release suites, including real search typing/paste, tasks, notes, bulk actions, project management, recovery and stress. Its [report](docs/qa/app-store-readiness-2026-10-16/REPORT.txt) records completed scope, failures, source bindings and installation status. Interrupted runs and failed attempts remain evidence. Tests use fictional data; the personal archive is not a stress fixture.
 
 The candidate avoids repeated normalization of each project note during multi-word search and skips unchanged native text-reader geometry callbacks. External rich text receives image metadata and aggregate attachment checks before native parsing; a rejected rich document remains recoverable and must not silently export a plain-text substitute. These changes require source-matched verification; they are not a claim of universal safety or zero crashes.
 
@@ -45,7 +47,7 @@ Reference-Mac/macOS 14, physical display/sleep and accessibility acceptance, con
 
 The earlier [build 136 selected campaign](docs/qa/selection-notes-2026-10-16/REPORT.txt) and [15 October build 130 full campaign](docs/qa/full-local-qa-2026-10-15/REPORT.txt) retain their original scope and open limits. They do not certify the current candidate.
 
-Eight current-interface [App Store screenshots](docs/app-store/submission-pack-0.4.81-137-2026-10-16/Screenshots/README.txt) use fictional projects, notes, tasks, images and PDFs. The [submission pack](docs/app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) includes listing/reviewer copy, icons, policy publication copy and owner-field checklist. A materials ZIP is not a signed uploadable app.
+Eight build 137 [App Store screenshots](docs/app-store/submission-pack-0.4.81-137-2026-10-16/Screenshots/README.txt) use fictional projects, notes, tasks, images and PDFs. The frozen [submission pack](docs/app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) includes listing/reviewer copy, icons, policy publication copy and owner-field checklist. Its source and signed-product parity must be reviewed for a newer candidate. A materials ZIP is not a signed uploadable app.
 
 ## Build and test
 
@@ -68,6 +70,6 @@ The direct build checks GitHub only when requested in Settings. It validates upd
 
 ## Documentation and repository scope
 
-[Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Current feature QA](docs/qa/workspace-zoom-setting-2026-10-16/REPORT.txt) · [App Store checkpoint QA](docs/qa/app-store-readiness-2026-10-16/REPORT.txt) · [Build 130 release notes](docs/RELEASE_NOTES_0.4.75.md) · [Historical quick guide](docs/DaBin-Quick-Guide.pdf).
+[Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Current QA campaign](docs/qa/full-app-qa-2026-10-17/REPORT.txt) · [Debugging guide](native/DEBUGGING.md) · [Build 138 feature QA](docs/qa/workspace-zoom-setting-2026-10-16/REPORT.txt) · [App Store checkpoint QA](docs/qa/app-store-readiness-2026-10-16/REPORT.txt) · [Historical quick guide](docs/DaBin-Quick-Guide.pdf).
 
 The repository includes native source, resources, tests, release tools, design history and selected synthetic QA evidence. Generated apps, ZIPs, compiler caches, personal captures, private backup inventories and signing credentials stay local. Historical reports keep their original date/scope; the current QA index explains refreshed legacy-path fixture outputs. No open source license has been granted.

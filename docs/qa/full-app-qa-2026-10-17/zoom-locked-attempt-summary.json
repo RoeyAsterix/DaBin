@@ -1,0 +1,97 @@
+{
+  "acceptance": false,
+  "configuration": "Release",
+  "distribution": "direct",
+  "failedSuites": 3,
+  "finishedAtUTC": "2026-10-17T09:37:51.147103+00:00",
+  "fixtureRootAdapter": false,
+  "hostObservation": {
+    "classification": "Keep actual failures; no timing acceptance from this locked-host attempt",
+    "desktopAvailable": false,
+    "method": "CUA listApps read-only inventory",
+    "nativeEligibilityFailureObserved": true,
+    "observedAtUTC": "2026-10-17T09:37:01.239800+00:00",
+    "reason": "Mac is locked",
+    "sourceInputsRemainFrozen": true
+  },
+  "interpretation": "Actual native focus/key eligibility failure is retained. The confirmed locked host prevents timing or native-input acceptance and does not establish a production regression. Prior successful unlocked focused checks remain separate. No forced focus, skipped assertion or budget change is used.",
+  "keyboardBypass": false,
+  "nativeOwnershipFailure": {
+    "actualAppKeyWindowPresent": false,
+    "appActive": false,
+    "fixtureIsKeyWindow": false,
+    "fixtureVisible": true,
+    "phase": "after initial Fit/layout and activation; no policy event dispatched"
+  },
+  "passedSuites": 1,
+  "schemaVersion": 1,
+  "separateExecutionInputsUnchanged": true,
+  "sourceChangedDuringRun": false,
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/zoom-redraw-focused/report.json",
+      "sha256": "e0a12a43eb7b92f9350ea4fee0fcf58f9d77f481344c311029ed461415ceec35"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/zoom-redraw-focused/execution.json",
+      "sha256": "e4e95b951d50693849c3342a06bc2efb1b7b69afaa7fffc05e78a1873ba49ca6"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/zoom-redraw-focused/host-lock-observation.json",
+      "sha256": "da102a4b6846784b1dc39d41da5d23ab90172a9e3d48be45acf5e807479632f0"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/zoom-redraw-focused/renders/dabin_preview_reading_qa_output/performance.json",
+      "sha256": "2a03fd4b700fd35dc91c64a2a56f417922266fb77ef20f241dcd294dd51ad6ee"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/zoom-redraw-focused/renders/dabin_zoom_performance_qa_output/performance.json",
+      "sha256": "2040e27c5b791a11815ec2e97a4f9ff362401bc9528398c0278151b2caf5aa0b"
+    }
+  ],
+  "startedAtUTC": "2026-10-17T09:34:02.250277+00:00",
+  "status": "FAILED_ATTEMPT_WITH_LOCKED_HOST",
+  "suites": [
+    {
+      "completionVerified": false,
+      "name": "PreviewZoomOwnershipTests",
+      "seconds": 36.047,
+      "status": "failed"
+    },
+    {
+      "completionVerified": false,
+      "name": "PreviewReadingPerformanceTests",
+      "seconds": 33.041,
+      "status": "failed"
+    },
+    {
+      "completionVerified": null,
+      "name": "WorkspaceZoomTests",
+      "seconds": 2.633,
+      "status": "passed"
+    },
+    {
+      "completionVerified": false,
+      "name": "WorkspaceZoomPerformanceTests",
+      "seconds": 34.738,
+      "status": "failed"
+    }
+  ],
+  "timingObservations": {
+    "preview": {
+      "durationSeconds": 30.853934291633777,
+      "fullTenMinuteRun": null,
+      "inputSamples": 20,
+      "inputToLayoutP95Milliseconds": 115.79654167871922,
+      "steadyZoomTimerP95Milliseconds": 97.12675004266202
+    },
+    "workspace": {
+      "durationSeconds": 30.017652333364822,
+      "fullTenMinuteRun": false,
+      "inputSamples": 160,
+      "inputToLayoutP95Milliseconds": 44.508625054731965,
+      "steadyZoomTimerP95Milliseconds": 46.93212499842048
+    }
+  },
+  "workspaceZoomModelChecksPassed": 119
+}

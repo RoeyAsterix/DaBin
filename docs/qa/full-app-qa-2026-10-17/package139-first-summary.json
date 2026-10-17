@@ -1,0 +1,71 @@
+{
+  "candidate": {
+    "build": "139",
+    "version": "0.4.83"
+  },
+  "completion": "complete",
+  "finishedAtUTC": "2026-10-17T10:29:39.162714+00:00",
+  "inputsUnchanged": true,
+  "privacyScope": "Stage timings, safe diagnostic text and relative raw-evidence hashes only; no host private paths, source inventories, fixture bundle identifiers or process IDs.",
+  "qualification": "Original overall package attempt remains failed because sandbox staging failed. Xcode build-for-testing is a distinct compile-only pass. Sandbox runtime and XCTest runtime require their own evidence; no distribution signing/App Store approval.",
+  "sandbox": {
+    "appAdHocSigning": "failed: resource fork, Finder information, or similar detritus not allowed",
+    "exitCode": 1,
+    "externalSyntheticFixturePreserved": true,
+    "externalSyntheticFixtureRemoved": true,
+    "libraryAdHocSigning": "completed before app signing",
+    "ownerReportedBundleMetadata": {
+      "attributeNames": [
+        "com.apple.FinderInfo",
+        "com.apple.fileprovider.fpfs#P"
+      ],
+      "inference": "Consistent with staging metadata contamination. Exact attacher/time not established; no sandbox-runtime rejection or product-code defect inferred.",
+      "scope": "own synthetic bundle root only; children had none"
+    },
+    "phases": [],
+    "retry": "Separate unchanged canonical CLI run into a fresh owned private temporary fixture planned; no attribute cleanup, signing-flag change or Apple signing key.",
+    "runtimeChecksExecuted": 0,
+    "seconds": 4.982691000099294,
+    "status": "FAILED_PRE_RUNTIME_SIGNING_STAGE"
+  },
+  "schemaVersion": 1,
+  "scope": "Two separately recorded stages: isolated ad-hoc sandbox fixture preparation and unsigned Store Xcode build-for-testing. No Apple keys, upload or personal archive.",
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/package-139/execution.json",
+      "sha256": "56f56fbd7ba22f4d6e1b2dc0aad7f21ba8bbfa2ca1188c9d3f8ae1e01e5299a6"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/package-139/sandbox/report.json",
+      "sha256": "cbedd0da1c2520d14715995b8a17b38abc97a7a51e40bf52dedee4f9d9776649"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/package-139/sandbox/sign-app.log",
+      "sha256": "45de5a94858ca819aa427c1e33804e4b4f9418a7bdd03b7845b8930d54377b7b"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/package-139/sandbox/sign-library.log",
+      "sha256": "52fe4343a9ff4736bb91f6c331b0db6c4f6e9ae1e4cc0e9f16faf54b57491f05"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/package-139/xcode-build.log",
+      "sha256": "50c118ed26765bfcdf1ea514a84ece1039addff5a54c10aee42908cd6668408e"
+    }
+  ],
+  "startedAtUTC": "2026-10-17T10:27:34.665539+00:00",
+  "status": "failed",
+  "verifiedAgainstCurrentFrozenInputs": true,
+  "xcodeBuildForTesting": {
+    "completionMarker": "** TEST BUILD SUCCEEDED **",
+    "configuration": "Release",
+    "distribution": "app-store",
+    "executedXCTestMethods": 0,
+    "exitCode": 0,
+    "expectedXCTestMethods": 2,
+    "nativeXCTestRuntime": "not_run",
+    "scope": "Compiled test host and test bundle only; no XCTest runtime, product install, entitlement enforcement or unsigned Store preflight claim.",
+    "seconds": 119.025060749962,
+    "signing": "disabled",
+    "status": "passed"
+  }
+}

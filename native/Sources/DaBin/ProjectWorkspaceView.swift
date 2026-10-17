@@ -233,10 +233,11 @@ private struct ProjectWorkspaceRowLayout: Layout {
         let captures = items.compactMap(\.capture)
         let captureWriters = captures.isEmpty ? [] : try ExplorerTransfer.pasteboardWriters(for: captures, store: context.state.store)
         var iterator = captureWriters.makeIterator()
-        return items.map { value in
+        return try items.map { value in
             switch value {
             case .capture: return iterator.next()!
-            case .note(let note): return note.text as NSString
+            case .note(let note):
+                return try ProjectWorkspaceExport.notePasteboardWriter(text: note.text, richTextRTFD: note.richTextRTFD)
             }
         }
     }
@@ -540,7 +541,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             do { return try visible.filter { selection.contains($0.id) }.map { item in
                 switch item {
                 case .capture(let capture): return try ExplorerTransfer.itemProvider(for: capture, store: store, includeInternalReference: false)
-                case .note(let note): return NSItemProvider(object: note.text as NSString)
+                case .note(let note): return try ProjectWorkspaceExport.noteItemProvider(note)
                 }
             } } catch { state.reportFailure(error.localizedDescription); return [] }
         }

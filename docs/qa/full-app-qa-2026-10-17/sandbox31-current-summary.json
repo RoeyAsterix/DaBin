@@ -1,0 +1,99 @@
+{
+  "candidate": {
+    "build": "139",
+    "version": "0.4.83"
+  },
+  "completion": "complete",
+  "externalSyntheticDenialFixturePreserved": true,
+  "externalSyntheticDenialFixtureRemoved": true,
+  "finishedAtUTC": "2026-10-17T10:32:11.400844+00:00",
+  "originalFailure": "First Documents-staged package attempt remains failed before runtime; this separate unchanged-harness retry passes without attribute cleanup or changed signature flags. Exact attacher/time not established.",
+  "phases": [
+    {
+      "checks": [
+        "Only phase, unique bundle ID, and synthetic denial fixture are supplied",
+        "The fixture phase is known",
+        "The process has its unique test-only bundle identity",
+        "The running process has App Sandbox enabled",
+        "The fixture has no network or user-selected file-access entitlements",
+        "Foundation routes this process to its unique App Sandbox container",
+        "Reading the ungranted fictional private file is denied by the sandbox",
+        "Writing an ungranted fictional private sibling is denied by the sandbox",
+        "Application Support belongs to this fixture container",
+        "The linked production core is the Store channel",
+        "The synthetic archive starts fresh",
+        "Production capture and import save without archive warnings"
+      ],
+      "deniedReadErrno": 1,
+      "deniedWriteErrno": 1,
+      "exitCode": 0,
+      "passed": true,
+      "phase": "save",
+      "reportedChecks": 12,
+      "syntheticArchiveRemoved": null
+    },
+    {
+      "checks": [
+        "Only phase, unique bundle ID, and synthetic denial fixture are supplied",
+        "The fixture phase is known",
+        "The process has its unique test-only bundle identity",
+        "The running process has App Sandbox enabled",
+        "The fixture has no network or user-selected file-access entitlements",
+        "Foundation routes this process to its unique App Sandbox container",
+        "Reading the ungranted fictional private file is denied by the sandbox",
+        "Writing an ungranted fictional private sibling is denied by the sandbox",
+        "Application Support belongs to this fixture container",
+        "The linked production core is the Store channel",
+        "A second sandbox process reopens the saved archive without warnings",
+        "Capture identity, exact original text, and comment survive process relaunch",
+        "Imported original bytes survive process relaunch",
+        "Production search finds the reopened fictional original text",
+        "Production search finds the persisted synthetic comment",
+        "Production day export includes both saved actions and the comment",
+        "The sandbox can publish and reread its own day export",
+        "Production collection ZIP export publishes a readable archive inside the container",
+        "Export preserves the saved originals"
+      ],
+      "deniedReadErrno": 1,
+      "deniedWriteErrno": 1,
+      "exitCode": 0,
+      "passed": true,
+      "phase": "reopen-export",
+      "reportedChecks": 19,
+      "syntheticArchiveRemoved": true
+    }
+  ],
+  "privacyScope": "Synthetic check names/statuses only. Personal container paths, bundle/capture identities, source inventories, fixture file hashes and process IDs omitted.",
+  "qualification": "31 current isolated sandbox save/reopen/search/export/denial checks pass. This ad-hoc fixture is not the distribution-signed app, full physical UI, XCTest runtime, minimum Mac/battery, signed packaging or Apple approval.",
+  "reportedChecks": 31,
+  "runnerInputsUnchanged": true,
+  "schemaVersion": 1,
+  "scope": "Unchanged canonical ad-hoc sandbox harness linked to current Store core, built/signed/run in a fresh owned private temporary fixture; no Apple keys, personal archive or window activation.",
+  "sourceInputsUnchanged": true,
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/sandbox-private-tmp-139/execution.json",
+      "sha256": "cee4c927f7da7e1a1b10906df68e58db1af03b9006dd07cb1f33b9dbbc9aa851"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/sandbox-private-tmp-139/native-evidence/report.json",
+      "sha256": "d7db373b1f189458eed0a2b9ac393a5b5d836cad2bfbf0c901b86e97cd9fd3e5"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/sandbox-private-tmp-139/native-evidence/save.stdout.json",
+      "sha256": "f8a0fbbabee635d968653df0c086bea685d6d7da7d46bb739c37b64fb134ed86"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/sandbox-private-tmp-139/native-evidence/reopen-export.stdout.json",
+      "sha256": "d797fce0e14db9963cd7f3ef434e3a224c85b0509da3400e442456756709e96e"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/sandbox-private-tmp-139/native-evidence/signature-verify.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "startedAtUTC": "2026-10-17T10:32:02.513372+00:00",
+  "status": "passed",
+  "strictSignatureVerification": "passed with canonical codesign --verify --deep --strict",
+  "verifiedAgainstCurrentFrozenInputs": true
+}

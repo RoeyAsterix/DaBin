@@ -49,6 +49,7 @@ struct DraftArchiveSnapshot: Codable {
 /// Drafts are private local recovery data, separate from committed captures.
 /// Invalid files are preserved for recovery instead of being overwritten.
 @MainActor final class DraftArchive {
+    static let maximumBytes = 32_000_000
     private let url: URL
     private let root: URL
     private(set) var recoveryError: String?
@@ -58,8 +59,9 @@ struct DraftArchiveSnapshot: Codable {
             _ = try DailyArchive(root: root).safeURL("Drafts.json")
             guard FileManager.default.fileExists(atPath: url.path) else { return nil }
             try validateFile()
-            let data = try Data(contentsOf: url)
-            guard data.count <= 32_000_000 else { throw WorkspaceError.invalidArchive }
+            let data: Data
+            do { data = try LocalMetadataReader.read(url, maximumBytes: Self.maximumBytes) }
+            catch is LocalMetadataReader.ReadError { throw WorkspaceError.invalidArchive }
             let snapshot = try JSONDecoder().decode(DraftArchiveSnapshot.self, from: data)
             // Commit validation must not invalidate recovery of typed drafts.
             // The file-size and record-count bounds already limit recovery data.
@@ -76,7 +78,7 @@ struct DraftArchiveSnapshot: Codable {
         _ = try DailyArchive(root: root).safeURL("Drafts.json")
         if FileManager.default.fileExists(atPath: url.path) { try validateFile() }
         let data = try JSONEncoder().encode(snapshot)
-        guard data.count <= 32_000_000 else { throw WorkspaceError.invalidArchive }
+        guard data.count <= Self.maximumBytes else { throw WorkspaceError.invalidArchive }
         try data.write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }

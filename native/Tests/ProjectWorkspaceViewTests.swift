@@ -143,6 +143,8 @@ import SwiftUI
 /// previews and external file opening are not exercised.
 @main @MainActor private final class ProjectWorkspaceViewTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
+    private static var diagnosticStage = "fixture"
+    private static var diagnosticMenuAction: Duration?
     private var result: Int32 = 1
 
     static func main() {
@@ -175,10 +177,33 @@ import SwiftUI
         guard try condition() else { throw failure(message) }
     }
 
-    private static func settle(_ view: NSView) async throws {
+    private static func settle(_ view: NSView, file: StaticString = #fileID, line: UInt = #line) async throws {
         let started = ContinuousClock.now
-        for _ in 0..<6 { view.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(35)) }
-        try expect(ContinuousClock.now - started < .seconds(4), "Project workspace settles without starving the run loop")
+        var layouts: [Duration] = [], yields: [Duration] = []
+        for _ in 0..<6 {
+            let layoutStart = ContinuousClock.now
+            view.layoutSubtreeIfNeeded()
+            layouts.append(ContinuousClock.now - layoutStart)
+            let yieldStart = ContinuousClock.now
+            try await Task.sleep(for: .milliseconds(35))
+            yields.append(ContinuousClock.now - yieldStart)
+        }
+        do {
+            try expect(ContinuousClock.now - started < .seconds(4), "Project workspace settles without starving the run loop")
+        } catch {
+            func milliseconds(_ value: Duration) -> Double {
+                let parts = value.components
+                return Double(parts.seconds) * 1_000 + Double(parts.attoseconds) / 1_000_000_000_000_000
+            }
+            var diagnostic: [String: Any] = ["stage": diagnosticStage, "checks": checks,
+                "file": String(describing: file), "line": line,
+                "elapsedMilliseconds": milliseconds(ContinuousClock.now - started),
+                "layoutMilliseconds": layouts.map(milliseconds), "yieldMilliseconds": yields.map(milliseconds)]
+            if let diagnosticMenuAction { diagnostic["menuActionMilliseconds"] = milliseconds(diagnosticMenuAction) }
+            if let data = try? JSONSerialization.data(withJSONObject: diagnostic, options: [.sortedKeys]),
+               let text = String(data: data, encoding: .utf8) { fputs("SETTLE_DIAGNOSTIC \(text)\n", stderr) }
+            throw error
+        }
     }
 
     private static func table(in view: NSView) -> NSTableView? {
@@ -419,6 +444,8 @@ import SwiftUI
             case .note(let note):
                 try expect(output.string(forType: .string) == note.text,
                     "Project live-note drag preserves exact full note text and its visible position")
+                try expect(output.data(forType: .rtfd) == note.richTextRTFD,
+                    "The rendered project drag preserves exact rich note bytes as well as its plain fallback")
             }
         }
         try expect(source.activeSession == nil, "Inspecting a production drag payload does not start a session or open another application")
@@ -635,12 +662,21 @@ import SwiftUI
         return menu
     }
     private static func selectMenu(_ host: NSView, id: String, title: String) async throws {
+        let previousStage = diagnosticStage, previousAction = diagnosticMenuAction
+        defer { diagnosticStage = previousStage; diagnosticMenuAction = previousAction }
+        diagnosticStage = "menu:\(id):\(title):open"
+        diagnosticMenuAction = nil
         let menu = try await nativeMenu(host, id: id, containing: title)
         guard let item = menuItems(menu).first(where: { $0.title == title }), let owner = item.menu else {
             throw NSError(domain: "ProjectWorkspaceViewTests", code: 11)
         }
         try expect(item.isEnabled && !item.isHidden && item.action != nil, "Native menu destination \(title) remains actionable")
-        owner.performActionForItem(at: owner.index(of: item)); try await settle(host)
+        diagnosticStage = "menu:\(id):\(title):dispatch"
+        let actionStart = ContinuousClock.now
+        owner.performActionForItem(at: owner.index(of: item))
+        diagnosticMenuAction = ContinuousClock.now - actionStart
+        diagnosticStage = "menu:\(id):\(title):after-action"
+        try await settle(host)
     }
     private static func scrollToStart(_ view: NSView) async throws {
         try await settle(view)
@@ -1081,6 +1117,21 @@ import SwiftUI
         try expect(!nodes(in: hosting).contains { $0.identifier == "project-undo-tasks" && $0.frame.width > 0 },
             "After later task edits the project hides an invalid conversion Undo instead of offering an action that must fail")
         try expect(!window.isKeyWindow && !window.isMainWindow, "Project menus and sheet returns stay inside the isolated fixture")
+        let richDrag = NSMutableAttributedString(string: "Fictional formatted drag note", attributes: [
+            .font: NSFont.boldSystemFont(ofSize: 17)])
+        richDrag.append(try RichNoteDocument.imageAttachment(data: original))
+        let embeddedFile = FileWrapper(regularFileWithContents: Data("Exact fictional note attachment".utf8))
+        embeddedFile.preferredFilename = "Drag attachment.txt"
+        richDrag.append(NSAttributedString(attachment: NSTextAttachment(fileWrapper: embeddedFile)))
+        let richDragNote = WorkspaceScratchpad(text: richDrag.string, projectName: project,
+            updatedAt: image.capturedAt.addingTimeInterval(1), richTextRTFD: try RichNoteDocument.encode(richDrag))
+        try state.workspace.setScratchpad(note: richDragNote)
+        var richSelection = ProjectNavigationPresentation()
+        richSelection.selectedIDs = [textID, noteID]
+        state.projectPresentation[project] = richSelection
+        try await settle(hosting)
+        try await checkNativeProjectDrag(in: hosting, label: text.title,
+            expected: [.note(richDragNote), .capture(text)], store: store)
         try await checkLiveZoomBrowser(fixtures: fixtures)
         try await checkCalendarFiltering(fixtures: fixtures)
         print("PASS: \(checks) project workspace UI checks; 1,000 synthetic text captures plus image and editable project note; retained-host live zoom, observable edits and replacement identities; native mixed-selection drag payloads on a private pasteboard; no personal archive, network, general clipboard or external opening. At most \(maximumRows) simultaneously materialized native rows.")

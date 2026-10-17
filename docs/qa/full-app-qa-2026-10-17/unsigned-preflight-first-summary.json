@@ -1,0 +1,45 @@
+{
+  "blockedChecks": 1,
+  "blockedGate": "Inspected app fingerprint matches the current production build inputs",
+  "candidate": {
+    "build": "139",
+    "version": "0.4.83"
+  },
+  "canonicalPreparationEvidence": {
+    "fingerprintAssignmentLine": 34,
+    "path": "native/scripts/archive_app_store.sh",
+    "preparedInfoBuildArgumentLine": 48,
+    "sha256": "6ac746dbfeaa0f15edfd92736664886e93f826d002a1d93b2221f47ba451f665"
+  },
+  "diagnosis": "The external plain build command omitted the canonical prepared Info input. Existing archive_app_store.sh computes DaBinSourceFingerprint before compilation and passes INFOPLIST_FILE to xcodebuild; no canonical archive helper defect inferred.",
+  "exitCode": 1,
+  "finishedAtUTC": "2026-10-17T10:31:00.318707+00:00",
+  "futureRetry": "A new unsigned private-temporary build with canonical-equivalent prepared Info BEFORE compile is planned; no after-stamp/Apple keys. No future build/preflight acceptance claimed.",
+  "inputsUnchanged": true,
+  "originalDaBinSourceFingerprint": null,
+  "originalInfoSHA256": "ce3549666f2304f18097f0c3b10796ca8608519526d7079b9de2a80956166ca7",
+  "passedChecks": 50,
+  "qualification": "Original 50 passes plus one provenance failure retained. This does not qualify unsigned Store packaging, distribution signing, upload or Apple approval.",
+  "schemaVersion": 1,
+  "scope": "Original unchanged unsigned plain Xcode build-for-testing product; no after-build fingerprint stamp.",
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-packaging-139/receipt.json",
+      "sha256": "0379edb162c40421a206f16f6ab9fc1c6a6036b6936dc900d8e5a661e16ea390"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-packaging-139/artifact-provenance-observation.json",
+      "sha256": "61e556fa3abfafcc63b2e14eb81d1620fbacc40f8c9906a46f89bbf449413094"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-packaging-139/output.log",
+      "sha256": "02de359ece1c9f93682003f3afcb527b7c6e8a0127a2fb84b70adcfb681333fe"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-packaging-139/original-xcode-Info.plist",
+      "sha256": "ce3549666f2304f18097f0c3b10796ca8608519526d7079b9de2a80956166ca7"
+    }
+  ],
+  "startedAtUTC": "2026-10-17T10:30:59.851390+00:00",
+  "status": "failed"
+}

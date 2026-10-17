@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 
 enum ProjectWorkspaceExportScope: String, Codable, Sendable {
     case project, selection
@@ -179,6 +180,42 @@ enum ProjectWorkspaceExport {
             sourceArchive: DailyArchive(root: store.root), originalPaths: originalPaths)
     }
 
+    private static func validateNoteTransfer(text: String, richTextRTFD: Data?) throws {
+        guard !text.isEmpty else { throw CaptureClipboardError.noContent }
+        guard (richTextRTFD?.count ?? 0) <= WorkspaceScratchpad.maximumRichTextBytes else {
+            throw WorkspaceError.invalidArchive
+        }
+    }
+
+    /// Copy and drag preserve the same exact authored rich bytes, with a plain
+    /// text alternative for destinations that cannot read embedded content.
+    @MainActor static func notePasteboardWriter(text: String, richTextRTFD: Data?) throws -> NSPasteboardWriting {
+        try validateNoteTransfer(text: text, richTextRTFD: richTextRTFD)
+        guard let richTextRTFD else { return text as NSString }
+        let item = NSPasteboardItem()
+        guard item.setString(text, forType: .string), item.setData(richTextRTFD, forType: .rtfd) else {
+            throw CaptureClipboardError.writeFailed
+        }
+        return item
+    }
+
+    @MainActor static func noteItemProvider(_ note: WorkspaceScratchpad) throws -> NSItemProvider {
+        try validateNoteTransfer(text: note.text, richTextRTFD: note.richTextRTFD)
+        let provider = NSItemProvider()
+        let text = note.text
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all) { completion in
+            completion(Data(text.utf8), nil)
+            return nil
+        }
+        if let data = note.richTextRTFD {
+            provider.registerDataRepresentation(forTypeIdentifier: UTType.flatRTFD.identifier, visibility: .all) { completion in
+                completion(data, nil)
+                return nil
+            }
+        }
+        return provider
+    }
+
     /// The native Copy action retains file URLs, web URLs, and text, with project
     /// notes in their workspace position. Preparation succeeds before clearing the
     /// pasteboard. Tests supply their own private pasteboard, never .general.
@@ -214,14 +251,7 @@ enum ProjectWorkspaceExport {
             }
         }
         if let includedNotes, let noteID {
-            if let rich = richNotes?.richTextRTFD {
-                guard rich.count <= WorkspaceScratchpad.maximumRichTextBytes else { throw WorkspaceError.invalidArchive }
-                let item = NSPasteboardItem()
-                guard item.setString(includedNotes, forType: .string), item.setData(rich, forType: .rtfd) else {
-                    throw CaptureClipboardError.writeFailed
-                }
-                objects[noteID] = item
-            } else { objects[noteID] = includedNotes as NSString }
+            objects[noteID] = try notePasteboardWriter(text: includedNotes, richTextRTFD: richNotes?.richTextRTFD)
         }
         guard !objects.isEmpty else { throw CaptureClipboardError.noContent }
         pasteboard.clearContents()

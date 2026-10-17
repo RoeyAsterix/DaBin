@@ -78,6 +78,19 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
         return true
     }
 
+    /// Keep changed recovery artifacts intact, but reject their size before
+    /// reading. Exact byte/inode comparisons below still decide ownership.
+    private static func readRecoveryFile(_ url: URL) throws -> Data {
+        try readRecoveryFile(url, maximumBytes: workspaceLimit)
+    }
+
+    private static func readRecoveryFile(_ url: URL, maximumBytes: Int) throws -> Data {
+        do { return try LocalMetadataReader.read(url, maximumBytes: maximumBytes) }
+        catch is LocalMetadataReader.ReadError {
+            throw error("A recovery file could not be read safely within its supported size.")
+        }
+    }
+
     private static func digest(_ bytes: Data) -> String {
         SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     }
@@ -170,7 +183,7 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
         let workspaceURL = try archive.safeURL(WorkspaceStore.filename)
         let oldIdentity = try originalWorkspace.map { original -> Identity in
             let value = try identity(workspaceURL)
-            guard try Data(contentsOf: workspaceURL) == original else { throw error("Workspace notes changed before organization.") }
+            guard try readRecoveryFile(workspaceURL) == original else { throw error("Workspace notes changed before organization.") }
             return value
         }
         if originalWorkspace == nil, exists(workspaceURL) {
@@ -312,7 +325,7 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
 
     private func validateArtifact(_ url: URL, against expected: [(Data, Identity)]) throws {
         let actualIdentity = try Self.identity(url)
-        let actual = try Data(contentsOf: url)
+        let actual = try Self.readRecoveryFile(url, maximumBytes: expected.map { $0.0.count }.max() ?? 0)
         guard expected.contains(where: { $0.0 == actual && $0.1 == actualIdentity }) else {
             throw Self.error("A recovery artifact was externally changed.")
         }
@@ -366,13 +379,13 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
         try validateArtifacts()
         let target = try DailyArchive(root: root).safeURL(WorkspaceStore.filename)
         if let expected = workspace.originalIdentity, let original = workspace.original {
-            guard try Self.identity(target) == expected, try Data(contentsOf: target) == original else {
+            guard try Self.identity(target) == expected, try Self.readRecoveryFile(target) == original else {
                 throw Self.error("Workspace notes changed during organization.")
             }
         } else if Self.exists(target) { throw Self.error("Workspace notes appeared during organization.") }
         let staged = try checkedDirectory().appendingPathComponent("NewWorkspace.json")
         guard try Self.identity(staged) == workspace.newIdentity,
-              try Data(contentsOf: staged) == workspace.replacement else { throw Self.error("The staged workspace changed.") }
+              try Self.readRecoveryFile(staged) == workspace.replacement else { throw Self.error("The staged workspace changed.") }
         try beforePublication()
         // Exclusive rename cannot clobber a workspace that appeared after the
         // check. Exchange preserves an existing writer's displaced bytes even
@@ -380,12 +393,12 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
         let flags = workspace.original == nil ? RENAME_EXCL : RENAME_SWAP
         try renameWorkspace(stage: "NewWorkspace.json", publishing: true, flags: UInt32(flags))
         if let original = workspace.original, let expected = workspace.originalIdentity {
-            guard try Self.identity(staged) == expected, try Data(contentsOf: staged) == original else {
+            guard try Self.identity(staged) == expected, try Self.readRecoveryFile(staged) == original else {
                 throw Self.error("An external workspace change was preserved beside the organization receipt.")
             }
         }
         guard try Self.identity(target) == workspace.newIdentity,
-              try Data(contentsOf: target) == workspace.replacement else {
+              try Self.readRecoveryFile(target) == workspace.replacement else {
             throw Self.error("The installed workspace changed during publication.")
         }
         try Self.syncDirectory(root)
@@ -397,7 +410,7 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
         guard let workspace = receipt.workspace else { throw Self.error("Missing workspace receipt.") }
         let target = try DailyArchive(root: root).safeURL(WorkspaceStore.filename)
         guard try Self.identity(target) == workspace.newIdentity,
-              try Data(contentsOf: target) == workspace.replacement else {
+              try Self.readRecoveryFile(target) == workspace.replacement else {
             throw Self.error("The published workspace changed outside this operation.")
         }
     }
@@ -422,7 +435,7 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
         let target = try DailyArchive(root: root).safeURL(WorkspaceStore.filename)
         if !Self.exists(target), workspace.original == nil { return }
         let currentIdentity = try Self.identity(target)
-        let current = try Data(contentsOf: target)
+        let current = try Self.readRecoveryFile(target)
         if let original = workspace.original,
            current == original && (currentIdentity == workspace.originalIdentity || currentIdentity == workspace.rollbackIdentity) {
             return // Never published, or a previous recovery already rolled back.
@@ -432,13 +445,13 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
         }
         if let original = workspace.original, let expected = workspace.rollbackIdentity {
             let staged = try checkedDirectory().appendingPathComponent("OldWorkspace.json")
-            guard try Self.identity(staged) == expected, try Data(contentsOf: staged) == original else {
+            guard try Self.identity(staged) == expected, try Self.readRecoveryFile(staged) == original else {
                 throw Self.error("The original workspace recovery copy changed.")
             }
             try beforePublication()
             try renameWorkspace(stage: "OldWorkspace.json", publishing: true, flags: UInt32(RENAME_SWAP))
             guard try Self.identity(staged) == currentIdentity,
-                  try Data(contentsOf: staged) == workspace.replacement else {
+                  try Self.readRecoveryFile(staged) == workspace.replacement else {
                 throw Self.error("A concurrent workspace edit was retained beside the recovery receipt.")
             }
         } else {
@@ -446,7 +459,7 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
             try beforePublication()
             try renameWorkspace(stage: "RemovedWorkspace.json", publishing: false, flags: UInt32(RENAME_EXCL))
             guard try Self.identity(displaced) == currentIdentity,
-                  try Data(contentsOf: displaced) == workspace.replacement else {
+                  try Self.readRecoveryFile(displaced) == workspace.replacement else {
                 throw Self.error("A concurrent workspace edit was retained beside the recovery receipt.")
             }
         }
@@ -501,8 +514,8 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
             let receiptIdentity = try identity(receiptURL), checksumIdentity = try identity(checksumURL)
             let attributes = try manager.attributesOfItem(atPath: receiptURL.path)
             guard ((attributes[.size] as? NSNumber)?.int64Value ?? .max) <= 512_000_000 else { throw error("The recovery receipt is too large.") }
-            let bytes = try Data(contentsOf: receiptURL)
-            guard try Data(contentsOf: checksumURL) == Data(digest(bytes).utf8) else { throw error("The recovery checksum differs.") }
+            let bytes = try readRecoveryFile(receiptURL, maximumBytes: 512_000_000)
+            guard try readRecoveryFile(checksumURL, maximumBytes: 64) == Data(digest(bytes).utf8) else { throw error("The recovery checksum differs.") }
             let receipt = try JSONDecoder().decode(Receipt.self, from: bytes)
             guard (receipt.version == 1 || receipt.version == 2), receipt.id == id, receipt.directoryIdentity == directoryIdentity,
                   receipt.receiptIdentity == receiptIdentity, receipt.checksumIdentity == checksumIdentity,
@@ -561,7 +574,7 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
             let committed = receipt.snapshots.isEmpty ? marked : newCount == receipt.snapshots.count
             if committed {
                 let installed = try archive.safeURL(WorkspaceStore.filename)
-                guard try identity(installed) == workspace.newIdentity, try Data(contentsOf: installed) == workspace.replacement else {
+                guard try identity(installed) == workspace.newIdentity, try readRecoveryFile(installed) == workspace.replacement else {
                     throw error("The committed workspace changed outside recovery.")
                 }
             } else { try transaction.rollbackWorkspace() }

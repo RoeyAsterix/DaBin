@@ -173,11 +173,58 @@ import Darwin
                    && Data(contentsOf: f.originalURL) == f.bytes,
                    "Refused recovery preserves the complete evidence, workspace and saved original")
     }
+    /// No process kill or large buffer is needed to reject malformed recovery
+    /// sizes. Sparse receipt growth is checked from metadata before any read.
+    private static func boundedRecoveryFiles(_ root: URL) throws {
+        for (name, length) in [("Transaction.sha256", UInt64(65)),
+                               ("Commit.pending", UInt64(65)),
+                               ("Transaction.json", UInt64(512_000_001))] {
+            let archive = root.appendingPathComponent(name)
+            try files.createDirectory(at: archive, withIntermediateDirectories: true)
+            let saved = WorkspaceSnapshot()
+            try WorkspaceStore.writeSnapshot(saved, at: archive)
+            let workspaceURL = archive.appendingPathComponent(WorkspaceStore.filename)
+            let workspaceBytes = try Data(contentsOf: workspaceURL)
+            var replacement = saved
+            replacement.mode = .scratchpad
+            _ = try ManagementTransaction.begin(root: archive, snapshots: [], metadataBefore: [],
+                originalWorkspace: workspaceBytes, replacementWorkspace: encoded(replacement))
+            let pending = archive.appendingPathComponent(ManagementTransaction.directoryName)
+            let active = try files.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil)
+                .first { UUID(uuidString: $0.lastPathComponent) != nil }!
+            let changed = active.appendingPathComponent(name)
+            let prefix = try Data(contentsOf: changed)
+            let writer = try FileHandle(forWritingTo: changed)
+            try writer.truncate(atOffset: length)
+            try writer.close()
+            let before = try files.attributesOfItem(atPath: changed.path)
+            let entries = try files.contentsOfDirectory(atPath: active.path).sorted()
+            var rejected = false
+            do { try ManagementTransaction.recover(in: archive, existing: [], validate: { _ in }) }
+            catch { rejected = true }
+            let after = try files.attributesOfItem(atPath: changed.path)
+            let reader = try FileHandle(forReadingFrom: changed)
+            let retained = try reader.read(upToCount: prefix.count)
+            try reader.close()
+            let stillPending = try ManagementTransaction.hasPending(in: archive)
+            let entriesAfter = try files.contentsOfDirectory(atPath: active.path).sorted()
+            try expect(rejected && stillPending,
+                       "Over-budget \(name) remains a blocking recovery receipt")
+            try expect(before[.size] as? NSNumber == after[.size] as? NSNumber
+                && before[.systemFileNumber] as? NSNumber == after[.systemFileNumber] as? NSNumber
+                && retained == prefix && entriesAfter == entries,
+                       "Rejected \(name) preserves its inode, size, original prefix and all recovery artifacts")
+            try expect(try Data(contentsOf: workspaceURL) == workspaceBytes,
+                       "An over-budget recovery file cannot publish or roll back workspace notes")
+        }
+    }
+
     static func main() async throws {
         if CommandLine.arguments.dropFirst().first == "--owned-crash" { try child(CommandLine.arguments); return }
         let root = files.temporaryDirectory.appendingPathComponent("DaBinManagementRecovery-" + UUID().uuidString)
         try files.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: root) }
+        try boundedRecoveryFiles(root.appendingPathComponent("Bounded"))
         for (checkpoint, _) in checkpoints {
             let f = try await fixture(root.appendingPathComponent("rename-" + checkpoint))
             try crash(f, checkpoint: checkpoint, operation: "rename")

@@ -53,8 +53,7 @@ final class ClipboardRetentionService: ObservableObject {
             let url = try DailyArchive(root: store.root).safeURL(Self.filename)
             if FileManager.default.fileExists(atPath: url.path) {
                 try OriginalFileStorage.validateRegularFile(url)
-                let bytes = try Data(contentsOf: url)
-                guard bytes.count <= 65_536 else { throw WorkspaceError.invalidArchive }
+                let bytes = try LocalMetadataReader.read(url, maximumBytes: 65_536)
                 let saved = try JSONDecoder().decode(Settings.self, from: bytes)
                 guard saved.version == 1 else { throw WorkspaceError.invalidArchive }
                 period = saved.period

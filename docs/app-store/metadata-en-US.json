@@ -4,8 +4,8 @@
   "locale": "en-US",
   "candidate": {
     "bundleIdentifier": "com.dabin.mac",
-    "version": "0.4.81",
-    "build": "137",
+    "version": "0.4.83",
+    "build": "139",
     "minimumMacOS": "14.0",
     "architecture": "arm64"
   },
@@ -31,7 +31,7 @@
   "ownerDecisions": {
     "legalRightsHolder": null,
     "supportEmail": null,
-    "price": "FREE \u2014 zero price in every selected storefront; explicitly requested by owner 2026-10-16",
+    "price": "FREE — zero price in every selected storefront; explicitly requested by owner 2026-10-16",
     "territories": null,
     "releaseMethod": null,
     "EUTraderStatus": null
@@ -47,17 +47,18 @@
     "encryptionBasis": "Info.plist declares ITSAppUsesNonExemptEncryption=false. Uses Apple HTTPS and CryptoKit AES-GCM for a temporary local search cache; do not answer that the app has no encryption. Owner must confirm export-compliance exemption against the exact build."
   },
   "pendingGates": [
+    "Complete current 0.4.83 (139) final-source QA, Release builds and installation qualification. The historical build 137 evidence below and its eight source 137 screenshots do not qualify this candidate; do not silently transfer their passes or timing results.",
     "Resolve the retained pre-Inbox ca2 timing gates without relaxing workloads/budgets: preview p95 input/layout 152.783ms and active runloop 77.887ms exceed 50/33ms. Full 600-second workspace stress input 34.962ms passes 50ms, but steady runloop 49.554ms exceeds 33ms. Save 25.259ms is observation only. These measurements predate the one-file Inbox correction and were not rerun or silently closed on eea. Full text/selection/native identity/reading anchors remain required.",
-    "Resolve pre-Inbox ca2 cold long-document responsiveness: 18/18 exact model queries pass on 256 fictional captures/26,569,156 UTF-8 bytes, but first query takes 1072.830ms (later 1.07\u20134.34ms). Retained first/repeated footprint growth 3,637,248/245,760 bytes and peak probe RSS 52,412,416 bytes are model-only diagnostics, not final eea/installed-app acceptance.",
+    "Resolve pre-Inbox ca2 cold long-document responsiveness: 18/18 exact model queries pass on 256 fictional captures/26,569,156 UTF-8 bytes, but first query takes 1072.830ms (later 1.07–4.34ms). Retained first/repeated footprint growth 3,637,248/245,760 bytes and peak probe RSS 52,412,416 bytes are model-only diagnostics, not final eea/installed-app acceptance.",
     "Resolve NATIVE_LIST_REENTRANCY and associated range truncation. Pre-Inbox resource logs warn of reentrant NSTableView delegate work; the validated child-only Project diagnostic completes 933 assertions but reproduces 11 warnings, with eight capped SwiftUI/native row-height-cache stacks. Missing product frames do not exonerate product state/geometry. No minimal safe fix is established; instrumented timing is not acceptance.",
     "Qualify resources and physical environments on the M1 Air 8 GiB/macOS 14 reference and current supported OS. Pre-Inbox M5 Pro 48 GiB diagnostics complete 22/22 receipts and 24/24 numeric PASS_ON_MEASURED_HOST gates, but overall NOT_VERIFIED. Actual signed-product cold/warm launch, all enabled capture services, controlled paired battery, physical display/Spaces/sleep/trackpad/accessibility and final memory/CPU behavior remain unverified.",
     "Publish current privacy policy and verify exact parity. Last exact-byte check at 15:31 UTC on 16 October finds bundled Updated 13 October versus public Updated 6 October despite HTTP 200. Later environment fetch unavailable; no later publication or site outage is inferred. See public-url-status-2026-10-16.json.",
     "Confirm maintained real public support/contact, legal copyright/name/code/robot/icon/artwork rights, private App Review name/email/international phone, territories/release method and EU trader status. Pricing is resolved: completely Free, no ads, IAP, subscriptions or external payments; free price does not determine trader status.",
     "Confirm App Store Connect macOS record/name, com.dabin.mac ownership, version/build availability, agreements and current privacy/age/export-compliance/content-rights/regional/accessibility declarations. No account setting or declaration changed. Source uses OS HTTPS/CryptoKit encryption, not no encryption; owner confirms exemption against exact product.",
-    "Create and validate final Apple distribution-signed Store archive/package, provisioning/entitlements/resources and exact fresh-install/upgrade/runtime. Current unsigned Store compile/preflight, Xcode 2/2 and restrictive ad-hoc sandbox 31 are scoped passes, not distribution acceptance or complete real picker/bookmark/network permissions. No Apple identities/private keys inspected; no archive/upload/submission/approval established.",
-    "Compare all eight accepted source-matched fictional screenshots with the eventual distribution-signed product and confirm artwork/name/icon rights. Current eea PNGs are 2560x1600 RGB/no alpha, with source/resource/image hashes verified and tall Capture01 accepted. Upload/processing and Apple review remain pending."
+    "Create and validate final Apple distribution-signed Store archive/package, provisioning/entitlements/resources and exact fresh-install/upgrade/runtime. Historical build 137 unsigned Store compile/preflight, Xcode 2/2 and restrictive ad-hoc sandbox 31 are scoped passes; they do not qualify build 139, distribution acceptance or complete real picker/bookmark/network permissions. No Apple identities/private keys inspected; no archive/upload/submission/approval established.",
+    "Compare or recapture all eight historical build 137 fictional screenshots against the eventual current distribution-signed product, and confirm artwork/name/icon rights. The frozen 137 pack and source 137manifest remain unchanged; zero screenshots are currently source-qualified for 139. Upload/processing and Apple review remain pending."
   ],
-  "updatedAt": "2026-10-16",
+  "updatedAt": "2026-10-17",
   "businessModel": {
     "appPrice": "FREE",
     "paidFeatures": false,
@@ -68,7 +69,7 @@
     "ownerInstructionDate": "2026-10-16",
     "appStoreConnectApplied": false
   },
-  "localVerification": {
+  "historicalVerificationBuild137": {
     "sourceCore": "eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9",
     "selectedStoreSuitesPassed": 10,
     "selectedStoreReportedChecks": 4776,
@@ -89,5 +90,23 @@
     "acceptedCurrentSourceScreenshots": 8,
     "distributionValidated": false,
     "appStoreApproved": false
+  },
+  "localVerification": {
+    "candidateVersion": "0.4.83",
+    "candidateBuild": "139",
+    "status": "PENDING_FINAL_SOURCE_QUALIFICATION",
+    "cleanFinal146SuitePass": false,
+    "installedLocalRelease": null,
+    "acceptedCurrentSourceScreenshots": 0,
+    "distributionValidated": false,
+    "appStoreApproved": false,
+    "historicalScreenshots": {
+      "version": "0.4.81",
+      "build": "137",
+      "count": 8,
+      "pack": "submission-pack-0.4.81-137-2026-10-16",
+      "currentCandidateParityVerified": false
+    },
+    "note": "Current candidate verification is pending the final source-bound QA. Build 137 evidence and screenshots remain historical; no App Store acceptance is claimed."
   }
 }

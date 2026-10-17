@@ -103,6 +103,32 @@ import PDFKit
         docText.indexedText = "Readable local document opening\nA second line"
         try expect(CaptureCardPreviewPolicy.contentText(docText) == docText.indexedText,
                    "A document without a page thumbnail presents real locally extracted content")
+        let metadataOnly = Capture(kind: .file, originalFilename: "Metadata.bin", title: "Metadata.bin")
+        metadataOnly.previewDescription = "Fictional binary file type"
+        let unavailablePDF = Capture(kind: .pdf, originalFilename: "Unreadable.pdf", title: "Unreadable.pdf")
+        unavailablePDF.previewDescription = "PDF document"
+        try expect(CaptureCardPreviewPolicy.readablePreviewText(metadataOnly).isEmpty
+            && CaptureCardPreviewPolicy.readablePreviewText(unavailablePDF).isEmpty,
+            "Generated file-type and unavailable-PDF descriptions are metadata, not readable file previews")
+        try expect(CaptureCardPreviewPolicy.contentText(metadataOnly) == metadataOnly.previewDescription
+            && CaptureCardPreviewPolicy.contentText(unavailablePDF) == unavailablePDF.previewDescription,
+            "Classifying thumbnail text preserves existing descriptions and other content consumers")
+        let authoredLikeMetadata = Capture(kind: .document, originalText: "PDF document",
+            originalFilename: "Authored.txt", title: "Authored.txt")
+        let indexedLikeMetadata = Capture(kind: .image, originalFilename: "Indexed.png", title: "Indexed.png")
+        indexedLikeMetadata.indexedText = "Image"
+        try expect(CaptureCardPreviewPolicy.readablePreviewText(authoredLikeMetadata) == "PDF document"
+            && CaptureCardPreviewPolicy.readablePreviewText(indexedLikeMetadata) == "Image",
+            "Actual authored/indexed content remains readable even when its words resemble generated type labels")
+        let linkDescription = Capture(kind: .link, originalURL: "https://example.invalid/readable-link", title: "Saved link")
+        linkDescription.previewDescription = "A real saved website description"
+        try expect(CaptureCardPreviewPolicy.readablePreviewText(linkDescription) == linkDescription.previewDescription,
+            "Link description previews keep their existing meaningful text")
+        linkDescription.previewDescription = ""
+        try expect(CaptureCardPreviewPolicy.readablePreviewText(linkDescription) == linkDescription.originalURL,
+            "A link without description retains its saved URL preview")
+        try expect(CaptureCardPreviewPolicy.readablePreviewText(longNote) == String(lines.prefix(600)),
+            "File preview text work remains bounded before trimming the complete captured source")
         try expect(CaptureCardPreviewPolicy.contentText(task, attachments: [note]) == note.originalText,
                    "A text attachment supplies source content without replacing the authored task title")
         let emptyNote = Capture(kind: .text, originalText: " \n\t", title: "Empty source")

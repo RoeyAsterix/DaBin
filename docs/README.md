@@ -1,8 +1,10 @@
 # DaBin documentation
 
-Current local work is **0.4.82 (138)**: [Workspace zoom in Settings](RELEASE_NOTES_0.4.82.md). The App Store preparation checkpoint below belongs to build 137 and retains its original source and readiness limits.
+Current source work is **0.4.83 (139), under QA**: [release notes](RELEASE_NOTES_0.4.83.md) and [17 October campaign](qa/full-app-qa-2026-10-17/REPORT.txt). Final build, installation and qualification remain pending; the last verified installed build is 138. The [native guide](../native/README.md) describes behavior and the [debugging guide](../native/DEBUGGING.md) maps code ownership and recovery boundaries. Historical results below do not qualify changed source 139.
 
-## User documentation
+## Historical build 137 checkpoint — 16 October 2026
+
+The following evidence, counts, installed-version statements and materials describe the frozen build 137 checkpoint. References to the latest source within this section mean that checkpoint's source, not the current build 139 candidate. The separate [build 138 workspace zoom verification](qa/workspace-zoom-setting-2026-10-16/REPORT.txt) remains historical as well.
 
 The latest source adds permanent global Search to **Captions/Inbox reached through the Captions button or logo**, alongside the existing Day/Week fields, and keeps one Back/Forward pair. This narrow **one-production-file BoardView correction** has a clean **10/10 selected Store Release pass, 4,776 reported checks**, on core `eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9` (dylib begins `2f064064`). It uses normal Foundation temp, no fixture adapter or keyboard bypass and no source changes. Independent reconciliation verifies all 170 current production/resource inputs and exactly the BoardView plus two-test delta from the pre-Inbox core. The initial 9/10 run is preserved; only its stale Header date-control expectation was corrected before all ten reran on unchanged production. Latest local delivery and visual evidence is complete within its separate scopes below. This is selected functional acceptance, not a final full 146-suite or distribution readiness claim.
 
@@ -14,7 +16,7 @@ The private archive tree was byte-identical through installation; managed-origin
 
 All **17 targeted functional passes, strict timing values, resource/long-text/stress figures, 31-check sandbox and 933-check List diagnostic below describe the pre-Inbox-fix `ca2b…` baseline**, not acceptance for the latest header source. The earlier prior-core 144/146 qualification remains separate again. The pre-Inbox local Release 137 was built/installed and passed its fresh 597-check direct Search gate; live inspection then exposed the omitted Inbox entry path. Current receipts and limitations belong to the current QA report; new affected reruns must qualify the latest delta explicitly.
 
-Current source candidate: **0.4.81 (137), 16 October 2026**. The installed local app is **0.4.81 (137)**, direct-channel and locally ad-hoc signed, with final source/hash/signature and live checks. The [native guide](../native/README.md) describes current behavior, including permanent Day/Week search, selectable preview-led cards, project management and rich project notes. The app is completely free, with no ads or in-app purchases.
+Source candidate at this checkpoint: **0.4.81 (137), 16 October 2026**. The installed local app at that checkpoint is **0.4.81 (137)**, direct-channel and locally ad-hoc signed, with final source/hash/signature and live checks. The [native guide](../native/README.md) describes behavior, including permanent Day/Week search, selectable preview-led cards, project management and rich project notes. The app is completely free, with no ads or in-app purchases.
 
 The [current QA campaign](qa/app-store-readiness-2026-10-16/REPORT.txt) retains the prior frozen-core **144/146** qualification (138 full-run passes plus six test-only corrected default-temp reruns). After the exact two-source/two-test bounded-import correction, the pre-Inbox source has **17 unmodified targeted functional passes** across separate 7 + 10 default-Foundation-temp runs. The latter also retains a failed eleventh preview-performance suite. All 170 production/resource hashes matched that pre-Inbox snapshot. The full registry was not rerun on this changed core; these are not one clean final full-suite pass. **149 Python checks**, 57 offline performance-evidence controls and eight native adapter controls pass. Original failures and the broad run's copied-wrapper fixture scope remain preserved.
 
@@ -23,8 +25,8 @@ The completed pre-Inbox resource diagnostic passes **24 numeric host gates / 22 
 The pre-Inbox clean ad-hoc sandbox fixture passes **31 checks across two processes**; the original FinderInfo/FileProvider codesign failure before launch remains recorded. The pre-Inbox unsigned Store Release/preflight passes and Xcode Release smoke tests pass **2/2**, with frozen inputs. The post-Inbox Release 137, mandatory fresh 887-check Search gate and installed/live verification now pass. Exact distribution signing, installation/upgrade, minimum hardware/macOS, physical environment, battery, accessibility and owner submission declarations remain open; the candidate is **not ready for Store submission**.
 The [current App Store submission pack](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) contains English listing/reviewer copy, policy publication copy, icons and eight accepted latest-source fictional-data native screenshots with matching provenance. It is a draft materials pack, without a signed uploadable distribution binary. Final QA, signed-product parity, public policy parity and owner/Connect declarations remain open. [Store readiness](../native/APP_STORE_READINESS.md) distinguishes these gates from local testing; no upload or Apple approval is claimed.
 
-- [Current QA status and limits — 16 October](qa/app-store-readiness-2026-10-16/REPORT.txt)
-- [Current App Store materials and checklist](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt)
+- [Historical QA status and limits — 16 October](qa/app-store-readiness-2026-10-16/REPORT.txt)
+- [Frozen build 137 App Store materials and checklist](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt)
 - [Current native app guide](../native/README.md)
 
 ## Historical user documentation and public downloads

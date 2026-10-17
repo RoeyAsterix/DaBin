@@ -2,6 +2,9 @@
 
 DaBin is a self-contained Apple Silicon macOS application. It uses Swift, AppKit and SwiftUI with Apple's system frameworks. There is no browser runtime, local web server, JavaScript bridge, companion process, package download or remote backend required to capture and browse content.
 
+For operation traces, useful breakpoints and per-suite failure logs, see the
+[module and debugging guide](DEBUGGING.md).
+
 ## Boundaries
 
 | Layer | Responsibility | Main files |
@@ -15,7 +18,7 @@ DaBin is a self-contained Apple Silicon macOS application. It uses Swift, AppKit
 | Capture intake | Read only explicit paste/drop transfers; preserve receipt time; coordinate promised files and partial failures | `InputService.swift` |
 | Optional automatic intake | Gate opt-in clipboard and screenshot-folder monitoring; retain the user-selected folder grant; apply source exclusions and duplicate suppression; stop promptly on pause, disable and shutdown | `AutoCaptureService.swift`, `ScreenshotFolderMonitor.swift`, `AutoCaptureFingerprint.swift`, `AutoCaptureSettings.swift` |
 | Capture copy | Reconstruct one visible action from immutable text/link values or validated managed originals, then perform one native pasteboard write | `CaptureClipboard.swift`, `CaptureCopyButton.swift` |
-| Persistence | Transactional metadata, owned originals, readable dated archive, recoverable trash, validated backups and interrupted-operation recovery | `CaptureStore.swift`, `CaptureRepository.swift`, `ArchiveBackup.swift`, `DailyArchive.swift`, `OriginalFileStorage.swift`, `CaptureRemoval.swift` |
+| Persistence | Transactional metadata, owned originals, readable dated archive, recoverable trash, validated backups and interrupted-operation recovery | `CaptureStore.swift`, `CaptureRepository.swift`, `ArchiveBackup.swift`, `DailyArchive.swift`, `OriginalFileStorage.swift`, `CaptureRemoval.swift`, `LocalMetadataReader.swift` |
 | Disposable previews | Bounded parallel local previews, optional website requests, cancellation/timeout bridging, cache regeneration | `PreviewService.swift`, `PreviewRequest.swift` |
 | Local content index | Bounded on-device Vision/PDFKit/text extraction, legacy indexing, retry and removal-safe publication; no network collaborator | `ContentIndexService.swift` |
 | Reminders | Serialized scheduling, revision checks, permission feedback and wake/activation reconciliation | `ReminderService.swift`, `ReminderLifecycle.swift` |
@@ -142,3 +145,26 @@ is not a universal exclusion contract for all macOS screenshot/recording APIs.
 DaBin does not initiate the user's system screenshot and has no public signal that
 can hide an already visible robot before every external screenshot. Hardware notch
 geometry uses safe-area and auxiliary menu-bar regions rather than device names.
+
+## Shared recovery and note policies in build 139
+
+`LocalMetadataReader` opens one regular-file descriptor, rejects oversized data
+before buffering and checks identity and timestamps after bounded reads. Drafts,
+workspace state, management receipts/checksums and backup metadata keep their own
+existing byte budgets and error messages. The fifth caller,
+`ClipboardRetentionService`, applies its 65,536-byte settings limit before
+decoding; rejected settings keep cleanup off and prevent preference writes from
+overwriting that original. Exact-limit, one-byte-over, sparse-file and link
+regressions live in `ClipboardRetentionTests`; the current QA campaign records
+which source inputs their passes qualify.
+`WorkspaceStore.readStoredSnapshot`
+returns the validated snapshot and the exact bytes decoded together; backup merge
+and rollback use that same pair rather than reopening a different document.
+
+`ProjectWorkspaceExport.notePasteboardWriter` and `noteItemProvider` own rich-note
+transfer representations for visible Copy, native keyboard Copy and drag. Views
+choose selection/order, while the transfer module preserves authored RTFD and a
+plain text alternative. `RichNoteEditorSession.load` distinguishes an exact
+autosave echo from a document replacement: only the latter clears stale native
+Undo ranges. Extended task reading reuses the existing primary attachment and
+live task-text policies instead of defining another version of that behavior.

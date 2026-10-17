@@ -83,6 +83,36 @@ class StoreMetadataTests(unittest.TestCase):
         self.fixture["productPage"]["description"] = "<b>Not supported</b>"
         self.assertIn("description is plain text, without HTML", self.validate()["errors"])
 
+    def test_non_string_keywords_return_a_structured_failure(self):
+        for value in [None, 42, [], {}]:
+            with self.subTest(value=value):
+                self.fixture["productPage"]["keywords"] = value
+                result = self.validate()
+                self.assertIn("keywords fit Apple's 100-byte limit", result["errors"])
+                self.assertEqual(result["limits"]["keywordBytes"], 0)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertFalse(result["submissionReady"])
+
+    def test_non_string_description_returns_a_structured_failure(self):
+        for value in [None, 42, [], {}]:
+            with self.subTest(value=value):
+                self.fixture["productPage"]["description"] = value
+                result = self.validate()
+                self.assertIn("description contains 1-4000 characters", result["errors"])
+                self.assertEqual(result["limits"]["descriptionCharacters"], 0)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertFalse(result["submissionReady"])
+
+    def test_non_string_review_notes_return_a_structured_failure(self):
+        for value in [None, 42, [], {}]:
+            with self.subTest(value=value):
+                self.fixture["review"]["notes"] = value
+                result = self.validate()
+                self.assertIn("review notes fit Apple's 4000-byte limit", result["errors"])
+                self.assertEqual(result["limits"]["reviewNoteBytes"], 0)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertFalse(result["submissionReady"])
+
     def test_owner_fields_never_imply_apple_approval(self):
         self.fixture["productPage"]["supportURL"] = "https://support.test.invalid"
         self.fixture["productPage"]["copyright"] = "2026 Fictional rights holder"

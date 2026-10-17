@@ -98,6 +98,24 @@ struct ArchiveBackupTests {
                    "Metadata at the exact byte budget is returned intact")
         try rejected({ _ = try ArchiveBackup.readMetadata(exact, maximumBytes: bytes.count - 1, label: "Fixture") },
                      "Metadata one byte above its budget is refused before parsing")
+        let sparse = directory.appendingPathComponent("sparse.bin")
+        let prefix = Data("Owned sparse metadata fixture".utf8)
+        try prefix.write(to: sparse)
+        let sparseWriter = try FileHandle(forWritingTo: sparse)
+        try sparseWriter.truncate(atOffset: 64_000_001)
+        try sparseWriter.close()
+        let sparseBefore = try files.attributesOfItem(atPath: sparse.path)
+        var rejectedBySize = false
+        do { _ = try LocalMetadataReader.read(sparse, maximumBytes: bytes.count) }
+        catch LocalMetadataReader.ReadError.tooLarge { rejectedBySize = true }
+        let sparseAfter = try files.attributesOfItem(atPath: sparse.path)
+        let sparseReader = try FileHandle(forReadingFrom: sparse)
+        let retainedPrefix = try sparseReader.read(upToCount: prefix.count)
+        try sparseReader.close()
+        try expect(rejectedBySize, "A sparse metadata file is refused by its descriptor size before buffering or decoding")
+        try expect(sparseBefore[.size] as? NSNumber == sparseAfter[.size] as? NSNumber
+            && sparseBefore[.systemFileNumber] as? NSNumber == sparseAfter[.systemFileNumber] as? NSNumber
+            && retainedPrefix == prefix, "Refusing sparse metadata preserves its inode, logical size and original prefix")
         let link = directory.appendingPathComponent("linked.bin")
         try files.createSymbolicLink(at: link, withDestinationURL: exact)
         try rejected({ _ = try ArchiveBackup.readMetadata(link, maximumBytes: bytes.count, label: "Fixture") },
@@ -157,6 +175,63 @@ struct ArchiveBackupTests {
                    "Rejected attempts never change the supplied backup manifest")
         try expect(try target.restoreBackup(from: backup).addedCount == 0,
                    "The unchanged valid version-one backup remains retryable after refused inputs")
+    }
+
+    @MainActor private static func storedWorkspaceBoundaryTests(_ root: URL, backup: URL) throws {
+        let target = try CaptureStore(root: root.appendingPathComponent("StoredWorkspace"), repairArchiveOnOpen: false)
+        defer { target.cancelArchiveRepair() }
+        let workspace = WorkspaceStore(root: target.root)
+        try workspace.setScratchpad(text: "Existing authored note עברית 📝", project: "Local notes")
+        let originalSnapshot = workspace.snapshot
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        // Valid JSON with deliberately different whitespace must stay byte-exact
+        // through read/rollback rather than being reconstructed from the model.
+        let originalBytes = Data(" \n".utf8) + (try encoder.encode(originalSnapshot)) + Data("\n\t ".utf8)
+        let url = target.root.appendingPathComponent(WorkspaceStore.filename)
+        try originalBytes.write(to: url, options: .atomic)
+        guard let stored = try WorkspaceStore.readStoredSnapshot(at: target.root) else {
+            throw WorkspaceError.invalidArchive
+        }
+        try expect(stored.snapshot == originalSnapshot && stored.bytes == originalBytes,
+                   "A stored workspace pairs its parsed notes with the exact bytes that were decoded")
+        try expect(try WorkspaceStore.readSnapshot(at: target.root) == stored.snapshot,
+                   "The legacy snapshot-only API retains the same validated workspace semantics")
+        target.backupFailureInjector = { point in
+            if point == .beforeMetadataSave { throw CaptureStoreError.importVerificationFailed }
+        }
+        try rejected({ _ = try target.restoreBackup(from: backup) }, "An interrupted merge reports its failed metadata commit")
+        try expect(try Data(contentsOf: url) == originalBytes && target.captures.isEmpty,
+                   "Failed restore rolls back the exact captured workspace bytes including original whitespace")
+
+        var external = originalSnapshot
+        external.scratchpads[WorkspaceSnapshot.projectKey("Local notes")] = WorkspaceScratchpad(
+            text: "A later outside writer owns this note 日本語", projectName: "Local notes", updatedAt: Date())
+        let externalBytes = Data("\n\n".utf8) + (try encoder.encode(external)) + Data("\t".utf8)
+        let sentinel = target.root.appendingPathComponent("Preserved sentinel.txt")
+        let sentinelBytes = Data("Independent original bytes".utf8)
+        try sentinelBytes.write(to: sentinel, options: .withoutOverwriting)
+        let manifestURL = backup.appendingPathComponent("Manifest.json")
+        let manifestBefore = try Data(contentsOf: manifestURL)
+        var changed = false
+        target.backupFailureInjector = { point in
+            if point == .afterFileCopy, !changed {
+                changed = true
+                try externalBytes.write(to: url, options: .atomic)
+            }
+        }
+        defer { target.backupFailureInjector = nil }
+        var conflict = false
+        do { _ = try target.restoreBackup(from: backup) }
+        catch ArchiveBackupError.conflict(_) { conflict = true }
+        try expect(changed && conflict && target.captures.isEmpty,
+                   "An outside workspace change after planning is refused before workspace or metadata publication")
+        try expect(try Data(contentsOf: url) == externalBytes && Data(contentsOf: sentinel) == sentinelBytes
+                   && Data(contentsOf: manifestURL) == manifestBefore,
+                   "Refused restore preserves exact outside-authored bytes, independent data and the backup")
+        try expect(stored.snapshot == originalSnapshot && stored.bytes == originalBytes,
+                   "A later file replacement cannot alter the snapshot/byte pair used to plan the merge")
+        try expect(try !ManagementTransaction.hasPending(in: target.root),
+                   "Refusing a changed prepublication workspace leaves no active organization receipt")
     }
 
     @MainActor static func main() throws {
@@ -284,6 +359,7 @@ struct ArchiveBackupTests {
         try rejected({ _ = try dangling.restoreBackup(from: backup) }, "Restore rejects dangling workspace links before writing")
         try deletedNoteBackupTests(root)
         try metadataBoundaryTests(root)
+        try storedWorkspaceBoundaryTests(root, backup: backup)
         print("PASS: \(checks) workspace backup, conflict, rollback, restart, and legacy checks.")
     }
 }

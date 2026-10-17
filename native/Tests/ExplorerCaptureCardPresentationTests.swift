@@ -16,16 +16,20 @@ import SwiftUI
     func removeDelivered(_ identifiers: [String]) { }
 }
 @MainActor private final class ExplorerCardSelection { var calls = 0 }
+@MainActor private final class ExplorerCardAvailability: ObservableObject {
+    @Published var isEnabled = true
+}
 @MainActor private struct ExplorerCardFixture: View {
     @ObservedObject var state: AppState
     let capture: Capture
     let selection: ExplorerCardSelection
+    @ObservedObject var availability: ExplorerCardAvailability
     @FocusState private var focus: UUID?
     var body: some View {
         ExplorerCaptureRow(state: state, workspace: state.workspace, capture: capture, focus: $focus) {
             selection.calls += 1
             state.workspace.selectedCaptureID = capture.id
-        }
+        }.disabled(!availability.isEnabled)
     }
 }
 @MainActor private struct ExplorerCardAX {
@@ -47,6 +51,7 @@ import SwiftUI
             .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
     }
     var valueText: String { (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String) ?? "" }
+    var role: String { (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String) ?? "" }
     var frame: NSRect {
         let selector = NSSelectorFromString("accessibilityFrame")
         guard object.responds(to: selector) else { return .zero }
@@ -158,13 +163,17 @@ import SwiftUI
     }
 
     private static func render(state: AppState, capture: Capture, name: String, width: CGFloat, dark: Bool,
-                               colorful: Bool, output: URL, factor: CGFloat = 1) async throws -> CGFloat {
+                               colorful: Bool, output: URL, factor: CGFloat = 1, filenameFallback: Bool = false,
+                               expectedAuthoredTitle: String? = nil,
+                               expectedReadableExcerpt: String? = nil,
+                               checkPreviewActivation: Bool = false) async throws -> CGFloat {
         state.workspace.selectedCaptureID = nil
         let selection = ExplorerCardSelection()
+        let availability = ExplorerCardAvailability()
         let captionSelection = CaptionSelection()
         let size = CGSize(width: width + 24, height: 1_000)
         let root = VStack(alignment: .leading, spacing: 0) {
-            ExplorerCardFixture(state: state, capture: capture, selection: selection)
+            ExplorerCardFixture(state: state, capture: capture, selection: selection, availability: availability)
                 .fixedSize(horizontal: false, vertical: true).frame(width: width)
                 .accessibilityElement(children: .contain).accessibilityIdentifier("fixture-explorer-card")
         }.padding(12).frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -277,6 +286,65 @@ import SwiftUI
             try expect(card.frame.height < (factor > 1 ? 310 : 260),
                        "Text cards grow only to their readable excerpt and compact footer")
         }
+
+        let filenameID = "card-filename-\(capture.id.uuidString)"
+        if filenameFallback {
+            do {
+                let filename = try await find(hosting, id: filenameID)
+                // SwiftUI may combine the unavailable status with this
+                // filename child. Require its full exact saved identity,
+                // stable identifier and contained positive native geometry.
+                let exactFilename = capture.originalFilename ?? ""
+                try expect(!exactFilename.isEmpty && filename.label.contains("Filename: " + exactFilename)
+                    && filename.frame.width > 0 && filename.frame.height > 0
+                    && card.frame.insetBy(dx: -1, dy: -1).contains(filename.frame),
+                    "A genuinely unpreviewable file keeps its exact visible filename fallback")
+            } catch {
+                // This evidence is emitted only from the unchanged failure.
+                // It captures this own fictional NSHostingView, never a screen.
+                let current = nodes(hosting)
+                let diagnostic: [String: Any] = ["fixture": name, "captureID": capture.id.uuidString,
+                    "kind": capture.kind.rawValue, "originalFilename": capture.originalFilename ?? "",
+                    "originalTextUTF8Bytes": capture.originalText?.utf8.count ?? 0,
+                    "indexedTextUTF8Bytes": capture.indexedText.utf8.count,
+                    "previewDescription": String(capture.previewDescription.prefix(200)),
+                    "contentExcerpt": CaptureCardPreviewPolicy.contentText(capture, limit: 200),
+                    "readablePreviewExcerpt": CaptureCardPreviewPolicy.readablePreviewText(capture, limit: 200),
+                    "previewState": capture.previewState,
+                    "thumbnailPresent": capture.thumbnailRelativePath != nil,
+                    "requestCount": CaptureCardPreviewPolicy.requests(store: state.store, capture: capture).count,
+                    "nodes": current.map { ["identifier": $0.identifier ?? "", "label": $0.label,
+                        "value": $0.valueText, "frame": NSStringFromRect($0.frame)] }]
+                if let bytes = try? JSONSerialization.data(withJSONObject: diagnostic, options: [.prettyPrinted, .sortedKeys]) {
+                    try? bytes.write(to: output.appendingPathComponent("failure-\(name)-AX-state.json"), options: .atomic)
+                }
+                let rect = hosting.convert(window.convertFromScreen(card.frame), from: nil)
+                    .intersection(hosting.bounds).integral
+                if rect.width > 0, rect.height > 0,
+                   let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(rect.width * 2),
+                    pixelsHigh: Int(rect.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) {
+                    bitmap.size = rect.size
+                    hosting.cacheDisplay(in: rect, to: bitmap)
+                    if let png = bitmap.representation(using: .png, properties: [:]) {
+                        try? png.write(to: output.appendingPathComponent("failure-\(name)@2x.png"), options: .atomic)
+                    }
+                }
+                throw error
+            }
+        } else {
+            try expect(!nodes(hosting).contains { $0.identifier == filenameID },
+                "A rendered preview or authored text never receives an automatic filename metadata row")
+        }
+        if let expectedReadableExcerpt {
+            _ = try await find(hosting, label: "Content excerpt: " + expectedReadableExcerpt)
+            try expect(!nodes(hosting).contains { $0.identifier == filenameID },
+                "Actual locally indexed text remains a readable preview without automatic filename metadata")
+        }
+        if let expectedAuthoredTitle {
+            try expect(open.label == "Open \(expectedAuthoredTitle)",
+                "An intentionally authored task heading that mentions its filename remains intact")
+        }
         let actual = hosting.convert(window.convertFromScreen(card.frame), from: nil)
         try expect(hosting.bounds.insetBy(dx: -1, dy: -1).contains(actual), "Actual card is fully contained before PNG crop")
         let rect = actual.intersection(hosting.bounds).integral
@@ -310,9 +378,39 @@ import SwiftUI
             && state.route == .detail && state.selectedCapture?.id == capture.id && state.detailFocus == nil,
                    "Ordinary content opening records selection once and opens this capture's in-app preview")
         _ = try await find(hosting, id: "workspace-item-\(capture.id.uuidString)")
+        let contentSelectionCalls = selection.calls
+        if checkPreviewActivation {
+            try expect(large, "Preview activation regression uses a real media or unavailable-file surface")
+            let previewID = "explorer-preview-\(capture.id.uuidString)"
+            let preview = try await find(hosting, id: previewID)
+            try expect(preview.role == "AXButton" && preview.press(),
+                "The containing Explorer preview has a working native default button action")
+            await settle(hosting)
+            try expect(selection.calls == contentSelectionCalls + 1
+                && captionSelection.selectedIDs.isEmpty && state.route == .detail
+                && state.selectedCapture?.id == capture.id && state.detailFocus == nil,
+                "An accessible preview press opens the same capture exactly once without selecting it for bulk work")
+            availability.isEnabled = false
+            await settle(hosting)
+            let disabled = try await find(hosting, id: previewID)
+            _ = disabled.press()
+            await settle(hosting)
+            try expect(selection.calls == contentSelectionCalls + 1 && captionSelection.selectedIDs.isEmpty,
+                "A real disabled Explorer preview cannot invoke either open or selection through accessibility")
+            availability.isEnabled = true
+            await settle(hosting)
+            let reenabled = try await find(hosting, id: previewID)
+            try expect(reenabled.press(), "Re-enabling the same Explorer preview restores its native default action")
+            await settle(hosting)
+            try expect(selection.calls == contentSelectionCalls + 2
+                && captionSelection.selectedIDs.isEmpty && state.selectedCapture?.id == capture.id,
+                "The re-enabled accessible preview opens exactly once without a duplicate callback")
+        }
         reports.append(["file": filename, "widthPoints": width, "heightPoints": rect.height, "largePreview": large,
                         "previewHeightPoints": large ? previewHeight : 0, "zoomFactor": factor, "cornerMarkerSampleCounts": cornerCounts,
                         "receipt": open.valueText, "selectionCallbackCount": selection.calls,
+                        "contentSelectionCallbackCount": contentSelectionCalls,
+                        "previewActivationChecked": checkPreviewActivation,
                         "contentWidthPoints": open.frame.width, "contentBeforeProject": project.frame.maxY <= open.frame.minY + 1,
                         "openedInApp": state.selectedCapture?.id == capture.id])
         return card.frame.height
@@ -343,6 +441,21 @@ import SwiftUI
         parent.projectName = "A deliberately long fictional project name for narrow Explorer cards"; try store.save(captures: [parent])
         let child = try await image(portrait, "A deliberately long portrait attachment title for narrow cards.png", parent: parent)
         let file = try await store.importData(Data("Fictional generic file".utf8), filename: "Fixture.bin", at: at, timeZone: zone)
+        let unsupported = try await store.importData(Data([0, 1, 2, 3]), filename: "Fallback.bin", at: at, timeZone: zone)
+        let corrupt = try await store.importData(Data([0, 1, 2, 3]), filename: "Corrupt.png", at: at, timeZone: zone)
+        let metadataFile = try await store.importData(Data([0, 1, 2, 3]), filename: "Metadata.bin", at: at, timeZone: zone)
+        metadataFile.previewDescription = "Fictional binary file type"; metadataFile.previewState = "unavailable"
+        let unreadablePDF = try await store.importData(Data([0, 1, 2, 3]), filename: "Unreadable.pdf", at: at, timeZone: zone)
+        unreadablePDF.previewDescription = "PDF document"; unreadablePDF.previewState = "unavailable"
+        let readableDocument = try await store.importData(Data([0, 1, 2, 3]), filename: "Readable.rtf", at: at, timeZone: zone)
+        readableDocument.indexedText = "Actual indexed text mentions Readable.rtf and stays readable."
+        readableDocument.previewDescription = "Rich text document"; readableDocument.previewState = "unavailable"
+        try store.save(captures: [metadataFile, unreadablePDF, readableDocument])
+        let authored = try await image(landscape, "Authored reference.png")
+        try store.convertToTask(authored)
+        authored.title = "Review Authored reference.png"
+        try store.save(captures: [authored])
+        let authoredText = try store.capture(text: "Please keep the authored filename Authored reference.png in this note.", at: at, timeZone: zone)[0]
         let link = try store.capture(text: "https://example.invalid/fictional-card", at: at, timeZone: zone)[0]
         let previews = PreviewService(store: store, defaults: defaults)
         let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
@@ -391,7 +504,8 @@ import SwiftUI
             (converted, "image-task", 320, false, true), (converted, "image-task", 320, true, true),
             (text, "text", 220, true, false), (text, "text", 380, false, false),
             (missing, "missing-thumbnail", 220, false, false), (child, "child-long-labels", 220, true, true)
-        ] { _ = try await render(state: state, capture: capture, name: name, width: width, dark: dark, colorful: colorful, output: output) }
+        ] { _ = try await render(state: state, capture: capture, name: name, width: width, dark: dark, colorful: colorful,
+            output: output, checkPreviewActivation: capture.id == converted.id && !dark) }
         for (width, factor, dark) in [(CGFloat(320), CGFloat(0.75), false), (220, 2, true), (380, 2, false)] {
             _ = try await render(state: state, capture: child, name: "responsive-child", width: width,
                                  dark: dark, colorful: true, output: output, factor: factor)
@@ -402,6 +516,19 @@ import SwiftUI
             _ = try await render(state: state, capture: priorityTask, name: "pinned-high-priority", width: width,
                                  dark: width == 260, colorful: false, output: output, factor: 2)
         }
+        for (capture, name) in [(unsupported, "unsupported-file"), (corrupt, "corrupt-image"),
+                                (metadataFile, "unsupported-metadata"), (unreadablePDF, "unavailable-pdf-metadata")] {
+            _ = try await render(state: state, capture: capture, name: name, width: 320,
+                dark: false, colorful: false, output: output, filenameFallback: true,
+                checkPreviewActivation: capture.id == unsupported.id)
+        }
+        _ = try await render(state: state, capture: readableDocument, name: "indexed-file-excerpt", width: 320,
+            dark: false, colorful: false, output: output,
+            expectedReadableExcerpt: "Actual indexed text mentions Readable.rtf and stays readable.")
+        _ = try await render(state: state, capture: authored, name: "authored-filename-task", width: 320,
+            dark: false, colorful: true, output: output, expectedAuthoredTitle: "Review Authored reference.png")
+        _ = try await render(state: state, capture: authoredText, name: "authored-filename-note", width: 320,
+            dark: false, colorful: false, output: output)
         let after = try snapshots(all), afterBytes = try originalBytes(all, store: store)
         try expect(after == baseline && afterBytes == bytes,
                    "Rendering and selection change no captured identity, original, receipt, history, planning or file bytes")

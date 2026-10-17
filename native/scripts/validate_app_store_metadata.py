@@ -27,12 +27,18 @@ def validate(path, require_complete=False):
         value = page.get(field)
         check(isinstance(value, str) and 0 < len(value) <= maximum,
               f"{field} contains 1-{maximum} characters")
-    keywords = page.get("keywords", "")
-    check(isinstance(keywords, str) and 0 < len(keywords.encode("utf-8")) <= 100,
+    # Preserve type failures, while later length/syntax checks use safe text.
+    # Invalid JSON field types must produce a report rather than an exception.
+    def text(value):
+        return value if isinstance(value, str) else ""
+
+    keywords = text(page.get("keywords"))
+    check(0 < len(keywords.encode("utf-8")) <= 100,
           "keywords fit Apple's 100-byte limit")
     check(all(len(word.strip()) > 2 for word in keywords.split(",")),
           "each keyword is longer than two characters")
-    check(0 < len(review.get("notes", "").encode("utf-8")) <= 4000,
+    review_notes = text(review.get("notes"))
+    check(0 < len(review_notes.encode("utf-8")) <= 4000,
           "review notes fit Apple's 4000-byte limit")
     check(review.get("signInRequired") is False,
           "draft matches the no-account implementation")
@@ -41,7 +47,8 @@ def validate(path, require_complete=False):
               f"candidate {field} matches source Info.plist")
     check(page.get("privacyPolicyURL") == info.get("DaBinPrivacyPolicyURL"),
           "draft privacy URL matches source bundle configuration")
-    check("<" not in page.get("description", "") and ">" not in page.get("description", ""),
+    description = text(page.get("description"))
+    check("<" not in description and ">" not in description,
           "description is plain text, without HTML")
     pending = list(metadata.get("pendingGates", []))
     if require_complete:
@@ -55,10 +62,10 @@ def validate(path, require_complete=False):
     return {"status": "FAIL" if errors else "LOCAL_DRAFT_CHECKS_PASS",
             "submissionReady": False,
             "checks": checks, "errors": errors, "pendingGates": pending,
-            "limits": {"descriptionCharacters": len(page["description"]),
-                       "promotionalTextCharacters": len(page["promotionalText"]),
+            "limits": {"descriptionCharacters": len(description),
+                       "promotionalTextCharacters": len(text(page.get("promotionalText"))),
                        "keywordBytes": len(keywords.encode("utf-8")),
-                       "reviewNoteBytes": len(review["notes"].encode("utf-8"))},
+                       "reviewNoteBytes": len(review_notes.encode("utf-8"))},
             "boundary": "This offline check does not verify Apple approval, declarations, signing, screenshots, public URLs or owner identity."}
 
 

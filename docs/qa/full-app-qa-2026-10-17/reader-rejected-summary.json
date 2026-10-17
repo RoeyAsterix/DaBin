@@ -1,0 +1,2320 @@
+{
+  "acceptance": false,
+  "allImmediateMainInputInvariantsPass": true,
+  "allRawSamplesRetained": true,
+  "allSettledMainInputInvariantsPass": true,
+  "cohorts": [
+    {
+      "coupled": false,
+      "inputMedianMilliseconds": 44.538124930113554,
+      "inputNearestRankP95Milliseconds": 59.126458363607526,
+      "samples": 20,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "inputMedianMilliseconds": 45.863854116760194,
+      "inputNearestRankP95Milliseconds": 53.00679162610322,
+      "samples": 20,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "inputMedianMilliseconds": 55.03045831574127,
+      "inputNearestRankP95Milliseconds": 56.79383338429034,
+      "samples": 20,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "inputMedianMilliseconds": 101.81297920644283,
+      "inputNearestRankP95Milliseconds": 107.953833299689,
+      "samples": 20,
+      "strategy": "magnification"
+    }
+  ],
+  "failedSizeControls": [
+    {
+      "effectiveSize": 16,
+      "pair": 0,
+      "pass": false,
+      "physicalAnchorErrorPoints": 6.875,
+      "physicalFont": 16,
+      "strategy": "magnification"
+    },
+    {
+      "effectiveSize": 16,
+      "pair": 1,
+      "pass": false,
+      "physicalAnchorErrorPoints": 6.875,
+      "physicalFont": 16,
+      "strategy": "magnification"
+    }
+  ],
+  "interpretation": "Passing main80 invariants does not erase two additional16-point size-control failures. Coupled native magnification is slower than baseline. This instrumented offscreen scalar-owner experiment is rejected; no release performance or physical input gate is evaluated or waived. CaptureExtendedCanvas remains unchanged by this experiment.",
+  "limits": [
+    "Instrumented relative timing; no release gate is evaluated or waived",
+    "Copied current coordinator with scalar owner and explicit representable update; no full SwiftUI/CornerController or arrival traffic",
+    "Offscreen non-key/non-main own-process windows; no NSApp.activate or user clipboard",
+    "No rasterization, text truncation, fixed-container wrapping change or persistence rewrite"
+  ],
+  "mainSamples": 80,
+  "privacyScope": "Synthetic80 sample timings/invariant booleans and size-control errors only; no fixture text, source inventory, owner/process/window IDs or personal archive data.",
+  "productionCanvasChangedByExperiment": false,
+  "productionCanvasSHA256AtProbe": "cc65d256ff4043ba489577e4638563556be46a75638a3308a20668c2ef45bf10",
+  "samples": [
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 59.126458363607526,
+      "operation": "text-in-0",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 1,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 43.35825005546212,
+      "operation": "text-out-0",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 2,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 49.52804162167013,
+      "operation": "text-in-1",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 3,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 43.65870833862573,
+      "operation": "text-out-1",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 4,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 65.25379163213074,
+      "operation": "text-in-2",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 5,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 41.77637491375208,
+      "operation": "text-out-2",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 6,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 47.7871666662395,
+      "operation": "text-in-3",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 7,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 42.103499989025295,
+      "operation": "text-out-3",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 8,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 48.453166615217924,
+      "operation": "text-in-4",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 9,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 42.3426249762997,
+      "operation": "text-out-4",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 10,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 50.73287500999868,
+      "operation": "text-in-5",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 11,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 43.27183333225548,
+      "operation": "text-out-5",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 12,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 50.08683342020959,
+      "operation": "text-in-6",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 13,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 42.532583232969046,
+      "operation": "text-out-6",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 14,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 50.19941658247262,
+      "operation": "text-in-7",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 15,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 42.79612505342811,
+      "operation": "text-out-7",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 16,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 50.316000008024275,
+      "operation": "text-in-8",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 17,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 43.14195830374956,
+      "operation": "text-out-8",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 18,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 51.30370834376663,
+      "operation": "text-in-9",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 19,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 43.9425416989252,
+      "operation": "text-out-9",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 20,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 59.53854171093553,
+      "operation": "text-in-0",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 1,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 55.49912492278963,
+      "operation": "text-out-0",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 2,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 55.83733331877738,
+      "operation": "text-in-1",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 3,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 54.729499970562756,
+      "operation": "text-out-1",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 4,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 56.79383338429034,
+      "operation": "text-in-2",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 5,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 55.014083394780755,
+      "operation": "text-out-2",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 6,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 55.77083339449018,
+      "operation": "text-in-3",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 7,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 55.091749993152916,
+      "operation": "text-out-3",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 8,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 55.50950008910149,
+      "operation": "text-in-4",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 9,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 55.04683323670179,
+      "operation": "text-out-4",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 10,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 107.50899999402463,
+      "operation": "text-in-5",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 11,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 87.14504167437553,
+      "operation": "text-out-5",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 12,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 108.9279999723658,
+      "operation": "text-in-6",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 13,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 101.0476250667125,
+      "operation": "text-out-6",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 14,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 107.953833299689,
+      "operation": "text-in-7",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 15,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 87.00116665568203,
+      "operation": "text-out-7",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 16,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 107.02241666149348,
+      "operation": "text-in-8",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 17,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 91.19304164778441,
+      "operation": "text-out-8",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 18,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 107.67237504478544,
+      "operation": "text-in-9",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 19,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 89.27491668146104,
+      "operation": "text-out-9",
+      "pair": 0,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 20,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 56.47229170426726,
+      "operation": "text-in-0",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 1,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 55.299874977208674,
+      "operation": "text-out-0",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 2,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 53.08191664516926,
+      "operation": "text-in-1",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 3,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 52.97016666736454,
+      "operation": "text-out-1",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 4,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 53.071916685439646,
+      "operation": "text-in-2",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 5,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 52.22808325197548,
+      "operation": "text-out-2",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 6,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 52.824083250015974,
+      "operation": "text-in-3",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 7,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 53.1615000218153,
+      "operation": "text-out-3",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 8,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 53.582250024192035,
+      "operation": "text-in-4",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 9,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 53.64575004205108,
+      "operation": "text-out-4",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 10,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 104.2119583580643,
+      "operation": "text-in-5",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 11,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 84.50095832813531,
+      "operation": "text-out-5",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 12,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 103.61387499142438,
+      "operation": "text-in-6",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 13,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 84.820874966681,
+      "operation": "text-out-6",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 14,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 102.57833334617317,
+      "operation": "text-in-7",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 15,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 85.30887507367879,
+      "operation": "text-out-7",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 16,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 103.71250007301569,
+      "operation": "text-in-8",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 17,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 84.52291670255363,
+      "operation": "text-out-8",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 18,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 104.32445828337222,
+      "operation": "text-in-9",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 19,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 85.39449993986636,
+      "operation": "text-out-9",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 20,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "magnification"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 47.105624922551215,
+      "operation": "text-in-0",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 1,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 44.54816656652838,
+      "operation": "text-out-0",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 2,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 45.004624989815056,
+      "operation": "text-in-1",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 3,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 39.93091662414372,
+      "operation": "text-out-1",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 4,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 44.63016660884023,
+      "operation": "text-in-2",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 5,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 40.702875005081296,
+      "operation": "text-out-2",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 6,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 44.52808329369873,
+      "operation": "text-in-3",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 7,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 39.786541601642966,
+      "operation": "text-out-3",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 8,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 50.94908329192549,
+      "operation": "text-in-4",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 9,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": false,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 39.14729168172926,
+      "operation": "text-out-4",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 10,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 46.60970834083855,
+      "operation": "text-in-5",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 11,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 40.62279174104333,
+      "operation": "text-out-5",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 12,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 46.38408333994448,
+      "operation": "text-in-6",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 13,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 39.97691662516445,
+      "operation": "text-out-6",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 14,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 45.62699992675334,
+      "operation": "text-in-7",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 15,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 41.24245839193463,
+      "operation": "text-out-7",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 16,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 46.10070830676705,
+      "operation": "text-in-8",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 17,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 40.2863749768585,
+      "operation": "text-out-8",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 18,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 56.295166607014835,
+      "operation": "text-in-9",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 19,
+      "scale": 1.25,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    },
+    {
+      "coupled": true,
+      "immediate": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selectedText": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "inputThroughTwoLayoutsMilliseconds": 53.00679162610322,
+      "operation": "text-out-9",
+      "pair": 1,
+      "physicalAnchorErrorPoints": 0,
+      "sample": 20,
+      "scale": 1,
+      "settled": {
+        "anchorWithinTwoPhysicalPoints": true,
+        "fullText": true,
+        "identity": true,
+        "nonKeyNonMain": true,
+        "selection": true,
+        "viewportWrap": true
+      },
+      "settledPhysicalAnchorErrorPoints": 0,
+      "strategy": "baseline"
+    }
+  ],
+  "schemaVersion": 1,
+  "sourceInputsUnchangedDuringProbe": true,
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/reader-layout-diagnostic/results-baseline-magnification/results.json",
+      "sha256": "cd8f501292e6d6e8818df5c917445f2234b0ac7f82b3492a015847416cd58722"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/reader-layout-diagnostic/execution.json",
+      "sha256": "2666def5aa1946d5151dd638a00dbc2f64c322e4d15d91cc54836dea190b99a2"
+    }
+  ],
+  "status": "REJECTED_FIRST_EXPERIMENT_NO_CANVAS_CHANGE"
+}

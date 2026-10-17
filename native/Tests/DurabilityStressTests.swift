@@ -98,8 +98,13 @@ import Darwin
         let report: [String: Any] = ["status": "passed", "seed": String(seed), "checks": checks,
             "counts": counts, "seconds": timings, "processBoundaries": boundaries,
             "scope": "Synthetic temporary archives; no GUI, real archive, network, clipboard or notifications"]
-        let evidence = URL(fileURLWithPath: files.currentDirectoryPath).deletingLastPathComponent()
-            .appendingPathComponent("docs/qa/full-certification-2026-10-05/durability-stress-report.json")
+        // New runs must never overwrite a historical certification receipt.
+        // The campaign can retain this report alongside its other evidence.
+        let evidenceDirectory = ProcessInfo.processInfo.environment["DABIN_DURABILITY_QA_OUTPUT"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? URL(fileURLWithPath: files.currentDirectoryPath)
+                .appendingPathComponent("build/qa/durability-stress", isDirectory: true)
+        let evidence = evidenceDirectory.appendingPathComponent("durability-stress-report.json")
         try write(JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]), to: evidence)
         print("PASS: \(checks) durability checks; 1000 seeded records, 320 mixed operations, \(counts["restarts", default: 0]) restart comparisons, backup/restore and 4 real SIGKILL boundaries.")
         print(String(format: "DURABILITY measured wall time %.3f seconds; no timing threshold asserted", timings["totalSeconds"]!))

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.83 (139) — 2026-10-17, source candidate under QA
+
+- Preserves note Undo/Redo across exact autosave echoes and clears stale native undo ranges after actual document replacement/deletion.
+- Shares bounded rich-note Copy/native drag/copy-command handling, retaining editable rich data and the plain-text fallback.
+- Aligns expanded task reading with normal attachment policy while retaining parent task drafts and context.
+- Extracts a shared bounded metadata reader and plans backup restore from one validated workspace snapshot with exact bytes; caller limits and changed-file refusal remain enforced.
+- Handles invalid metadata string-field types without a validator exception, preserving strict field and submission gates. Adds a module/debugging guide and source-bound QA records.
+- [Release notes](docs/RELEASE_NOTES_0.4.83.md) · [QA campaign](docs/qa/full-app-qa-2026-10-17/REPORT.txt). Final qualification and installation are pending; the last verified installed build remains 138. Build 137 Store materials remain frozen, and no release asset, upload or Apple approval is implied.
+
 ## 0.4.82 (138) — 2026-10-16, workspace zoom setting
 
 - Adds Settings → Access → Workspace zoom. Disabling it locks the current workspace scale across pinch, Command-scroll, keyboard and menu commands; the choice survives restart.

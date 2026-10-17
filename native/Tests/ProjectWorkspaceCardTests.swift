@@ -33,6 +33,10 @@ import SwiftUI
     var detailed = 0
 }
 
+@MainActor private final class ProjectCardAvailability: ObservableObject {
+    @Published var isEnabled = true
+}
+
 @MainActor private struct ProjectCardFixture: View {
     @ObservedObject var state: AppState
     let item: ProjectWorkspaceItem
@@ -55,6 +59,7 @@ import SwiftUI
     let items: [ProjectWorkspaceItem]
     let compact: Bool
     let actions: ProjectCardActions
+    @ObservedObject var availability: ProjectCardAvailability
     var cardWidth: CGFloat = 320
 
     var body: some View {
@@ -72,7 +77,7 @@ import SwiftUI
                     }
                 }
             }
-        }.padding(12).background(Palette.background)
+        }.padding(12).background(Palette.background).disabled(!availability.isEnabled)
     }
 }
 
@@ -95,6 +100,7 @@ import SwiftUI
             .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
     }
     var valueText: String { (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String) ?? "" }
+    var role: String { (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String) ?? "" }
     var frame: NSRect {
         let selector = NSSelectorFromString("accessibilityFrame")
         guard object.responds(to: selector) else { return .zero }
@@ -249,6 +255,10 @@ import SwiftUI
         }
         try expect(Double(purple) / Double(max(1, samples)) > 0.20,
                    "The PDF card renders the saved purple page across its preview, not a filename/icon/blank fallback")
+        if let capture = item.capture {
+            try expect(!nodes(view).contains { $0.identifier == "card-filename-" + capture.id.uuidString },
+                "A project card with actual PDF pixels does not append an automatic filename row")
+        }
     }
 
     private static func checkImagePreview(_ item: ProjectWorkspaceItem, in view: NSView) async throws {
@@ -273,10 +283,15 @@ import SwiftUI
         }
         try expect(cyan > 30 && orange > 15,
                    "Real saved image colors remain visible, including for image tasks (cyan \(cyan), orange \(orange))")
+        if let capture = item.capture {
+            try expect(!nodes(view).contains { $0.identifier == "card-filename-" + capture.id.uuidString },
+                "A project card with actual image pixels keeps its preview after task conversion without a filename row")
+        }
     }
 
     private static func withFixture(state: AppState, items: [ProjectWorkspaceItem], compact: Bool,
                                     dark: Bool, actions: ProjectCardActions, width: CGFloat? = nil, factor: CGFloat = 1,
+                                    availability: ProjectCardAvailability? = nil,
                                     operation: (NSView) async throws -> Void) async throws {
         let columns = compact ? 1 : min(3, items.count)
         let rows = (items.count + columns - 1) / columns
@@ -287,7 +302,8 @@ import SwiftUI
         let rowHeight = factor > 1 ? 500 : (compact ? 360 : 480)
         let size = CGSize(width: CGFloat(columns) * cardWidth + CGFloat(columns - 1) * 12 + 24,
                           height: CGFloat(rows * rowHeight + (rows - 1) * 12 + 24))
-        let root = ProjectCardComparison(state: state, items: items, compact: compact, actions: actions, cardWidth: cardWidth)
+        let root = ProjectCardComparison(state: state, items: items, compact: compact, actions: actions,
+                                         availability: availability ?? ProjectCardAvailability(), cardWidth: cardWidth)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2)
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
@@ -508,6 +524,33 @@ import SwiftUI
             try expect(preview.press(), "Image-task preview retains its independent content-opening action")
             try expect(actions.opened == 1 && actions.selected == 1 && actions.detailed == 0,
                        "Opening the preview does not toggle selection or completion")
+        }
+
+        let previewActions = ProjectCardActions()
+        let previewAvailability = ProjectCardAvailability()
+        try await withFixture(state: state, items: [imageItem], compact: false, dark: false,
+                              actions: previewActions, availability: previewAvailability) { view in
+            let previewID = "project-preview-" + imageItem.id
+            let preview = try await find(previewID, in: view)
+            try expect(preview.role == "AXButton" && preview.press(),
+                "The containing project preview exposes a real default button action")
+            try await settle(view)
+            try expect(previewActions.opened == 1 && previewActions.selected == 0 && previewActions.detailed == 0,
+                "An accessible project preview opens exactly once without selection or inspector callbacks")
+            previewAvailability.isEnabled = false
+            try await settle(view)
+            let disabled = try await find(previewID, in: view)
+            _ = disabled.press()
+            try await settle(view)
+            try expect(previewActions.opened == 1 && previewActions.selected == 0 && previewActions.detailed == 0,
+                "The actual disabled SwiftUI environment blocks project preview accessibility activation")
+            previewAvailability.isEnabled = true
+            try await settle(view)
+            let reenabled = try await find(previewID, in: view)
+            try expect(reenabled.press(), "The same project preview becomes actionable again after re-enabling")
+            try await settle(view)
+            try expect(previewActions.opened == 2 && previewActions.selected == 0 && previewActions.detailed == 0,
+                "The re-enabled project preview opens once and keeps its independent action ownership")
         }
 
         let items: [ProjectWorkspaceItem] = [.capture(task), .note(note), .capture(text),

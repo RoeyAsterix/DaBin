@@ -76,6 +76,19 @@ import PDFKit
     private static func settle(_ root: NSView, milliseconds: Int = 180) async throws {
         root.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(milliseconds)); root.layoutSubtreeIfNeeded()
     }
+    /// Activation is asynchronous. Wait for native ownership before the one
+    /// real test click; never force its first responder or retry its input.
+    private static func waitForKeyWindow(_ window: NSWindow) async throws {
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            if NSApp.isActive, !NSApp.isHidden, NSApp.keyWindow === window,
+               window.isKeyWindow, window.isVisible { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let responder = window.firstResponder.map { String(describing: Swift.type(of: $0)) } ?? "nil"
+        throw NSError(domain: "RichNoteEditorTests", code: -7, userInfo: [NSLocalizedDescriptionKey:
+            "Native note window not ready: active=\(NSApp.isActive), hidden=\(NSApp.isHidden), key=\(window.isKeyWindow), visible=\(window.isVisible), responder=\(responder)"])
+    }
     private static func descendants(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(descendants) }
     private static func nodes(_ root: NSView) -> [NoteEditorAX] {
         var result: [NoteEditorAX] = [], seen = Set<ObjectIdentifier>()
@@ -212,6 +225,7 @@ import PDFKit
         guard let editor = descendants(host).compactMap({ $0 as? RichNoteTextView }).first else {
             throw NSError(domain: "RichNoteEditorTests", code: -2, userInfo: [NSLocalizedDescriptionKey: "No actual editable NSTextView"])
         }
+        try await waitForKeyWindow(window)
         try clickEditor(editor)
         try expect(window.isKeyWindow, "The fixture's note window owns native keyboard input")
         try expect(editor.readablePasteboardTypes.contains(.fileURL), "Native paste and drag advertise file attachments")

@@ -1,0 +1,319 @@
+DaBin full-app QA and modularity campaign — 17 October 2026
+STATUS: NOT_PRODUCTION_QUALIFIED
+Source candidate: 0.4.83 (139). Last verified local installation: 0.4.82 (138).
+Observed at UTC: 2026-10-17T10:38:52.147125+00:00
+
+Available nonfocus, tooling and unsigned packaging execution is complete. Current
+native keyboard/window acceptance is blocked by the locked desktop, timing and
+fixture-launch gates fail, and physical/reference/signed/external gates remain
+unqualified. An unsigned Store Release product was built and source-qualified;
+the Direct local build stopped at its mandatory Search gate and is not installed.
+No production-ready, submission-ready or freedom-from-all-bugs/crashes claim is made.
+Tests use synthetic disposable data. Frozen build 137 Store materials/screenshots
+remain historical. Raw receipts and original failures are retained; summary.json
+binds their hashes with relative paths and omits personal archive inventories.
+
+LATEST OUTCOMES AND SOURCE SCOPE
+
+Area                         Recorded result                 Qualification boundary
+Current affected Store       4/4 PASS; 2,158 checks            Native card/AX scope only
+Retention metadata           59 checks PASS on current input  Exact/over/sparse/link coverage
+Preview/card native checks   Policy 74, Project 1011, Explorer 1014 Actions/fallback/disabled state
+Current Direct nonfocus      89/89 PASS; both guards unchanged 57 window suites not requested
+Prior Store nonfocus         89/89 PASS, guards stable         Before preview/AX fixes
+Compile-only attempt 3        0/4; runtime suites executed 0     Execution sandbox blocked macros
+Earlier full Direct          143/146; 3 fail, runner invalidated README-only delta; see below
+Window fixture correction    1/1 PASS; 286 checks, 2 displays       Separate test-only rerun
+Current Python tooling       152/152 PASS, source unchanged    Metadata default PASS/strict expected FAIL
+Current static preflight     30 PASS, guarded inputs unchanged Source packaging only
+Resource diagnostic          22/24 numeric gates pass         Both fixture launch gates FAIL
+Current 139 build attempt     FAIL native Search focus gate    Locked host; product build not started
+Store full 146/window 57       BLOCKED / NOT QUALIFIED           Mac locked at last 10:36 observation
+Xcode build-for-testing       PASS exit 0; 119.025 seconds       Compile only; 2 XCTest methods not run
+First sandbox fixture        FAIL app signing; 0 runtime checks Staged Finder metadata rejected
+Fresh private-temp sandbox   PASS 31 checks; both guards stable Ad-hoc current Store core; not signed app
+First unsigned preflight     50 PASS; 1 provenance gate FAIL     Plain BFT Info has no source fingerprint
+Qualified unsigned Store     PASS build + 51/51 packaging checks Before/after/bundled fingerprint matches
+
+The Store 89 run includes retention 59, project workspace 947 and durability 8,586
+checks. Its normal Foundation temp, no fixture adapter, no keyboard bypass and
+source guards are recorded. It is not full 146 Store acceptance, and its passes
+are not silently transferred to subsequent presentation edits or restored files.
+The 59 retention checks include exact 65,536-byte admission, over-limit, sparse,
+link and rejected-settings preservation regressions; these regressions ran and passed.
+
+The current preview/action retry (label 4) passes all 4 Store suites at 10:16:48,
+with both source guards unchanged: Retention 59, policy 74, Project 1011 and
+Explorer 1014 reported checks. Actual native AX role/default-action exactly-once,
+disabled/re-enabled behavior, inherited states and filename fallbacks qualify
+on these inputs. Four current native fixture PNGs also pass QA-owner visual
+review: completed image task, unsupported file, indexed excerpt and unavailable
+PDF. These are offscreen/native-fixture observations, not compositor, physical
+input or App Store screenshots. Original failed attempts are retained below.
+
+Fresh current-source Python 152/152 passes with no skips/failures, four guards,
+exactly two owned-temp ditto calls and unchanged inputs. Corrected metadata was
+frozen before execution; default passes and strict completion EXPECTED_FAIL keeps
+owner/external gates with submissionReady=false. Current static 30 also passes
+with an unchanged-input guard. These results are bound in
+current-scoped-passes-summary.json.
+
+Current Direct Release completes all 89 registered nonfocus suites at 10:26:31,
+with official sourceChanged=false and execution inputsUnchanged=true. Both
+recorded input inventories still match the current frozen files. This includes
+Project cards 1011, workspace UI 947, rich-note storage 84, durability 8,586,
+semantic flow/action stress 11,674, native backing-scale 153 and window-draft
+durability 35 reported checks. The latter exercises 7 owned UI-process SIGKILL
+boundaries. This pass covers normal Foundation temp with no fixture adapter or
+keyboard bypass. The 57 registered window suites were not requested; the Mac
+remained locked at the QA owner's subsequent 10:26 observation. These results
+are bound in direct89-current-summary.json. Full 146/native Search, physical
+input/paint timing, full Store, signed packaging and installed flows remain separate.
+
+The current local build attempt fails its mandatory fresh SearchInputTests gate
+at 10:27:11: Code 3, initial Search entry real keyboard focus, active=false.
+Both source guards remain unchanged. The independent read-only CUA inventory
+in the preceding minute explicitly reports the Mac locked. The original failure
+and preserved report/log hashes remain bound; no completion marker, forced focus
+or keyboard bypass was substituted. This is blocked keyboard acceptance under
+the recorded host condition, not a diagnosed product compile failure. The gate
+runs before staging: Direct local product compilation did not start, and 139 is
+not installed. The later unsigned Store build is a distinct artifact and path.
+local-build-search-blocked-summary.json records the exact boundary.
+
+The first packaging attempt completes at 10:29:39 with its input guard unchanged
+and overall status failed. Xcode Store Release BUILD-FOR-TESTING passes exit 0 in
+119.025 seconds with the explicit TEST BUILD SUCCEEDED marker. The test host and
+bundle compile; neither of the 2 XCTest methods runs. The separate sandbox
+fixture fails app ad-hoc signing before launch: "resource fork, Finder information,
+or similar detritus not allowed". Library signing had succeeded; sandbox phases
+are empty and 0 runtime checks ran. Its external synthetic fixture was preserved
+and removed as recorded. The QA owner found FinderInfo/FileProvider metadata on
+the owned staged bundle root, with no child attributes; this supports staging
+contamination without establishing the exact attacher/time or a product defect.
+The original attempt stays failed. package139-first-summary.json binds its guard,
+sandbox report, signing logs and Xcode compile log.
+
+The fresh unchanged canonical Sandbox CLI retry completes at 10:32:11 with 31
+checks passing: save 12, reopen/export 19. Both source and runner guards remain
+unchanged; all 10 preserved evidence copies match their recorded hashes. Its
+current Store core and canonical harness match current files. The fixture is
+built, ad-hoc signed and run in an owned private temporary directory with the
+original strict-signature flags. App Sandbox and absence of network/user-selected
+file entitlements are checked; real ungranted synthetic reads/writes are denied,
+and originals, search, day/ZIP exports survive a second process. The synthetic
+external denial fixture is preserved then removed. sandbox31-current-summary.json
+records this distinct pass; the first staging failure is not rewritten. This is
+an ad-hoc fixture, not the distribution-signed app or full UI qualification.
+
+The first unsigned Store preflight retains 50 passing checks and one failing
+provenance gate. Its unchanged plain Xcode build-for-testing Info contains no
+DaBinSourceFingerprint. The original Info SHA and preflight log are preserved in
+unsigned-preflight-first-summary.json. The external build command omitted the
+prepared Info input; the canonical archive helper already computes the fingerprint
+before compilation and passes INFOPLIST_FILE. No archive-helper bug is inferred.
+The separate source-qualified unsigned Store build then completes at 10:36:09:
+build exit 0 in 115.511 seconds, packaging preflight exit 0 in 0.389 seconds,
+51/51 checks passing. It uses a fresh private-temporary stage, build-only Release
+with ENABLE_TESTABILITY=NO, and canonical-equivalent prepared Info before compile.
+No metadata cleanup or post-build fingerprint stamp is used. Source, runner,
+build inventory and prepared Info guards remain unchanged. Its actual bundled
+fingerprint equals both before/after production fingerprints:
+9056185e9ae95e65af087d6f9501a301e99cf5a542e7e1aa0d5839142c107ec8.
+All 7 recorded relative bundle-file hashes verify. unsigned-store-qualified-summary.json
+binds this pass and its logs; the earlier null-fingerprint failure stays failed.
+This unsigned product is not launched, installed, distribution signed, archived
+or uploaded. The 2 XCTest methods remain not run. Last read-only desktop inventory
+at 10:36 still reports the Mac locked.
+
+CURRENT OPEN GATES
+
+- Full Store/window coverage, the required unlocked native Search build gate
+  and final local build/install/live flows. The current build attempt stopped at
+  its real Search focus assertion while the desktop was locked; no forced focus,
+  skipped assertion or keyboard bypass supplies acceptance.
+- Strict preview/workspace timing and large-archive fixture launch gates below.
+  Synchronous archive projection on MainActor remains a responsiveness risk.
+- Xcode XCTest runtime and exact signed-product validation. Current unsigned
+  Store provenance preflight passes 51 checks; build-for-testing is compile only
+  and sandbox 31 is an ad-hoc fixture. Historical build 137 Xcode runtime evidence
+  does not qualify 139. Static 30 does not replace runtime or signed gates.
+- M1 Air/8 GiB/macOS 14 reference, physical trackpad/display/sleep/Spaces and
+  accessibility acceptance, shipped-bundle launch and controlled paired battery.
+- Public policy parity, support/legal/artwork rights, review contacts and current
+  Connect declarations. Free/no ads/no IAP is the owner's business model; no
+  Store pricing publication, upload, distribution signing or Apple approval is
+  established by this campaign.
+- Git commit/push is already approved. At this report's observation, no successful
+  push is verified; credential dry runs fail as recorded below. Read-only remote
+  access does not establish write access or a push outcome.
+
+ZOOM DECISION — EXPERIMENT DEFERRED, TIMING GATES OPEN
+
+No zoom redraw optimization from the experiment is in this candidate.
+CornerController.swift, WorkspaceZoomPerformanceTests.swift, WorkspaceZoomTests.swift
+and PreviewZoomOwnershipTests.swift were restored to their verified baseline
+bytes. All four hashes match the decision proof; candidate bytes remain outside
+the repository. No normal-paint witness ran. The locked-host attempt and failed
+budgets remain evidence; they are not a production-regression classification,
+accepted speed improvement or authorization to relax 50/33 ms thresholds.
+
+Unmodified Direct 139 timing observations (not physical input-to-display):
+- Preview: 151 checks, 30 inputs, 15 automatic arrivals, 30.841 seconds.
+  Input/layout p95 117.882 ms exceeds 50 ms; active-loop p95 62.618 ms exceeds 33 ms.
+  Completed failure, not a timeout.
+- Workspace: 30.004 seconds, 160 inputs, 114 arrivals, 5,114 retained records.
+  Input/layout 37.165 ms passes 50 ms; steady-loop 48.555 ms fails 33 ms.
+  This is NOT the 600-second qualification run. Raw samples/phase aggregates
+  remain in the source timing receipts.
+
+The later locked zoom attempt is 1/4 (WorkspaceZoom 119 passes); Ownership fails
+actual native key eligibility active=false/appKey=0/key=false, and preview/
+workspace timing also fails. It obtained only 20 preview inputs; timing is not
+accepted under that host condition. Safe summaries retain 115.797/97.127 ms
+preview and 44.509/46.932 ms workspace observations without promoting them to
+qualification. Original unlocked measurements above remain separate.
+
+RESOURCE DIAGNOSTIC 139 — COMPLETE, OVERALL FAIL
+
+22/22 native receipts; inputs unchanged. Exactly 2/24 numeric gates fail: fixture
+launch p95 exceeds 2,000 ms at both archive sizes. The remaining 22 gates pass ON
+THE MEASURED HOST. All ten launch samples per size remain, including slow samples.
+
+Records  Launch p95ms  Cold queryms  Cached mean p95ms  Idle CPU%onecore  Peak RSSMiB
+  5000     10467.096        28.476           0.002742          0.248769       253.844
+ 10000      8266.422        62.580           0.002795          0.484632       310.281
+
+Cold query measures mutation plus first exact model/group result, not typing to
+screen. Cached p95 is over 100-read means, not individual-read tail latency.
+Normal settled footprint is 103,302,248/168,100,992 bytes; fixed-archive growth is
+10,584,088/20,283,416 bytes. The separate private-clipboard component peaks at
+293,617,664/389,120,000 bytes and idles at 0.257233/0.385923% one core. It does not
+cover full enabled Auto Capture/screenshot watching. Passing memory/CPU bounds
+do not prove absence of leaks or battery qualification.
+
+Host: M5 Pro/48 GiB/macOS 26.6.2/two displays, exclusive native slot but uncontrolled
+background workload/display settings/brightness/temperature. The recorded host
+was locked. Later unlocks do not retroactively change conditions. Reference
+hardware, paired battery, shipped launch and physical input remain unverified.
+resources-139-summary.json retains all 24 gate values/scopes,20 launch samples,
+conditions and source proof. Strict preview/workspace budgets remain separate.
+
+REJECTED AND TINY DIAGNOSTICS — NO RELEASE QUALIFICATION
+
+Reader magnification: 80 main samples preserve immediate/settled text, identity,
+selection, wrapping and anchor invariants. Two extra 16-point size controls fail
+with 6.875 physical-point anchor error. Coupled candidate median/p95 101.813/107.954 ms
+is slower than baseline 45.864/53.007 ms. Candidate rejected; CaptureExtendedCanvas
+is unchanged by that experiment. The copied/scalar-owner instrumented offscreen
+probe does not qualify the real controller/arrival graph or physical input.
+reader-rejected-summary.json retains all 80 safe samples and both failed controls.
+
+Tiny filesystem: 80/80 exact 256-byte readbacks and owned cleanup; four groups of 20
+Foundation atomic writes/POSIX renames have maxima below 0.3 ms (overall 0.275125 ms).
+All 80 durations remain. Foundation includes staging/replacement; POSIX measures
+rename only. No explicit fsync or cache purge. This does not reproduce
+NSFileCoordinator/FileProvider or explain every coordinated application delay.
+filesystem-native-probe-summary.json records the diagnostic without a waiver.
+
+RETAINED CAMPAIGN HISTORY — NOT ONE CLEAN FINAL PASS
+
+Attempt                         Exact retained outcome and scope
+Baseline Direct 138              4/7: Workspace 83, Recovery 65, Management 103, Durability 8586
+Undo regression before fix      Expected 0/1; stale same-project Undo ranges; no crash claim
+First focused 139                0/8 runtime 0; actor-isolated default argument compile defect
+Second focused 139               5/8; Project 4s settle,key-focus runtime failures; editor test compile
+Third focused 139                8/8; 1,524 reported assertions, default-temp Direct source
+Full Direct 139                  143/146; Window 2/272, preview/workspace timing failures
+Explicit-display Window rerun   1/1, 286 checks across 2 real screens, inputs unchanged
+Store nonfocus checkpoint       89/89, source before subsequent preview/AX corrections
+Clean original Python 149        146/149; 3 genuine source 138 vs metadata 137 mismatches
+Pre-storage-followup Python 139  152/152 on its earlier recorded inputs
+Earlier 09:32 Python 139           152/152, 89+63, zero failures/skips; older than later edits
+Static 09:32 preflight           30 checks; source packaging only, no all-input guard
+Locked redraw attempt           1/4, unchanged inputs; never accepted, later deferred
+Preview Store attempt 1          3/4: policy 68/retention 59/project 998 pass; Explorer filename node absent
+Preview Store attempt 2          2/4: policy 74/retention 59 pass; Project AX press/Explorer exact label fail
+Preview Store attempt 3          0/4, runtime 0; execution sandbox/macro server compile blockage
+Preview Store attempt 4          4/4 current Store PASS; 59/74/1011/1014 checks
+Current 10:16 Python 139          152/152, source stable; default PASS/strict expected FAIL
+Current 10:16 static preflight   30 PASS, inputs unchanged; source packaging only
+Current Direct 89 nonfocus       89/89 PASS; both input guards unchanged
+Current local build Search gate  0/1; Code 3 native focus while Mac locked; Direct build not started
+First package attempt           Overall failed; sandbox runtime 0, Xcode test-build compile PASS
+Private-temp sandbox retry      31 PASS (save 12/reopen-export 19); strict signature/denial checks
+First unsigned preflight        50 PASS/1 provenance FAIL; original plain BFT Info retained
+Qualified unsigned Store build  Build PASS/51 packaging PASS; before-compile Info, no runtime/signing
+
+Baseline preview timed out 240.417 seconds, sampled in synchronous projection
+__rename; diagnostic only. Baseline workspace failed the unchanged 33 ms gate;
+older editor failed native focus. Second focused production compile passed;
+its failures are two runtime preconditions/assertions and one test compile defect,
+not three equivalent product failures. Third-focused check counts are 58/112/46/
+947/84/31/182/64. The nine same-document Undo regressions live in Storage 84;
+Editor 64 remains original native typing/formatting/file/drawing/PDF UI coverage.
+Durability 8,586 includes 1,000 seeded records, 320 mixed operations, 25 restart
+comparisons and 4 real SIGKILL boundaries. Management 112 covers 16 owned SIGKILLs.
+
+The full Direct runner status is invalidated_by_source_changes. Initial
+completion comparison found only ../README.md changed among 333 frozen inputs:
+before cff9222aaaf359644ce0000b86eca300b46ee5456b1376f5b8cd5213ad5dfdc2;
+after  1636009a259b467e8461ce2f03b277414d96cc15fa6d2448b547cf318aa8b1d9.
+A progress sentence changed. README is consumed by UpdateConfigurationTests,
+so the original invalidation stays. Its separate execution guard verifies native
+Sources/Resources/Tests/scripts/project unchanged during execution. Later Window
+fixture edits and redraw deferral/restoration are separate. Parent README,
+RELEASING and release workflows are now frozen with native inputs.
+
+Python default metadata validation passes on its recorded inputs. Strict
+completion EXPECTED_FAIL retains owner/external gates and submissionReady=false.
+Four audit guards loaded; exactly two owned-temp ditto ZIP/extract calls; no
+blocked operations; fixtures removed. An earlier overly strict audit experiment
+that blocked that legitimate fixture is separately retained, not a product bug.
+Metadata historical 137 wording was corrected before the current 10:16 run.
+That latest tooling pass binds the final frozen source/metadata; older tooling
+passes remain separate and are not transferred across intervening edits.
+
+CODE OWNERSHIP AND REMAINING IO RISK
+
+Narrow implemented changes: note autosave echo versus replacement Undo ownership;
+shared exact rich-note Copy/drag/text fallback; expanded task primary attachment
+reading; neutral bounded metadata IO and exact workspace restore snapshot;
+65,536-byte retention admission; metadata validator type-error handling; shared
+ready/excerpt/unavailable filename policy and qualified current native AX action refinement.
+No broad card or task redesign is claimed by these source 139 corrections.
+Independent scoped read-only review finds no additional concrete correctness or
+publication blocker in these changes. Per-change acceptance scopes are recorded
+in summary.json; older relevant policy passes and current affected passes are
+kept distinct. This review does not close known timing or external gates.
+
+DEBUGGING.md maps owners, operation traces, breakpoints and protected pending
+state; ARCHITECTURE.md describes the boundaries. AppState/CaptureStore/
+CornerController remain large coordinators. Pending rich edits, recovery
+receipts, unknown files and rejected data are not disposable cleanup targets.
+
+PreviewService.persist -> CaptureStore.save -> synchronizeArchive performs
+ProjectFileArchive/DailyArchive projection work synchronously on MainActor after
+metadata may already be durable. Four-record startup slices or 20 ms scheduling
+cannot bound a syscall. Bounded admission prevents oversized-read allocation;
+it is not an IO-latency fix. Safe background publication requires immutable plans,
+serialized identity/commit checks, coalesced retries and flush/export barriers;
+do not detach current mutable objects or discard outside edits to unblock UI.
+
+PUBLICATION AND MATERIALS
+
+Frozen 0.4.81 (137) pack/screenshots/Apple audit remain untouched historical assets;
+no 139 screenshot or signed-product parity is claimed. No private archive
+filenames, content, inventories or fingerprints are copied into this summary.
+All source evidence paths/hashes are in summary.json and safe supplementary JSON.
+The previous chronological report is preserved outside the repository before
+consolidation. Raw reports/logs/failures were not rewritten.
+
+Parent network-enabled read-only origin lookup at 10:12 UTC finds main at
+b198243a5d17fcf171847137dfd1bada8a2acf58. Later real transport dry runs fail:
+HTTPS exits 128 because Username is unavailable with terminal prompts disabled;
+SSH exits 128 with Permission denied(publickey) under BatchMode/strict host-key
+checking. These dry runs change no refs. At the report's observation, no successful
+push is verified; working credentials and Mac unlock are requested. Prior user
+approval to commit/push remains valid. Later transport outcomes require their own
+receipt; no extra authorization is inferred.

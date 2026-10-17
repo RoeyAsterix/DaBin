@@ -206,20 +206,43 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         defer { autoCapture.shutdown() }
         let state = AppState(store: store, previews: previews,
             reminders: ReminderService(store: store, client: WindowNotificationClient()), autoCapture: autoCapture)
+        // The fixture's requested display may differ from NSScreen.main, which
+        // follows whichever native window currently owns keyboard focus. Use
+        // the same saved placement policy as a real user, without moving the cursor.
+        let anchor = NSPoint(x: screen.visibleFrame.minX + 30, y: screen.visibleFrame.maxY - 35)
+        defaults.set([Double(anchor.x), Double(anchor.y)], forKey: CornerController.boardPlacementKey)
         let controller = CornerController(state: state, input: input,
             placementDefaults: defaults, animateRobotTransitions: false)
         defer { controller.shutdown() }
+        func logGeometryFailure(_ stage: String, expected: NSRect) {
+            func identifier(_ value: NSScreen?) -> String {
+                (value?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? "none"
+            }
+            let diagnostic: [String: Any] = ["stage": stage,
+                "expectedDisplayID": identifier(screen), "actualDisplayID": identifier(controller.board.screen),
+                "expectedFrame": NSStringFromRect(expected), "actualFrame": NSStringFromRect(controller.board.frame),
+                "visible": controller.board.isVisible, "newTaskRoutePreserved": state.route == .newTask,
+                "draftPreserved": state.newTaskDraft.text == "Keep this shortcut draft"]
+            if let data = try? JSONSerialization.data(withJSONObject: diagnostic, options: [.sortedKeys]),
+               let text = String(data: data, encoding: .utf8) { fputs("SHORTCUT_GEOMETRY_DIAGNOSTIC \(text)\n", stderr) }
+        }
         state.openNewTask()
         state.newTaskDraft.text = "Keep this shortcut draft"
         controller.showBoard(immediate: true)
         RunLoop.main.run(until: Date().addingTimeInterval(0.12))
         let normal = controller.board.frame
+        let targeted = controller.board.screen == screen && screen.visibleFrame.contains(normal)
+        if !targeted { logGeometryFailure("initial-target-display", expected: screen.visibleFrame) }
+        try expect(targeted, "The shortcut fixture opens its normal board on the explicitly requested real display")
         controller.dismiss()
         controller.toggleExpandedWindowFromShortcut()
-        try expect(controller.board.isVisible && controller.board.frame == screen.visibleFrame
-                   && state.route == .newTask && state.newTaskDraft.text == "Keep this shortcut draft",
+        let hiddenExpanded = controller.board.isVisible && controller.board.frame == screen.visibleFrame
+            && state.route == .newTask && state.newTaskDraft.text == "Keep this shortcut draft"
+        if !hiddenExpanded { logGeometryFailure("hidden-expanded", expected: screen.visibleFrame) }
+        try expect(hiddenExpanded,
                    "The hidden full-screen shortcut opens expanded without losing the route or draft")
         controller.toggleExpandedWindowFromShortcut()
+        if controller.board.frame != normal { logGeometryFailure("restored-normal", expected: normal) }
         try expect(controller.board.frame == normal,
                    "The full-screen shortcut restores the exact previous window geometry")
         try expect(defaults.object(forKey: CornerController.boardSizeKey) == nil,
@@ -227,7 +250,9 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         state.newTaskDraft.pendingChecklistText = String(repeating: "x", count: 501)
         state.newTaskDraft.validationFailed = true
         controller.toggleExpandedWindowFromShortcut()
-        try expect(controller.board.frame == screen.visibleFrame && state.route == .newTask,
+        let invalidExpanded = controller.board.frame == screen.visibleFrame && state.route == .newTask
+        if !invalidExpanded { logGeometryFailure("invalid-draft-expanded", expected: screen.visibleFrame) }
+        try expect(invalidExpanded,
                    "An invalid draft can still expand without navigating away")
         controller.toggleExpandedWindowFromShortcut()
         controller.toggleRecordingFromShortcut()
@@ -797,7 +822,10 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         try expect(screens.contains { $0.visibleFrame.contains(invalidPlacement.board.frame) }, "Malformed saved placement safely falls back to a visible corner")
         invalidPlacement.dismiss()
         try verifyExpandedAutomaticDragging(screen: screen, root: root)
-        try verifyGlobalShortcutActions(screen: screen, root: root)
+        for (index, shortcutScreen) in screens.enumerated() {
+            try verifyGlobalShortcutActions(screen: shortcutScreen,
+                root: root.appendingPathComponent("ShortcutScreen-\(index)", isDirectory: true))
+        }
         try expect(store.captures.isEmpty && !input.isBusy, "Window testing creates no captures or paste operations")
         try expect(notificationClient.permissionRequests == 0 && notificationClient.additions == 0,
                    "Window testing requests no real or fake notification permission/schedules")

@@ -1,0 +1,93 @@
+{
+  "actualBundledFingerprint": "9056185e9ae95e65af087d6f9501a301e99cf5a542e7e1aa0d5839142c107ec8",
+  "archiveHelperSHA256": "6ac746dbfeaa0f15edfd92736664886e93f826d002a1d93b2221f47ba451f665",
+  "artifactMetadataHandling": "New private-temporary artifact; no attribute cleanup or post-build fingerprint stamping. Prior failed product and receipts remain unchanged.",
+  "bundleFileSHA256": {
+    "Contents/Info.plist": "69cb09de617850a95f8dacca4f24d5385841843f29f3f744e7956ec27947b079",
+    "Contents/MacOS/DaBin": "808bbf92b54015ab72743cc9a58fcbefaf4e55db13231b9cb94033b5a941cd35",
+    "Contents/PkgInfo": "82502191c9484b04d685374f9879a0066069c49b8acae7a04b01d38d07e8eca0",
+    "Contents/Resources/AppIcon.icns": "9ba9c0e655b1b9956a016d9d1a547d5fa598522664d1d21d2caf292ef6a1dadd",
+    "Contents/Resources/PrivacyInfo.xcprivacy": "8cb48500c0770b82e99c290d073aa8a019ac00f680fc5199710ec6f38767d128",
+    "Contents/Resources/PrivacyPolicy.md": "c15b3b0cc8c82470dce4d392bb845bb123bae834e6544a2286b2c9e070ecc552",
+    "Contents/Resources/robot.svg": "20bd5c1de92dd5e79ef259430c441e2b9a1d3608812ae79e5b2999a64eaf8a7a"
+  },
+  "bundleFingerprintMatchesBoth": true,
+  "candidate": {
+    "build": "139",
+    "version": "0.4.83"
+  },
+  "canonicalCandidateHelperSHA256": "8ff53a3ba6b27a73216d3276b0833fcbc2fd80d52bc29e951eba160e97436174",
+  "completion": "complete",
+  "failedPackagingChecks": 0,
+  "finishedAtUTC": "2026-10-17T10:36:09.539575+00:00",
+  "inputGuards": {
+    "buildInventoryUnchanged": true,
+    "inputsUnchanged": true,
+    "preparedInfoUnchanged": true,
+    "runnerInputsUnchanged": true
+  },
+  "originalFailuresRetained": "First package attempt remains failed at staged app ad-hoc signing; first plain build-for-testing preflight remains50 pass/1 null-fingerprint gate failure.",
+  "passedPackagingChecks": 51,
+  "preflightSHA256": "8a6ec4c1e8b3b5e72bdc85dee98f880f29695ef4709b0029aaf25b556c46da4b",
+  "preparedInfoPolicy": {
+    "DaBinBuildConfiguration": "Release",
+    "DaBinSourceFingerprint": "9056185e9ae95e65af087d6f9501a301e99cf5a542e7e1aa0d5839142c107ec8",
+    "directChannelRemoved": true,
+    "directManifestRemoved": true,
+    "postBuildStamping": false,
+    "preparedBeforeCompile": true,
+    "sourceURLsUnchanged": true
+  },
+  "preparedInfoSHA256": "bde5c831a7a2b10928f3cb738472e22b2fa50aed5ee519ce852982ee8351166b",
+  "privacyScope": "Source fingerprint and relative bundle-file hashes are repository/artifact provenance, not personal archive fingerprints. Private stage/host paths, full source inventories and process IDs omitted.",
+  "qualification": "51 current unsigned Store source-packaging/provenance checks pass. No signed archive, entitlement-runtime parity of this product, XCTest runtime, direct local build, installation, full window/physical UI, reference Mac/battery or App Store approval qualified.",
+  "restrictions": {
+    "appStoreApproved": false,
+    "appleSigningKeysSelected": false,
+    "archiveCreated": false,
+    "runtimeLaunched": false,
+    "signingAllowed": false,
+    "uploaded": false
+  },
+  "schemaVersion": 1,
+  "scope": "Fresh unsigned Store Release build-only product, ENABLE_TESTABILITY=NO, in an owned private temporary stage; canonical-equivalent prepared Info supplied before compilation.",
+  "sourceFingerprintAfter": "9056185e9ae95e65af087d6f9501a301e99cf5a542e7e1aa0d5839142c107ec8",
+  "sourceFingerprintBefore": "9056185e9ae95e65af087d6f9501a301e99cf5a542e7e1aa0d5839142c107ec8",
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-source-qualified-139/execution.json",
+      "sha256": "cc4f33c855fc5d0bcec3ea9f0978596344f9872fa6f95c1ce68168f967720cf1"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-source-qualified-139/xcodebuild-release.log",
+      "sha256": "c1ff2143e9bb60d6ddfa97c105634afb2573cb708c4f13752b4d689797bfc96f"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-source-qualified-139/unsigned-packaging-preflight.log",
+      "sha256": "3185396f156f35ca73d76a5316de4fc6430ef96756d29e5e9fe4bcc9437aa005"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-source-qualified-139/Prepared-Store-Info.plist",
+      "sha256": "bde5c831a7a2b10928f3cb738472e22b2fa50aed5ee519ce852982ee8351166b"
+    }
+  ],
+  "startedAtUTC": "2026-10-17T10:34:13.455770+00:00",
+  "status": "passed",
+  "steps": [
+    {
+      "exitCode": 0,
+      "finishedUTC": "2026-10-17T10:36:09.049683+00:00",
+      "seconds": 115.51120795798488,
+      "stage": "unsigned-xcode-release-build",
+      "startedUTC": "2026-10-17T10:34:13.538809+00:00"
+    },
+    {
+      "exitCode": 0,
+      "finishedUTC": "2026-10-17T10:36:09.506998+00:00",
+      "seconds": 0.38899325008969754,
+      "stage": "canonical-unsigned-packaging-preflight",
+      "startedUTC": "2026-10-17T10:36:09.118023+00:00"
+    }
+  ],
+  "xctestRuntime": "not_run; separate prior build-for-testing compiled2 methods, executed0"
+}

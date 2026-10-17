@@ -277,7 +277,15 @@ enum WorkspaceError: LocalizedError {
 
 @MainActor
 final class WorkspaceStore: ObservableObject {
+    /// Keep parsed state and its exact stored representation together when a
+    /// transaction must later prove that the same authored workspace remains.
+    struct StoredSnapshot {
+        let snapshot: WorkspaceSnapshot
+        let bytes: Data
+    }
+
     static let filename = "Workspace.json"
+    static let maximumSnapshotBytes = 64_000_000
     nonisolated static let defaultProjectColorHex = "7568D8"
     let root: URL
     @Published private(set) var snapshot = WorkspaceSnapshot()
@@ -677,12 +685,18 @@ final class WorkspaceStore: ObservableObject {
     }
 
     static func readSnapshot(at root: URL) throws -> WorkspaceSnapshot? {
+        try readStoredSnapshot(at: root)?.snapshot
+    }
+
+    static func readStoredSnapshot(at root: URL) throws -> StoredSnapshot? {
         let url = root.appendingPathComponent(filename)
         guard (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) == nil else { throw WorkspaceError.invalidArchive }
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let values = try url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey])
-        guard values.isSymbolicLink != true, values.isRegularFile == true, (values.fileSize ?? 0) <= 64_000_000 else { throw WorkspaceError.invalidArchive }
-        return try JSONDecoder().decode(WorkspaceSnapshot.self, from: Data(contentsOf: url)).validated()
+        let bytes: Data
+        do { bytes = try LocalMetadataReader.read(url, maximumBytes: maximumSnapshotBytes) }
+        catch is LocalMetadataReader.ReadError { throw WorkspaceError.invalidArchive }
+        let snapshot = try JSONDecoder().decode(WorkspaceSnapshot.self, from: bytes).validated()
+        return StoredSnapshot(snapshot: snapshot, bytes: bytes)
     }
 
     static func writeSnapshot(_ value: WorkspaceSnapshot, at root: URL) throws {
@@ -696,7 +710,7 @@ final class WorkspaceStore: ObservableObject {
         }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let bytes = try encoder.encode(checked)
-        guard bytes.count <= 64_000_000 else { throw WorkspaceError.invalidArchive }
+        guard bytes.count <= maximumSnapshotBytes else { throw WorkspaceError.invalidArchive }
         try bytes.write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }

@@ -70,6 +70,20 @@ import SwiftUI
         return capture.originalURL ?? ""
     }
 
+    /// Original or locally indexed text is real file content. Generated file
+    /// descriptions (dimensions, page count or type) remain fallback metadata.
+    /// A link can still preview its website description or saved URL.
+    static func readablePreviewText(_ capture: Capture, limit: Int = 600) -> String {
+        let values = capture.kind == .link
+            ? [capture.originalText ?? "", capture.indexedText, capture.previewDescription, capture.originalURL ?? ""]
+            : [capture.originalText ?? "", capture.indexedText]
+        for value in values {
+            let excerpt = String(value.prefix(limit)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !excerpt.isEmpty { return excerpt }
+        }
+        return ""
+    }
+
     static func contentText(_ capture: Capture, attachments: [Capture]) -> String {
         if capture.kind == .task, let source = attachments.first(where: {
             !contentText($0).isEmpty && !hasMedia($0)
@@ -126,7 +140,13 @@ private struct CapturePreviewZoomFont: ViewModifier {
         let finished = completedRequests == requests
         let ready = finished && image != nil
         let loading = !requests.isEmpty && !finished
-        let excerpt = CaptureCardPreviewPolicy.contentText(capture, limit: 600)
+        let excerpt = CaptureCardPreviewPolicy.readablePreviewText(capture)
+        let metadata = String(capture.previewDescription.prefix(600)).trimmingCharacters(in: .whitespacesAndNewlines)
+        // The filename is an accessible child only in the unavailable state.
+        // Keep an identity in the group label when no saved filename exists.
+        let unavailableLabel = capture.originalFilename?.isEmpty == false
+            ? "\(captureTypeLabel(capture.kind)) preview unavailable"
+            : "\(CaptureCardPreviewPolicy.fallbackFilename(capture)). Preview unavailable"
         ZStack {
             Palette.soft
             if ready, let image {
@@ -149,20 +169,29 @@ private struct CapturePreviewZoomFont: ViewModifier {
             } else if compactFallback {
                 HStack(alignment: .top, spacing: 4) {
                     Image(systemName: kindSymbol(capture.kind)).font(.system(size: 11))
-                    Text("Preview unavailable")
-                        .modifier(CapturePreviewZoomFont(size: 10, maximum: 12, weight: .medium))
-                        .lineLimit(2).truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Preview unavailable")
+                            .modifier(CapturePreviewZoomFont(size: 10, maximum: 12, weight: .medium))
+                            .lineLimit(2).truncationMode(.middle)
+                        if !metadata.isEmpty {
+                            Text(metadata).modifier(CapturePreviewZoomFont(size: 10, maximum: 12)).lineLimit(2)
+                        }
+                        CaptureCardFilename(capture: capture)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }.foregroundStyle(Palette.muted).padding(4)
             } else {
                 VStack(spacing: 4) {
                     Image(systemName: kindSymbol(capture.kind)).font(.system(size: 14))
                     Text("Preview unavailable").modifier(CapturePreviewZoomFont(size: 10, maximum: 11)).lineLimit(1)
+                    if !metadata.isEmpty {
+                        Text(metadata).modifier(CapturePreviewZoomFont(size: 10, maximum: 11)).lineLimit(2)
+                    }
+                    CaptureCardFilename(capture: capture)
                 }.foregroundStyle(Palette.muted).multilineTextAlignment(.center).padding(8)
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(ready ? "\(captureTypeLabel(capture.kind)) preview" : loading ? "Loading preview" : !excerpt.isEmpty ? "Content excerpt: \(excerpt)" : "\(CaptureCardPreviewPolicy.fallbackFilename(capture)). Preview unavailable")
+        .accessibilityElement(children: ready || loading || !excerpt.isEmpty ? .ignore : .contain)
+        .accessibilityLabel(ready ? "\(captureTypeLabel(capture.kind)) preview" : loading ? "Loading preview" : !excerpt.isEmpty ? "Content excerpt: \(excerpt)" : unavailableLabel)
         .accessibilityIdentifier("card-media-\(ready ? "ready" : loading ? "loading" : "unavailable")-\(capture.id.uuidString)")
         .task(id: requests) {
             image = nil
@@ -192,20 +221,45 @@ private struct CapturePreviewZoomFont: ViewModifier {
     }
 }
 
+/// Exposing fallback contents creates an accessibility container. Give that
+/// container the same default action as its native button, and preserve the
+/// actual SwiftUI disabled environment for assistive-technology activation.
+@MainActor struct CaptureCardPreviewAccessibility: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    let activate: () -> Void
+
+    func body(content: Content) -> some View {
+        content.accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default) {
+                guard isEnabled else { return }
+                activate()
+            }
+    }
+}
+
 @MainActor struct CaptureCardOpenButton<Label: View>: View {
     @Environment(\.captionSelection) private var selection
     let state: AppState
     let capture: Capture
     var open: (() -> Void)? = nil
     var select: (() -> Void)? = nil
+    var exposesPreviewContents = false
     @ViewBuilder let label: () -> Label
 
+    private func activate() {
+        CaptureCardInteraction.perform(select: {
+            if let select { select() } else { selection?.toggle([capture]) }
+        }, open: { if let open { open() } else { state.openCapture(capture.id) } })
+    }
+
     var body: some View {
-        Button {
-            CaptureCardInteraction.perform(select: {
-                if let select { select() } else { selection?.toggle([capture]) }
-            }, open: { if let open { open() } else { state.openCapture(capture.id) } })
-        } label: { label() }.buttonStyle(.plain)
+        let button = Button(action: activate) { label() }.buttonStyle(.plain)
+        if exposesPreviewContents {
+            button.modifier(CaptureCardPreviewAccessibility(activate: activate))
+        } else {
+            button
+        }
     }
 }
 
@@ -257,7 +311,8 @@ struct CaptureCardMediaLayout: Layout {
         let children = attachments ?? (capture.isTask ? state.store.attachments(for: capture) : [])
         if let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: children) {
             CaptureCardOpenButton(state: state, capture: capture,
-                                  open: open.map { callback in { callback(capture) } }, select: select) {
+                                  open: open.map { callback in { callback(capture) } }, select: select,
+                                  exposesPreviewContents: true) {
                 CaptureCardMediaLayout(compact: compact, factor: zoom.factor) {
                     CaptureCardThumbnail(store: state.store, capture: media, compactFallback: compact)
                 }.clipShape(RoundedRectangle(cornerRadius: 9)).contentShape(Rectangle())
@@ -292,8 +347,9 @@ struct CaptureCardMediaLayout: Layout {
     }
 }
 
-/// Only filenames are secondary metadata; meaningful authored task titles
-/// remain readable content even when the task has an image or document.
+/// A completed unavailable preview exposes its saved filename as fallback
+/// content. Ready previews and readable excerpts never add a metadata filename;
+/// the separate authored title and task text keep their existing presentation.
 @MainActor struct CaptureCardFilename: View {
     @ObservedObject var capture: Capture
     var body: some View {
@@ -355,7 +411,6 @@ struct CaptureCardMediaLayout: Layout {
                 .accessibilityIdentifier(openIdentifier ?? "capture-open-\(capture.id.uuidString)")
                 .captureDragSource(state: state, capture: capture)
             CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
-            CaptureCardFilename(capture: capture)
         }
     }
 }

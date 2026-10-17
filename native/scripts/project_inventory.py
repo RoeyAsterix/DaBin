@@ -27,7 +27,7 @@ def source_group(path):
         return "Application"
     if name in {"Domain", "AppState", "CaptureDrafts", "CaptureZoom", "AutoCaptureSettings", "HourlyCaptureFeed", "DayExport", "TaskPlanning", "CardArchiveVisibility", "SearchTextIndex", "SearchTextCache"}:
         return "State and Domain"
-    if name in {"CaptureStore", "CaptureRepository", "CaptureRemoval", "DailyArchive", "OriginalFileStorage", "WorkspaceStore", "DraftArchive", "ArchiveBackup", "ProjectManagement", "CardManagement", "ManagementTransaction"}:
+    if name in {"CaptureStore", "CaptureRepository", "CaptureRemoval", "DailyArchive", "OriginalFileStorage", "WorkspaceStore", "DraftArchive", "ArchiveBackup", "LocalMetadataReader", "ProjectManagement", "CardManagement", "ManagementTransaction"}:
         return "Storage"
     if name in {"InputService", "PreviewService", "ContentIndexService", "ReminderService", "ReminderLifecycle", "PreviewRequest",
                 "AutoCaptureService", "AutoCaptureFingerprint", "CaptureClipboard", "ScreenshotFolderMonitor", "ClipboardRetentionService"}:

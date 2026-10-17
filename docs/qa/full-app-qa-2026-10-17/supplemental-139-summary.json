@@ -1,0 +1,66 @@
+{
+  "candidate": {
+    "build": "139",
+    "version": "0.4.83"
+  },
+  "privacyScope": "Only counts/statuses/scopes, expected metadata gate labels, timing boundaries and relative receipt/hash references. No source inventory, temp paths, process IDs or personal archive data copied.",
+  "python": {
+    "blockedOperations": 0,
+    "defaultMetadata": "PASS",
+    "failed": 0,
+    "finishedAtUTC": "2026-10-17T09:32:00.933230+00:00",
+    "fixtureRootRemoved": true,
+    "loadedAuditGuards": 4,
+    "nativePythonTests": 89,
+    "ownedFixtureDittoCalls": 2,
+    "qualification": "Passed on recorded139 inputs before a proposed subsequent zoom paint change; do not silently transfer source binding to later production or metadata.",
+    "scriptPythonTests": 63,
+    "skipped": 0,
+    "sourceChangedDuringRun": false,
+    "startedAtUTC": "2026-10-17T09:32:00.205006+00:00",
+    "status": "passed",
+    "strictMetadata": "EXPECTED_FAIL_OWNER_EXTERNAL_GATES",
+    "submissionReady": false,
+    "tests": 152
+  },
+  "schemaVersion": 1,
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/tooling/python-final-139-20261017T093200Z-qojld7bv/receipt.json",
+      "sha256": "96055063065b6a985cff688ec1ac92c338364d298ef84ec085249ba1d7d82a43"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/window-display-retarget/report.json",
+      "sha256": "0fbb9b21374c5a4ec645d8e002f00b5966090632d1b89af7fd4205f6b7547de5"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/static-139/receipt.json",
+      "sha256": "daf5cc6609026a57fa19a3b3ad752326d923c31eabd9e04d64be87113eb7a91f"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/static-139/output.log",
+      "sha256": "fe6b5f2161d5d33553e661d66d43ca01c86946cb45121a61b9b010533312e4e6"
+    }
+  ],
+  "staticPreflight": {
+    "checks": 30,
+    "completedAtUTC": "2026-10-17T09:32:19.624685+00:00",
+    "exitCode": 0,
+    "qualification": "Source packaging checks only; receipt has no separate all-input snapshot guard. Signing, public URLs, Xcode, sandbox runtime and App Store approval are not verified by this command.",
+    "status": "passed"
+  },
+  "status": "SUPPLEMENTAL_SCOPED_PASSES",
+  "windowRetarget": {
+    "checks": 286,
+    "finishedAtUTC": "2026-10-17T09:30:51.719848+00:00",
+    "fixtureAdapterUsed": false,
+    "fixtureScope": "Unmodified Foundation temporary-directory behavior",
+    "qualification": "Test-only explicit-display fixture correction; previous2/272 failures remain recorded. No production window fix, clean full-run or physical-drag qualification is implied.",
+    "realDisplays": 2,
+    "reportedSummary": "PASS: 286 window checks across 2 real screen(s); no cursor synthesis, clipboard access, network or notification permission.",
+    "sourceChangedDuringRun": false,
+    "startedAtUTC": "2026-10-17T09:30:39.004944+00:00",
+    "status": "passed",
+    "suites": 1
+  }
+}

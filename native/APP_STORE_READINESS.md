@@ -1,6 +1,6 @@
 # DaBin — Mac App Store readiness
 
-The current local candidate is **0.4.82 (138)**, adding [the workspace zoom switch](../docs/RELEASE_NOTES_0.4.82.md). The preparation, evidence and materials below are frozen to **build 137**; they do not certify the newer source.
+The current source candidate is **0.4.83 (139), under QA and not ready for submission**. Final qualification, build and installation are pending; the last verified installed version remains 0.4.82 (138). [Current campaign](../docs/qa/full-app-qa-2026-10-17/REPORT.txt) · [Release notes](../docs/RELEASE_NOTES_0.4.83.md) · [Module/debugging guide](DEBUGGING.md). The preparation, evidence and materials in the checkpoint below are frozen to **build 137**; they do not certify the newer source. No current Apple-signed runtime, upload or approval is established.
 
 ## Prepared Store checkpoint — 0.4.81 (137), 16 October 2026
 
@@ -137,12 +137,12 @@ python3 -m unittest discover -s Tests -p test_app_store_metadata.py
 python3 scripts/test_app_store_preflight.py
 ```
 
-Submission completeness, owner decisions and external acceptance are separate from native QA; filling metadata fields does not establish Apple approval. Use the [build 137 current QA report](../docs/qa/app-store-readiness-2026-10-16/REPORT.txt) for current scope, the [build 130 local QA report](../docs/qa/full-local-qa-2026-10-15/REPORT.txt) for that historical scope, the [historical build 98 validation summary](../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/validation-summary.json) for that campaign, and the [2 October evidence README](../docs/qa/app-store-2026-10-02/README.md) for historical commands, artifacts and limitations.
+Submission completeness, owner decisions and external acceptance are separate from native QA; filling metadata fields does not establish Apple approval. Use the [current build 139 campaign](../docs/qa/full-app-qa-2026-10-17/REPORT.txt) for current scope. The [build 137 QA report](../docs/qa/app-store-readiness-2026-10-16/REPORT.txt), [build 130 local QA report](../docs/qa/full-local-qa-2026-10-15/REPORT.txt), [build 98 validation summary](../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/validation-summary.json) and [2 October evidence README](../docs/qa/app-store-2026-10-02/README.md) preserve their historical commands, artifacts and limitations.
 
 ## Apple references retained from the historical audit
 
 - [Platform metadata fields and limits](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/)
-- [Mac screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) — current drafts use 1440 × 900, 16:10.
+- [Mac screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) — frozen build 137 drafts use 2560 × 1600, 16:10; earlier 1440 × 900 drafts remain historical.
 - [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/) — current age questionnaire, recursive quarantine checks and applicable regional requirements.
 - [Age-rating questionnaire](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating/)
 - [EU trader requirements](https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/)

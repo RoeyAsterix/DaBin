@@ -157,7 +157,84 @@ import PDFKit
                    && editor.string == "Kept words", "HTML/native rich fallback cannot bypass bounded attachment import")
         session.detach(from: editor)
     }
+    private static func providerData(_ provider: NSItemProvider, type: UTType) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, error in
+                if let error { continuation.resume(throwing: error) }
+                else if let data { continuation.resume(returning: data) }
+                else { continuation.resume(throwing: CocoaError(.fileReadCorruptFile)) }
+            }
+        }
+    }
+
+    private static func checkNoteTransfer(_ note: WorkspaceScratchpad, on board: NSPasteboard) async throws {
+        let writer = try ProjectWorkspaceExport.notePasteboardWriter(text: note.text, richTextRTFD: note.richTextRTFD)
+        board.clearContents()
+        try expect(board.writeObjects([writer]), "The shared note writer serializes onto a private native pasteboard")
+        try expect(board.string(forType: .string) == note.text && board.data(forType: .rtfd) == note.richTextRTFD,
+            "The drag writer keeps exact readable and rich representations, including embedded file bytes")
+        let provider = try ProjectWorkspaceExport.noteItemProvider(note)
+        let plain = try await providerData(provider, type: .utf8PlainText)
+        try expect(String(data: plain, encoding: .utf8) == note.text,
+            "The keyboard Copy provider retains its exact Unicode plain-text fallback")
+        try expect(!provider.registeredTypeIdentifiers.contains(ExplorerTransfer.captureType),
+            "A live note provider never fabricates a local capture/move identity")
+        if let rich = note.richTextRTFD {
+            let supplied = try await providerData(provider, type: .flatRTFD)
+            try expect(supplied == rich, "The keyboard Copy provider retains the exact flat RTFD bytes")
+            let decoded = try RichNoteDocument.read(supplied)
+            try expect(decoded.string == note.text
+                && attachments(decoded) == attachments(try RichNoteDocument.read(rich)),
+                "A rich-copy receiver reopens every word and embedded image/file in the note")
+        } else {
+            try expect(!provider.registeredTypeIdentifiers.contains(UTType.flatRTFD.identifier),
+                "A legacy plain note does not advertise nonexistent rich content")
+        }
+    }
+
+    private static func checkExternalReplacementUndo() throws {
+        let session = RichNoteEditorSession(), editor = RichNoteTextView()
+        editor.isRichText = true; editor.allowsUndo = true
+        editor.session = session; editor.delegate = session
+        defer { editor.delegate = nil; editor.session = nil; session.detach(from: editor) }
+        let project = "Same-project external replacement"
+        let original = "Original note with an edit at its end"
+        session.load(WorkspaceScratchpad(text: original, projectName: project, updatedAt: Date()), into: editor)
+        var changes = 0, echoedData: Data?
+        session.onChange = { _, data in changes += 1; echoedData = data }
+        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+        try expect(session.insert(NSAttributedString(string: " appended")) && editor.undoManager?.canUndo == true,
+            "The real editor registers a native undo range for an appended note edit")
+        guard let echoedData else { throw NSError(domain: "RichNoteEditorTests", code: -6,
+            userInfo: [NSLocalizedDescriptionKey: "Native insertion must publish a complete autosave document"]) }
+        let edited = editor.string
+        session.load(WorkspaceScratchpad(text: edited, projectName: project, updatedAt: Date(),
+                                        richTextRTFD: echoedData), into: editor)
+        try expect(editor.undoManager?.canUndo == true && editor.string == edited,
+            "An exact autosave echo preserves the editor's existing Undo history")
+        session.undo()
+        try expect(editor.string == original && editor.undoManager?.canRedo == true,
+            "Undo after an autosave echo still reverses exactly the user's edit")
+        session.redo()
+        try expect(editor.string == edited, "Redo restores the same user edit before external replacement")
+        let changesBeforeReplacement = changes
+        session.load(WorkspaceScratchpad(text: "", projectName: project, updatedAt: Date()), into: editor)
+        try expect(editor.string.isEmpty && editor.undoManager?.canUndo == false && editor.undoManager?.canRedo == false,
+            "Deleting/replacing the same project's document clears stale native edit ranges")
+        session.undo(); session.redo()
+        try expect(editor.string.isEmpty && changes == changesBeforeReplacement,
+            "Old Undo/Redo cannot restore deleted text, change autosave or address a range beyond the empty note")
+        try expect(session.insert(NSAttributedString(string: "Fresh note")),
+            "A same-project replacement remains editable with its own new Undo history")
+        session.undo()
+        try expect(editor.string.isEmpty && editor.undoManager?.canRedo == true,
+            "A fresh edit undoes to the replacement document, never the previous note")
+        session.redo()
+        try expect(editor.string == "Fresh note", "The replacement document's own Redo remains functional")
+    }
+
     static func main() async throws {
+        try checkExternalReplacementUndo()
         try checkImportBudgets()
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("DaBinRichNotesQA-\(UUID().uuidString)")
@@ -325,6 +402,21 @@ import PDFKit
         try expect(privateBoard.string(forType: .string) == fullNote.text
                    && privateBoard.data(forType: .rtfd) == restyledBytes,
                    "The injectable Search-note clipboard service also retains rich content")
+        let mixedTransfer = WorkspaceScratchpad(text: mixed.string, projectName: project, updatedAt: Date(),
+                                               richTextRTFD: try RichNoteDocument.encode(mixed))
+        try await checkNoteTransfer(mixedTransfer, on: privateBoard)
+        try await checkNoteTransfer(imageOnly, on: privateBoard)
+        try await checkNoteTransfer(legacy, on: privateBoard)
+        let previousTypes = privateBoard.types
+        let previousText = privateBoard.string(forType: .string)
+        let oversizedTransfer = WorkspaceScratchpad(text: "Preserve the clipboard", projectName: project, updatedAt: Date(),
+            richTextRTFD: Data(count: WorkspaceScratchpad.maximumRichTextBytes + 1))
+        try rejects({ _ = try ProjectWorkspaceExport.notePasteboardWriter(text: oversizedTransfer.text,
+            richTextRTFD: oversizedTransfer.richTextRTFD) }, "An oversized drag note is rejected before its writer is published")
+        try rejects({ _ = try ProjectWorkspaceExport.noteItemProvider(oversizedTransfer) },
+            "An oversized keyboard-copy note is rejected before its provider is published")
+        try expect(privateBoard.types == previousTypes && privateBoard.string(forType: .string) == previousText,
+            "Rejected rich transfer preparation leaves the previous clipboard contents intact")
         let export = try ProjectWorkspaceExport.document(project: project, captures: [], store: store,
             notes: fullNote.text, orderedItemIDs: ["note:" + key], richNotes: fullNote)
         let zip = root.appendingPathComponent("Rich project.zip")

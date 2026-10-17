@@ -217,6 +217,84 @@ import SwiftUI
         try bitmap.representation(using: .png, properties: [:])?.write(to: root.appendingPathComponent(name + ".png"))
     }
 
+    private static func imageInput(in view: NSView) -> CaptureZoomInteractionView? {
+        if let input = view as? CaptureZoomInteractionView { return input }
+        return view.subviews.lazy.compactMap { imageInput(in: $0) }.first
+    }
+
+    private static func checkExtendedTaskReading(state: AppState, controller: CaptureExtendedWindowController) async throws {
+        let store = state.store
+        let task = try store.createTask(text: "Original fictional extended task", planning: TaskPlanning(checklist: [
+            TaskChecklistItem(text: "First visible step"), TaskChecklistItem(text: "Finished step", isCompleted: true)]))
+        state.openCapture(task.id)
+        let draft = state.selectedDraft!
+        draft.title = "Unsaved extended task title"
+        draft.comment = "Current task description"
+        draft.pendingChecklistText = "Pending next step"
+        state.openExtendedCapture(task.id)
+        guard let host = controller.window.contentView else { throw NSError(domain: "ExtendedQA", code: 4) }
+        await settle(host)
+        let node = try await find(host, id: "capture-preview-text-body")
+        guard let reader = node.object as? NSTextView else { throw NSError(domain: "ExtendedQA", code: 5) }
+        try expect(reader.string == DetailTaskReadingContent.text(capture: task, draft: draft)
+            && reader.string.contains(draft.title) && reader.string.contains(draft.comment)
+            && reader.string.contains("☐ First visible step") && reader.string.contains("☑ Finished step")
+            && reader.string.contains(draft.pendingChecklistText),
+            "The actual Extended task reader shows its live title, description and complete checklist")
+        let nativeIdentity = ObjectIdentifier(reader)
+        draft.title = "Revised live extended task title"
+        draft.pendingChecklistText = "Revised pending next step"
+        await settle(host)
+        let updatedNode = try await find(host, id: "capture-preview-text-body")
+        try expect((updatedNode.object as? NSTextView).map(ObjectIdentifier.init) == nativeIdentity
+            && reader.string == DetailTaskReadingContent.text(capture: task, draft: draft),
+            "Live draft edits update the large task reader without replacing its native view")
+        try expect(controller.captureID == task.id && state.selectedDraft === draft
+            && nodes(host).contains { $0.identifier == "extended-capture-side-panel" }
+            && task.title == "Original fictional extended task" && task.comment.isEmpty,
+            "The Extended reader retains the parent task sidebar/draft and never commits its pending edits")
+        controller.window.performClose(nil)
+
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        bitmap.bitmapData?.initialize(repeating: 255, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
+        let png = bitmap.representation(using: .png, properties: [:])!
+        let pdf = PDFDocument()
+        pdf.insert(PDFPage(image: NSImage(data: png)!)!, at: 0)
+        for (filename, bytes) in [("Fictional primary image.png", png),
+                                  ("Fictional primary document.pdf", pdf.dataRepresentation()!)] {
+            let parent = try store.createTask(text: "Parent for " + filename)
+            let attachment = try await store.importData(bytes, filename: filename, parentTask: parent)
+            state.openCapture(parent.id)
+            let parentDraft = state.selectedDraft!
+            parentDraft.pendingChecklistText = "Parent task remains editable"
+            state.openExtendedCapture(parent.id)
+            guard let mediaHost = controller.window.contentView else { throw NSError(domain: "ExtendedQA", code: 6) }
+            for _ in 0..<30 {
+                await settle(mediaHost)
+                let ready = attachment.kind == .image ? imageInput(in: mediaHost) != nil : pdfView(in: mediaHost)?.document != nil
+                if ready { break }
+            }
+            if attachment.kind == .image {
+                try expect(imageInput(in: mediaHost)?.zoom === controller.zoom
+                    && controller.zoom.contentSize == CGSize(width: 8, height: 8),
+                    "An image attached to a plain task becomes its loaded, independently zoomable Extended preview")
+            } else {
+                try expect(pdfView(in: mediaHost)?.document?.pageCount == 1
+                    && pdfView(in: mediaHost)?.document?.documentURL?.standardizedFileURL
+                        == store.managedURL(for: attachment)?.standardizedFileURL,
+                    "A PDF attached to a plain task opens the exact managed attachment in native PDFKit")
+            }
+            try expect(controller.captureID == parent.id && state.selectedCapture === parent
+                && state.selectedDraft === parentDraft && parentDraft.pendingChecklistText == "Parent task remains editable"
+                && nodes(mediaHost).contains { $0.identifier == "extended-capture-side-panel" }
+                && attachment.parentTaskID == parent.id,
+                "Showing a task's attachment keeps the parent identity, pending edits, sidebar and file relationship")
+            controller.window.performClose(nil)
+        }
+    }
+
     private static func run() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinExtendedQA-\(UUID())")
         let suite = "DaBinExtendedQA.\(UUID())"
@@ -336,6 +414,7 @@ import SwiftUI
                    "Multiple acknowledged reminders open one list instead of losing a receipt")
         extended.window.performClose(nil)
         try expect(store.captures.count == 2, "Extended View never deletes captures")
+        try await checkExtendedTaskReading(state: state, controller: extended)
         print("Capture Extended View QA passed (\(checks) checks)")
     }
 }

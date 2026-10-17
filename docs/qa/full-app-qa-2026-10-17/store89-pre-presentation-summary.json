@@ -1,0 +1,577 @@
+{
+  "candidate": {
+    "build": "139",
+    "version": "0.4.83"
+  },
+  "compileDefinitions": [],
+  "configuration": "Release",
+  "coverage": "non_focus_suites",
+  "distribution": "app-store",
+  "failedSuites": 0,
+  "finishedAtUTC": "2026-10-17T09:47:55.137849+00:00",
+  "fixtureRootAdapter": false,
+  "fixtureScope": "Unmodified Foundation temporary-directory behavior",
+  "highlightedChecks": {
+    "ClipboardRetentionTests": 59,
+    "DurabilityStressTests": 8586,
+    "ProjectWorkspaceViewTests": 947
+  },
+  "keyboardBypass": false,
+  "passedSuites": 89,
+  "privacyScope": "Only synthetic suite names/counts/statuses and relative receipt hashes; no full source inventory, archive content, personal filenames or process/window IDs.",
+  "qualification": "All 89 requested nonfocus suites passed. This is not full 146 Store coverage, native natural-paint/gesture acceptance, minimum-Mac/battery qualification, distribution signing or App Store approval. Later preview-presentation edits require their own acceptance; the current four-suite rerun remains separate.",
+  "remainingRegisteredWindowSuites": 57,
+  "requestedSuites": 89,
+  "schemaVersion": 1,
+  "scope": "Store Release 89 nonfocus native suite executables on the recorded source BEFORE the subsequent preview filename/AX presentation correction",
+  "separateExecutionInputsUnchanged": true,
+  "sourceChangedDuringRun": false,
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/store-storage-final-139/report.json",
+      "sha256": "07010f0c00d0b06d021d24e8ab82a3f6daeec83a68e6d638665fac68fbc52e40"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/store-storage-final-139/execution.json",
+      "sha256": "13843f7fdbd51a1ca99fbfc692706107a9b146e322ae9a89e324fc2ad6ab412c"
+    }
+  ],
+  "startedAtUTC": "2026-10-17T09:39:23.309816+00:00",
+  "status": "passed",
+  "suiteResults": [
+    {
+      "completionVerified": null,
+      "name": "ProjectFileArchiveTests",
+      "seconds": 1.638,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ExplorerTransferTests",
+      "seconds": 2.476,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ExplorerQueryTests",
+      "seconds": 0.378,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "CaptureProvenanceTests",
+      "seconds": 0.63,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "TaskFocusTests",
+      "seconds": 0.628,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ProjectPickerTests",
+      "seconds": 0.503,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "QuickAccessTests",
+      "seconds": 0.501,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ProductFoundationTests",
+      "seconds": 0.557,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ConnectedWorkflowTests",
+      "seconds": 0.738,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "WorkInboxTests",
+      "seconds": 0.807,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "WorkspaceTests",
+      "seconds": 0.782,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ManualCaptureLifecycleTests",
+      "seconds": 1.433,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ArchiveRecoveryTests",
+      "seconds": 0.844,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ArchiveBackupTests",
+      "seconds": 0.911,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ThemeSettingsTests",
+      "seconds": 0.386,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "PrivacyInformationTests",
+      "seconds": 0.324,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "DomainTests",
+      "seconds": 0.744,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ArchiveLayoutTests",
+      "seconds": 0.387,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ArchiveStoreTests",
+      "seconds": 0.737,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "DeferredArchiveRepairTests",
+      "seconds": 1.388,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "RepositoryBatchTests",
+      "seconds": 0.51,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "CaptureRemovalTests",
+      "seconds": 0.619,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ServiceTests",
+      "seconds": 0.739,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "QAStorageScopedSaveTests",
+      "seconds": 4.709,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "QALifecycleTests",
+      "seconds": 0.685,
+      "status": "passed"
+    },
+    {
+      "completionVerified": true,
+      "name": "ApplicationLifecycleTests",
+      "seconds": 1.669,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "PreviewLifecycleTests",
+      "seconds": 1.022,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "TaskStateTests",
+      "seconds": 1.445,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "TaskPlanningTests",
+      "seconds": 0.683,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "CaptureActionTests",
+      "seconds": 0.445,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "CaptureClipboardTests",
+      "seconds": 0.39,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ClipboardRetentionTests",
+      "seconds": 3.133,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "CaptureTaskConversionTests",
+      "seconds": 1.154,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "LocalContentSearchTests",
+      "seconds": 1.184,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "LocalDOCXTextExtractorTests",
+      "seconds": 0.782,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "SearchScopeStateTests",
+      "seconds": 0.886,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "HourlyGroupingTests",
+      "seconds": 0.328,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "DayExportTests",
+      "seconds": 0.39,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "DayExportUITests",
+      "seconds": 1.686,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "WeeklyStateTests",
+      "seconds": 0.684,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "InputTests",
+      "seconds": 1.338,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "AutoCaptureServiceTests",
+      "seconds": 4.299,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "AutoCaptureRobotPresenterTests",
+      "seconds": 1.56,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "AutoCaptureRobotCelebrationTests",
+      "seconds": 1.691,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "SoftwareUpdateTests",
+      "seconds": 0.495,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "UpdateConfigurationTests",
+      "seconds": 0.677,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "RobotMotionTests",
+      "seconds": 0.564,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "IslandRobotChoreographyTests",
+      "seconds": 0.321,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "RobotLifecycleTests",
+      "seconds": 0.325,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "RobotAppFrameTests",
+      "seconds": 0.856,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "QuietOrbitRenderTests",
+      "seconds": 1.696,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "CaptureZoomStateTests",
+      "seconds": 0.39,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "RobotProjectSignRenderTests",
+      "seconds": 1.819,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "AutoCaptureSignMotionTests",
+      "seconds": 0.33,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "AutoCaptureSignPresenterTests",
+      "seconds": 10.003,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "AutoCaptureSignRenderTests",
+      "seconds": 0.848,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "CaptureOriginalFolderTests",
+      "seconds": 0.439,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "TaskPagePolicyTests",
+      "seconds": 0.32,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "CaptureCardPreviewTests",
+      "seconds": 0.63,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ProjectManagementTests",
+      "seconds": 2.218,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "CardManagementTests",
+      "seconds": 1.149,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ManagementRecoveryTests",
+      "seconds": 1.47,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "BackupRestoreRecoveryTests",
+      "seconds": 6.16,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "IndexedTextSnippetSelectionTests",
+      "seconds": 0.322,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "NormalizedBodySearchTests",
+      "seconds": 0.436,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "BoundedTextSearchTests",
+      "seconds": 1.218,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "CapturePreviewPerformanceTests",
+      "seconds": 1.133,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "BoredRobotArtworkTests",
+      "seconds": 1.631,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "TooltipBehaviorTests",
+      "seconds": 1.289,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "SearchDateBoardTests",
+      "seconds": 0.379,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "SearchResultExcerptTests",
+      "seconds": 0.326,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "CaptureAnnotationTests",
+      "seconds": 0.927,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ReminderAlertCoordinatorTests",
+      "seconds": 0.912,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "CommentDraftArchiveTests",
+      "seconds": 0.445,
+      "status": "passed"
+    },
+    {
+      "completionVerified": true,
+      "name": "ExternalTransferProcessTests",
+      "seconds": 0.444,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ProjectWorkspaceStateTests",
+      "seconds": 0.498,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "ProjectWorkspaceExportTests",
+      "seconds": 0.613,
+      "status": "passed"
+    },
+    {
+      "completionVerified": true,
+      "name": "ProjectWorkspaceViewTests",
+      "seconds": 46.78,
+      "status": "passed"
+    },
+    {
+      "completionVerified": true,
+      "name": "ProjectWorkspaceCardTests",
+      "seconds": 13.893,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "NavigationHistoryTests",
+      "seconds": 0.678,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "DurabilityStressTests",
+      "seconds": 35.578,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "FlowActionStressTests",
+      "seconds": 11.112,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "MediaIntegrationTests",
+      "seconds": 1.962,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "RichNoteStorageTests",
+      "seconds": 0.866,
+      "status": "passed"
+    },
+    {
+      "completionVerified": true,
+      "name": "OutgoingFileBatchTests",
+      "seconds": 0.504,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "OutgoingFileSnapshotTests",
+      "seconds": 0.552,
+      "status": "passed"
+    },
+    {
+      "completionVerified": null,
+      "name": "UpdateArchiveSecurityTests",
+      "seconds": 0.688,
+      "status": "passed"
+    },
+    {
+      "completionVerified": true,
+      "name": "NativeBackingScaleTests",
+      "seconds": 1.607,
+      "status": "passed"
+    },
+    {
+      "completionVerified": true,
+      "name": "WindowDraftDurabilityTests",
+      "seconds": 3.354,
+      "status": "passed"
+    }
+  ]
+}

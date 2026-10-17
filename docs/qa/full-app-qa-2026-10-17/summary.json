@@ -1,0 +1,1425 @@
+{
+  "campaignBoundary": "Completed available scopes are individually source-bound. Historical failures remain separate. Current native keyboard/window/full-channel acceptance is blocked by the locked desktop; strict timing/launch budgets fail, and reference/physical/signed/external gates remain unqualified.",
+  "candidate": {
+    "appStoreApprovalClaim": false,
+    "bugFreeClaim": false,
+    "build": "139",
+    "distributionQualification": "UNSIGNED_STORE_PACKAGING_PASS; SIGNED_PRODUCT_AND_RELEASE_ACCEPTANCE_OPEN",
+    "productionReadyClaim": false,
+    "version": "0.4.83"
+  },
+  "changeAcceptanceScopes": [
+    {
+      "change": "Rich-note Undo document ownership",
+      "scope": "Current Direct 89 passes RichNoteStorage 84, including 9 Undo echo/replacement ownership checks; earlier unlocked native editor 64 pass remains separate. No final current native editor/focus claim."
+    },
+    {
+      "change": "Exact rich-note transfer and workspace restore snapshot",
+      "scope": "Current Direct 89 passes relevant export/backup/storage/recovery suites with unchanged input guards; scoped static review confirms opaque transfer preparation and paired validated model/exact bytes. Physical cross-app transfer remains separate."
+    },
+    {
+      "change": "Expanded task primary attachment reading",
+      "scope": "Earlier focused Direct 31 interaction checks pass on recorded inputs. Relevant policy code unchanged; not transferred into a final current full-window qualification."
+    },
+    {
+      "change": "Shared bounded metadata IO",
+      "scope": "Current Direct 89 passes storage/recovery and retention 59; current affected Store also passes retention 59. Caps/no-follow/type/growth/identity and caller error boundaries retained. Not an IO latency fix."
+    },
+    {
+      "change": "Metadata validator type errors",
+      "scope": "Current frozen 152 Python checks pass with default metadata PASS and strict expected owner/external-gate FAIL. No Apple approval inference."
+    },
+    {
+      "change": "Shared preview fallback and native AX actions",
+      "scope": "Current Direct nonfocus includes policy 74 and Project 1011; current affected Store 4/4 passes 2,158 checks including Explorer 1014 and native AX action/disabled-state/fallback semantics. Four native fixture PNGs reviewed; physical/compositor/full 146 separate."
+    },
+    {
+      "change": "Code ownership/readability guide",
+      "scope": "Independent scoped read-only review finds no additional concrete correctness or publication blocker. Three large coordinators acknowledged; no perfect-small-file or blanket production-readiness claim."
+    }
+  ],
+  "currentQualification": {
+    "approvedGitCommitAndPush": "Already authorized by the user. At this report observation, no successful push is verified; HTTPS and SSH credential dry runs fail. Later transport outcomes require their own receipt.",
+    "credentialDryRunObservation": {
+      "https": "exit128: could not read Username with terminal prompts disabled",
+      "refsChanged": false,
+      "scope": "Timestamped QA-owner transport dry-run observations; no refs changed. Read-only remote lookup at10:12UTC found main b198243a5d17fcf171847137dfd1bada8a2acf58. Later actual push outcomes are separate.",
+      "ssh": "exit128: Permission denied(publickey), BatchMode and strict known-host checking",
+      "successfulPushVerifiedAtReportObservation": false,
+      "userReadyRequest": "Unlock Mac and repair Git credentials; prior user authorization to commit/push remains valid."
+    },
+    "currentDirectNonfocus89": "PASS_CURRENT_FROZEN_SOURCE_89_OF89; official and execution guards unchanged, all registered nonfocus suites; 57 window suites not requested",
+    "earlierFocusedNativeAcceptance": "PASS_8_OF_8_DIRECT_RELEASE_ON_EARLIER_RECORDED_INPUTS; not final whole-source acceptance",
+    "environmentObservation": "Unlocked desktop was confirmed before third focused native input run. Earlier locked-session failure remains recorded; no force-focus bypass or skipped assertions are used.",
+    "filesystemProbe": "DIAGNOSTIC_COMPLETE_80_EXACT_READBACKS; no release gate qualified",
+    "finalFresh152PythonBinding": "PASS_CURRENT_FROZEN_SOURCE_152_OF152; default metadata PASS, strict expected gate failure, no skips/source changes",
+    "focusedCompletionBoundary": "Third focused attempt complete 8/8; prior failed/compile-blocked receipts preserved. Exact selected-source acceptance does not qualify full campaign.",
+    "focusedProductionCompile": "passed",
+    "focusedReceiptObservedFailedSuites": 0,
+    "focusedReceiptObservedPassedSuites": 8,
+    "focusedReceiptObservedStatus": "passed",
+    "focusedReceiptPendingSuiteNames": [],
+    "focusedRequestedSuiteNames": [
+      "ArchiveBackupTests",
+      "CommentDraftArchiveTests",
+      "ManagementRecoveryTests",
+      "RichNoteStorageTests",
+      "RichNoteEditorTests",
+      "ProjectWorkspaceViewTests",
+      "CaptureExtendedInteractionTests",
+      "WorkspaceInputTests"
+    ],
+    "focusedRuntimeSuitesExecuted": 8,
+    "fullDirectNative146": "Current source Direct 89/89 nonfocus PASS. Remaining 57 window suites not requested. Earlier full 143/146 attempt/README invalidation retained; no current full 146 acceptance.",
+    "fullStoreNative146": "Earlier source Store 89/89 nonfocus PASS; current affected Store 4/4 PASS. Remaining 57 window suites and current full-channel acceptance remain pending.",
+    "latestDesktopObservation": "QA-owner read-only CUA at 10:36 UTC reports Mac locked. Mandatory Direct local Search gate retains Code 3 real-focus failure, active=false, from 10:27. No force-focus, skip or keyboard bypass supplies acceptance.",
+    "latestNativeFixtureVisualReview": "PASS_FOUR_QA_OWNER_REVIEWED_NATIVE_FIXTURE_PNGS; not physical/screen/AppStore screenshot qualification",
+    "latestZoomCandidateAttempt": "COMPLETE_1_PASS_3_FAIL_LOCKED_HOST; all input guards unchanged",
+    "localReleaseBuildInstallAndLiveFlows": "BLOCKED_CURRENT_DIRECT_LOCAL_SEARCH_FOCUS_GATE_CODE3_LOCKED_HOST; Direct local product compilation/staging did not start and build 139 is not installed. Separate unsigned Store Release build passes 51 packaging checks.",
+    "metadataDraft": "Current corrected metadata passes the final frozen-source 152-test Python run; strict completion correctly fails owner/external gates with submissionReady=false. Metadata remains owned/frozen by parent.",
+    "nativeKeyboardAcceptance": "Current mandatory build Search gate fails real focus Code3 on independently confirmed locked host; no completion marker/bypass. Fresh unlocked native Search acceptance required; earlier passes retained separately.",
+    "previewFilenamePresentation": "PASS_CURRENT_AFFECTED_STORE4_OF4_2158_CHECKS; native AX role/action exactly once, disabled/re-enabled guards, inherited state and filename fallbacks qualified on recorded input",
+    "productionFollowup": "Completed current Direct 89 nonfocus, affected Store 4, Python 152, static 30, ad-hoc Sandbox 31 and source-qualified unsigned Store packaging 51. No redraw optimization in candidate; timing/launch gates fail. Native Search/windows/full Store, XCTest runtime, Direct build/install, reference/physical/battery/signed/external gates remain blocked or unqualified.",
+    "readerDiagnostic": "REJECTED_80_MAIN_SAMPLES_PASS_INVARIANTS_BUT_TWO_SIZE16_ANCHOR_FAILURES; no Canvas change or qualification",
+    "resourceDiagnostic139": {
+      "completionReceipts": 22,
+      "failedNumericGates": 2,
+      "inputsUnchanged": true,
+      "measurementQualification": "diagnostic_uncontrolled_conditions",
+      "numericGates": 24,
+      "passedNumericGatesOnMeasuredHost": 22,
+      "referenceHardwareMatched": false,
+      "status": "FAIL",
+      "summary": "resources-139-summary.json"
+    },
+    "resourcesAndStrictTiming": "RESOURCE_HOST_DIAGNOSTIC_FAIL_2_LAUNCH_GATES; full Direct preview 117.882/62.618 ms and 30 s workspace 37.165/48.555 ms retain strict timing failures",
+    "retentionBoundedReader": "PASS_CURRENT_AFFECTED_STORE59_CHECKS including bounded-read/regression coverage",
+    "sandboxRuntimeSmoke": "PASS_CURRENT_ADHOC_STORE_CORE_31_CHECKS; save12/reopen-export19, strict signature and synthetic entitlement denial/preservation verified; source/runner guards unchanged. Earlier pre-runtime staging failure retained.",
+    "staticPreflight": "PASS_CURRENT_GUARDED_30_STATIC_SOURCE_PACKAGING_CHECKS; no runtime/signing inference",
+    "status": "NOT_PRODUCTION_QUALIFIED",
+    "unsignedStorePreflight": "PASS_CURRENT_SOURCE_QUALIFIED_UNSIGNED_STORE_RELEASE_51_OF51; Info prepared before compile; actual/before/after source fingerprint matches. No signing, runtime, installation, archive or upload.",
+    "windowRetarget": "PASS_1_DIRECT_SUITE_286_CHECKS_2_REAL_DISPLAYS; original failure preserved",
+    "xcodeBuildForTesting": "PASS_CURRENT_UNSIGNED_STORE_RELEASE_BUILD_FOR_TESTING_EXIT0;119.025s, TEST BUILD SUCCEEDED, source guards unchanged; 2 XCTest methods runtime NOT RUN",
+    "xcodeSmokeAndStorePackaging": "PASS_SCOPED_UNSIGNED: test-build compile only, ad-hoc Sandbox 31, source-qualified Release build and packaging 51. Two XCTest methods NOT RUN; exact signed product/full UI/install remain open.",
+    "zoomRedrawExperiment": "DEFERRED_NOT_IN_CANDIDATE; four verified restored hashes, no normal-paint witness, timing gates open"
+  },
+  "evidence": [
+    {
+      "id": "baseline-direct",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/baseline-direct/report.json",
+      "sha256AtObservation": "7ed1b5ab63d349784537fd6c6857ed9954895d1ca71dcf1198d610e69e5fa1d9"
+    },
+    {
+      "id": "undo-before-fix",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/undo-before-fix/report.json",
+      "sha256AtObservation": "cdb1a3c6b3726f045699c480bc1373abe1db96186f708c75754b40792ce96c31"
+    },
+    {
+      "id": "first-focused-139",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/focused-fixes/report.json",
+      "sha256AtObservation": "2af4ea235e6f086c6f7e66f41d3b6233683aa45959b7c7d82a68e5b6db2aeba7"
+    },
+    {
+      "id": "second-focused-139",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/focused-fixes-2/report.json",
+      "scope": "Completed 5/8 second focused attempt, not final current-source qualification.",
+      "sha256AtObservation": "71181e6a62a38789f5abe654b370a2c07fa247bbc972e0c8e999c3dabf08b5e3"
+    },
+    {
+      "id": "python-original149-clean",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/tooling/python-clean-20261017T075447Z-gvl6lhxk/receipt.json",
+      "sha256AtObservation": "6fb4a05c48059e670d23ce21965cc9faad53daf1050f63b23549f47e2faaa0fe"
+    },
+    {
+      "id": "python139-before-storage-followup",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/tooling/python-final-139-20261017T080652Z-wj9lasum/receipt.json",
+      "sha256AtObservation": "248a730cd677f7a1523952979cc601a431a548001c35319533ca5b5949988aff"
+    },
+    {
+      "id": "python-original149-strict-audit-experiment",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/tooling/python-20261017T075242Z-4akutb50/receipt.json",
+      "sha256AtObservation": "98d1d215531d4c089d076d911d786179be1a0393811d82f974f186a43c748074"
+    },
+    {
+      "id": "preview-hang-sample",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/baseline-preview-sample.txt",
+      "sha256AtObservation": "09ed1eed7ee70f1a0fed6e010a9e1a91cde04755cce9e2ff589bebb435b82fab"
+    },
+    {
+      "id": "recovery-sample",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/baseline-recovery-sample.txt",
+      "sha256AtObservation": "49cf2d3497dd2b25452238ceb22a68be33cb8102d0324d8f2ef700a0ae15170a"
+    },
+    {
+      "id": "filesystem-rename-probe",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/filesystem-rename-probe.json",
+      "sha256AtObservation": "2c633d14d35ff9ca3b0efdf1cabf5bcb5a599bfe8351002c784e2407b7a155d1"
+    },
+    {
+      "id": "modularity-review",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/modularity-review.txt",
+      "sha256AtObservation": "fcb70d13d8cd023faaeaa352f7f4b329534778bef27c839046f693ff15f1f256"
+    },
+    {
+      "id": "note-fix-proposal",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/note-fix/PROPOSAL.txt",
+      "sha256AtObservation": "4ee3116ee9de3d8d9491307600cc165465d5935afd795ed5bc4cbb8f50ca6f55"
+    },
+    {
+      "id": "note-fix-provenance",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/note-fix/provenance.json",
+      "sha256AtObservation": "b06f6ae91093880fcff8eb0104dfeee814743fed8aa715bb35e0c1f025fcfa94"
+    },
+    {
+      "id": "storage-fix-proposal",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/storage-fix/manifest.json",
+      "sha256AtObservation": "208bf78375d816e07c68bcbd35dda28d1859a39326d4a764f0814728bad5d6eb"
+    },
+    {
+      "id": "storage-followup",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/storage-fix/canonical-followup-manifest.json",
+      "sha256AtObservation": "ab0bd86250d7bc0f6769d3825ce45e1cd774960f585b6fa0261d7d22a7820eeb"
+    },
+    {
+      "id": "debugging-guide",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/documentation/DEBUGGING-before-retention-reader.md",
+      "scope": "Preserved historical guide before fifth bounded-reader caller and parent-document freeze clarification; exact prior bytes retained.",
+      "sha256AtObservation": "f8fede391ac7a73350c98727311468609bdbc9e0f25acecf57655099304e324b"
+    },
+    {
+      "id": "resources-139-source",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/resources-139/report.json",
+      "sha256AtObservation": "ec0b96e5f79dd60cee82499ef6a6abda821636ca26d89f16c2b932679070b544"
+    },
+    {
+      "id": "resources-139-public-summary",
+      "mutable": false,
+      "path": "resources-139-summary.json",
+      "sha256AtObservation": "a84b7e695881ea9b472f4e4b9308df4c7a51413f3e98b1f4dee064676d8c4c7a"
+    },
+    {
+      "id": "third-focused-139",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/focused-fixes-3/report.json",
+      "sha256AtObservation": "a968e229112c0f2b9c5444f617ab2f4459ef4be0d8c00fd886cc791d821137ee"
+    },
+    {
+      "id": "filesystem-native-probe-source",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/filesystem-native-probe/runs/20261017T085520Z-DC745C1B-10E6-4BB1-8F7F-13BAC2A7339A/report.json",
+      "sha256AtObservation": "5b9d2900bc07f833018c8c3976bd7a8aef7047a71f9b7a67b27cd7e8d6fc0586"
+    },
+    {
+      "id": "filesystem-native-probe-execution",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/filesystem-native-probe/runs/20261017T085520Z-DC745C1B-10E6-4BB1-8F7F-13BAC2A7339A/execution.json",
+      "sha256AtObservation": "530b751155cb367cf62fd92681ae4d4d1ec9db574f1e0ecd3cc78a8441caea61"
+    },
+    {
+      "id": "filesystem-native-probe-public-summary",
+      "mutable": false,
+      "path": "filesystem-native-probe-summary.json",
+      "sha256AtObservation": "86919926fdd6fc7245ce0a4d67a6b669d7801ce4a9ab272eed9d364c7507cc3d"
+    },
+    {
+      "id": "full-direct139-first-report",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/final-direct/report.json",
+      "sha256AtObservation": "24d7fd74af3623ddb63150c288cf27ba55de387eb2bdd7ac13066337dc24115a"
+    },
+    {
+      "id": "full-direct139-first-execution",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/final-direct/execution.json",
+      "sha256AtObservation": "9b8893261ce28dd2cccdc3f84476679f2d4812aada51aee037eac9abaf8b4dfa"
+    },
+    {
+      "id": "full-direct139-first-preview-timing",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/final-direct/renders/dabin_preview_reading_qa_output/performance.json",
+      "sha256AtObservation": "4a5171ff167683d7c547a215bd41a5bb4549c47a76f6d9610160a1be0656e0b5"
+    },
+    {
+      "id": "full-direct139-first-workspace-timing",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/final-direct/renders/dabin_zoom_performance_qa_output/performance.json",
+      "sha256AtObservation": "3314e49678dcbf118380d05877e73df641999700f06378093394f1248e584d3a"
+    },
+    {
+      "id": "full-direct139-first-public-summary",
+      "mutable": false,
+      "path": "direct-completed-summary.json",
+      "sha256AtObservation": "7de3b69f7bdbbdd2eee698564c5f025e131f30bc8b00fe5a71c0af476ecc5e40"
+    },
+    {
+      "id": "python139-after-window-retarget",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/tooling/python-final-139-20261017T093200Z-qojld7bv/receipt.json",
+      "sha256AtObservation": "96055063065b6a985cff688ec1ac92c338364d298ef84ec085249ba1d7d82a43"
+    },
+    {
+      "id": "window139-explicit-display-rerun",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/window-display-retarget/report.json",
+      "sha256AtObservation": "0fbb9b21374c5a4ec645d8e002f00b5966090632d1b89af7fd4205f6b7547de5"
+    },
+    {
+      "id": "static139-preflight-receipt",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/static-139/receipt.json",
+      "sha256AtObservation": "daf5cc6609026a57fa19a3b3ad752326d923c31eabd9e04d64be87113eb7a91f"
+    },
+    {
+      "id": "static139-preflight-output",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/static-139/output.log",
+      "sha256AtObservation": "fe6b5f2161d5d33553e661d66d43ca01c86946cb45121a61b9b010533312e4e6"
+    },
+    {
+      "id": "supplemental139-public-summary",
+      "mutable": false,
+      "path": "supplemental-139-summary.json",
+      "sha256AtObservation": "cf6695298fad06e1392b95e06da2f6c93cba1328ab27dc07865e3d0d807e7115"
+    },
+    {
+      "id": "reader139-rejected-raw",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/reader-layout-diagnostic/results-baseline-magnification/results.json",
+      "sha256AtObservation": "cd8f501292e6d6e8818df5c917445f2234b0ac7f82b3492a015847416cd58722"
+    },
+    {
+      "id": "reader139-rejected-execution",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/reader-layout-diagnostic/execution.json",
+      "sha256AtObservation": "2666def5aa1946d5151dd638a00dbc2f64c322e4d15d91cc54836dea190b99a2"
+    },
+    {
+      "id": "reader139-rejected-public-summary",
+      "mutable": false,
+      "path": "reader-rejected-summary.json",
+      "sha256AtObservation": "97a1fe0d0936c5335ccb5f52d9953ae74ef6a83894e18d9c5d0231104833cbe6"
+    },
+    {
+      "id": "lockedZoom139-report",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/zoom-redraw-focused/report.json",
+      "sha256AtObservation": "e0a12a43eb7b92f9350ea4fee0fcf58f9d77f481344c311029ed461415ceec35"
+    },
+    {
+      "id": "lockedZoom139-execution",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/zoom-redraw-focused/execution.json",
+      "sha256AtObservation": "e4e95b951d50693849c3342a06bc2efb1b7b69afaa7fffc05e78a1873ba49ca6"
+    },
+    {
+      "id": "lockedZoom139-host-observation",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/zoom-redraw-focused/host-lock-observation.json",
+      "sha256AtObservation": "da102a4b6846784b1dc39d41da5d23ab90172a9e3d48be45acf5e807479632f0"
+    },
+    {
+      "id": "lockedZoom139-preview-timing",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/zoom-redraw-focused/renders/dabin_preview_reading_qa_output/performance.json",
+      "sha256AtObservation": "2a03fd4b700fd35dc91c64a2a56f417922266fb77ef20f241dcd294dd51ad6ee"
+    },
+    {
+      "id": "lockedZoom139-workspace-timing",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/zoom-redraw-focused/renders/dabin_zoom_performance_qa_output/performance.json",
+      "sha256AtObservation": "2040e27c5b791a11815ec2e97a4f9ff362401bc9528398c0278151b2caf5aa0b"
+    },
+    {
+      "id": "lockedZoom139-public-summary",
+      "mutable": false,
+      "path": "zoom-locked-attempt-summary.json",
+      "sha256AtObservation": "ba0b9de615a5bf2177e23fb6287c28d8c25fa4e6f07e5c3d4a5fbbf1427fe63e"
+    },
+    {
+      "id": "debugging-guide-current",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/documentation/DEBUGGING-before-preview-policy.md",
+      "scope": "Preserved guide after fifth bounded-reader caller, before preview filename policy clarification; exact bytes retained.",
+      "sha256AtObservation": "4cca3cc8834f57f43e8171c11d9721595eb9f6a9ba24dfcfcdb6e44984c5dbc4"
+    },
+    {
+      "id": "architecture-current",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/documentation/ARCHITECTURE-before-preview-policy.md",
+      "scope": "Preserved architecture before replacing pending retention wording with source-specific campaign reference.",
+      "sha256AtObservation": "fc03603db5811259395e0bfb25aef966d3cf72d8b1275372527b458a58588352"
+    },
+    {
+      "id": "store89-pre-presentation-report",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/store-storage-final-139/report.json",
+      "sha256AtObservation": "07010f0c00d0b06d021d24e8ab82a3f6daeec83a68e6d638665fac68fbc52e40"
+    },
+    {
+      "id": "store89-pre-presentation-execution",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/store-storage-final-139/execution.json",
+      "sha256AtObservation": "13843f7fdbd51a1ca99fbfc692706107a9b146e322ae9a89e324fc2ad6ab412c"
+    },
+    {
+      "id": "store89-pre-presentation-public-summary",
+      "mutable": false,
+      "path": "store89-pre-presentation-summary.json",
+      "sha256AtObservation": "889f5029fec0e780bd6a38b5c1e70b216bbc0c596a4adab602041c9df41b4f78"
+    },
+    {
+      "id": "debugging-guide-preview-policy",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/documentation/DEBUGGING-before-zoom-deferral.md",
+      "scope": "Preserved guide before zoom deferral clarification; exact prior bytes retained.",
+      "sha256AtObservation": "679caf4d465c12cac9879d830ceae20c95026f81164163f3d481a9aa45d5d27a"
+    },
+    {
+      "id": "architecture-preview-policy",
+      "mutable": false,
+      "path": "../../../native/ARCHITECTURE.md",
+      "sha256AtObservation": "d3a64d0c00898f3b1bacf6bbd4dfce601395e9dcf94b9c1ba57b034815cf7677"
+    },
+    {
+      "id": "previewPresentation139-attempt1",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139/report.json",
+      "sha256AtObservation": "9af90b06ff05341e8bf588c95c1b9d904ad0bd70a43571130de08ee2fbb64aba"
+    },
+    {
+      "id": "previewPresentation139-attempt2",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-2/report.json",
+      "sha256AtObservation": "39feb75b182fff6baf5d823ea1a5d118d7da22db2be2e43430bfdbe84448da3d"
+    },
+    {
+      "id": "zoom139-redraw-deferral-decision",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/zoom-redraw-candidate/deferred-current-snapshot/decision.json",
+      "sha256AtObservation": "b030f9c3cd9c64266e15b90ffa5bc012e0bd2ed641d607f35903eee0d1761452"
+    },
+    {
+      "id": "preview139-attempts-and-deferral-public-summary",
+      "mutable": false,
+      "path": "preview-attempts-and-zoom-deferral-summary.json",
+      "sha256AtObservation": "069dea32bc31cbe41e1da1c55ab0aaed910387ea8792541e6f8f5b6f7327e847"
+    },
+    {
+      "id": "debugging-guide-zoom-deferral",
+      "mutable": false,
+      "path": "../../../native/DEBUGGING.md",
+      "sha256AtObservation": "16105deba2737462b4629f7161e00739287e2bf8e77c4bca56c95f5acb5111d8"
+    },
+    {
+      "id": "preview139-attempt3-report",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-3/report.json",
+      "sha256AtObservation": "33bf6fbc01c30e1041a23be4cb79a4784b88e71f0711e996e296b613df7ad340"
+    },
+    {
+      "id": "preview139-attempt3-execution",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-3/execution.json",
+      "sha256AtObservation": "b7b5f805c7bb32fb2ae0cde219610628b803440f001a5f3666ea62ea1a7f2081"
+    },
+    {
+      "id": "preview139-attempt3-compile-log",
+      "mutable": false,
+      "path": "../../../native/build/qa/runs/20261017T101119304620Z-app-store/production-module.log",
+      "sha256AtObservation": "7f9efcc794249734182dcdd2069cf47162f904c89a380f41646ab0841110674e"
+    },
+    {
+      "id": "preview139-attempt3-public-summary",
+      "mutable": false,
+      "path": "preview-compile-blocked-summary.json",
+      "sha256AtObservation": "b89fe0f6d68ce84bb09fcd48cd2748e5e71766ce17f4a0ac3b16894d9cd632e2"
+    },
+    {
+      "id": "campaign-report-before-consolidation",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/documentation/REPORT-before-consolidation-20261017T101518Z.txt",
+      "scope": "Preserved earlier chronological public report before consolidation; stale current-state sections are historical, not latest qualification.",
+      "sha256AtObservation": "80a20fbdafa9e79d96a7e5d19a63a1978de37b099c9184834ab5d337997f8d72"
+    },
+    {
+      "id": "preview139-attempt4-report",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-4/report.json",
+      "sha256AtObservation": "ab4fdff611664fe0ef44e16edfe57d790ca1f726da0e209b94a85253e676e936"
+    },
+    {
+      "id": "preview139-attempt4-execution",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-4/execution.json",
+      "sha256AtObservation": "4465f3a6e6166697e56d12616ac5b81baa1cb9ad71f4280e01331e99b1779c97"
+    },
+    {
+      "id": "python139-current-final-receipt",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/tooling/python-final-139-20261017T101623Z-7ix7u4zr/receipt.json",
+      "sha256AtObservation": "af4c78b46ad39b53bb01ed9105083b79b9b2186c21505c6e730afdccfb4652b1"
+    },
+    {
+      "id": "static139-current-final-receipt",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/static-final-139-gb7t_1b9/receipt.json",
+      "sha256AtObservation": "bd6ca8ea4b52a635c50cd11cd4aa03a21d22d68992ef3dc6c91e097f3bc37831"
+    },
+    {
+      "id": "static139-current-final-output",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/static-final-139-gb7t_1b9/output.log",
+      "sha256AtObservation": "fe6b5f2161d5d33553e661d66d43ca01c86946cb45121a61b9b010533312e4e6"
+    },
+    {
+      "id": "preview139-visual-1",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-4/renders/dabin_project_workspace_card_qa_output/completed-image-task-light@2x.png",
+      "sha256AtObservation": "7829a2de1907fad8a49fa5ea00bd07a661e960ef13ef33054adafb7e5e6638a3"
+    },
+    {
+      "id": "preview139-visual-2",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-4/renders/dabin_explorer_card_qa_output/unsupported-file-320-zoom100-light@2x.png",
+      "sha256AtObservation": "9355c88454f38763c77c90966560b56ec6492695d6a7468dd6bc7510419e5462"
+    },
+    {
+      "id": "preview139-visual-3",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-4/renders/dabin_explorer_card_qa_output/indexed-file-excerpt-320-zoom100-light@2x.png",
+      "sha256AtObservation": "e5dff57eca3d4b2a96ead43f96dc31485747510c2d8f71c94a91e7609510016a"
+    },
+    {
+      "id": "preview139-visual-4",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-4/renders/dabin_explorer_card_qa_output/unavailable-pdf-metadata-320-zoom100-light@2x.png",
+      "sha256AtObservation": "044777b017acb33b9d5a330d86e998cbec155b491b77f84d4558d9aa624efd69"
+    },
+    {
+      "id": "current139-scoped-passes-public-summary",
+      "mutable": false,
+      "path": "current-scoped-passes-summary.json",
+      "sha256AtObservation": "a0d936731db30c06ab1c1e78267574fc4c36fe85a916582db011130a56798cb8"
+    },
+    {
+      "id": "direct89-current-report",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/final-nonfocus-direct-139/report.json",
+      "sha256AtObservation": "eabc9f68080c3a0eb353c115697b2dc501df8fa6b03e1dfc61e237044139fa49"
+    },
+    {
+      "id": "direct89-current-execution",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/final-nonfocus-direct-139/execution.json",
+      "sha256AtObservation": "890c7b0e0f2b1798d56cf148d229149141aaf4dd8ace77f2ae27a01a7cb85ae5"
+    },
+    {
+      "id": "direct89-current-public-summary",
+      "mutable": false,
+      "path": "direct89-current-summary.json",
+      "sha256AtObservation": "34144f5244915d8a236e4829582d389b909d26e54ca43cdedab090146c5a8d7a"
+    },
+    {
+      "id": "local139-build-gate-execution",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/final-local-build-139/execution.json",
+      "sha256AtObservation": "ab7a74466691c9b02ffddd29d972a97168645ab7a433b475c085407ec2dcf027"
+    },
+    {
+      "id": "local139-build-gate-report",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/final-local-build-139/search-gate-report.json",
+      "sha256AtObservation": "07e6cdd7606731e17958eaaf61dd80bdf62efcbbbd6783f43334aef94154cd64"
+    },
+    {
+      "id": "local139-build-gate-preservation",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/final-local-build-139/preservation.json",
+      "sha256AtObservation": "4460b9645597d1a9d0116cf43732e2c7cedb71a9b11c389019d86854d76fe9b5"
+    },
+    {
+      "id": "local139-build-gate-output",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/final-local-build-139/output.log",
+      "sha256AtObservation": "a4a23e62e1aff38fba387e9597a4644ffc6101299e32c8520dcb1719e526c01a"
+    },
+    {
+      "id": "local139-build-gate-public-summary",
+      "mutable": false,
+      "path": "local-build-search-blocked-summary.json",
+      "sha256AtObservation": "0b56c08b2fca246f36ae3c387d6355910bc93f4f1167ba7a4253a53044ce3c6a"
+    },
+    {
+      "id": "package139-first-execution",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/package-139/execution.json",
+      "sha256AtObservation": "56f56fbd7ba22f4d6e1b2dc0aad7f21ba8bbfa2ca1188c9d3f8ae1e01e5299a6"
+    },
+    {
+      "id": "package139-first-sandbox-report",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/package-139/sandbox/report.json",
+      "sha256AtObservation": "cbedd0da1c2520d14715995b8a17b38abc97a7a51e40bf52dedee4f9d9776649"
+    },
+    {
+      "id": "package139-first-sign-app-log",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/package-139/sandbox/sign-app.log",
+      "sha256AtObservation": "45de5a94858ca819aa427c1e33804e4b4f9418a7bdd03b7845b8930d54377b7b"
+    },
+    {
+      "id": "package139-first-sign-library-log",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/package-139/sandbox/sign-library.log",
+      "sha256AtObservation": "52fe4343a9ff4736bb91f6c331b0db6c4f6e9ae1e4cc0e9f16faf54b57491f05"
+    },
+    {
+      "id": "package139-first-xcode-log",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/package-139/xcode-build.log",
+      "sha256AtObservation": "50c118ed26765bfcdf1ea514a84ece1039addff5a54c10aee42908cd6668408e"
+    },
+    {
+      "id": "package139-first-public-summary",
+      "mutable": false,
+      "path": "package139-first-summary.json",
+      "sha256AtObservation": "760aa8a656c7083937a5f1293a8f3e3d65d95313046ad2376685bf8a9989f4ad"
+    },
+    {
+      "id": "sandbox139-current-execution",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/sandbox-private-tmp-139/execution.json",
+      "sha256AtObservation": "cee4c927f7da7e1a1b10906df68e58db1af03b9006dd07cb1f33b9dbbc9aa851"
+    },
+    {
+      "id": "sandbox139-current-report",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/sandbox-private-tmp-139/native-evidence/report.json",
+      "sha256AtObservation": "d7db373b1f189458eed0a2b9ac393a5b5d836cad2bfbf0c901b86e97cd9fd3e5"
+    },
+    {
+      "id": "sandbox139-current-save",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/sandbox-private-tmp-139/native-evidence/save.stdout.json",
+      "sha256AtObservation": "f8a0fbbabee635d968653df0c086bea685d6d7da7d46bb739c37b64fb134ed86"
+    },
+    {
+      "id": "sandbox139-current-reopen",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/sandbox-private-tmp-139/native-evidence/reopen-export.stdout.json",
+      "sha256AtObservation": "d797fce0e14db9963cd7f3ef434e3a224c85b0509da3400e442456756709e96e"
+    },
+    {
+      "id": "sandbox139-current-strict-signature-log",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/sandbox-private-tmp-139/native-evidence/signature-verify.log",
+      "sha256AtObservation": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "sandbox139-current-public-summary",
+      "mutable": false,
+      "path": "sandbox31-current-summary.json",
+      "sha256AtObservation": "ae91c3dc2fef35c8bf8016ac412d8e532235069b7a0f9d63898b957df69a4460"
+    },
+    {
+      "id": "unsigned139-first-receipt",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-packaging-139/receipt.json",
+      "sha256AtObservation": "0379edb162c40421a206f16f6ab9fc1c6a6036b6936dc900d8e5a661e16ea390"
+    },
+    {
+      "id": "unsigned139-first-provenance",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-packaging-139/artifact-provenance-observation.json",
+      "sha256AtObservation": "61e556fa3abfafcc63b2e14eb81d1620fbacc40f8c9906a46f89bbf449413094"
+    },
+    {
+      "id": "unsigned139-first-preflight-log",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-packaging-139/output.log",
+      "sha256AtObservation": "02de359ece1c9f93682003f3afcb527b7c6e8a0127a2fb84b70adcfb681333fe"
+    },
+    {
+      "id": "unsigned139-first-original-info",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-packaging-139/original-xcode-Info.plist",
+      "sha256AtObservation": "ce3549666f2304f18097f0c3b10796ca8608519526d7079b9de2a80956166ca7"
+    },
+    {
+      "id": "unsigned139-first-public-summary",
+      "mutable": false,
+      "path": "unsigned-preflight-first-summary.json",
+      "sha256AtObservation": "c152a27742831ccf7f645f21e36759ffe2665ab7d948b987a3c1771e074e2ba3"
+    },
+    {
+      "id": "unsigned139-qualified-execution",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-source-qualified-139/execution.json",
+      "sha256AtObservation": "cc4f33c855fc5d0bcec3ea9f0978596344f9872fa6f95c1ce68168f967720cf1"
+    },
+    {
+      "id": "unsigned139-qualified-build-log",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-source-qualified-139/xcodebuild-release.log",
+      "sha256AtObservation": "c1ff2143e9bb60d6ddfa97c105634afb2573cb708c4f13752b4d689797bfc96f"
+    },
+    {
+      "id": "unsigned139-qualified-preflight-log",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-source-qualified-139/unsigned-packaging-preflight.log",
+      "sha256AtObservation": "3185396f156f35ca73d76a5316de4fc6430ef96756d29e5e9fe4bcc9437aa005"
+    },
+    {
+      "id": "unsigned139-qualified-prepared-info",
+      "mutable": false,
+      "path": "../../../../../full-app-qa-2026-10-17/unsigned-store-source-qualified-139/Prepared-Store-Info.plist",
+      "sha256AtObservation": "bde5c831a7a2b10928f3cb738472e22b2fa50aed5ee519ce852982ee8351166b"
+    },
+    {
+      "id": "unsigned139-qualified-public-summary",
+      "mutable": false,
+      "path": "unsigned-store-qualified-summary.json",
+      "sha256AtObservation": "a2e56bb539a2f7858e1fc8c8a204b260e5c52420723f8ed2b7b15fbdbca8a732"
+    }
+  ],
+  "executionStatus": "AVAILABLE_NONFOCUS_TOOLING_AND_PACKAGING_SCOPES_COMPLETE; RELEASE_GATES_REMAIN_BLOCKED_OR_UNQUALIFIED",
+  "implementedChanges": [
+    "Rich-note exact autosave echoes preserve native Undo/Redo; actual same-project document replacement clears stale undo ranges.",
+    "Project note Copy, native drag and copy command share bounded exact rich data plus Unicode text fallback, without fabricated capture IDs.",
+    "Expanded task reading shares primary image/PDF/text attachment policy with normal detail and retains the parent task draft/sidebar.",
+    "LocalMetadataReader extracts neutral bounded regular-file reads; callers retain byte budgets, identity/timestamp checks, typed errors and protected recovery data.",
+    "Backup restore plans from one bounded workspace snapshot containing both validated model and exact bytes, retaining later changed-file refusal.",
+    "Metadata validator returns structured errors for invalid string-field types; three regression methods preserve existing limits and strict owner/external gates.",
+    "Clipboard retention settings use LocalMetadataReader with 65,536-byte admission before decode; rejected settings stay read-only with cleanup off. Current affected Store retention suite passes 59 checks, including exact/over-limit/sparse/link preservation.",
+    "Shared card previews put saved filenames in the completed unavailable fallback; ready media/readable excerpts and separate authored titles retain their roles. AX fallback group keeps identity when originalFilename is absent; Current four affected Store suites qualify native AX action/semantic-label refinements on their recorded frozen inputs."
+  ],
+  "independentScopedReview": {
+    "limits": "Does not resolve known timing/host/physical/signed-runtime/external gates or establish absence of all bugs.",
+    "result": "No additional concrete correctness/publication blocker found in the reviewed diff",
+    "scope": "Bounded IO caps/leaf type/no-follow/growth/identity/error ownership; restore model+bytes; Undo echo/replacement; opaque transfer before clipboard mutation; shared AX activation/isEnabled guard; human-readable ownership guide"
+  },
+  "knownRisk": {
+    "finding": "Metadata may be durable before synchronous derivative publication blocks MainActor. A four-record startup slice and 20 ms scheduling interval do not bound one filesystem syscall. Bounded read admission is not a performance fix.",
+    "followup": "Background publication requires immutable plans and serialized ownership revalidation/commit, with retry/flush barriers and preservation of external edits. Do not detach current mutable persistence code blindly.",
+    "id": "SYNCHRONOUS_MAINACTOR_FILESYSTEM",
+    "path": "PreviewService.persist -> CaptureStore.save -> synchronizeArchive -> ProjectFileArchive coordinated writes/atomic rename and DailyArchive projections",
+    "status": "OPEN"
+  },
+  "limits": [
+    "Passing synthetic fixture counts cannot establish absence of all bugs or crashes.",
+    "Native channel QA is not distribution signing, entitlement enforcement or App Store approval.",
+    "Physical multi-display/Spaces/sleep/trackpad/accessibility, reference M1 Air 8 GiB/macOS 14 and controlled battery qualification require explicit exact-product evidence.",
+    "Frozen 0.4.81 (137) pack and source 137 screenshots remain historical and untouched; no 139 screenshot/signed-binary parity is claimed."
+  ],
+  "modularity": {
+    "approach": "Extract coherent policy/IO boundaries needed by observed bugs; keep lifecycle, note codec/editor/storage, native reading, workspace zoom and window geometry owners separate. No broad release-time method-moving rewrite.",
+    "debugging": "Follow the first error and durable commit checkpoint, then inspect owner-specific pending state. Keep rejected rich documents, pending edits, journals and unknown inodes until explicit recovery/discard resolves them.",
+    "guide": "../../../native/DEBUGGING.md",
+    "largeCoordinatorsAcknowledged": [
+      "AppState",
+      "CaptureStore",
+      "CornerController"
+    ]
+  },
+  "observedAtUTC": "2026-10-17T10:38:52.147125+00:00",
+  "openQualificationGates": [
+    {
+      "id": "UNLOCKED_NATIVE_INPUT_AND_WINDOWS",
+      "scope": "Mandatory Direct Search keyboard gate, 57 registered window suites/current full 146 Direct and Store acceptance, native gestures/paint and final local install/live flows",
+      "status": "BLOCKED_LOCKED_DESKTOP"
+    },
+    {
+      "id": "STRICT_TIMING_AND_LAUNCH",
+      "scope": "Preview 50/33 ms and workspace 33 ms strict budgets plus 5k/10k 2-second fixture-launch gates; no budget relaxation or deferred zoom optimization claimed",
+      "status": "FAILED_RETAINED"
+    },
+    {
+      "id": "XCTEST_RUNTIME",
+      "scope": "Both current Xcode test methods compiled but not executed; safely close installed instance and provide available desktop first",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "REFERENCE_PHYSICAL_AND_BATTERY",
+      "scope": "Lowest supported M1 Air 8 GiB/macOS 14, physical multi-display/Spaces/sleep/trackpad/accessibility, shipped launch, enabled background capture and controlled paired battery",
+      "status": "UNQUALIFIED"
+    },
+    {
+      "id": "SIGNED_PRODUCT_AND_APPLE_OWNER_GATES",
+      "scope": "Distribution-signature/entitlement parity,public policies/support/legal/artwork rights,review contacts and Connect declarations; no archive/upload/Apple approval",
+      "status": "UNQUALIFIED"
+    },
+    {
+      "id": "APPROVED_GIT_PUSH",
+      "scope": "User already authorized commit/push. Timestamped HTTPS and SSH dry runs fail; no refs changed. Later actual transport outcomes are separate.",
+      "status": "CREDENTIAL_DRY_RUNS_FAILED_NO_SUCCESSFUL_PUSH_VERIFIED_AT_REPORT_OBSERVATION"
+    }
+  ],
+  "pathBasis": "All evidence paths are relative to this summary/report directory. Receipt SHA256 values bind recorded evidence bytes; no private archive fingerprints, inventories or contents are copied.",
+  "phases": [
+    {
+      "build": "138",
+      "channel": "direct",
+      "configuration": "Release",
+      "id": "baseline-direct-138",
+      "passedSuites": 4,
+      "qualificationNotes": [
+        "PreviewReadingPerformanceTests timed out at 240.417 s and was sampled in synchronous MainActor coordinated projection/rename work; diagnostic evidence, not a performance pass.",
+        "WorkspaceZoomPerformanceTests failed the unchanged 33 ms steady-runloop budget.",
+        "The older RichNoteEditor fixture failed native editor focus before completing cleanup."
+      ],
+      "requestedSuites": 7,
+      "scope": "selected_suites",
+      "sourceChangedDuringRun": false,
+      "status": "failed",
+      "suites": [
+        {
+          "completionVerified": null,
+          "exitCode": 0,
+          "name": "WorkspaceTests",
+          "reportedSummary": "PASS: 83 workspace, clipboard, scratchpad, collection and ZIP checks",
+          "seconds": 93.348,
+          "status": "passed"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": 0,
+          "name": "ArchiveRecoveryTests",
+          "reportedSummary": "PASS: 65 recoverable-trash and archive backup/restore assertions",
+          "seconds": 131.144,
+          "status": "passed"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": 0,
+          "name": "ManagementRecoveryTests",
+          "reportedSummary": "PASS: 103 checks across 16 owned SIGKILL interruptions, complete old/new recovery, note/original preservation, idempotence and changed-evidence fail-closed behavior.",
+          "seconds": 1.832,
+          "status": "passed"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": 0,
+          "name": "DurabilityStressTests",
+          "reportedSummary": "PASS: 8586 durability checks; 1000 seeded records, 320 mixed operations, 25 restart comparisons, backup/restore and 4 real SIGKILL boundaries.",
+          "seconds": 37.981,
+          "status": "passed"
+        },
+        {
+          "completionVerified": false,
+          "exitCode": null,
+          "name": "PreviewReadingPerformanceTests",
+          "reportedSummary": "",
+          "seconds": 240.417,
+          "status": "timed_out"
+        },
+        {
+          "completionVerified": false,
+          "exitCode": 1,
+          "name": "WorkspaceZoomPerformanceTests",
+          "reportedSummary": "Workspace zoom performance QA failed: Error Domain=WorkspaceZoomPerformanceTests Code=1 \"Steady zoom main-runloop p95 must stay within the existing 33 ms budget; report: ../../../../../full-app-qa-2026-10-17/baseline-direct/renders/dabin_zoom_performance_qa_output\" UserInfo={NSLocalizedDescription=Steady zoom main-runloop p95 must stay within the existing 33 ms budget; report: ../../../../../full-app-qa-2026-10-17/baseline-direct/renders/dabin_zoom_performance_qa_output}",
+          "seconds": 42.189,
+          "status": "failed"
+        },
+        {
+          "completionVerified": false,
+          "exitCode": 1,
+          "name": "RichNoteEditorTests",
+          "reportedSummary": "",
+          "seconds": 1.076,
+          "status": "failed"
+        }
+      ],
+      "version": "0.4.82"
+    },
+    {
+      "expectedRegressionFailure": true,
+      "id": "undo-regression-before-fix",
+      "passedSuites": 0,
+      "reason": "The newly added same-project document replacement regression fails because stale native Undo actions remain. This is a reproducible assertion failure; no native exception is claimed.",
+      "requestedSuites": 1,
+      "scope": "selected_suites",
+      "sourceChangedDuringRun": false,
+      "status": "failed",
+      "suites": [
+        {
+          "completionVerified": false,
+          "exitCode": 1,
+          "name": "RichNoteEditorTests",
+          "reportedSummary": "",
+          "seconds": 4.087,
+          "status": "failed"
+        }
+      ]
+    },
+    {
+      "build": "139",
+      "id": "first-focused-139",
+      "passedSuites": 0,
+      "reason": "Swift rejected a MainActor-isolated workspaceLimit used as a default argument. The forwarding-overload correction is applied; this attempt ran no tests.",
+      "requestedSuites": 8,
+      "runtimeSuitesExecuted": 0,
+      "sourceChangedDuringRun": false,
+      "status": "COMPILE_BLOCKED",
+      "suites": [
+        {
+          "completionVerified": null,
+          "exitCode": null,
+          "name": "ArchiveBackupTests",
+          "reportedSummary": null,
+          "seconds": null,
+          "status": "blocked_by_compile_failure"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": null,
+          "name": "ManagementRecoveryTests",
+          "reportedSummary": null,
+          "seconds": null,
+          "status": "blocked_by_compile_failure"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": null,
+          "name": "CommentDraftArchiveTests",
+          "reportedSummary": null,
+          "seconds": null,
+          "status": "blocked_by_compile_failure"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": null,
+          "name": "ProjectWorkspaceViewTests",
+          "reportedSummary": null,
+          "seconds": null,
+          "status": "blocked_by_compile_failure"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": null,
+          "name": "RichNoteStorageTests",
+          "reportedSummary": null,
+          "seconds": null,
+          "status": "blocked_by_compile_failure"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": null,
+          "name": "CaptureExtendedInteractionTests",
+          "reportedSummary": null,
+          "seconds": null,
+          "status": "blocked_by_compile_failure"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": null,
+          "name": "WorkspaceInputTests",
+          "reportedSummary": null,
+          "seconds": null,
+          "status": "blocked_by_compile_failure"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": null,
+          "name": "RichNoteEditorTests",
+          "reportedSummary": null,
+          "seconds": null,
+          "status": "blocked_by_compile_failure"
+        }
+      ],
+      "version": "0.4.83"
+    },
+    {
+      "failed": 3,
+      "id": "python-original149-clean",
+      "passed": 146,
+      "reason": "All three real failures detect canonical metadata 0.4.81 (137) versus source 0.4.82 (138). The clean original run permits only the two tiny ditto archive fixture calls. An earlier overly restrictive audit-hook experiment is retained separately.",
+      "skipped": 0,
+      "sourceChangedDuringRun": false,
+      "status": "failed",
+      "tests": 149
+    },
+    {
+      "currentSourceQualification": false,
+      "failed": 0,
+      "id": "python139-before-storage-followup",
+      "metadataDefault": "PASS",
+      "metadataStrict": "EXPECTED_FAIL_OWNER_AND_EXTERNAL_GATES",
+      "passed": 152,
+      "reason": "Source-bound during execution, completed before the final storage snapshot follow-up; do not silently transfer this pass to later inputs.",
+      "skipped": 0,
+      "sourceChangedDuringRun": false,
+      "status": "passed",
+      "submissionReady": false,
+      "tests": 152
+    },
+    {
+      "build": "139",
+      "channel": "direct",
+      "configuration": "Release",
+      "finishedAtUTC": "2026-10-17T08:16:43.444422+00:00",
+      "fixtureScope": "Unmodified Foundation temporary-directory behavior",
+      "id": "second-focused-139",
+      "passedSuites": 5,
+      "productionCompile": "passed",
+      "productionCompileSeconds": 112.297,
+      "reason": "Production compilation succeeded. Five suites passed; ProjectWorkspaceView run-loop settling and WorkspaceInput own-process focus failed at runtime; RichNoteEditor test compilation failed before runtime. Later corrections require new receipt binding; no final focused pass is claimed.",
+      "requestedSuites": 8,
+      "runtimeSuitesExecuted": 7,
+      "scope": "selected_suites",
+      "sourceChangedDuringRun": false,
+      "startedAtUTC": "2026-10-17T08:10:11.339044+00:00",
+      "status": "failed",
+      "suites": [
+        {
+          "compileStatus": "passed",
+          "completionVerified": null,
+          "exitCode": 0,
+          "name": "ArchiveBackupTests",
+          "reportedSummary": "PASS: 58 workspace backup, conflict, rollback, restart, and legacy checks.",
+          "seconds": 15.218,
+          "status": "passed"
+        },
+        {
+          "compileStatus": "passed",
+          "completionVerified": null,
+          "exitCode": 0,
+          "name": "ManagementRecoveryTests",
+          "reportedSummary": "PASS: 112 checks across 16 owned SIGKILL interruptions, complete old/new recovery, note/original preservation, idempotence and changed-evidence fail-closed behavior.",
+          "seconds": 1.815,
+          "status": "passed"
+        },
+        {
+          "compileStatus": "passed",
+          "completionVerified": null,
+          "exitCode": 0,
+          "name": "CommentDraftArchiveTests",
+          "reportedSummary": "PASS: 46 draft recovery checks; legacy compatibility, oversized project-note recovery, malformed-key preservation, composer/edit identity, posting/failure and unrelated task-draft preservation.",
+          "seconds": 0.475,
+          "status": "passed"
+        },
+        {
+          "compileStatus": "passed",
+          "completionVerified": false,
+          "exitCode": 1,
+          "failureContext": "Code 535: Project workspace settles without starving the run loop; the 4-second settling assertion failed.",
+          "name": "ProjectWorkspaceViewTests",
+          "reportedSummary": "Project workspace view QA failed: Error Domain=ProjectWorkspaceViewTests Code=535 \"Project workspace settles without starving the run loop\" UserInfo={NSLocalizedDescription=Project workspace settles without starving the run loop}",
+          "seconds": 44.502,
+          "status": "failed"
+        },
+        {
+          "compileStatus": "passed",
+          "completionVerified": null,
+          "exitCode": 0,
+          "name": "RichNoteStorageTests",
+          "reportedSummary": "PASS: 75 rich-note model, stage/flush, restart, formatting-only recovery, project management, backup, native copy and ZIP checks",
+          "seconds": 10.373,
+          "status": "passed"
+        },
+        {
+          "compileStatus": "passed",
+          "completionVerified": true,
+          "exitCode": 0,
+          "name": "CaptureExtendedInteractionTests",
+          "reportedSummary": "Capture Extended View QA passed (31 checks); COMPLETE marker confirms every fixture and cleanup.",
+          "seconds": 116.299,
+          "status": "passed"
+        },
+        {
+          "compileStatus": "passed",
+          "completionVerified": false,
+          "exitCode": 1,
+          "failureContext": "Own-process window activation/key-window precondition failed: active=false, hidden=false, key=false, visible=true. This remains a failed native flow, not a waived environment check.",
+          "name": "WorkspaceInputTests",
+          "reportedSummary": "Native Workspace Input QA failed: Error Domain=WorkspaceInputTests Code=22 \"Fixture obtains real own-process key window; active=false hidden=false key=false visible=true appKey=-1 fixture=58243 buttons=0\" UserInfo={NSLocalizedDescription=Fixture obtains real own-process key window; active=false hidden=false key=false visible=true appKey=-1 fixture=58243 buttons=0}",
+          "seconds": 5.616,
+          "status": "failed"
+        },
+        {
+          "compileStatus": "failed",
+          "completionVerified": null,
+          "exitCode": null,
+          "failureContext": "Unqualified type(of:) resolves to the fixture instance method; compiler requires Swift.type(of:) for the global function. Test compilation failed before any editor assertions executed.",
+          "name": "RichNoteEditorTests",
+          "reportedSummary": null,
+          "seconds": null,
+          "status": "compile_failed"
+        }
+      ],
+      "version": "0.4.83"
+    },
+    {
+      "build": "139",
+      "failedNumericGates": 2,
+      "id": "resource-diagnostic-139",
+      "measuredNumericGates": 24,
+      "measuredReceiptCount": 22,
+      "measurementQualification": "diagnostic_uncontrolled_conditions",
+      "passedNumericGatesOnMeasuredHost": 22,
+      "reason": "Only the 5000/10000 record fixture launch p95 gates fail; all 22 other numeric gates pass on the measured host. Source-matched QA-core diagnostic does not establish shipped launch, controlled conditions, reference hardware, battery or physical input acceptance.",
+      "referenceHardwareMatched": false,
+      "sourceChangedDuringRun": false,
+      "status": "FAIL",
+      "summary": "resources-139-summary.json",
+      "version": "0.4.83"
+    },
+    {
+      "build": "139",
+      "channel": "direct",
+      "configuration": "Release",
+      "finishedAtUTC": "2026-10-17T08:57:37.311321+00:00",
+      "fixtureAdapterUsed": false,
+      "fixtureScope": "Unmodified Foundation temporary-directory behavior",
+      "id": "third-focused-139",
+      "passedSuites": 8,
+      "qualificationBoundary": "Selected Direct Release acceptance only; native UI tests ran in an unlocked session. No full-channel or resource/timing qualification follows from these counts.",
+      "reportedChecks": 1524,
+      "requestedSuites": 8,
+      "scope": "selected_suites",
+      "sourceChangedDuringRun": false,
+      "startedAtUTC": "2026-10-17T08:55:54.443554+00:00",
+      "status": "passed",
+      "suites": [
+        {
+          "completionVerified": null,
+          "exitCode": 0,
+          "name": "ArchiveBackupTests",
+          "reportedChecks": 58,
+          "reportedSummary": "PASS: 58 workspace backup, conflict, rollback, restart, and legacy checks.",
+          "seconds": 0.723,
+          "status": "passed"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": 0,
+          "name": "ManagementRecoveryTests",
+          "reportedChecks": 112,
+          "reportedSummary": "PASS: 112 checks across 16 owned SIGKILL interruptions, complete old/new recovery, note/original preservation, idempotence and changed-evidence fail-closed behavior.",
+          "seconds": 1.382,
+          "status": "passed"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": 0,
+          "name": "CommentDraftArchiveTests",
+          "reportedChecks": 46,
+          "reportedSummary": "PASS: 46 draft recovery checks; legacy compatibility, oversized project-note recovery, malformed-key preservation, composer/edit identity, posting/failure and unrelated task-draft preservation.",
+          "seconds": 0.18,
+          "status": "passed"
+        },
+        {
+          "completionVerified": true,
+          "exitCode": 0,
+          "name": "ProjectWorkspaceViewTests",
+          "reportedChecks": 947,
+          "reportedSummary": "PASS: 947 project workspace UI checks; 1,000 synthetic text captures plus image and editable project note; retained-host live zoom, observable edits and replacement identities; native mixed-selection drag payloads on a private pasteboard; no personal archive, network, general clipboard or external opening. At most 27 simultaneously materialized native rows.",
+          "seconds": 47.551,
+          "status": "passed"
+        },
+        {
+          "completionVerified": null,
+          "exitCode": 0,
+          "name": "RichNoteStorageTests",
+          "reportedChecks": 84,
+          "reportedSummary": "PASS: 84 rich-note model, stage/flush, restart, formatting-only recovery, project management, backup, native copy and ZIP checks",
+          "seconds": 1.158,
+          "status": "passed"
+        },
+        {
+          "completionVerified": true,
+          "exitCode": 0,
+          "name": "CaptureExtendedInteractionTests",
+          "reportedChecks": 31,
+          "reportedSummary": "",
+          "seconds": 6.919,
+          "status": "passed"
+        },
+        {
+          "completionVerified": true,
+          "exitCode": 0,
+          "name": "WorkspaceInputTests",
+          "reportedChecks": 182,
+          "reportedSummary": "PASS: 182 native workspace command, owner, cancellation, child precedence, IME, modal and dedup checks; synthetic device coverage only",
+          "seconds": 2.871,
+          "status": "passed"
+        },
+        {
+          "completionVerified": true,
+          "exitCode": 0,
+          "name": "RichNoteEditorTests",
+          "reportedChecks": 64,
+          "reportedSummary": "PASS: 64 native rich-note typing, formatting, undo, image/file input, drawing, persistence, PDF and compact-layout checks",
+          "seconds": 7.286,
+          "status": "passed"
+        }
+      ],
+      "undoRegressionLocation": "Nine same-document/autosave/replacement Undo assertions are now in headless RichNoteStorageTests (84 total). The native editor remains its original 64 UI checks, which also passed.",
+      "version": "0.4.83"
+    },
+    {
+      "build": "139",
+      "channel": "direct",
+      "configuration": "Release",
+      "failedSuites": 3,
+      "firstCompletionChangedInputKeys": [
+        "../README.md"
+      ],
+      "id": "full-direct-139-first-complete",
+      "passedSuites": 143,
+      "reason": "README progress prose changed; UpdateConfigurationTests includes that document in runner guards. Native Source/Resource/Test/script/project inputs stayed unchanged during execution. Preserve original invalidation and all three failures; follow-up WindowTests edits/reruns are separate.",
+      "requestedSuites": 146,
+      "separateNativeExecutionInputsUnchanged": true,
+      "sourceChangedDuringRun": true,
+      "status": "invalidated_by_source_changes",
+      "summary": "direct-completed-summary.json",
+      "version": "0.4.83"
+    },
+    {
+      "currentSourceQualification": "Recorded pre-zoom-patch139 source only; rebind after later code/metadata changes",
+      "failed": 0,
+      "id": "python139-after-window-retarget-before-zoom-patch",
+      "metadataDefault": "PASS",
+      "metadataStrict": "EXPECTED_FAIL_OWNER_EXTERNAL_GATES",
+      "passed": 152,
+      "skipped": 0,
+      "sourceChangedDuringRun": false,
+      "status": "passed",
+      "submissionReady": false,
+      "summary": "supplemental-139-summary.json",
+      "tests": 152
+    },
+    {
+      "channel": "direct",
+      "configuration": "Release",
+      "id": "window-explicit-display-retarget139",
+      "passedSuites": 1,
+      "realDisplays": 2,
+      "reason": "Fixture-only explicit real-display targeting; previous full-run failure remains recorded.",
+      "reportedChecks": 286,
+      "requestedSuites": 1,
+      "sourceChangedDuringRun": false,
+      "status": "passed",
+      "summary": "supplemental-139-summary.json"
+    },
+    {
+      "checks": 30,
+      "exitCode": 0,
+      "id": "static-preflight139",
+      "reason": "Static packaging only; not signing, Xcode, public URLs, sandbox runtime or Apple approval",
+      "sourceGuard": "No separate all-input guard in the simple static receipt",
+      "status": "passed",
+      "summary": "supplemental-139-summary.json"
+    },
+    {
+      "acceptance": false,
+      "failedSizeControls": 2,
+      "id": "reader-magnification-diagnostic139-first",
+      "mainInputInvariantsPass": true,
+      "mainSamples": 80,
+      "productionCanvasChangedByExperiment": false,
+      "sizeControlPhysicalAnchorErrorPoints": 6.875,
+      "sourceInputsUnchanged": true,
+      "status": "REJECTED_DIAGNOSTIC",
+      "summary": "reader-rejected-summary.json"
+    },
+    {
+      "classification": "Retain native actual key-eligibility failure; no production regression classification or timing acceptance inferred",
+      "failedSuites": 3,
+      "hostLocked": true,
+      "id": "zoom-redraw139-locked-host-attempt",
+      "passedSuites": 1,
+      "requestedSuites": 4,
+      "sourceChangedDuringRun": false,
+      "status": "failed",
+      "summary": "zoom-locked-attempt-summary.json"
+    },
+    {
+      "build": "139",
+      "channel": "app-store",
+      "configuration": "Release",
+      "coverage": "non_focus_suites",
+      "failedSuites": 0,
+      "id": "store89-pre-presentation-139",
+      "passedSuites": 89,
+      "reason": "Recorded139 source before subsequent preview filename/AX presentation fix; retain source-specific scope instead of blanket final qualification.",
+      "remainingRegisteredWindowSuites": 57,
+      "requestedSuites": 89,
+      "separateExecutionInputsUnchanged": true,
+      "sourceChangedDuringRun": false,
+      "status": "passed",
+      "summary": "store89-pre-presentation-summary.json",
+      "version": "0.4.83"
+    },
+    {
+      "failedSuites": 1,
+      "id": "preview-presentation139-attempt1",
+      "passedSuites": 3,
+      "reason": "Policy68/Retention59/Project998 pass; Explorer cannot find the required accessible filename node. Failed native presentation check retained.",
+      "requestedSuites": 4,
+      "sourceChangedDuringRun": false,
+      "status": "failed",
+      "summary": "preview-attempts-and-zoom-deferral-summary.json"
+    },
+    {
+      "failedSuites": 2,
+      "id": "preview-presentation139-attempt2",
+      "passedSuites": 2,
+      "reason": "Policy74/Retention59 pass; Project independent preview AX press fails with raw containment; Explorer exact-label assertion fails. Native investigation observes a visible filename node/frame and a valid combined label: Preview unavailable, Filename: Fallback.bin. Neither failure is relabeled pass; default action/disabled guard and semantic-label refinements require another rerun.",
+      "requestedSuites": 4,
+      "sourceChangedDuringRun": false,
+      "status": "failed",
+      "summary": "preview-attempts-and-zoom-deferral-summary.json"
+    },
+    {
+      "id": "preview-presentation139-attempt3-compile-blocked",
+      "passedSuites": 0,
+      "reason": "sandbox-exec blocked macro server execution before tests; no source compile defect established. Native-authorized same-source retry is separate.",
+      "requestedSuites": 4,
+      "runtimeSuitesExecuted": 0,
+      "separateExecutionInputsUnchanged": true,
+      "sourceChangedDuringRun": false,
+      "status": "COMPILE_BLOCKED_EXECUTION_SANDBOX",
+      "summary": "preview-compile-blocked-summary.json"
+    },
+    {
+      "channel": "app-store",
+      "configuration": "Release",
+      "id": "preview-presentation139-attempt4-current-pass",
+      "passedSuites": 4,
+      "reportedChecks": 2158,
+      "requestedSuites": 4,
+      "separateExecutionInputsUnchanged": true,
+      "sourceChangedDuringRun": false,
+      "status": "passed",
+      "summary": "current-scoped-passes-summary.json"
+    },
+    {
+      "failed": 0,
+      "id": "python139-current-final-101623",
+      "metadataDefault": "PASS",
+      "metadataStrict": "EXPECTED_FAIL_OWNER_EXTERNAL_GATES",
+      "passed": 152,
+      "skipped": 0,
+      "sourceChangedDuringRun": false,
+      "status": "passed",
+      "submissionReady": false,
+      "summary": "current-scoped-passes-summary.json",
+      "tests": 152
+    },
+    {
+      "checks": 30,
+      "exitCode": 0,
+      "id": "static139-current-final-101623",
+      "inputsUnchanged": true,
+      "scope": "Static source packaging only",
+      "status": "passed",
+      "summary": "current-scoped-passes-summary.json"
+    },
+    {
+      "build": "139",
+      "channel": "direct",
+      "configuration": "Release",
+      "coverage": "non_focus_suites",
+      "executionInputsUnchanged": true,
+      "failedSuites": 0,
+      "finishedAtUTC": "2026-10-17T10:26:31.137991+00:00",
+      "id": "direct89-current-139",
+      "passedSuites": 89,
+      "publicSummary": "direct89-current-summary.json",
+      "qualification": "All registered nonfocus suites on current frozen source; native focus/Search/timing/full Store/distribution/install remain separate.",
+      "remainingWindowSuites": 57,
+      "requestedSuites": 89,
+      "sourceChangedDuringRun": false,
+      "startedAtUTC": "2026-10-17T10:17:21.579716+00:00",
+      "status": "passed",
+      "version": "0.4.83"
+    },
+    {
+      "acceptanceClassification": "BLOCKED_BY_LOCKED_DESKTOP_NATIVE_FOCUS_GATE",
+      "build": "139",
+      "channel": "direct",
+      "executionInputsUnchanged": true,
+      "failedSuites": 1,
+      "finishedAtUTC": "2026-10-17T10:27:11.851030+00:00",
+      "id": "local-build139-search-gate-locked-host",
+      "localProductBuildStarted": false,
+      "passedSuites": 0,
+      "publicSummary": "local-build-search-blocked-summary.json",
+      "qualification": "Mandatory Search gate Code3 real keyboard focus failed active=false while independent CUA confirms locked desktop. Original failure retained; no bypass, product build/install not started.",
+      "runtimeSuites": 1,
+      "sourceChangedDuringRun": false,
+      "startedAtUTC": "2026-10-17T10:27:03.923485+00:00",
+      "status": "failed",
+      "version": "0.4.83"
+    },
+    {
+      "completion": "complete",
+      "executionInputsUnchanged": true,
+      "finishedAtUTC": "2026-10-17T10:29:39.162714+00:00",
+      "id": "package139-first-attempt",
+      "publicSummary": "package139-first-summary.json",
+      "qualification": "Separate Xcode compile-only pass and sandbox preparation failure, no runtime/signing/install approval.",
+      "sandbox": "pre-runtime app ad-hoc signing failure from staged Finder metadata; zero runtime checks",
+      "startedAtUTC": "2026-10-17T10:27:34.665539+00:00",
+      "status": "failed",
+      "xcodeBuildForTesting": "PASS exit0,119.025s; TEST BUILD SUCCEEDED; XCTest runtime not run"
+    },
+    {
+      "finishedAtUTC": "2026-10-17T10:32:11.400844+00:00",
+      "id": "sandbox139-private-tmp-current",
+      "publicSummary": "sandbox31-current-summary.json",
+      "qualification": "Ad-hoc current Store core save12/reopen-export19 and real entitlement denial/strict signature checks; not distribution app.",
+      "reportedChecks": 31,
+      "runnerInputsUnchanged": true,
+      "sourceInputsUnchanged": true,
+      "startedAtUTC": "2026-10-17T10:32:02.513372+00:00",
+      "status": "passed"
+    },
+    {
+      "blockedChecks": 1,
+      "finishedAtUTC": "2026-10-17T10:31:00.318707+00:00",
+      "id": "unsigned139-first-preflight",
+      "inputsUnchanged": true,
+      "passedChecks": 50,
+      "publicSummary": "unsigned-preflight-first-summary.json",
+      "qualification": "Original plain build omitted before-compile prepared Info; null DaBinSourceFingerprint fails provenance gate. Fresh properly prepared unsigned build remains separate/pending.",
+      "startedAtUTC": "2026-10-17T10:30:59.851390+00:00",
+      "status": "failed"
+    },
+    {
+      "actualBundledFingerprint": "9056185e9ae95e65af087d6f9501a301e99cf5a542e7e1aa0d5839142c107ec8",
+      "buildInventoryUnchanged": true,
+      "failedPackagingChecks": 0,
+      "finishedAtUTC": "2026-10-17T10:36:09.539575+00:00",
+      "id": "unsigned139-source-qualified-package",
+      "inputsUnchanged": true,
+      "passedPackagingChecks": 51,
+      "preparedInfoUnchanged": true,
+      "publicSummary": "unsigned-store-qualified-summary.json",
+      "qualification": "Unsigned Store Release build-only and provenance preflight pass with prepared Info before compile. No runtime launch, signing, install, archive or upload.",
+      "runnerInputsUnchanged": true,
+      "startedAtUTC": "2026-10-17T10:34:13.455770+00:00",
+      "status": "passed"
+    }
+  ],
+  "reportLayout": "Consolidated latest scope/open-gate table plus explicitly historical attempts; previous chronological report preserved by immutable evidence reference.",
+  "schemaVersion": 1,
+  "status": "NOT_PRODUCTION_QUALIFIED"
+}

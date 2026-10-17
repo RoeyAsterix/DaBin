@@ -146,7 +146,6 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
                     onError: { state.reportFailure($0.localizedDescription) }, onEnd: dragEnded)
             if let capture = item.capture {
                 CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
-                CaptureCardFilename(capture: capture)
             }
             HStack(alignment: .center, spacing: 6) {
                 if let capture = item.capture, capture.isTask { taskCompletionButton(capture) }
@@ -215,11 +214,13 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
     }
 
     private func preview(media: Capture) -> some View {
-        Button { CaptureCardInteraction.perform(select: select, open: open) } label: {
+        let activate = { CaptureCardInteraction.perform(select: select, open: open) }
+        return Button(action: activate) {
             ProjectWorkspaceZoomPreview(content: CaptureCardThumbnail(store: state.store, capture: media,
                                                                        compactFallback: compact), compact: compact)
                 .clipShape(RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
         }.buttonStyle(.plain)
+            .modifier(CaptureCardPreviewAccessibility(activate: activate))
             .accessibilityLabel("Open \(role.title.lowercased()), \(item.title)\(completed ? ", completed" : "")")
             .accessibilityIdentifier("project-preview-\(item.id)")
             .buddyHelp("Open content in DaBin")

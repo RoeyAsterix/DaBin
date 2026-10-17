@@ -20,11 +20,56 @@ import Foundation
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinCommentDraftTests-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        try boundedRecoveryFiles(root.appendingPathComponent("Bounded"))
         try archiveCompatibility(root.appendingPathComponent("Archive"))
         try scratchpadCompatibility(root.appendingPathComponent("Scratchpads"))
         try composerIntegration(root.appendingPathComponent("AppState"))
         try pendingChecklistIntegration(root.appendingPathComponent("Checklist"))
         print("PASS: \(checks) draft recovery checks; legacy compatibility, oversized project-note recovery, malformed-key preservation, composer/edit identity, posting/failure and unrelated task-draft preservation.")
+    }
+
+    @MainActor private static func boundedRecoveryFiles(_ root: URL) throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        var snapshot = DraftArchiveSnapshot()
+        snapshot.note = "Keep this complete synthetic draft"
+        try DraftArchive(root: root).save(snapshot)
+        let draftURL = root.appendingPathComponent("Drafts.json")
+        let draftBytes = try Data(contentsOf: draftURL)
+        let writer = try FileHandle(forWritingTo: draftURL)
+        try writer.truncate(atOffset: UInt64(DraftArchive.maximumBytes + 1))
+        try writer.close()
+        let before = try FileManager.default.attributesOfItem(atPath: draftURL.path)
+        let damaged = DraftArchive(root: root)
+        try expect(damaged.load() == nil && damaged.recoveryError != nil,
+                   "An over-budget sparse draft reports recovery failure without decoding or replacing it")
+        var rejected = false
+        do { try damaged.save(DraftArchiveSnapshot()) } catch { rejected = true }
+        let after = try FileManager.default.attributesOfItem(atPath: draftURL.path)
+        let reader = try FileHandle(forReadingFrom: draftURL)
+        let retained = try reader.read(upToCount: draftBytes.count)
+        try reader.close()
+        try expect(rejected && before[.size] as? NSNumber == after[.size] as? NSNumber
+            && before[.systemFileNumber] as? NSNumber == after[.systemFileNumber] as? NSNumber
+            && retained == draftBytes, "Oversized draft recovery keeps exact original bytes and refuses a later overwrite")
+
+        let workspaceURL = root.appendingPathComponent(WorkspaceStore.filename)
+        try WorkspaceStore.writeSnapshot(WorkspaceSnapshot(), at: root)
+        let workspaceBytes = try Data(contentsOf: workspaceURL)
+        let workspaceWriter = try FileHandle(forWritingTo: workspaceURL)
+        try workspaceWriter.truncate(atOffset: UInt64(WorkspaceStore.maximumSnapshotBytes + 1))
+        try workspaceWriter.close()
+        let workspaceBefore = try FileManager.default.attributesOfItem(atPath: workspaceURL.path)
+        let workspace = WorkspaceStore(root: root)
+        try expect(workspace.error != nil, "An over-budget sparse workspace is a protected recovery error")
+        rejected = false
+        do { try workspace.setScratchpad(text: "Must not replace recovery data", project: nil) } catch { rejected = true }
+        let workspaceAfter = try FileManager.default.attributesOfItem(atPath: workspaceURL.path)
+        let workspaceReader = try FileHandle(forReadingFrom: workspaceURL)
+        let retainedWorkspace = try workspaceReader.read(upToCount: workspaceBytes.count)
+        try workspaceReader.close()
+        try expect(rejected && workspaceBefore[.size] as? NSNumber == workspaceAfter[.size] as? NSNumber
+            && workspaceBefore[.systemFileNumber] as? NSNumber == workspaceAfter[.systemFileNumber] as? NSNumber
+            && retainedWorkspace == workspaceBytes, "An oversized workspace remains intact and blocks authored-note replacement")
     }
 
     @MainActor private static func scratchpadCompatibility(_ root: URL) throws {

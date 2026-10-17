@@ -1,0 +1,133 @@
+{
+  "attempts": [
+    {
+      "attempt": 1,
+      "configuration": "Release",
+      "distribution": "app-store",
+      "failedSuites": 1,
+      "finishedAtUTC": "2026-10-17T09:53:16.730975+00:00",
+      "interpretation": "Policy68/Retention59/Project998 pass; Explorer cannot find the required accessible filename node. Failed native presentation check retained.",
+      "passedSuites": 3,
+      "sourceChangedDuringRun": false,
+      "startedAtUTC": "2026-10-17T09:50:28.922931+00:00",
+      "status": "failed",
+      "suites": [
+        {
+          "completionVerified": null,
+          "name": "ClipboardRetentionTests",
+          "seconds": 4.376,
+          "status": "passed"
+        },
+        {
+          "completionVerified": null,
+          "name": "CaptureCardPreviewTests",
+          "seconds": 1.035,
+          "status": "passed"
+        },
+        {
+          "completionVerified": true,
+          "name": "ProjectWorkspaceCardTests",
+          "seconds": 14.262,
+          "status": "passed"
+        },
+        {
+          "completionVerified": false,
+          "name": "ExplorerCaptureCardPresentationTests",
+          "seconds": 29.546,
+          "status": "failed"
+        }
+      ]
+    },
+    {
+      "attempt": 2,
+      "configuration": "Release",
+      "distribution": "app-store",
+      "failedSuites": 2,
+      "finishedAtUTC": "2026-10-17T10:03:06.749803+00:00",
+      "interpretation": "Policy74/Retention59 pass; Project independent preview AX press fails with raw containment; Explorer exact-label assertion fails. Native investigation observes a visible filename node/frame and a valid combined label: Preview unavailable, Filename: Fallback.bin. Neither failure is relabeled pass; default action/disabled guard and semantic-label refinements require another rerun.",
+      "passedSuites": 2,
+      "sourceChangedDuringRun": false,
+      "startedAtUTC": "2026-10-17T10:00:34.544408+00:00",
+      "status": "failed",
+      "suites": [
+        {
+          "completionVerified": null,
+          "name": "ClipboardRetentionTests",
+          "seconds": 3.977,
+          "status": "passed"
+        },
+        {
+          "completionVerified": null,
+          "name": "CaptureCardPreviewTests",
+          "seconds": 0.773,
+          "status": "passed"
+        },
+        {
+          "completionVerified": false,
+          "name": "ProjectWorkspaceCardTests",
+          "seconds": 2.185,
+          "status": "failed"
+        },
+        {
+          "completionVerified": false,
+          "name": "ExplorerCaptureCardPresentationTests",
+          "seconds": 28.04,
+          "status": "failed"
+        }
+      ]
+    }
+  ],
+  "candidate": {
+    "build": "139",
+    "version": "0.4.83"
+  },
+  "privacyScope": "Only synthetic suite status/count/scope, fixture label example, canonical code/test hashes and relative proof paths. Raw fixtures, source inventories, temp paths and owner/process/window IDs omitted.",
+  "schemaVersion": 1,
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139/report.json",
+      "sha256": "9af90b06ff05341e8bf588c95c1b9d904ad0bd70a43571130de08ee2fbb64aba"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-2/report.json",
+      "sha256": "39feb75b182fff6baf5d823ea1a5d118d7da22db2be2e43430bfdbe84448da3d"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/zoom-redraw-candidate/deferred-current-snapshot/decision.json",
+      "sha256": "b030f9c3cd9c64266e15b90ffa5bc012e0bd2ed641d607f35903eee0d1761452"
+    }
+  ],
+  "status": "AFFECTED_PRESENTATION_ACCEPTANCE_PENDING",
+  "zoomDeferral": {
+    "atUTC": "2026-10-17T10:03:49.949724+00:00",
+    "normalPaintWitnessRan": false,
+    "reason": "Native key/gesture/natural paint qualification blocked by locked desktop; unchanged timing gates remain open, and the locked-host experiment establishes no accepted speed improvement",
+    "redrawOptimizationInCandidate": false,
+    "restoredFiles": [
+      {
+        "candidateSHA256": "115ec9cc6ea91a0ced0899496a8467d94190f4da91b86a10b204d957710780b6",
+        "path": "native/Sources/DaBin/CornerController.swift",
+        "restoredSHA256": "602707d1b6c3bd70fe48e161bbf2c7ab443b6d93ae23ad37d5c59b3c6cf5f4fe"
+      },
+      {
+        "candidateSHA256": "3e84089edbc4f76faa810a2facd1b92dd89e305d670c055140eba2a99056b3d0",
+        "path": "native/Tests/WorkspaceZoomPerformanceTests.swift",
+        "restoredSHA256": "757643a6eea28ae092fc352c25f65cf3535da2f937874ef1c44c9657314df03d"
+      },
+      {
+        "candidateSHA256": "db07b590fb1af45951e576c6f3169811dcd4863a1ccacd5012ba4b33fc1c271f",
+        "path": "native/Tests/WorkspaceZoomTests.swift",
+        "restoredSHA256": "3d4d04f70a9ef7051052d4914208c4ab7d7ce1e7f9b608bfc0adc487e75587e6"
+      },
+      {
+        "candidateSHA256": "f83a3739671748299d4c8e70e0a4e8e520ce518d207801f1b50720d359ee4d1f",
+        "path": "native/Tests/PreviewZoomOwnershipTests.swift",
+        "restoredSHA256": "be48d0d49ffba534eb968936e50b8dfca4ac726b55a873123a04923782431296"
+      }
+    ],
+    "restoredHashesMatchCurrentFiles": true,
+    "scope": "Only the four files initially clean before the redraw experiment; baseline bytes verified against HEAD; all candidate bytes preserved outside repository",
+    "status": "deferred_not_in_candidate",
+    "timingGatesResolved": false
+  }
+}

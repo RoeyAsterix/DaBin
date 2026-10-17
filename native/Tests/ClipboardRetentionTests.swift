@@ -184,9 +184,108 @@ struct ClipboardRetentionTests {
         do { try unknownSettings.setPeriod(.days7); throw NSError(domain: "ExpectedFailure", code: 1) }
         catch WorkspaceError.invalidArchive {}
         try expect(try Data(contentsOf: unsafeSettingsURL) == bytes, "Unreadable retention settings are preserved")
+        try await boundedSettings(root.appendingPathComponent("BoundedSettings"), now: now)
         try await liveDraftProtection(root.appendingPathComponent("LiveDrafts"), now: now)
         try await shutdownDuringCleanup(root.appendingPathComponent("Shutdown"), now: now)
         print("PASS: \(checks) clipboard retention, recovery, protected-work, and note-capture checks.")
+    }
+
+    /// The saved preference may be supplied by an imported or externally
+    /// edited archive. Rejected metadata must never enable cleanup or be
+    /// overwritten while the user is being told that the original was kept.
+    @MainActor private static func boundedSettings(_ root: URL, now: Date) async throws {
+        let files = FileManager.default
+        let store = try CaptureStore(root: root.appendingPathComponent("Archive"), repairArchiveOnOpen: false)
+        defer { store.cancelArchiveRepair() }
+        let workspace = WorkspaceStore(root: store.root)
+        let settingsURL = store.root.appendingPathComponent(ClipboardRetentionService.filename)
+        let old = now.addingTimeInterval(-95 * 86_400)
+        let capture = try store.capture(text: "Fictional automatic copy protected by rejected settings",
+            at: old, receipt: .automatic(.automaticClipboard))[0]
+        capture.updatedAt = old
+        try store.save(captures: [capture])
+        let json = Data(#"{"version":1,"period":30}"#.utf8)
+        func paddedSettings(_ count: Int) -> Data {
+            json + Data(repeating: 0x20, count: count - json.count)
+        }
+
+        let exact = paddedSettings(65_536)
+        try exact.write(to: settingsURL)
+        let accepted = ClipboardRetentionService(store: store, workspace: workspace)
+        try expect(accepted.period == .days30 && accepted.error == nil
+            && accepted.retentionCandidates(at: now).map(\.id) == [capture.id],
+            "A valid retention preference at the exact byte limit loads and admits the expected old copy")
+        try expect(try Data(contentsOf: settingsURL) == exact,
+            "Loading exact-limit settings preserves their original JSON whitespace and bytes")
+        try accepted.setPeriod(.days7)
+        let changed = try Data(contentsOf: settingsURL)
+        let written = try JSONSerialization.jsonObject(with: changed) as? [String: Int]
+        try expect(written == ["version": 1, "period": 7]
+            && ClipboardRetentionService(store: store, workspace: workspace).period == .days7,
+            "A user change after an exact-limit load retains the current JSON format and reopens correctly")
+
+        func requireReadOnly(_ rejected: ClipboardRetentionService, label: String) async throws {
+            let message = rejected.error
+            try expect(rejected.period == .never && message != nil,
+                "\(label): rejected settings keep retention off and report the read failure")
+            let result = await rejected.cleanup(at: now)
+            try expect(result.movedCount == 0 && result.error == message && rejected.lastResult == nil
+                && store.captures.contains { $0.id == capture.id } && store.trashedCaptures.isEmpty,
+                "\(label): startup cleanup preserves the eligible original and the failure feedback")
+            do {
+                try rejected.setPeriod(.days7)
+                throw NSError(domain: "ExpectedFailure", code: 1)
+            } catch WorkspaceError.invalidArchive { }
+            try expect(rejected.period == .never && rejected.error == message,
+                "\(label): a preference mutation cannot overwrite unreadable original settings")
+        }
+
+        let over = paddedSettings(65_537)
+        try over.write(to: settingsURL)
+        try await requireReadOnly(ClipboardRetentionService(store: store, workspace: workspace), label: "One byte over limit")
+        try expect(try Data(contentsOf: settingsURL) == over,
+            "One-byte-over-limit settings remain byte-for-byte intact after rejected cleanup and preference writes")
+
+        // This file has an 8 MiB logical extent but only two tiny written
+        // ranges. Do not read its body into Data to prove it was preserved.
+        try files.removeItem(at: settingsURL)
+        try Data().write(to: settingsURL)
+        let sparseSize: UInt64 = 8 * 1_024 * 1_024
+        let head = Data("Fictional oversized retention settings header".utf8)
+        let tail = Data("Fictional untouched tail".utf8)
+        let writer = try FileHandle(forWritingTo: settingsURL)
+        do {
+            try writer.truncate(atOffset: sparseSize)
+            try writer.seek(toOffset: 0); try writer.write(contentsOf: head)
+            try writer.seek(toOffset: sparseSize - UInt64(tail.count)); try writer.write(contentsOf: tail)
+            try writer.close()
+        } catch { try? writer.close(); throw error }
+        let before = try files.attributesOfItem(atPath: settingsURL.path)
+        try await requireReadOnly(ClipboardRetentionService(store: store, workspace: workspace), label: "Sparse over-limit file")
+        let after = try files.attributesOfItem(atPath: settingsURL.path)
+        let reader = try FileHandle(forReadingFrom: settingsURL)
+        defer { try? reader.close() }
+        let preservedHead = try reader.read(upToCount: head.count)
+        try reader.seek(toOffset: sparseSize - UInt64(tail.count))
+        let preservedTail = try reader.read(upToCount: tail.count)
+        try expect((before[.size] as? NSNumber)?.uint64Value == sparseSize
+            && (after[.size] as? NSNumber)?.uint64Value == sparseSize
+            && before[.systemFileNumber] as? NSNumber != nil && before[.systemNumber] as? NSNumber != nil
+            && (before[.systemFileNumber] as? NSNumber) == (after[.systemFileNumber] as? NSNumber)
+            && (before[.systemNumber] as? NSNumber) == (after[.systemNumber] as? NSNumber)
+            && preservedHead == head && preservedTail == tail,
+            "Sparse rejected settings keep the same file identity, logical extent, header and tail without reading the body")
+
+        try files.removeItem(at: settingsURL)
+        let target = root.appendingPathComponent("Fictional-external-retention.json")
+        let externalBytes = Data(#"{"version":1,"period":90}"#.utf8)
+        try externalBytes.write(to: target)
+        try files.createSymbolicLink(atPath: settingsURL.path, withDestinationPath: target.path)
+        try await requireReadOnly(ClipboardRetentionService(store: store, workspace: workspace), label: "Symbolic-link settings")
+        try expect(try files.destinationOfSymbolicLink(atPath: settingsURL.path) == target.path,
+            "Rejected settings leave the symbolic link itself intact")
+        try expect(try Data(contentsOf: target) == externalBytes,
+            "Rejected cleanup and preference writes preserve the symbolic link target exactly")
     }
 
     @MainActor private static func liveDraftProtection(_ root: URL, now: Date) async throws {

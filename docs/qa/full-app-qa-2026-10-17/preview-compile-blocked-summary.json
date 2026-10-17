@@ -1,0 +1,42 @@
+{
+  "blockedSuites": [
+    "ClipboardRetentionTests",
+    "CaptureCardPreviewTests",
+    "ProjectWorkspaceCardTests",
+    "ExplorerCaptureCardPresentationTests"
+  ],
+  "candidate": {
+    "build": "139",
+    "version": "0.4.83"
+  },
+  "classification": "Required native execution escalation was initially absent. No source compile defect is established by this sandbox/macro cascade; same-source retry under granted native execution is separate and pending.",
+  "errorContext": [
+    "sandbox-exec Operation not permitted",
+    "SwiftUIMacros server malformed response cascade"
+  ],
+  "finishedAtUTC": "2026-10-17T10:13:05.030542+00:00",
+  "passedSuites": 0,
+  "privacyScope": "Only statuses, diagnostic category and relative receipt hashes; no raw source inventory, private paths or process data copied.",
+  "rawRunnerStatus": "failed",
+  "requestedSuites": 4,
+  "runtimeSuitesExecuted": 0,
+  "schemaVersion": 1,
+  "separateExecutionInputsUnchanged": true,
+  "sourceChangedDuringRun": false,
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-3/report.json",
+      "sha256": "33bf6fbc01c30e1041a23be4cb79a4784b88e71f0711e996e296b613df7ad340"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/preview-first-store-139-3/execution.json",
+      "sha256": "b7b5f805c7bb32fb2ae0cde219610628b803440f001a5f3666ea62ea1a7f2081"
+    },
+    {
+      "path": "../../../native/build/qa/runs/20261017T101119304620Z-app-store/production-module.log",
+      "sha256": "7f9efcc794249734182dcdd2069cf47162f904c89a380f41646ab0841110674e"
+    }
+  ],
+  "startedAtUTC": "2026-10-17T10:11:19.304620+00:00",
+  "status": "COMPILE_BLOCKED_EXECUTION_SANDBOX"
+}

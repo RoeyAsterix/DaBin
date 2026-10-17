@@ -77,51 +77,20 @@ enum ArchiveBackupError: LocalizedError {
     /// allocating its buffer, bound every read, and detect replacement, growth
     /// or edits before allowing metadata to reach the JSON decoder.
     static func readMetadata(_ url: URL, maximumBytes: Int, label: String) throws -> Data {
-        guard url.isFileURL, maximumBytes > 0 else { throw ArchiveBackupError.invalid("Invalid metadata location or size limit.") }
-        let descriptor = url.path.withCString { Darwin.open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC) }
-        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        defer { Darwin.close(descriptor) }
-        var before = stat()
-        guard Darwin.fstat(descriptor, &before) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-        guard before.st_mode & S_IFMT == S_IFREG, before.st_size >= 0 else {
-            throw ArchiveBackupError.invalid("\(label) must be a regular file.")
-        }
-        guard before.st_size <= Int64(maximumBytes) else {
-            throw ArchiveBackupError.invalid("\(label) exceeds the supported metadata limit (\(maximumBytes) bytes). The backup and current archive were not changed.")
-        }
-        var data = Data()
-        data.reserveCapacity(Int(before.st_size))
-        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-        while true {
-            let count = buffer.withUnsafeMutableBytes {
-                Darwin.read(descriptor, $0.baseAddress, min($0.count, maximumBytes - data.count + 1))
+        do {
+            return try LocalMetadataReader.read(url, maximumBytes: maximumBytes)
+        } catch let error as LocalMetadataReader.ReadError {
+            let reason: String
+            switch error {
+            case .invalidLocationOrLimit: reason = "Invalid metadata location or size limit."
+            case .notRegularFile: reason = "\(label) must be a regular file."
+            case .tooLarge:
+                reason = "\(label) exceeds the supported metadata limit (\(maximumBytes) bytes). The backup and current archive were not changed."
+            case .grewBeyondLimit: reason = "\(label) grew beyond its supported metadata limit while reading."
+            case .changed: reason = "\(label) changed while reading. Try again with an unchanged backup."
             }
-            if count < 0 {
-                if errno == EINTR { continue }
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-            if count == 0 { break }
-            guard count <= maximumBytes - data.count else {
-                throw ArchiveBackupError.invalid("\(label) grew beyond its supported metadata limit while reading.")
-            }
-            data.append(contentsOf: buffer.prefix(count))
+            throw ArchiveBackupError.invalid(reason)
         }
-        var after = stat()
-        var current = stat()
-        guard Darwin.fstat(descriptor, &after) == 0,
-              url.path.withCString({ Darwin.lstat($0, &current) }) == 0,
-              current.st_dev == before.st_dev, current.st_ino == before.st_ino,
-              current.st_mode & S_IFMT == S_IFREG,
-              after.st_size == before.st_size, after.st_size == Int64(data.count),
-              after.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec,
-              after.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec,
-              after.st_ctimespec.tv_sec == before.st_ctimespec.tv_sec,
-              after.st_ctimespec.tv_nsec == before.st_ctimespec.tv_nsec else {
-            throw ArchiveBackupError.invalid("\(label) changed while reading. Try again with an unchanged backup.")
-        }
-        return data
     }
 
 
@@ -227,12 +196,12 @@ enum ArchiveBackupError: LocalizedError {
         var workspaceRestore: WorkspaceRestore?
         if let incoming = manifest.workspace {
             let workspaceURL = try destination.safeURL(WorkspaceStore.filename)
-            let saved = try WorkspaceStore.readSnapshot(at: archiveRoot)
+            let stored = try WorkspaceStore.readStoredSnapshot(at: archiveRoot)
+            let saved = stored?.snapshot
             let merged = try WorkspaceSnapshot.merging(incoming, into: saved ?? WorkspaceSnapshot(), existingCaptures: existing)
             if merged != saved {
-                let original = saved == nil ? nil : try Data(contentsOf: workspaceURL)
-                workspaceRestore = WorkspaceRestore(original: original,
-                    originalIdentity: saved == nil ? nil : try identity(of: workspaceURL),
+                workspaceRestore = WorkspaceRestore(original: stored?.bytes,
+                    originalIdentity: stored == nil ? nil : try identity(of: workspaceURL),
                     replacement: try encoded(merged))
             }
         }
@@ -329,7 +298,9 @@ enum ArchiveBackupError: LocalizedError {
             if let workspace = workspaceRestore {
                 let url = try destination.safeURL(WorkspaceStore.filename)
                 if let original = workspace.original, let expected = workspace.originalIdentity {
-                    guard try identity(of: url) == expected, try Data(contentsOf: url) == original else {
+                    guard try identity(of: url) == expected,
+                          try readMetadata(url, maximumBytes: WorkspaceStore.maximumSnapshotBytes,
+                                           label: "Saved workspace") == original else {
                         throw ArchiveBackupError.conflict("Workspace notes changed during restore. Try again.")
                     }
                 } else if entryExists(url) {

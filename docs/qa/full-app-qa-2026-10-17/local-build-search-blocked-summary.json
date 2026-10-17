@@ -1,0 +1,59 @@
+{
+  "acceptanceClassification": "BLOCKED_BY_LOCKED_DESKTOP_NATIVE_FOCUS_GATE",
+  "candidate": {
+    "build": "139",
+    "version": "0.4.83"
+  },
+  "classificationLimit": "Original failure retained. Confirmed locked session prevents new keyboard acceptance; no product-regression inference, no weakened assertion or focus bypass, no production compile failure claim. A fresh unlocked mandatory gate and build/install are still required.",
+  "executionExitCode": 1,
+  "executionInputsUnchanged": true,
+  "finishedAtUTC": "2026-10-17T10:27:11.851030+00:00",
+  "fixtureRootAdapter": false,
+  "hostObservation": {
+    "desktopAvailable": false,
+    "observedAtUTCMinute": "2026-10-17T10:26Z",
+    "reason": "Mac is locked",
+    "source": "CUA listApps read-only tool observation"
+  },
+  "installed139": false,
+  "keyboardBypass": false,
+  "localProductBuildStarted": false,
+  "localProductCompileQualification": "NOT_STARTED_GATE_PRECEDES_STAGING",
+  "mandatorySearchGate": {
+    "code": 3,
+    "completionVerified": false,
+    "failedSuites": 1,
+    "failure": "Initial Search entry owns real native keyboard focus; active=false",
+    "name": "SearchInputTests",
+    "passedSuites": 0,
+    "productionModule": {
+      "cached": true,
+      "seconds": 0,
+      "status": "passed"
+    },
+    "requestedSuites": 1,
+    "status": "failed"
+  },
+  "schemaVersion": 1,
+  "sourceChangedDuringRun": false,
+  "sourceReceipts": [
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/final-local-build-139/execution.json",
+      "sha256": "ab7a74466691c9b02ffddd29d972a97168645ab7a433b475c085407ec2dcf027"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/final-local-build-139/search-gate-report.json",
+      "sha256": "07e6cdd7606731e17958eaaf61dd80bdf62efcbbbd6783f43334aef94154cd64"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/final-local-build-139/preservation.json",
+      "sha256": "4460b9645597d1a9d0116cf43732e2c7cedb71a9b11c389019d86854d76fe9b5"
+    },
+    {
+      "path": "../../../../../full-app-qa-2026-10-17/final-local-build-139/output.log",
+      "sha256": "a4a23e62e1aff38fba387e9597a4644ffc6101299e32c8520dcb1719e526c01a"
+    }
+  ],
+  "startedAtUTC": "2026-10-17T10:27:03.923485+00:00",
+  "status": "failed"
+}
