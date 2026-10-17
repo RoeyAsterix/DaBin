@@ -166,8 +166,10 @@ struct ProjectArchiveDay: Identifiable {
         guard files.fileExists(atPath: url.path) else { return nil }
         try OriginalFileStorage.validateRegularFile(url)
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
-        // A user-edited sidecar cannot become authority for file operations.
-        guard let previous = try? decoder.decode(CaptureSnapshot.self, from: Data(contentsOf: url)),
+        // Read admission errors stop refresh without advancing private receipts;
+        // malformed decoded sidecars still cannot authorize file operations.
+        let contents = try LocalMetadataReader.read(url, maximumBytes: ArchiveBackup.maximumManifestBytes)
+        guard let previous = try? decoder.decode(CaptureSnapshot.self, from: contents),
               previous.id == capture.id, previous.captureDay == capture.captureDay else { return nil }
         return previous
     }
@@ -186,7 +188,8 @@ struct ProjectArchiveDay: Identifiable {
         let journalURL = try archive.safeURL(journalRelative)
         if files.fileExists(atPath: journalURL.path) {
             try OriginalFileStorage.validateRegularFile(journalURL)
-            let move = try JSONDecoder().decode(Move.self, from: Data(contentsOf: journalURL))
+            let contents = try LocalMetadataReader.read(journalURL, maximumBytes: ArchiveBackup.maximumManifestBytes)
+            let move = try JSONDecoder().decode(Move.self, from: contents)
             guard move.version == 1, move.id == capture.id, move.from != move.to,
                   owned(move.from, capture: capture), owned(move.to, capture: capture),
                   move.byteCount >= 0, move.sha256.count == 64,
@@ -254,18 +257,19 @@ struct ProjectArchiveDay: Identifiable {
         let manifestRelative = directory + "/.dabin-daily.json"
         let output = try archive.safeURL(relative)
         let manifestURL = try archive.safeURL(manifestRelative)
-        let existing = try read(output)
-        let priorManifest = try read(manifestURL)
+        let existing = try GeneratedFileSnapshot.inspectIfPresent(output)
+        let priorManifest = try readMetadata(manifestURL)
         let known = priorManifest.flatMap { try? JSONDecoder().decode(DocumentManifest.self, from: $0) }
         guard !records.isEmpty || existing != nil else { return }
         _ = try archive.ensureDirectory(directory)
         let contents = Data(markdown(project: scope.project, day: scope.day, records: records,
                                      allRecords: allRecords, directory: directory).utf8)
-        if let existing, existing != contents, known?.version != 1 || known?.sha256 != Self.digest(existing) {
+        let unchanged = existing?.matches(contents) == true
+        if let existing, !unchanged, known?.version != 1 || known?.sha256 != existing.sha256 {
             let edits = directory + "/Local edits"
             _ = try archive.ensureDirectory(edits)
             let saved = try archive.safeURL(edits + "/\(scope.day) - \(UUID().uuidString) - Captures and Links.md")
-            try existing.write(to: saved, options: .withoutOverwriting)
+            try existing.preserve(from: output, to: saved)
             // Backups already preserve each receipt's private sidecars. Keep an
             // additional owned recovery copy there, including when this was the
             // final capture moved away from its former project/day.
@@ -273,27 +277,25 @@ struct ProjectArchiveDay: Identifiable {
                 capturedAt: editOwner.capturedAt, captureDay: editOwner.captureDay,
                 utcOffset: editOwner.captureUTCOffsetSeconds) + "/Local edits/Explorer"
             _ = try archive.ensureDirectory(privateEdits)
-            try existing.write(to: archive.safeURL(privateEdits + "/" + saved.lastPathComponent), options: .withoutOverwriting)
+            try existing.preserve(from: output, to: archive.safeURL(privateEdits + "/" + saved.lastPathComponent))
         }
         if records.isEmpty {
             // A project move or deletion must not leave a ghost daily record.
             // An outside edit has already been preserved above before removal.
             if let existing {
-                guard try read(output) == existing else { throw CaptureStoreError.invalidOriginal("The daily document changed during refresh; its contents were preserved.") }
+                try GeneratedFileSnapshot.require(existing, at: archive.safeURL(relative))
                 try files.removeItem(at: archive.safeURL(relative))
             }
-            if let priorManifest, try read(manifestURL) == priorManifest { try files.removeItem(at: manifestURL) }
+            if let priorManifest, try readMetadata(manifestURL) == priorManifest { try files.removeItem(at: manifestURL) }
             return
         }
-        if existing != contents {
+        if !unchanged {
             try beforeDocumentWrite?()
             var coordinationError: NSError?
             var writeError: Error?
             NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: output, options: .forReplacing, error: &coordinationError) { _ in
                 do {
-                    guard try read(output) == existing else {
-                        throw CaptureStoreError.invalidOriginal("The daily document changed during refresh; retry after finishing the outside edit.")
-                    }
+                    try GeneratedFileSnapshot.require(existing, at: archive.safeURL(relative))
                     try contents.write(to: archive.safeURL(relative), options: .atomic)
                 } catch { writeError = error }
             }
@@ -301,13 +303,20 @@ struct ProjectArchiveDay: Identifiable {
             if let writeError { throw writeError }
         }
         let manifest = try JSONEncoder().encode(DocumentManifest(version: 1, sha256: Self.digest(contents)))
-        if priorManifest != manifest { try manifest.write(to: archive.safeURL(manifestRelative), options: .atomic) }
+        if priorManifest != manifest {
+            // Do not advance an ownership receipt changed by an outside writer
+            // while the document replacement was in flight.
+            guard try readMetadata(manifestURL) == priorManifest else {
+                throw CaptureStoreError.invalidOriginal("The daily ownership receipt changed during refresh; its existing bytes were preserved.")
+            }
+            try manifest.write(to: archive.safeURL(manifestRelative), options: .atomic)
+        }
     }
 
-    private func read(_ url: URL) throws -> Data? {
+    private func readMetadata(_ url: URL) throws -> Data? {
         guard files.fileExists(atPath: url.path) else { return nil }
         try OriginalFileStorage.validateRegularFile(url)
-        return try Data(contentsOf: url)
+        return try LocalMetadataReader.read(url, maximumBytes: ArchiveBackup.maximumManifestBytes)
     }
 
     private func markdown(project: String?, day: String, records: [Capture], allRecords: [Capture], directory: String) -> String {

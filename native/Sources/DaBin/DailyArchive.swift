@@ -27,8 +27,11 @@ import CryptoKit
     private nonisolated let resolvedRoot: URL
     private nonisolated var files: FileManager { FileManager.default }
     private let manifestName = ".dabin-generated.json"
+    // Shipping callers leave this nil. Isolated tests inject a late outside edit.
+    private let beforeGeneratedWrite: ((String) throws -> Void)?
 
-    init(root: URL) {
+    init(root: URL, beforeGeneratedWrite: ((String) throws -> Void)? = nil) {
+        self.beforeGeneratedWrite = beforeGeneratedWrite
         self.root = root.standardizedFileURL
         self.resolvedRoot = root.standardizedFileURL.resolvingSymlinksInPath()
     }
@@ -130,7 +133,9 @@ import CryptoKit
         _ = try ensureDirectory(relative)
         let manifestRelative = relative + "/" + manifestName
         let manifestURL = try safeURL(manifestRelative)
-        let oldManifestData = try readRegularFileIfPresent(manifestURL)
+        let oldManifestFile = try GeneratedFileSnapshot.inspectIfPresent(manifestURL)
+        let oldManifestData = try oldManifestFile?.metadataIfWithinLimit(at: manifestURL,
+            maximumBytes: ArchiveBackup.maximumManifestBytes)
         let oldManifest = oldManifestData.flatMap { try? JSONDecoder().decode(GeneratedManifest.self, from: $0) }
         let oldHashes = oldManifest?.version == 1 ? oldManifest!.hashes : [:]
 
@@ -155,21 +160,20 @@ import CryptoKit
             let contents = outputs[name]!
             let outputRelative = relative + "/" + name
             let outputURL = try safeURL(outputRelative)
-            let existing = try readRegularFileIfPresent(outputURL)
-            if let existing, existing != contents {
-                if oldHashes[name] != Self.digest(existing) {
-                    try preserve(existing, filename: name, captureRelative: relative)
-                }
+            let existing = try GeneratedFileSnapshot.inspectIfPresent(outputURL)
+            let unchanged = existing?.matches(contents) == true
+            if let existing, !unchanged, oldHashes[name] != existing.sha256 {
+                try preserve(existing, from: outputURL, filename: name, captureRelative: relative)
             }
-            if existing != contents { try write(contents, to: outputRelative) }
+            if !unchanged { try write(contents, to: outputRelative, expected: existing) }
             hashes[name] = Self.digest(contents)
         }
         let newManifestData = try encoder.encode(GeneratedManifest(version: 1, hashes: hashes))
-        if oldManifestData != newManifestData {
-            if let oldManifestData, oldManifest == nil || oldManifest?.version != 1 {
-                try preserve(oldManifestData, filename: manifestName, captureRelative: relative)
+        if oldManifestFile?.matches(newManifestData) != true {
+            if let oldManifestFile, oldManifest == nil || oldManifest?.version != 1 {
+                try preserve(oldManifestFile, from: manifestURL, filename: manifestName, captureRelative: relative)
             }
-            try write(newManifestData, to: manifestRelative)
+            try write(newManifestData, to: manifestRelative, expected: oldManifestFile)
         }
     }
 
@@ -188,28 +192,33 @@ import CryptoKit
         }
     }
 
-    private nonisolated func readRegularFileIfPresent(_ url: URL) throws -> Data? {
-        try rejectSymbolicLink(url)
-        guard files.fileExists(atPath: url.path) else { return nil }
-        let attributes = try files.attributesOfItem(atPath: url.path)
-        guard attributes[.type] as? FileAttributeType == .typeRegular else { throw ArchiveError.notFile(url.path) }
-        return try Data(contentsOf: url)
-    }
-
-    private nonisolated func write(_ contents: Data, to relative: String) throws {
+    private func write(_ contents: Data, to relative: String, expected: GeneratedFileSnapshot?) throws {
         let destination = try safeURL(relative)
-        _ = try readRegularFileIfPresent(destination)
-        try contents.write(to: destination, options: .atomic)
+        try beforeGeneratedWrite?(relative)
+        var coordinationError: NSError?
+        var writeError: Error?
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: destination,
+            options: .forReplacing, error: &coordinationError) { _ in
+            do {
+                let current = try safeURL(relative)
+                try GeneratedFileSnapshot.require(expected, at: current)
+                try contents.write(to: current, options: .atomic)
+            } catch { writeError = error }
+        }
+        if let coordinationError { throw coordinationError }
+        if let writeError { throw writeError }
     }
 
-    private func preserve(_ contents: Data, filename: String, captureRelative: String) throws {
+    private func preserve(_ existing: GeneratedFileSnapshot, from source: URL,
+                          filename: String, captureRelative: String) throws {
         let backupRelative = captureRelative + "/Local edits"
         _ = try ensureDirectory(backupRelative)
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let relative = "\(backupRelative)/\(stamp) - \(UUID().uuidString) - \(CaptureClassifier.storageFilename(filename))"
         let destination = try safeURL(relative)
-        // UUID naming plus withoutOverwriting avoids replacing any existing backup.
-        try contents.write(to: destination, options: .withoutOverwriting)
+        // A unique non-overwriting filesystem copy preserves even very large
+        // outside edits without allocating a complete Data buffer for them.
+        try existing.preserve(from: source, to: destination)
     }
 
     private nonisolated static func digest(_ data: Data) -> String {

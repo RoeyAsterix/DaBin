@@ -1051,6 +1051,7 @@ private struct CaptureSelectableTextReader: NSViewRepresentable {
             let origin: CGPoint
         }
         private var request: Request?
+        private var hasPendingRequest = false
         private var nativeReadingAnchor: ReadingIntent?
         private var logicalReadingAnchor: ReadingIntent?
         private weak var scroll: CaptureTextScrollView?
@@ -1063,7 +1064,11 @@ private struct CaptureSelectableTextReader: NSViewRepresentable {
             if self.zoom !== zoom || request?.text != text { clearReadingAnchors() }
             self.zoom = zoom
             request = Request(text: text, link: link, viewport: viewport)
-            applyCurrentRequest(to: scroll)
+            // SwiftUI can publish the final viewport before AppKit commits the
+            // corresponding native frame. Apply font and width together after
+            // that native layout, including first mount and font-only changes.
+            hasPendingRequest = true
+            scroll.needsLayout = true
         }
 
         private var effectiveFontSize: CGFloat {
@@ -1124,7 +1129,8 @@ private struct CaptureSelectableTextReader: NSViewRepresentable {
             // Native tiling can finish before the clip actually resizes. Keep
             // its reading anchor until the final viewport, avoiding two full
             // text reflows for one resize/zoom input.
-            if !applying, renderedViewport != scroll.contentSize {
+            if !applying, hasPendingRequest || renderedViewport != scroll.contentSize {
+                hasPendingRequest = false
                 applyCurrentRequest(to: scroll)
             }
         }
@@ -1277,7 +1283,7 @@ private struct CaptureSelectableTextReader: NSViewRepresentable {
         func stop() {
             scroll?.onNativeGeometryWillChange = nil
             scroll?.onNativeGeometryDidChange = nil
-            scroll = nil; request = nil; clearReadingAnchors()
+            scroll = nil; request = nil; hasPendingRequest = false; clearReadingAnchors()
             nativeGeometryDepth = 0; applyingBeforeNativeGeometry = false; applying = false
             tokens.forEach(NotificationCenter.default.removeObserver); tokens = []
         }

@@ -219,12 +219,111 @@ import Darwin
         }
     }
 
+    /// Exercise the exact workspace re-read used by transaction planning,
+    /// including a later external replacement after the initial live snapshot.
+    /// Sparse growth never materializes a metadata-sized Data fixture.
+    private static func boundedManagementWorkspace(_ root: URL) async throws {
+        let f = try await fixture(root)
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { store.cancelArchiveRepair() }
+        let workspace = WorkspaceStore(root: root)
+        let url = root.appendingPathComponent(WorkspaceStore.filename)
+        let exact = Data("\n\t".utf8) + (try Data(contentsOf: url)) + Data(" \n".utf8)
+        try exact.write(to: url, options: .atomic)
+        try expect(try store.managementWorkspaceBytes(matching: workspace.snapshot) == exact,
+            "Management planning retains exact noncanonical JSON bytes from the same validated workspace read")
+        var prepared = false
+        store.managementFailureInjector = { checkpoint in
+            guard checkpoint == .afterJournalPrepared else { return }
+            let pending = root.appendingPathComponent(ManagementTransaction.directoryName)
+            guard let active = try files.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil)
+                    .first(where: { UUID(uuidString: $0.lastPathComponent) != nil }),
+                  let object = try JSONSerialization.jsonObject(with: Data(contentsOf: active.appendingPathComponent("Transaction.json"))) as? [String: Any],
+                  let saved = object["workspace"] as? [String: Any],
+                  let original = saved["original"] as? String else {
+                throw NSError(domain: "ManagementRecoveryTests", code: -7,
+                    userInfo: [NSLocalizedDescriptionKey: "The real management transaction must retain its original workspace bytes"])
+            }
+            try expect(Data(base64Encoded: original) == exact,
+                "The real management receipt receives exactly the bounded-read original, including JSON whitespace")
+            prepared = true
+            throw CaptureStoreError.injectedInterruption
+        }
+        do {
+            _ = try store.manageProject(name: "Source", action: .rename("Must roll back"), workspace: workspace)
+            throw NSError(domain: "ExpectedFailure", code: 1)
+        } catch CaptureStoreError.injectedInterruption { }
+        try expect(try prepared && Data(contentsOf: url) == exact && snapshots(store) == f.captures
+            && !ManagementTransaction.hasPending(in: root),
+            "A refused pre-publication management operation keeps exact workspace/captures and retires only its own receipt")
+        store.managementFailureInjector = nil
+
+        var external = workspace.snapshot
+        external.scratchpads[WorkspaceSnapshot.projectKey("Source")]?.text = "Fictional outside writer's retained note"
+        let externalBytes = try encoded(external)
+        try externalBytes.write(to: url, options: .atomic)
+        do {
+            _ = try store.managementWorkspaceBytes(matching: workspace.snapshot)
+            throw NSError(domain: "ExpectedFailure", code: 1)
+        } catch let error as ProjectManagementError {
+            try expect(error.localizedDescription == "Project notes changed before the operation could start.",
+                "A changed management snapshot retains the existing user-facing conflict reason")
+        }
+        try expect(try Data(contentsOf: url) == externalBytes && snapshots(store) == f.captures,
+            "A later outside workspace change is preserved without a metadata commit")
+
+        let length = UInt64(WorkspaceStore.maximumSnapshotBytes) + 1
+        let tail = Data("Fictional oversized external workspace tail".utf8)
+        let writer = try FileHandle(forWritingTo: url)
+        do {
+            try writer.truncate(atOffset: length)
+            try writer.seek(toOffset: length - UInt64(tail.count)); try writer.write(contentsOf: tail)
+            try writer.close()
+        } catch { try? writer.close(); throw error }
+        let before = try files.attributesOfItem(atPath: url.path)
+        var checkpointsReached = 0
+        store.managementFailureInjector = { _ in checkpointsReached += 1 }
+        do {
+            _ = try store.managementWorkspaceBytes(matching: workspace.snapshot)
+            throw NSError(domain: "ExpectedFailure", code: 1)
+        } catch WorkspaceError.invalidArchive { }
+        do {
+            _ = try store.manageProject(name: "Source", action: .delete, workspace: workspace)
+            throw NSError(domain: "ExpectedFailure", code: 1)
+        } catch WorkspaceError.invalidArchive { }
+        let protected = WorkspaceStore(root: root)
+        try expect(protected.error != nil,
+            "Reopening an oversized workspace reports its preserved unreadable state")
+        do {
+            try protected.setScratchpad(text: "Must not wipe original", project: "Source")
+            throw NSError(domain: "ExpectedFailure", code: 1)
+        } catch WorkspaceError.invalidArchive { }
+        let after = try files.attributesOfItem(atPath: url.path)
+        let reader = try FileHandle(forReadingFrom: url)
+        let header = try reader.read(upToCount: externalBytes.count)
+        try reader.seek(toOffset: length - UInt64(tail.count))
+        let preservedTail = try reader.read(upToCount: tail.count)
+        try reader.close()
+        try expect((before[.size] as? NSNumber)?.uint64Value == length
+            && (after[.size] as? NSNumber)?.uint64Value == length
+            && before[.systemFileNumber] as? NSNumber != nil && before[.systemNumber] as? NSNumber != nil
+            && before[.systemFileNumber] as? NSNumber == after[.systemFileNumber] as? NSNumber
+            && before[.systemNumber] as? NSNumber == after[.systemNumber] as? NSNumber
+            && header == externalBytes && preservedTail == tail,
+            "Oversized management input keeps its exact inode, logical size, original header and tail without a full-body read")
+        try expect(try checkpointsReached == 0 && snapshots(store) == f.captures
+            && workspace.snapshot == f.workspace && !ManagementTransaction.hasPending(in: root)
+            && Data(contentsOf: f.originalURL) == f.bytes,
+            "Oversized workspace refusal creates no transaction or capture commit and preserves live notes and original bytes")
+    }
+
     static func main() async throws {
         if CommandLine.arguments.dropFirst().first == "--owned-crash" { try child(CommandLine.arguments); return }
         let root = files.temporaryDirectory.appendingPathComponent("DaBinManagementRecovery-" + UUID().uuidString)
         try files.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: root) }
         try boundedRecoveryFiles(root.appendingPathComponent("Bounded"))
+        try await boundedManagementWorkspace(root.appendingPathComponent("BoundedManagementWorkspace"))
         for (checkpoint, _) in checkpoints {
             let f = try await fixture(root.appendingPathComponent("rename-" + checkpoint))
             try crash(f, checkpoint: checkpoint, operation: "rename")

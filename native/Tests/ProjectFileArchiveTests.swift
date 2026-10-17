@@ -30,6 +30,10 @@ import Foundation
         try await liveLifecycle(root.appendingPathComponent("Live"), scratch: root)
         try moves(root.appendingPathComponent("Moves"))
         try blockedMove(root.appendingPathComponent("Blocked"))
+        try boundedMetadata(root.appendingPathComponent("BoundedMetadata"))
+        try largeMarkdownRemoval(root.appendingPathComponent("LargeMarkdown"))
+        try lateDocumentChanges(root.appendingPathComponent("LateDocument"))
+        try lateManifestChange(root.appendingPathComponent("LateManifest"))
         print("PASS: \(checks) project file layout, daily records, move recovery, file ownership, trash, and backup checks")
     }
 
@@ -201,5 +205,218 @@ import Foundation
         try files.removeItem(at: target)
         try service.synchronize([capture], records: [capture]) { _ in }
         try expect((try text(target)) == "Original" && !files.fileExists(atPath: source.path), "Removing the obstruction allows safe recovery")
+    }
+
+    private struct SparseProbe: Equatable {
+        let size: UInt64
+        let inode: UInt64
+        let first: Data
+        let middle: Data
+        let last: Data
+    }
+
+    /// Real large logical files without allocating their whole contents in QA.
+    private static func writeSparse(_ url: URL, size: UInt64) throws {
+        try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !files.fileExists(atPath: url.path) {
+            guard files.createFile(atPath: url.path, contents: nil) else {
+                throw NSError(domain: "ProjectFileArchiveTests", code: 2)
+            }
+        }
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: 0)
+        try handle.truncate(atOffset: size)
+        try handle.seek(toOffset: 0)
+        try handle.write(contentsOf: Data("# Fictional authored project file\n".utf8))
+        try handle.seek(toOffset: size / 2)
+        try handle.write(contentsOf: Data("UNCHANGED MIDDLE SENTINEL".utf8))
+        try handle.seek(toOffset: size - 32)
+        try handle.write(contentsOf: Data("UNCHANGED FINAL SENTINEL\n".utf8))
+    }
+
+    private static func sparseProbe(_ url: URL) throws -> SparseProbe {
+        let attributes = try files.attributesOfItem(atPath: url.path)
+        guard let size = (attributes[.size] as? NSNumber)?.uint64Value,
+              let inode = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value else {
+            throw NSError(domain: "ProjectFileArchiveTests", code: 3)
+        }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let first = try handle.read(upToCount: 32) ?? Data()
+        try handle.seek(toOffset: size / 2)
+        let middle = try handle.read(upToCount: 32) ?? Data()
+        try handle.seek(toOffset: size - 32)
+        let last = try handle.read(upToCount: 32) ?? Data()
+        return SparseProbe(size: size, inode: inode, first: first, middle: middle, last: last)
+    }
+
+    @MainActor private static func receiptURL(_ capture: Capture, root: URL) throws -> URL {
+        root.appendingPathComponent(try DailyArchive.captureRelativePath(id: capture.id,
+            capturedAt: capture.capturedAt, captureDay: capture.captureDay,
+            utcOffset: capture.captureUTCOffsetSeconds)).appendingPathComponent("Capture.json")
+    }
+
+    @MainActor private static func boundedMetadata(_ root: URL) throws {
+        // Exercise all three real decoder call sites with the published 256 MiB
+        // budget, not a test-only smaller limit or a full in-memory payload.
+        for kind in ["previous", "journal", "manifest"] {
+            let fixture = root.appendingPathComponent(kind)
+            try files.createDirectory(at: fixture, withIntermediateDirectories: true)
+            let capture = Capture(capturedAt: date("2026-09-30T08:00:00Z"), timeZone: .gmt,
+                kind: .file, originalFilename: "Fixture.bin", title: "Fictional metadata item")
+            capture.projectName = "Original project"
+            let legacy = "Originals/\(capture.id.uuidString)/Fixture.bin"
+            capture.relocateManagedAttachment(to: legacy)
+            let original = fixture.appendingPathComponent(legacy)
+            try files.createDirectory(at: original.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let originalBytes = Data("Owned original remains exact".utf8)
+            try originalBytes.write(to: original)
+            let daily = DailyArchive(root: fixture)
+            try daily.synchronize(capture)
+            let service = ProjectFileArchive(root: fixture)
+            try service.synchronize([capture], records: [capture]) { _ in }
+            // The per-receipt facts still name the original project; the normal
+            // caller advances these only after Project synchronization succeeds.
+            try daily.synchronize(capture)
+            let receipt = try receiptURL(capture, root: fixture)
+            let receiptBefore = try bytes(receipt)
+            let currentPath = capture.attachmentRelativePath!
+            let currentOriginal = fixture.appendingPathComponent(currentPath)
+            let day = try service.dayURL(project: capture.projectName, day: capture.captureDay)
+            let dayBefore = try bytes(day)
+            let metadata: URL
+            switch kind {
+            case "previous": metadata = receipt
+            case "journal": metadata = fixture.appendingPathComponent("ExplorerMoves/\(capture.id.uuidString).json")
+            default: metadata = day.deletingLastPathComponent().appendingPathComponent(".dabin-daily.json")
+            }
+            try writeSparse(metadata, size: UInt64(ArchiveBackup.maximumManifestBytes) + 1)
+            let before = try sparseProbe(metadata)
+            capture.comment = "Model changes while metadata is blocked"
+            // Previous facts and a move journal are consulted before the real
+            // original relocation. Give those cases an actual destination move
+            // to block, rather than asserting zero commits on a no-op path.
+            // Manifest admission is later in the existing independent-scope
+            // lifecycle; keep that case in its current scope to verify document
+            // refusal without inventing transaction rollback for original moves.
+            if kind != "manifest" { capture.projectName = "Blocked destination" }
+            var commits = 0
+            try rejects({ try service.synchronize([capture], records: [capture]) { _ in commits += 1 } },
+                "Oversized sparse \(kind) JSON rejects through the real Project call site")
+            try expect(try sparseProbe(metadata) == before,
+                "Oversized \(kind) retains inode, logical size and exact start/middle/end sentinels")
+            try expect(commits == 0 && capture.attachmentRelativePath == currentPath,
+                "Rejected \(kind) cannot advance an original move or commit a new path")
+            try expect(try bytes(currentOriginal) == originalBytes,
+                "Rejected \(kind) retains the exact owned original")
+            if kind != "previous" {
+                try expect(try bytes(receipt) == receiptBefore,
+                    "Rejected \(kind) does not advance the per-receipt sidecar")
+            }
+            if kind == "manifest" {
+                try expect(try bytes(day) == dayBefore,
+                    "Manifest admission fails before replacing the generated document")
+            }
+        }
+    }
+
+    @MainActor private static func largeMarkdownRemoval(_ root: URL) throws {
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let capture = Capture(capturedAt: date("2026-09-30T08:00:00Z"), timeZone: .gmt,
+            kind: .text, originalText: "Fictional exact model text", title: "Fictional project note")
+        capture.projectName = "First project"
+        let daily = DailyArchive(root: root)
+        try daily.synchronize(capture)
+        let service = ProjectFileArchive(root: root)
+        try service.synchronize([capture], records: [capture]) { _ in }
+        let oldDay = try service.dayURL(project: capture.projectName, day: capture.captureDay)
+        try writeSparse(oldDay, size: 8 * 1024 * 1024)
+        let expected = try OriginalFileStorage.verify(oldDay)
+        capture.projectName = "Second project"
+        try service.synchronize([capture], records: [capture]) { _ in }
+        let publicFolder = oldDay.deletingLastPathComponent().appendingPathComponent("Local edits")
+        let privateFolder = try receiptURL(capture, root: root).deletingLastPathComponent()
+            .appendingPathComponent("Local edits/Explorer")
+        let publicCopies = try files.contentsOfDirectory(at: publicFolder, includingPropertiesForKeys: nil)
+        let privateCopies = try files.contentsOfDirectory(at: privateFolder, includingPropertiesForKeys: nil)
+        try expect(publicCopies.count == 1 && privateCopies.count == 1,
+            "Moving the final capture preserves both public and backup-owned Local edits copies")
+        for copy in publicCopies + privateCopies {
+            let actual = try OriginalFileStorage.verify(copy)
+            try expect(actual.byteCount == expected.byteCount && actual.sha256 == expected.sha256,
+                "Large authored Markdown survives byte-exactly through streamed verification and copy")
+        }
+        try expect(!files.fileExists(atPath: oldDay.path),
+            "After both verified copies the former project's empty generated document is removed")
+        let newDay = try service.dayURL(project: capture.projectName, day: capture.captureDay)
+        try expect(try text(newDay).contains(capture.originalText!),
+            "The new project receives the current model document")
+        try service.synchronize([capture], records: [capture]) { _ in }
+        try expect(try files.contentsOfDirectory(atPath: publicFolder.path).count == 1
+            && files.contentsOfDirectory(atPath: privateFolder.path).count == 1,
+            "A stable retry creates no duplicate recovery copies")
+    }
+
+    @MainActor private static func lateDocumentChanges(_ root: URL) throws {
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let capture = Capture(capturedAt: date("2026-09-30T08:00:00Z"), timeZone: .gmt,
+            kind: .text, originalText: "Fictional model", title: "Fictional note")
+        capture.projectName = "Late edits"
+        let service = ProjectFileArchive(root: root)
+        try service.synchronize([capture], records: [capture]) { _ in }
+        let day = try service.dayURL(project: capture.projectName, day: capture.captureDay)
+        let manifest = day.deletingLastPathComponent().appendingPathComponent(".dabin-daily.json")
+        let manifestBefore = try bytes(manifest)
+        capture.comment = "Current model annotation"
+        let late = Data("Outside editor's latest exact bytes\n".utf8)
+        service.beforeDocumentWrite = { try late.write(to: day, options: .atomic) }
+        try rejects({ try service.synchronize([capture], records: [capture]) { _ in } },
+            "A late outside Markdown replacement is refused")
+        try expect(try bytes(day) == late && bytes(manifest) == manifestBefore,
+            "Late outside bytes remain and the ownership manifest does not advance")
+        service.beforeDocumentWrite = nil
+        try service.synchronize([capture], records: [capture]) { _ in }
+        try expect(try text(day).contains(capture.comment), "A stable retry emits the current model annotation")
+        let saved = try files.contentsOfDirectory(at: day.deletingLastPathComponent().appendingPathComponent("Local edits"),
+            includingPropertiesForKeys: nil)
+        let privateFolder = try receiptURL(capture, root: root).deletingLastPathComponent().appendingPathComponent("Local edits/Explorer")
+        let privateSaved = try files.contentsOfDirectory(at: privateFolder, includingPropertiesForKeys: nil)
+        try expect(saved.contains { (try? bytes($0)) == late } && privateSaved.contains { (try? bytes($0)) == late },
+            "The stable retry preserves the latest outside edit through both recovery branches")
+        let identical = try bytes(day), beforeIdentityManifest = try bytes(manifest)
+        capture.comment = "Another model annotation"
+        service.beforeDocumentWrite = { try identical.write(to: day, options: .atomic) }
+        try rejects({ try service.synchronize([capture], records: [capture]) { _ in } },
+            "Same-byte different-inode outside replacement cannot masquerade as the observed file")
+        try expect(try bytes(day) == identical && bytes(manifest) == beforeIdentityManifest,
+            "Identity conflict preserves the outside entry and does not advance the manifest")
+
+        let absent = ProjectFileArchive(root: root.appendingPathComponent("FirstAppearance"))
+        let appeared = try absent.dayURL(project: capture.projectName, day: capture.captureDay)
+        absent.beforeDocumentWrite = { try late.write(to: appeared) }
+        try rejects({ try absent.synchronize([capture], records: [capture]) { _ in } },
+            "An outside document appearing after the absent snapshot is refused")
+        try expect(try bytes(appeared) == late,
+            "A newly appearing outside document is never overwritten by the first model refresh")
+    }
+
+    @MainActor private static func lateManifestChange(_ root: URL) throws {
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let capture = Capture(capturedAt: date("2026-09-30T08:00:00Z"), timeZone: .gmt,
+            kind: .text, originalText: "Fictional manifest race", title: "Fictional note")
+        let service = ProjectFileArchive(root: root)
+        try service.synchronize([capture], records: [capture]) { _ in }
+        let day = try service.dayURL(project: nil, day: capture.captureDay)
+        let manifest = day.deletingLastPathComponent().appendingPathComponent(".dabin-daily.json")
+        let outside = Data("Outside ownership-manifest replacement".utf8)
+        capture.comment = "Derived document can commit before a manifest race is detected"
+        service.beforeDocumentWrite = { try outside.write(to: manifest, options: .atomic) }
+        try rejects({ try service.synchronize([capture], records: [capture]) { _ in } },
+            "A changed ownership manifest is not blindly advanced after document replacement")
+        try expect(try bytes(manifest) == outside,
+            "The later outside manifest entry is preserved and refresh reports failure")
+        try expect(try text(day).contains(capture.comment),
+            "The test does not falsely claim rollback of a derivative already written before the manifest conflict")
     }
 }

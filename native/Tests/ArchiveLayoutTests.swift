@@ -13,6 +13,140 @@ import Foundation
     }
     static func date(_ value: String) -> Date { ISO8601DateFormatter().date(from: value)! }
 
+    @MainActor private static func checkGeneratedFileIntegrity(in scratch: URL) throws {
+        let files = FileManager.default
+        let root = scratch.appendingPathComponent("GeneratedFileIntegrity", isDirectory: true)
+        let capture = Capture(capturedAt: date("2026-10-17T10:00:00Z"), kind: .text,
+            originalText: "Exact fictional generated original.\n", title: "Fictional sidecar integrity")
+        let archive = DailyArchive(root: root)
+        try archive.synchronize(capture)
+        let path = try DailyArchive.captureRelativePath(id: capture.id, capturedAt: capture.capturedAt,
+            captureDay: capture.captureDay, utcOffset: capture.captureUTCOffsetSeconds)
+        let markdown = try archive.safeURL(path + "/Capture.md")
+        let manifest = try archive.safeURL(path + "/.dabin-generated.json")
+        let originalManifest = try Data(contentsOf: manifest)
+        let lateEdit = Data("Fictional edit arriving after the first generated-file inspection.\n".utf8)
+        capture.comment = "A new committed comment requiring regenerated Markdown."
+        var injected = false
+        let racing = DailyArchive(root: root, beforeGeneratedWrite: { relative in
+            if relative == path + "/Capture.md", !injected {
+                injected = true
+                try lateEdit.write(to: markdown, options: .atomic)
+            }
+        })
+        try rejects({ try racing.synchronize(capture) }, "A late outside edit blocks generated replacement instead of being silently overwritten")
+        try expect(injected && (try Data(contentsOf: markdown)) == lateEdit,
+            "The exact late outside edit remains at its original pathname after rejected refresh")
+        try expect(try Data(contentsOf: manifest) == originalManifest,
+            "A failed refresh does not advance the generated ownership manifest")
+        try archive.synchronize(capture)
+        let edits = try archive.safeURL(path + "/Local edits")
+        let recovered = try files.contentsOfDirectory(at: edits, includingPropertiesForKeys: nil)
+        try expect(try recovered.contains { try Data(contentsOf: $0) == lateEdit },
+            "A subsequent stable refresh preserves the complete late edit in Local edits")
+        try expect(try String(contentsOf: markdown, encoding: .utf8).contains(capture.comment),
+            "After preservation the generated document still contains the current committed comment")
+
+        // Equal bytes do not authorize replacing a different outside inode.
+        let expectedBytes = try Data(contentsOf: markdown)
+        capture.comment = "A second committed comment."
+        var replaced = false
+        let replacement = DailyArchive(root: root, beforeGeneratedWrite: { relative in
+            if relative == path + "/Capture.md", !replaced {
+                replaced = true
+                try files.removeItem(at: markdown)
+                try expectedBytes.write(to: markdown, options: .withoutOverwriting)
+            }
+        })
+        try rejects({ try replacement.synchronize(capture) }, "An outside inode replacement is rejected even when its bytes match the earlier version")
+        try expect(replaced && (try Data(contentsOf: markdown)) == expectedBytes,
+            "The substituted outside inode remains untouched after rejection")
+        try archive.synchronize(capture)
+
+        // No small limit is imposed on user-authored generated Markdown edits.
+        let large = try FileHandle(forWritingTo: markdown)
+        let prefix = Data("FICTIONAL LARGE OUTSIDE EDIT\n".utf8)
+        let suffix = Data("\nFICTIONAL OUTSIDE EDIT END".utf8)
+        try large.truncate(atOffset: 0)
+        try large.write(contentsOf: prefix)
+        try large.truncate(atOffset: 8 * 1_024 * 1_024)
+        try large.seek(toOffset: 8 * 1_024 * 1_024 - UInt64(suffix.count))
+        try large.write(contentsOf: suffix)
+        try large.close()
+        let largeBefore = try OriginalFileStorage.verify(markdown)
+        try archive.synchronize(capture)
+        var matchingLargeCopies: [URL] = []
+        for file in try files.contentsOfDirectory(at: edits, includingPropertiesForKeys: nil) {
+            let value = try OriginalFileStorage.verify(file)
+            if value.byteCount == largeBefore.byteCount && value.sha256 == largeBefore.sha256 { matchingLargeCopies.append(file) }
+        }
+        try expect(largeBefore.byteCount == 8 * 1_024 * 1_024 && matchingLargeCopies.count == 1,
+            "An eight-MiB outside Markdown edit is preserved byte-for-byte without a new small document cap")
+        let largeCopy = try FileHandle(forReadingFrom: matchingLargeCopies[0])
+        try expect(try largeCopy.read(upToCount: prefix.count) == prefix, "The large preserved edit retains its exact first bytes")
+        try largeCopy.seek(toOffset: UInt64(largeBefore.byteCount) - UInt64(suffix.count))
+        try expect(try largeCopy.read(upToCount: suffix.count) == suffix, "The large preserved edit retains its exact final bytes")
+        try largeCopy.close()
+        let copiesBeforeRepeat = try files.contentsOfDirectory(at: edits, includingPropertiesForKeys: nil).count
+        try archive.synchronize(capture)
+        try expect(try files.contentsOfDirectory(at: edits, includingPropertiesForKeys: nil).count == copiesBeforeRepeat,
+            "An unchanged repeat refresh does not duplicate a large preservation copy")
+
+        // Creation is also conditional: a fresh outside file must not be
+        // replaced merely because the first inspection saw no generated file.
+        let fresh = Capture(capturedAt: date("2026-10-18T10:00:00Z"), kind: .text,
+            originalText: "Fictional fresh original", title: "Fictional appearing sidecar")
+        let freshPath = try DailyArchive.captureRelativePath(id: fresh.id, capturedAt: fresh.capturedAt,
+            captureDay: fresh.captureDay, utcOffset: fresh.captureUTCOffsetSeconds)
+        let appearingContent = root.appendingPathComponent(freshPath + "/Content.txt")
+        let appeared = Data("An outside file appeared during first refresh".utf8)
+        let creationRace = DailyArchive(root: root, beforeGeneratedWrite: { relative in
+            if relative == freshPath + "/Content.txt" { try appeared.write(to: appearingContent, options: .withoutOverwriting) }
+        })
+        try rejects({ try creationRace.synchronize(fresh) }, "A first refresh refuses a newly appearing outside sidecar")
+        try expect(try Data(contentsOf: appearingContent) == appeared,
+            "The first-refresh creation race leaves the exact newly appearing outside bytes intact")
+        try expect(!files.fileExists(atPath: root.appendingPathComponent(freshPath + "/.dabin-generated.json").path),
+            "First-refresh rejection does not publish an ownership manifest claiming the outside file")
+
+        let fixture = root.appendingPathComponent("DescriptorFixture.json")
+        let bytes = Data("{\"fictional\":true}".utf8)
+        try bytes.write(to: fixture)
+        guard let snapshot = try GeneratedFileSnapshot.inspectIfPresent(fixture) else {
+            throw NSError(domain: "DaBinArchiveTests", code: 2)
+        }
+        try expect(try snapshot.metadataIfWithinLimit(at: fixture, maximumBytes: bytes.count) == bytes,
+            "Bounded manifest decoding accepts exact-limit bytes bound to the inspected inode and digest")
+        try expect(try snapshot.metadataIfWithinLimit(at: fixture, maximumBytes: bytes.count - 1) == nil,
+            "A larger outside manifest is unknown ownership rather than a truncated decode")
+        try Data("changed after inspection".utf8).write(to: fixture)
+        try rejects({ _ = try snapshot.metadataIfWithinLimit(at: fixture, maximumBytes: 1_024) },
+            "Manifest replacement/change never supplies ownership hashes from a different snapshot")
+        try rejects({ try GeneratedFileSnapshot.require(snapshot, at: fixture) },
+            "Changed expected bytes cannot authorize generated replacement")
+        let absent = root.appendingPathComponent("Appearing.txt")
+        try GeneratedFileSnapshot.require(nil, at: absent)
+        try bytes.write(to: absent)
+        try rejects({ try GeneratedFileSnapshot.require(nil, at: absent) },
+            "A file appearing at a formerly absent generated pathname cannot be overwritten")
+        let occupied = root.appendingPathComponent("Occupied recovery copy.txt")
+        let occupiedBytes = Data("Fictional preexisting recovery copy".utf8)
+        try occupiedBytes.write(to: occupied)
+        guard let current = try GeneratedFileSnapshot.inspectIfPresent(fixture) else {
+            throw NSError(domain: "DaBinArchiveTests", code: 3)
+        }
+        try rejects({ try current.preserve(from: fixture, to: occupied) },
+            "Preservation never overwrites an existing recovery destination")
+        try expect(try Data(contentsOf: occupied) == occupiedBytes,
+            "A recovery-destination collision leaves its original bytes untouched")
+        let link = root.appendingPathComponent("DescriptorLink.json")
+        try files.createSymbolicLink(at: link, withDestinationURL: fixture)
+        try rejects({ _ = try GeneratedFileSnapshot.inspectIfPresent(link) },
+            "Descriptor snapshots reject symbolic-link entries without following their targets")
+        try expect(try Data(contentsOf: fixture) == Data("changed after inspection".utf8),
+            "Rejected metadata/identity checks preserve the exact outside target bytes")
+    }
+
     @MainActor static func main() throws {
         let files = FileManager.default
         let scratch = files.temporaryDirectory.appendingPathComponent("DaBinArchiveTests-\(UUID().uuidString)", isDirectory: true)
@@ -112,6 +246,7 @@ import Foundation
         try rejects({ _ = try DailyArchive(root: rootLink).safeURL("Archive") }, "Reject symbolic archive root")
         try Data("file occupies folder".utf8).write(to: root.appendingPathComponent("Occupied"))
         try rejects({ _ = try archive.ensureDirectory("Occupied/child") }, "Existing regular file cannot become parent directory")
+        try checkGeneratedFileIntegrity(in: scratch)
         print("PASS: \(checks) archive layout, provenance, exact-content, edit preservation, and path safety checks")
     }
 }

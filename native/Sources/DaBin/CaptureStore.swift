@@ -589,6 +589,19 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         return (try repository.load(), value)
     }
 
+    /// Re-read the exact authored workspace at the transaction boundary. The
+    /// shared reader binds its validated model and bytes to one bounded read;
+    /// the transaction still verifies byte/inode ownership before publication.
+    func managementWorkspaceBytes(matching expected: WorkspaceSnapshot) throws -> Data? {
+        let workspaceURL = try safeURL(WorkspaceStore.filename)
+        guard FileManager.default.fileExists(atPath: workspaceURL.path) else { return nil }
+        try OriginalFileStorage.validateRegularFile(workspaceURL)
+        guard let stored = try WorkspaceStore.readStoredSnapshot(at: root), stored.snapshot == expected else {
+            throw ProjectManagementError.invalid("Project notes changed before the operation could start.")
+        }
+        return stored.bytes
+    }
+
     /// Synchronous MainActor execution admits no in-app writer between workspace
     /// publication and Core Data's single atomic save. A receipt covers crashes
     /// across these two durable stores; originals move only after retirement.
@@ -600,16 +613,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         let replacement = Dictionary(uniqueKeysWithValues: after.map { ($0.id, $0) })
         try repository.validateSnapshots(records.map { replacement[$0.id] ?? $0 })
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let workspaceURL = try safeURL(WorkspaceStore.filename)
-        let originalBytes: Data?
-        if FileManager.default.fileExists(atPath: workspaceURL.path) {
-            try OriginalFileStorage.validateRegularFile(workspaceURL)
-            let bytes = try Data(contentsOf: workspaceURL)
-            guard try JSONDecoder().decode(WorkspaceSnapshot.self, from: bytes).validated() == oldWorkspace else {
-                throw ProjectManagementError.invalid("Project notes changed before the operation could start.")
-            }
-            originalBytes = bytes
-        } else { originalBytes = nil }
+        let originalBytes = try managementWorkspaceBytes(matching: oldWorkspace)
         let transaction = try ManagementTransaction.begin(root: root, snapshots: after, metadataBefore: before,
             originalWorkspace: originalBytes, replacementWorkspace: encoder.encode(newWorkspace))
         var committed = false
