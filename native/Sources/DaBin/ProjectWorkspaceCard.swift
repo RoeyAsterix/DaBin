@@ -207,6 +207,10 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
                 .font(.system(size: 19, weight: .medium)).foregroundStyle(selected ? color : Palette.muted)
                 .frame(width: 32, height: 32).contentShape(Rectangle())
         }.buttonStyle(.plain).focusable().focused(focus, equals: item.id)
+            .onKeyPress(.space, phases: .down) { press in
+                guard press.modifiers.isSubset(of: [.shift]) else { return .ignored }
+                select(); return .handled
+            }
             .accessibilityLabel("Select \(item.title)").accessibilityValue(selected ? "Selected" : "Not selected")
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityIdentifier("project-select-\(item.id)")

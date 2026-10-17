@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.84 (140) — 2026-10-17, final qualification candidate
+
+- Expanded-reader changes preserve full text, native selection, zoom and reading anchors.
+- Selector input keeps native focus and makes Space/range actions use the actual event context.
+- Project viewport restoration re-arms bounded history after type/date navigation without discarding the final zoom anchor.
+- Long-text search acceleration keeps exact results/snippets and a bounded previous-line cache; oversized lines remain complete.
+- Final source qualification, tests and actual delivery status are recorded in the [central report](docs/qa/production-ready-2026-10-17/REPORT.txt). [Release notes](docs/RELEASE_NOTES_0.4.84.md). No production, upload or Apple approval is inferred from source changes.
+
 ## 0.4.83 (139) — 2026-10-17, source candidate under QA
 
 - Preserves note Undo/Redo across exact autosave echoes and clears stale native undo ranges after actual document replacement/deletion.

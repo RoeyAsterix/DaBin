@@ -1,10 +1,10 @@
 # DaBin documentation
 
-Current source work is **0.4.83 (139), under QA**: [release notes](RELEASE_NOTES_0.4.83.md) and [17 October campaign](qa/full-app-qa-2026-10-17/REPORT.txt). Final build, installation and qualification remain pending; the last verified installed build is 138. The [native guide](../native/README.md) describes behavior and the [debugging guide](../native/DEBUGGING.md) maps code ownership and recovery boundaries. Historical results below do not qualify changed source 139.
+Current candidate: **0.4.84 (140), final qualification pending**. [Release notes](RELEASE_NOTES_0.4.84.md) · [Central report](qa/production-ready-2026-10-17/REPORT.txt) · [Native guide](../native/README.md) · [Debugging guide](../native/DEBUGGING.md). Actual installed version, test results and current materials belong to that report. Historical receipts do not qualify changed sources.
 
 ## Historical build 137 checkpoint — 16 October 2026
 
-The following evidence, counts, installed-version statements and materials describe the frozen build 137 checkpoint. References to the latest source within this section mean that checkpoint's source, not the current build 139 candidate. The separate [build 138 workspace zoom verification](qa/workspace-zoom-setting-2026-10-16/REPORT.txt) remains historical as well.
+The following evidence, counts, installed-version statements and materials describe the frozen build 137 checkpoint. References to the latest source within this section mean that checkpoint's source, not the current build 140 candidate. The separate [build 138 workspace zoom verification](qa/workspace-zoom-setting-2026-10-16/REPORT.txt) remains historical as well.
 
 The latest source adds permanent global Search to **Captions/Inbox reached through the Captions button or logo**, alongside the existing Day/Week fields, and keeps one Back/Forward pair. This narrow **one-production-file BoardView correction** has a clean **10/10 selected Store Release pass, 4,776 reported checks**, on core `eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9` (dylib begins `2f064064`). It uses normal Foundation temp, no fixture adapter or keyboard bypass and no source changes. Independent reconciliation verifies all 170 current production/resource inputs and exactly the BoardView plus two-test delta from the pre-Inbox core. The initial 9/10 run is preserved; only its stale Header date-control expectation was corrected before all ten reran on unchanged production. Latest local delivery and visual evidence is complete within its separate scopes below. This is selected functional acceptance, not a final full 146-suite or distribution readiness claim.
 
@@ -23,7 +23,7 @@ The [current QA campaign](qa/app-store-readiness-2026-10-16/REPORT.txt) retains 
 The completed pre-Inbox resource diagnostic passes **24 numeric host gates / 22 native receipts** at 5,000/10,000 records, but overall qualification remains **NOT_VERIFIED** on M5 Pro/48 GiB/macOS 26.6.2 rather than the minimum Mac or controlled battery. Pre-Inbox strict preview p95 **152.783/77.887 ms** fails 50/33 ms. The pre-Inbox uninstrumented 600-second workspace run passes input/layout **34.962 ms**, but steady zoom **49.554 ms** fails 33 ms; all 399 arrivals and 5,399 records survive. Timer intervals are preserved in aggregate/phase statistics, without persisted per-interval arrays, and save p95 **25.259 ms** is observational. Pre-Inbox model-only long-text first search is **1.07283 seconds**. Native List reentrancy remains open: a separate diagnostic completes 933 checks while reproducing 11 warnings and eight capped stacks, and does not count as unmodified functional or timing acceptance.
 
 The pre-Inbox clean ad-hoc sandbox fixture passes **31 checks across two processes**; the original FinderInfo/FileProvider codesign failure before launch remains recorded. The pre-Inbox unsigned Store Release/preflight passes and Xcode Release smoke tests pass **2/2**, with frozen inputs. The post-Inbox Release 137, mandatory fresh 887-check Search gate and installed/live verification now pass. Exact distribution signing, installation/upgrade, minimum hardware/macOS, physical environment, battery, accessibility and owner submission declarations remain open; the candidate is **not ready for Store submission**.
-The [current App Store submission pack](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) contains English listing/reviewer copy, policy publication copy, icons and eight accepted latest-source fictional-data native screenshots with matching provenance. It is a draft materials pack, without a signed uploadable distribution binary. Final QA, signed-product parity, public policy parity and owner/Connect declarations remain open. [Store readiness](../native/APP_STORE_READINESS.md) distinguishes these gates from local testing; no upload or Apple approval is claimed.
+The [historical build 137 App Store submission pack](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) contains English listing/reviewer copy, policy publication copy, icons and eight accepted latest-source fictional-data native screenshots with matching provenance. It is a draft materials pack, without a signed uploadable distribution binary. Final QA, signed-product parity, public policy parity and owner/Connect declarations remain open. [Store readiness](../native/APP_STORE_READINESS.md) distinguishes these gates from local testing; no upload or Apple approval is claimed.
 
 - [Historical QA status and limits — 16 October](qa/app-store-readiness-2026-10-16/REPORT.txt)
 - [Frozen build 137 App Store materials and checklist](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt)
@@ -90,10 +90,10 @@ The prototype and handoff folders preserve the design process. Their older invis
 - [Implementation notes](../native/IMPLEMENTATION_NOTES.md)
 - [Implementation plan](../native/IMPLEMENTATION_PLAN.md)
 - [QA results](../native/QA_RESULTS.md)
-- [Current QA campaign — 16 October 2026](qa/app-store-readiness-2026-10-16/REPORT.txt)
+- [Current QA campaign — 17 October 2026](qa/production-ready-2026-10-17/REPORT.txt)
 - [Mac App Store readiness](../native/APP_STORE_READINESS.md)
 - [App Store Connect draft](app-store/APP_STORE_CONNECT_DRAFT.md)
-- [Current App Store submission pack](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt)
+- [Historical build 137 App Store submission pack](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt)
 - [Historical build 98 selected Store suites and synthetic upgrade validation](qa/testflight-upgrade-0.4.43-98-2026-10-06/validation-summary.json)
 - [Historical build 98 native test receipt](qa/testflight-upgrade-0.4.43-98-2026-10-06/native-qa-report.json)
 - [Historical build 98 signing and upload status](qa/testflight-upgrade-0.4.43-98-2026-10-06/status.json)

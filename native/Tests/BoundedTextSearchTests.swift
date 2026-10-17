@@ -27,7 +27,122 @@ import Darwin
             }
         }
     }
+    /// Reference for equivalent non-padded lines: the original canonical Set
+    /// admits only their first raw spelling. Build DSX2 independently from that
+    /// fact, including whole-body versus standalone orphan-mark normalization.
+    /// This deliberately has no previous-line cache and does not call the
+    /// production serializer to derive expected bytes.
+    private static func equivalentLineReference(_ lines: [String], separator: String) throws -> (source: String, bytes: Data) {
+        guard let first = lines.first, !first.isEmpty, lines.allSatisfy({ $0 == first }),
+              lines.allSatisfy({ $0.utf8.elementsEqual($0.trimmingCharacters(in: .whitespacesAndNewlines).utf8) }) else {
+            throw NSError(domain: "BoundedTextSearchTests", code: 20,
+                userInfo: [NSLocalizedDescriptionKey: "Reference requires nonempty equivalent lines with no edge padding"])
+        }
+        let source = lines.joined(separator: separator)
+        func canonical(_ value: String) -> String { value.precomposedStringWithCanonicalMapping }
+        var packed = "", locations: [String: (Int, Int)] = [:]
+        func intern(_ line: String) -> (Int, Int) {
+            if let found = locations[line] { return found }
+            if !packed.isEmpty { packed += "\n" }
+            let range = (packed.utf8.count, line.utf8.count)
+            packed += line; locations[line] = range
+            return range
+        }
+        for line in canonical(normalized(source)).components(separatedBy: .newlines) { _ = intern(line) }
+        let bodyEnd = packed.utf8.count
+        let search = intern(canonical(normalized(first)))
+        // The canonical Set skips all later equivalent lines, including raw-
+        // distinct NFC/NFD/orphan text; its source range/count is always first.
+        var result = Data([0x44, 0x53, 0x58, 0x32])
+        func integer(_ value: Int) {
+            for shift in stride(from: 0, to: 64, by: 8) {
+                result.append(UInt8(truncatingIfNeeded: UInt64(value) >> shift))
+            }
+        }
+        for number in [packed.utf8.count, bodyEnd, 40] { integer(number) }
+        result.append(contentsOf: packed.utf8)
+        for number in [0, first.utf16.count, search.0, search.1, first.count] { integer(number) }
+        return (source, result)
+    }
+
+    private static func boundedRawDataRegressions() throws {
+        try expect(PreviousRawDataLineCache.maximumBytes == 4_096,
+            "Raw-line acceleration has a fixed4KiB retained-byte policy, not a source-text limit")
+        func line(bytes: Int, unicode: Bool) -> String {
+            let tail = " tailzephyr", prefix = bytes - tail.utf8.count
+            return (unicode ? String(repeating: "é", count: prefix / 2) + String(repeating: "x", count: prefix % 2)
+                : String(repeating: "x", count: prefix)) + tail
+        }
+        for unicode in [false, true] {
+            for size in [4_095, 4_096, 4_097, 131_072] {
+                let value = line(bytes: size, unicode: unicode), admitted = size <= 4_096
+                try expect(value.utf8.count == size, "Boundary uses exact UTF8 bytes, not grapheme or UTF16 count")
+                var cache = PreviousRawDataLineCache()
+                try expect(!cache.matchesAndRemember(value), "First raw line cannot skip its canonical lookup")
+                try expect(cache.retainedBytes == (admitted ? size : 0), "Exact4096byte cache admission and4097byte fallback")
+                try expect(cache.matchesAndRemember(value) == admitted, "Only admitted identical raw bytes skip the repeated canonical lookup")
+                try expect(cache.retainedBytes <= 4_096, "Repeated input cannot increase retained raw payload past4KiB")
+                _ = cache.matchesAndRemember("seed")
+                try expect(!cache.matchesAndRemember(line(bytes: 4_097, unicode: unicode)) && cache.retainedBytes == 0,
+                    "Oversized input clears the earlier seed rather than preserving stale duplicate evidence")
+                try expect(!cache.matchesAndRemember("seed") && cache.retainedBytes == 4,
+                    "First small line after oversize must perform canonical lookup again")
+                try expect(cache.matchesAndRemember("seed"), "Fresh exact-byte duplicate can accelerate after reset")
+                let reference = try equivalentLineReference([value, value], separator: "\n")
+                let prepared = PreparedSearchText(source: reference.source)
+                try expect(prepared.serialized() == reference.bytes, "Admission/fallback retains full canonical-only DSX2 bytes at every boundary")
+                try expect(prepared.bestLine(in: reference.source, matching: [CanonicalSearchNeedle("tailzephyr")])?
+                    .utf8.elementsEqual(value.utf8) == true, "A131072byte original line and its distant tail remain complete, never truncated to cache budget")
+                let single = PreparedSearchText(source: value)
+                try expect(single.bestLine(in: value, matching: [CanonicalSearchNeedle("tailzephyr")])?
+                    .utf8.elementsEqual(value.utf8) == true, "Single oversized source line remains searchable through its complete original tail")
+                try compare(reference.source, words: ["tailzephyr", "not-present", "é", "x"])
+            }
+        }
+        // Case324 from the rejected raw-Set experiment: these raw strings are
+        // canonically equal but Foundation independently folds their leading
+        // orphan marks differently. Original canonical Set behavior is required.
+        let pairs = [("Café", "Cafe\u{301}"), ("\u{0323}\u{0301}", "\u{0301}\u{0323}")]
+        for pair in pairs {
+            try expect(pair.0 == pair.1 && !pair.0.utf8.elementsEqual(pair.1.utf8),
+                "Canonical regression pair must have distinct raw bytes")
+            var cache = PreviousRawDataLineCache()
+            try expect(!cache.matchesAndRemember(pair.0) && !cache.matchesAndRemember(pair.1),
+                "Raw-distinct canonical forms always reach the authoritative canonical Set")
+            try expect(cache.matchesAndRemember(pair.1), "Only the exact previous raw spelling may skip lookup")
+            for reversed in [false, true] {
+                let first = reversed ? pair.1 : pair.0, second = reversed ? pair.0 : pair.1
+                for separator in ["\n", "\r", "\r\n", "\u{0085}", "\u{2028}", "\u{2029}"] {
+                    for framed in [false, true] {
+                        let a = framed ? "alpha " + first + " token" : first
+                        let b = framed ? "alpha " + second + " token" : second
+                        let reference = try equivalentLineReference([a, b], separator: separator)
+                        let prepared = PreparedSearchText(source: reference.source)
+                        let decoded = PreparedSearchText.decode(prepared.serialized())
+                        let index = SearchTextIndex(reference.source)
+                        try expect(prepared.serialized() == reference.bytes,
+                            "Both canonical raw orders preserve original first-row serialization, including orphan324")
+                        try expect(decoded != nil, "Canonical boundary reference remains decodable")
+                        for word in ["alpha", "cafe", "\u{0323}", "\u{0301}", "absent"] {
+                            let query = normalized(word).precomposedStringWithCanonicalMapping
+                            let expected = normalized(a).precomposedStringWithCanonicalMapping.contains(query) ? Array(a.utf8) : nil
+                            let needles = [CanonicalSearchNeedle(query)]
+                            try expect(prepared.bestLine(in: reference.source, matching: needles).map { Array($0.utf8) } == expected,
+                                "Canonical first-row snippet uses exact original bytes, not String canonical equality")
+                            try expect(decoded?.bestLine(in: reference.source, matching: needles).map { Array($0.utf8) } == expected,
+                                "Decoded canonical first-row snippet retains raw spelling")
+                            try expect(index.bestLine(matching: [query]).map { Array($0.utf8) } == expected,
+                                "Actual SearchTextIndex keeps canonical first-row behavior after warm preparation")
+                        }
+                        try compare(reference.source, words: ["alpha", "cafe", "\u{0323}", "\u{0301}", "absent"])
+                    }
+                }
+            }
+        }
+    }
+
     static func main() throws {
+        try boundedRawDataRegressions()
         let atoms = ["", "\0", "\r", "\n", "\r\n", "\t", " ", "\u{0085}", "\u{2028}", "\u{2029}",
             "\u{200b}", "\u{feff}", "\u{0301}", "\u{0345}", "\u{fe0f}", "\u{200d}", "\u{7f}",
             "Café", "Cafe\u{301}", "Straße", "STRASSE", "ﬃ", "ffi", "İ", "I", "ı", "Σσς", "שלום", "שָׁלוֹם",

@@ -1,6 +1,12 @@
 # Internal implementation contract
 
-## Current behavior — 0.4.81 (137), 16 October 2026
+## Current candidate — 0.4.84 (140), final qualification pending
+
+This contract states intended behavior; the [central report](../docs/qa/production-ready-2026-10-17/REPORT.txt) owns actual source-bound verification and open release gates. Reader, selector, project-context and search changes require source-bound qualification; current results stay in the central report.
+
+Search must remain visible in Captions/Inbox, Day and Week. Card selection remains at the upper left, with native focus, single/range selection and bulk Copy/Export/Archive/Delete preserved. Expanded reading must retain complete text, native selection and reading anchors. Filtering a project must leave its actual result visible and operable.
+
+## Historical verification — 0.4.81 (137), 16 October 2026
 
 The latest source adds permanent global Search to **Captions/Inbox reached through the Captions button or logo**, alongside the existing Day/Week fields, and keeps one Back/Forward pair. This narrow **one-production-file BoardView correction** has a clean **10/10 selected Store Release pass, 4,776 reported checks**, on core `eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9` (dylib begins `2f064064`). It uses normal Foundation temp, no fixture adapter or keyboard bypass and no source changes. Independent reconciliation verifies all 170 current production/resource inputs and exactly the BoardView plus two-test delta from the pre-Inbox core. The initial 9/10 run is preserved; only its stale Header date-control expectation was corrected before all ten reran on unchanged production. Latest local delivery and visual evidence is complete within its separate scopes below. This is selected functional acceptance, not a final full 146-suite or distribution readiness claim.
 

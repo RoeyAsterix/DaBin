@@ -42,6 +42,31 @@ final class CaptureZoomState: ObservableObject {
     var textReadingOrigin = CGPoint.zero
     var textSelections: [NSValue] = []
 
+    /// A mounted native reader owns this token. The zoom state holds it weakly,
+    /// so dismantling or changing owners releases only that reader's callback.
+    final class TextFontObservation {
+        let willChange: (CGFloat) -> Void
+        fileprivate init(_ willChange: @escaping (CGFloat) -> Void) { self.willChange = willChange }
+    }
+    private struct WeakTextFontObservation { weak var value: TextFontObservation? }
+    private var textFontObservations: [WeakTextFontObservation] = []
+
+    func observeTextFontWillChange(_ action: @escaping (CGFloat) -> Void) -> TextFontObservation {
+        textFontObservations.removeAll { $0.value == nil }
+        let token = TextFontObservation(action)
+        textFontObservations.append(WeakTextFontObservation(value: token))
+        return token
+    }
+
+    /// Resolve the old native reading position before any Published property
+    /// starts a SwiftUI update or the owner's synchronous window resize.
+    private func prepareTextFontChange(scale nextScale: CGFloat? = nil, fontSize nextFontSize: CGFloat? = nil) {
+        let target = Self.clampTextFont((nextFontSize ?? textFontSize) * (nextScale ?? scale))
+        guard target != Self.clampTextFont(textFontSize * scale) else { return }
+        textFontObservations.removeAll { $0.value == nil }
+        for token in textFontObservations.compactMap(\.value) { token.willChange(target) }
+    }
+
     func preservePointDuringViewportResize() {
         retainsViewportOrigin = true
         compensatesScreenMovement = true
@@ -101,6 +126,13 @@ final class CaptureZoomState: ObservableObject {
     func updateGeometry(viewport: CGSize, content: CGSize) {
         let viewport = Self.validSize(viewport), content = Self.validSize(content)
         guard viewport != viewportSize || content != contentSize else { return }
+        let nextScale: CGFloat
+        switch mode {
+        case .fit: nextScale = Self.fittedScale(viewport: viewport, content: content)
+        case .native100: nextScale = 1
+        case .custom: nextScale = Self.clampScale(scale, minimum: min(Self.minimumScale, scale))
+        }
+        prepareTextFontChange(scale: nextScale)
         let oldViewport = viewportSize
         if retainsViewportOrigin, mode == .custom, oldViewport.width > 0, oldViewport.height > 0 {
             pan = CGSize(width: pan.width + (oldViewport.width - viewport.width) / 2,
@@ -110,21 +142,20 @@ final class CaptureZoomState: ObservableObject {
         contentSize = content
         switch mode {
         case .fit:
-            scale = fittedScale
+            scale = nextScale
             pan = .zero
-        case .native100:
-            scale = 1
-            pan = clampedPan(pan)
-        case .custom:
-            scale = Self.clampScale(scale, minimum: min(Self.minimumScale, scale))
+        case .native100, .custom:
+            scale = nextScale
             pan = clampedPan(pan)
         }
     }
 
     func fitToScreen() {
         let previousScale = scale, previousRelativeScale = relativeWindowScale
+        let nextScale = fittedScale
+        prepareTextFontChange(scale: nextScale)
         mode = .fit
-        scale = fittedScale
+        scale = nextScale
         pan = .zero
         retainsViewportOrigin = false
         compensatesScreenMovement = false
@@ -133,6 +164,7 @@ final class CaptureZoomState: ObservableObject {
 
     func showNative100() {
         let previousScale = scale, previousRelativeScale = relativeWindowScale
+        prepareTextFontChange(scale: 1)
         mode = .native100
         scale = 1
         pan = .zero
@@ -144,7 +176,7 @@ final class CaptureZoomState: ObservableObject {
         textReadingOrigin = .zero
         textSelections = []
         quickLookDisplayState = nil
-        textFontSize = Self.defaultTextFontSize
+        setTextFontSize(Self.defaultTextFontSize)
         fitToScreen()
     }
 
@@ -165,6 +197,7 @@ final class CaptureZoomState: ObservableObject {
         let previousRelativeScale = relativeWindowScale
         let minimum = isTextContent ? minimumContentScale : min(Self.minimumScale, fittedScale, oldScale)
         let nextScale = min(maximumContentScale, Self.clampScale(oldScale * factor, minimum: minimum))
+        prepareTextFontChange(scale: nextScale)
         mode = .custom
         guard nextScale != oldScale else {
             scale = nextScale
@@ -208,6 +241,7 @@ final class CaptureZoomState: ObservableObject {
         let next = Self.clampScale(value, minimum: min(Self.minimumScale, fittedScale, scale))
         guard abs(next - scale) > 0.0001 || mode != .custom else { return }
         let previousScale = scale, previousRelativeScale = relativeWindowScale
+        prepareTextFontChange(scale: next)
         mode = .custom
         scale = next
         pan = clampedPan(pan)
@@ -221,6 +255,7 @@ final class CaptureZoomState: ObservableObject {
         guard mode == .fit, value.isFinite, value > 0 else { return }
         let next = Self.clampScale(value, minimum: .leastNormalMagnitude)
         guard abs(next - scale) > 0.0001 else { return }
+        prepareTextFontChange(scale: next)
         scale = next
         pan = .zero
     }
@@ -245,16 +280,22 @@ final class CaptureZoomState: ObservableObject {
     func previousPDFPage() { showPDFPage(pdfPage - 1) }
     func nextPDFPage() { showPDFPage(pdfPage + 1) }
 
-    func setTextFontSize(_ value: CGFloat) { textFontSize = Self.clampTextFont(value) }
+    func setTextFontSize(_ value: CGFloat) {
+        let next = Self.clampTextFont(value)
+        prepareTextFontChange(fontSize: next)
+        textFontSize = next
+    }
     func increaseTextSize() { setTextFontSize(textFontSize + 1) }
     func decreaseTextSize() { setTextFontSize(textFontSize - 1) }
     func setTextContent(_ value: Bool) { isTextContent = value }
 
-    private var fittedScale: CGFloat {
-        guard viewportSize.width > 0, viewportSize.height > 0,
-              contentSize.width > 0, contentSize.height > 0 else { return 1 }
-        return Self.clampScale(min(viewportSize.width / contentSize.width,
-                                   viewportSize.height / contentSize.height), minimum: .leastNormalMagnitude)
+    private var fittedScale: CGFloat { Self.fittedScale(viewport: viewportSize, content: contentSize) }
+
+    private static func fittedScale(viewport: CGSize, content: CGSize) -> CGFloat {
+        guard viewport.width > 0, viewport.height > 0,
+              content.width > 0, content.height > 0 else { return 1 }
+        return Self.clampScale(min(viewport.width / content.width,
+                                   viewport.height / content.height), minimum: .leastNormalMagnitude)
     }
 
     private func clampedPan(_ candidate: CGSize) -> CGSize {

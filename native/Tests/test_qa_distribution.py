@@ -300,6 +300,27 @@ class QADistributionTests(unittest.TestCase):
         self.assertFalse(suite["completionVerified"])
         self.assertEqual(report["status"], "failed")
 
+    def test_project_selector_bundle_rejects_partial_or_unowned_success_receipts(self):
+        name = "ProjectSelectionKeyboardTests"
+        marker = run_qa.NATIVE_COMPLETION_MARKERS[name] + "\n"
+        complete = {"passed": True, "checks": 62, "suite": name, "pid": 4321}
+        valid = self.run_channel(suite=name, output=marker, receipt=complete)
+        suite = next(value for value in valid["suites"] if value["name"] == name)
+        self.assertEqual(suite["launchMethod"], "temporary_app_bundle")
+        self.assertTrue(suite["requiresWindowFocus"])
+        # All native tools are mocked: this checks admission of this new
+        # Launch Services flow, not the contents of a static registration list.
+        for incomplete in ({**complete, "checks": 4}, {**complete, "checks": 50}, {**complete, "checks": 51}, {**complete, "checks": 52}, {**complete, "checks": 61}, {**complete, "suite": "AnotherFixture"},
+                           {**complete, "pid": True}):
+            with self.subTest(receipt=incomplete):
+                failed = self.run_channel(suite=name, output=marker, receipt=incomplete, expected=1)
+                result = next(value for value in failed["suites"] if value["name"] == name)
+                self.assertEqual(result["status"], "failed")
+                self.assertEqual(result["completion"], incomplete)
+        missing_cleanup = self.run_channel(suite=name, output="PASS: early fixture only\n", receipt=complete, expected=1)
+        result = next(value for value in missing_cleanup["suites"] if value["name"] == name)
+        self.assertEqual(result["status"], "missing_completion")
+
     def test_unknown_channel_or_configuration_is_rejected(self):
         for distribution, configuration in (("store-typo", "Release"), ("direct", "release")):
             with self.subTest(distribution=distribution, configuration=configuration), self.assertRaises(ValueError):

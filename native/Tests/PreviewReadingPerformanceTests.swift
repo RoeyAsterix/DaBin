@@ -39,6 +39,44 @@ private final class ReadingPerformancePinch: NSEvent {
     override var hasPreciseScrollingDeltas: Bool { true }
 }
 
+
+/// Independent native TextKit2 geometry oracle. Query only a native viewport
+/// line/selected character, without requesting a legacy compatibility manager.
+@MainActor private enum NativeReaderGeometry {
+    static func range(_ range: NSRange, content: NSTextContentStorage) -> NSTextRange? {
+        let start = content.documentRange.location
+        guard let a = content.location(start, offsetBy: range.location),
+              let b = content.location(start, offsetBy: NSMaxRange(range)) else { return nil }
+        return NSTextRange(location: a, end: b)
+    }
+    static func rect(_ range: NSRange, reader: NSTextView) -> CGRect? {
+        guard let manager = reader.textLayoutManager, let content = reader.textContentStorage,
+              let nativeRange = self.range(range, content: content) else { return nil }
+        manager.ensureLayout(for: nativeRange)
+        var result: CGRect?
+        manager.enumerateTextSegments(in: nativeRange, type: .standard, options: []) { _, frame, _, _ in
+            result = result.map { $0.union(frame) } ?? frame; return true
+        }
+        return result?.offsetBy(dx: reader.textContainerOrigin.x, dy: reader.textContainerOrigin.y)
+    }
+    static func anchor(_ reader: NSTextView, character: Int? = nil) -> (Int, CGFloat)? {
+        guard let manager = reader.textLayoutManager, let content = reader.textContentStorage,
+              let storage = content.textStorage, storage.length > 0 else { return nil }
+        var index = character
+        if index == nil {
+            let point = CGPoint(x: reader.textContainerOrigin.x,
+                                y: max(reader.textContainerOrigin.y, reader.visibleRect.minY))
+            let hit = reader.characterIndexForInsertion(at: point)
+            guard reader.textLayoutManager === manager, hit != NSNotFound else { return nil }
+            index = hit
+        }
+        guard let index else { return nil }
+        let safe = min(max(0, index), storage.length - 1)
+        guard let frame = rect(NSRange(location: safe, length: 1), reader: reader) else { return nil }
+        return (safe, frame.minY - reader.visibleRect.minY)
+    }
+}
+
 /// Diagnostic local profile, using real native reading surfaces and the real
 /// AutoCaptureService poller with one private pasteboard. Its timing boundary
 /// matches the existing two-layout-flush budget; animation completion is timed
@@ -131,19 +169,9 @@ private final class ReadingPerformancePinch: NSEvent {
         let relativeY: CGFloat
     }
     private static func anchor(in reader: NSTextView, character: Int? = nil) -> ReadingAnchor? {
-        guard let manager = reader.layoutManager, let container = reader.textContainer,
-              let scroll = reader.enclosingScrollView, manager.numberOfGlyphs > 0 else { return nil }
-        let glyph: Int
-        if let character {
-            glyph = manager.glyphIndexForCharacter(at: min(max(0, character), max(0, (reader.string as NSString).length - 1)))
-        } else {
-            let point = CGPoint(x: 0, y: max(0, scroll.contentView.bounds.minY - reader.textContainerInset.height))
-            glyph = manager.glyphIndex(for: point, in: container)
+        NativeReaderGeometry.anchor(reader, character: character).map {
+            ReadingAnchor(character: $0.0, relativeY: $0.1)
         }
-        guard glyph < manager.numberOfGlyphs else { return nil }
-        let lineY = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + reader.textContainerInset.height
-        return ReadingAnchor(character: manager.characterIndexForGlyph(at: glyph),
-                             relativeY: lineY - scroll.contentView.bounds.minY)
     }
     private static func png(_ index: Int) throws -> Data {
         guard let context = CGContext(data: nil, width: 800, height: 600, bitsPerComponent: 8,
@@ -272,6 +300,9 @@ private final class ReadingPerformancePinch: NSEvent {
         func measure(_ label: String, zoom: CaptureZoomState, change: () -> Void) async {
             let reader = textReader(in: controller.captureHostingView)
             let oldAnchor = reader.flatMap { anchor(in: $0) }
+            if reader != nil {
+                check(oldAnchor != nil, "The actual native TextKit2 reader has a visible character anchor before each text input")
+            }
             let oldSelection = reader?.selectedRange()
             let oldIdentity = reader.map(ObjectIdentifier.init)
             let beforeOwner = ownerRequests, factor = workspace.factor

@@ -119,11 +119,64 @@ private struct MediaAXNode {
     }
 }
 
-@MainActor private final class ReaderReuseProbe: NSObject, NSLayoutManagerDelegate, NSTextStorageDelegate {
+
+/// Independent native TextKit2 geometry oracle. Query only a native viewport
+/// line/selected character, without requesting a legacy compatibility manager.
+@MainActor private enum NativeReaderGeometry {
+    static func range(_ range: NSRange, content: NSTextContentStorage) -> NSTextRange? {
+        let start = content.documentRange.location
+        guard let a = content.location(start, offsetBy: range.location),
+              let b = content.location(start, offsetBy: NSMaxRange(range)) else { return nil }
+        return NSTextRange(location: a, end: b)
+    }
+    static func rect(_ range: NSRange, reader: NSTextView) -> CGRect? {
+        guard let manager = reader.textLayoutManager, let content = reader.textContentStorage,
+              let nativeRange = self.range(range, content: content) else { return nil }
+        manager.ensureLayout(for: nativeRange)
+        var result: CGRect?
+        manager.enumerateTextSegments(in: nativeRange, type: .standard, options: []) { _, frame, _, _ in
+            result = result.map { $0.union(frame) } ?? frame; return true
+        }
+        return result?.offsetBy(dx: reader.textContainerOrigin.x, dy: reader.textContainerOrigin.y)
+    }
+    static func anchor(_ reader: NSTextView, character: Int? = nil) -> (Int, CGFloat)? {
+        guard let manager = reader.textLayoutManager, let content = reader.textContentStorage,
+              let storage = content.textStorage, storage.length > 0 else { return nil }
+        var index = character
+        if index == nil {
+            let point = CGPoint(x: reader.textContainerOrigin.x,
+                                y: max(reader.textContainerOrigin.y, reader.visibleRect.minY))
+            let hit = reader.characterIndexForInsertion(at: point)
+            guard reader.textLayoutManager === manager, hit != NSNotFound else { return nil }
+            index = hit
+        }
+        guard let index else { return nil }
+        let safe = min(max(0, index), storage.length - 1)
+        guard let frame = rect(NSRange(location: safe, length: 1), reader: reader) else { return nil }
+        return (safe, frame.minY - reader.visibleRect.minY)
+    }
+}
+
+@MainActor private final class ReaderReuseProbe: NSObject, NSTextStorageDelegate {
     var layouts = 0
     var edits = 0
-    nonisolated func layoutManager(_ layoutManager: NSLayoutManager, didCompleteLayoutFor textContainer: NSTextContainer?, atEnd layoutFinishedFlag: Bool) {
-        MainActor.assumeIsolated { layouts += 1 }
+    private var observations: [NSKeyValueObservation] = []
+    func connect(_ manager: NSTextLayoutManager) {
+        // Observe the actual engine and its cached viewport fragments. Never
+        // replace AppKit's native viewport/rendering delegate to count work.
+        observations.append(manager.observe(\.usageBoundsForTextContainer, options: [.old, .new]) { [weak self] _, change in
+            if change.oldValue != change.newValue { MainActor.assumeIsolated { self?.layouts += 1 } }
+        })
+        guard let viewport = manager.textViewportLayoutController.viewportRange else { return }
+        _ = manager.enumerateTextLayoutFragments(from: viewport.location, options: []) { fragment in
+            if fragment.rangeInElement.location.compare(viewport.endLocation) != .orderedAscending { return false }
+            observations.append(fragment.observe(\.state, options: [.old, .new]) { [weak self] _, change in
+                if change.oldValue?.rawValue != change.newValue?.rawValue {
+                    MainActor.assumeIsolated { self?.layouts += 1 }
+                }
+            })
+            return true
+        }
     }
     nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions, range editedRange: NSRange, changeInLength delta: Int) {
         MainActor.assumeIsolated { edits += 1 }
@@ -888,6 +941,84 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         }
     }
 
+
+    private static func checkExactTextSourceIdentity(store: CaptureStore) async throws {
+        let forms = ["Cafe\u{0301} — FICTIONAL EXACT SOURCE TAIL",
+                     "Caf\u{00E9} — FICTIONAL EXACT SOURCE TAIL",
+                     "Cafe\u{0301} — FICTIONAL EXACT SOURCE TAIL",
+                     "Cafe\u{0301}\u{0323} — FICTIONAL EXACT SOURCE TAIL",
+                     "Cafe\u{0323}\u{0301} — FICTIONAL EXACT SOURCE TAIL",
+                     "Cafe\u{0301}\u{0323} — FICTIONAL EXACT SOURCE TAIL"]
+        try expect(forms[0] == forms[1] && !forms[0].utf8.elementsEqual(forms[1].utf8),
+                   "The native exact-source fixture is canonically equal but has different originalUTF8 bytes")
+        try expect(forms[3] == forms[4] && forms[3].utf8.count == forms[4].utf8.count
+            && !forms[3].utf8.elementsEqual(forms[4].utf8),
+                   "Reordered combining marks remain canonically equal with the sameUTF8 length and distinct original bytes")
+        let source = ReaderReuseContent(text: forms[0]), zoom = CaptureZoomState()
+        let host = NSHostingView(rootView: ReaderReuseHarness(store: store, content: source, zoom: zoom))
+        host.sizingOptions = []; host.autoresizingMask = [.width, .height]
+        let window = NSWindow(contentRect: CGRect(x: -9_000, y: -9_000, width: 540, height: 360),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.sharingType = .none
+        window.contentView = host; window.orderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        let ready = await waitUntil(host) {
+            descendants(of: NSTextView.self, in: host).contains {
+                $0.accessibilityIdentifier() == "capture-preview-text-body"
+                    && $0.string.utf8.elementsEqual(forms[0].utf8)
+            }
+        }
+        try expect(ready, "The mounted native reader starts with exact decomposed source bytes")
+        guard let reader = descendants(of: NSTextView.self, in: host).first(where: {
+            $0.accessibilityIdentifier() == "capture-preview-text-body"
+        }), let manager = reader.textLayoutManager, let nativeContent = reader.textContentStorage,
+            let storage = nativeContent.textStorage else {
+            throw NSError(domain: "ExtendedMediaInteractionTests", code: 136,
+                userInfo: [NSLocalizedDescriptionKey: "Missing actual native exact-source reader"])
+        }
+        let readerID = ObjectIdentifier(reader), engineID = ObjectIdentifier(manager)
+        let contentID = ObjectIdentifier(nativeContent), storageID = ObjectIdentifier(storage)
+        @MainActor func retained() -> Bool {
+            descendants(of: NSTextView.self, in: host).contains { ObjectIdentifier($0) == readerID }
+                && reader.textLayoutManager.map(ObjectIdentifier.init) == engineID
+                && reader.textContentStorage.map(ObjectIdentifier.init) == contentID
+                && reader.textContentStorage?.textStorage.map(ObjectIdentifier.init) == storageID
+        }
+        let oldStorageDelegate = storage.delegate
+        let probe = ReaderReuseProbe(); probe.connect(manager); storage.delegate = probe
+        defer { storage.delegate = oldStorageDelegate }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        reader.setSelectedRange(NSRange(location: 0, length: 3))
+        await settle(host, rounds: 2)
+        let selected = reader.selectedRanges, font = reader.font?.pointSize
+        try expect(font == zoom.textFontSize * zoom.scale && reader.isSelectable && !reader.isEditable,
+                   "The exact-source fixture retains a real readonly selectable native font and selection")
+        for (index, text) in forms.enumerated() {
+            source.text = text
+            await settle(host, rounds: 2)
+            try expect(retained() && reader.string.utf8.elementsEqual(text.utf8)
+                && reader.selectedRanges == selected && reader.font?.pointSize == font,
+                       "Source form\(index) replaces native bytes exactly while retaining reader/storage/engine/font/selection")
+            board.clearContents()
+            reader.selectAll(nil)
+            let selectedAll = reader.selectedRange() == NSRange(location: 0, length: text.utf16.count)
+            let written = reader.writeSelection(to: board, types: reader.writablePasteboardTypes)
+            let copied = reader.writablePasteboardTypes.lazy.compactMap { board.string(forType: $0) }.first
+            try expect(selectedAll && written && copied.map { $0.utf8.elementsEqual(text.utf8) } == true,
+                       "Source form\(index) uses the native private-board serializer to copy its exact originalUTF8 bytes")
+            reader.selectedRanges = selected
+            await settle(host, rounds: 1)
+            let noOpLayouts = probe.layouts, noOpEdits = probe.edits
+            zoom.objectWillChange.send(); await settle(host, rounds: 1)
+            try expect(retained() && reader.string.utf8.elementsEqual(text.utf8)
+                && reader.selectedRanges == selected && reader.font?.pointSize == font,
+                       "Source form\(index) keeps exact bytes and native ownership through a no-op state delivery")
+            try expect(probe.layouts == noOpLayouts && probe.edits == noOpEdits,
+                       "Source form\(index) no-op neither rewrites native attributes nor reflows text")
+        }
+    }
+
     private static func checkTextReaderReuse(store: CaptureStore) async throws {
         let tail = "FICTIONAL COMPLETE READER TAIL 8197"
         let paragraph = "Fictional line keeps exact selection and a stable visible character through font and width reflow.\n"
@@ -906,30 +1037,32 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         }
         try expect(ready, "The production reader mounts the full128KiB fictional text and tail before reuse checks")
         guard let reader = descendants(of: NSTextView.self, in: host).first(where: { $0.accessibilityIdentifier() == "capture-preview-text-body" }),
-              let scroll = reader.enclosingScrollView, let manager = reader.layoutManager,
-              let container = reader.textContainer, let storage = reader.textStorage else {
+              let scroll = reader.enclosingScrollView, let manager = reader.textLayoutManager,
+              let container = manager.textContainer, let contentStorage = reader.textContentStorage,
+              let storage = contentStorage.textStorage else {
             throw NSError(domain: "ExtendedMediaInteractionTests", code: 130,
                           userInfo: [NSLocalizedDescriptionKey: "Missing actual native reader/layout manager/storage"])
         }
         let nativeIdentity = ObjectIdentifier(reader), storageIdentity = ObjectIdentifier(storage)
-        let oldLayoutDelegate = manager.delegate, oldStorageDelegate = storage.delegate
-        let probe = ReaderReuseProbe()
-        manager.delegate = probe; storage.delegate = probe
-        defer { manager.delegate = oldLayoutDelegate; storage.delegate = oldStorageDelegate }
+        let engineIdentity = ObjectIdentifier(manager), contentIdentity = ObjectIdentifier(contentStorage)
+        let oldStorageDelegate = storage.delegate
+        let probe = ReaderReuseProbe(); probe.connect(manager); storage.delegate = probe
+        defer { storage.delegate = oldStorageDelegate }
         @MainActor func retained() -> Bool {
             descendants(of: NSTextView.self, in: host).contains { ObjectIdentifier($0) == nativeIdentity }
-                && reader.textStorage.map(ObjectIdentifier.init) == storageIdentity
+                && reader.textContentStorage?.textStorage.map(ObjectIdentifier.init) == storageIdentity
+                && reader.textContentStorage.map(ObjectIdentifier.init) == contentIdentity
+                && reader.textLayoutManager.map(ObjectIdentifier.init) == engineIdentity
         }
         @MainActor func scrollTo(_ y: CGFloat) {
             scroll.contentView.scroll(to: CGPoint(x: 0, y: y)); scroll.reflectScrolledClipView(scroll.contentView)
         }
-        @MainActor func anchor(_ character: Int? = nil) -> (Int, CGFloat) {
-            let glyph = character.map { manager.glyphIndexForCharacter(at: min(max(0, storage.length - 1), max(0, $0))) }
-                ?? manager.glyphIndex(for: CGPoint(x: 0, y: max(0, scroll.contentView.bounds.minY - reader.textContainerInset.height)), in: container)
-            let safeGlyph = min(max(0, manager.numberOfGlyphs - 1), glyph)
-            return (manager.characterIndexForGlyph(at: safeGlyph),
-                    manager.lineFragmentRect(forGlyphAt: safeGlyph, effectiveRange: nil).minY
-                        + reader.textContainerInset.height - scroll.contentView.bounds.minY)
+        @MainActor func anchor(_ character: Int? = nil) throws -> (Int, CGFloat) {
+            guard let value = NativeReaderGeometry.anchor(reader, character: character) else {
+                throw NSError(domain: "ExtendedMediaInteractionTests", code: 132,
+                    userInfo: [NSLocalizedDescriptionKey: "The actual TextKit2 viewport has no visible native character"])
+            }
+            return value
         }
         await settle(host, rounds: 2)
         reader.setSelectedRange(NSRange(location: 4, length: 13))
@@ -950,7 +1083,7 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         try expect(probe.layouts == heightLayouts && probe.edits == heightEdits,
                    "A height-only change reuses native line layout without replacing text attributes")
 
-        for y in [CGFloat(0), 8, 19] {
+        for y in [CGFloat(0), 8, 10, 19, 20] {
             scrollTo(y); await settle(host, rounds: 1)
             let selected = reader.selectedRange(), before = scroll.contentView.bounds.minY
             zoom.increaseTextSize(); await settle(host, rounds: 2)
@@ -960,22 +1093,40 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
             try expect(close(reader.font?.pointSize ?? 0, zoom.textFontSize * zoom.scale),
                        "The requested native font metrics are actually applied at top-inset offset\(y)")
         }
+        // Native serialization must use the actual types advertised by the
+        // reader (including the legacy plain-string alias on some macOS builds).
+        // Copy all128KiB to a private board; never write expected text directly.
+        let privateBoard = NSPasteboard.withUniqueName()
+        defer { privateBoard.releaseGlobally() }
+        let beforeCopySelections = reader.selectedRanges, beforeCopyOrigin = scroll.contentView.bounds.origin
+        reader.selectAll(nil)
+        let nativeAllSelected = reader.selectedRange() == NSRange(location: 0, length: storage.length)
+        let nativeWritten = reader.writeSelection(to: privateBoard, types: reader.writablePasteboardTypes)
+        let nativeCopy = reader.writablePasteboardTypes.lazy.compactMap { privateBoard.string(forType: $0) }.first
+        try expect(nativeAllSelected && nativeWritten && nativeCopy == text,
+                   "Native TextKit2 SelectAll and its advertised copy serializer retain the complete128KiB including its tail")
+        reader.selectedRanges = beforeCopySelections
+        scroll.contentView.scroll(to: beforeCopyOrigin); scroll.reflectScrolledClipView(scroll.contentView)
+        await settle(host, rounds: 1)
+        try expect(retained() && reader.isSelectable && !reader.isEditable && !reader.allowsUndo,
+                   "Copying the retained native reader preserves its TextKit2 engine and readonly selection/undo ownership")
         reader.setSelectedRange(NSRange(location: storage.length / 2, length: 24))
         reader.scrollRangeToVisible(NSRange(location: storage.length / 2, length: 1))
         await settle(host, rounds: 2)
-        let selectedGlyphRange = manager.glyphRange(forCharacterRange: reader.selectedRange(), actualCharacterRange: nil)
-        let selectedGlyphRect = manager.boundingRect(forGlyphRange: selectedGlyphRange, in: container)
-        let selectedReaderRect = selectedGlyphRect.offsetBy(dx: reader.textContainerOrigin.x, dy: reader.textContainerOrigin.y)
+        guard let selectedReaderRect = NativeReaderGeometry.rect(reader.selectedRange(), reader: reader) else {
+            throw NSError(domain: "ExtendedMediaInteractionTests", code: 133,
+                userInfo: [NSLocalizedDescriptionKey: "The actual selected native TextKit2 text has no geometry"])
+        }
         let selectedClipRect = scroll.contentView.convert(selectedReaderRect, from: reader)
         let nativeReadingOrigin = scroll.contentView.bounds.origin
-        try expect(selectedGlyphRange.length > 0 && !selectedClipRect.isEmpty
+        try expect(reader.selectedRange().length > 0 && !selectedClipRect.isEmpty
             && selectedClipRect.intersects(scroll.contentView.bounds) && nativeReadingOrigin.y > 0
             && close(zoom.textReadingOrigin.x, nativeReadingOrigin.x, tolerance: 0.5)
             && close(zoom.textReadingOrigin.y, nativeReadingOrigin.y, tolerance: 0.5),
                    "Native scrollRangeToVisible reveals the selected glyphs and records its actual nonzero reading origin; selected=\(NSStringFromRect(selectedClipRect)), clip=\(NSStringFromRect(scroll.contentView.bounds)), model=\(NSStringFromPoint(zoom.textReadingOrigin))")
-        let beforeAnchor = anchor(), selected = reader.selectedRange(), beforeWidthLayouts = probe.layouts
+        let beforeAnchor = try anchor(), selected = reader.selectedRange(), beforeWidthLayouts = probe.layouts
         window.setContentSize(CGSize(width: 560, height: 580)); await settle(host, rounds: 2)
-        let afterAnchor = anchor(beforeAnchor.0)
+        let afterAnchor = try anchor(beforeAnchor.0)
         try expect(retained() && reader.string == text && reader.selectedRange() == selected
             && abs(afterAnchor.1 - beforeAnchor.1) <= 2,
                    "Width reflow retains complete text, native identity, selected words and the visible character anchor")
@@ -1046,21 +1197,20 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         }
         try expect(ready, "The coupled fixture mounts the complete actual native reader")
         guard let reader = descendants(of: NSTextView.self, in: host).first(where: { $0.accessibilityIdentifier() == "capture-preview-text-body" }),
-              let scroll = reader.enclosingScrollView, let manager = reader.layoutManager,
-              let container = reader.textContainer else {
+              let scroll = reader.enclosingScrollView, reader.textLayoutManager != nil,
+              reader.textContentStorage != nil else {
             throw NSError(domain: "ExtendedMediaInteractionTests", code: 131)
         }
         let identity = ObjectIdentifier(reader), selected = NSRange(location: text.utf16.count / 2, length: 24)
         await settle(host, rounds: 2)
         reader.setSelectedRange(selected); reader.scrollRangeToVisible(NSRange(location: selected.location, length: 1))
         await settle(host, rounds: 2)
-        @MainActor func currentAnchor(_ character: Int? = nil) -> (Int, CGFloat) {
-            let glyph = character.map { manager.glyphIndexForCharacter(at: $0) }
-                ?? manager.glyphIndex(for: CGPoint(x: 0, y: max(0, scroll.contentView.bounds.minY - reader.textContainerInset.height)), in: container)
-            let safeGlyph = min(max(0, manager.numberOfGlyphs - 1), glyph)
-            return (manager.characterIndexForGlyph(at: safeGlyph),
-                manager.lineFragmentRect(forGlyphAt: safeGlyph, effectiveRange: nil).minY
-                    + reader.textContainerInset.height - scroll.contentView.bounds.minY)
+        @MainActor func currentAnchor(_ character: Int? = nil) throws -> (Int, CGFloat) {
+            guard let value = NativeReaderGeometry.anchor(reader, character: character) else {
+                throw NSError(domain: "ExtendedMediaInteractionTests", code: 134,
+                    userInfo: [NSLocalizedDescriptionKey: "The coupled TextKit2 viewport has no native visible character"])
+            }
+            return value
         }
         var owners = 0
         zoom.onUserZoom = { change in
@@ -1072,16 +1222,18 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
             host.layoutSubtreeIfNeeded()
         }
         for factor in [CGFloat(1.25), 0.8, 1.25, 0.8] {
-            let before = currentAnchor(), previousOwners = owners
+            let before = try currentAnchor(), previousOwners = owners
             zoom.zoom(by: factor)
             await settle(host, rounds: 2)
-            let after = currentAnchor(before.0)
+            let after = try currentAnchor(before.0)
             try expect(owners == previousOwners + 1
                 && descendants(of: NSTextView.self, in: host).contains { ObjectIdentifier($0) == identity }
                 && reader.string == text && reader.selectedRange() == selected,
                        "Each coupled128KiB resize retains its single preview owner, reader, full text and selection")
-            let glyph = manager.glyphIndexForCharacter(at: before.0)
-            let lineY = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + reader.textContainerInset.height
+            guard let characterRect = NativeReaderGeometry.rect(NSRange(location: before.0, length: 1), reader: reader) else {
+                throw NSError(domain: "ExtendedMediaInteractionTests", code: 135)
+            }
+            let lineY = characterRect.minY
             let desiredOrigin = lineY - before.1
             let maximumOrigin = max(0, reader.frame.height - scroll.contentView.bounds.height)
             try expect(desiredOrigin >= 0 && desiredOrigin <= maximumOrigin
@@ -1145,6 +1297,8 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
 
         fputs("Extended media QA: image\n", stderr)
         try await checkImage(store: store, capture: image)
+        fputs("Extended media QA: exact native source identity\n", stderr)
+        try await checkExactTextSourceIdentity(store: store)
         fputs("Extended media QA: native text reuse\n", stderr)
         try await checkTextReaderReuse(store: store)
         fputs("Extended media QA: coupled text reading anchor\n", stderr)

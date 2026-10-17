@@ -93,11 +93,13 @@ NONFOCUS.append("UpdateArchiveSecurityTests")
 NONFOCUS += ["NativeBackingScaleTests", "WindowDraftDurabilityTests"]
 WINDOW.append("CrossDisplayStabilityTests")
 WINDOW.append("RichNoteEditorTests")
+WINDOW.append("ProjectSelectionKeyboardTests")
 
 
 # These native event loops can return before an async test finishes. A zero
 # exit status is accepted only with their post-fixture, post-cleanup marker.
 NATIVE_COMPLETION_MARKERS = {
+    "ProjectSelectionKeyboardTests": "COMPLETE: ProjectSelectionKeyboardTests finished every fixture and cleanup",
     "RichNoteEditorTests": "COMPLETE: RichNoteEditorTests finished every fixture and cleanup",
     "CaptionSelectionInteractionTests": "COMPLETE: CaptionSelectionInteractionTests finished every fixture and cleanup",
     "NativeBackingScaleTests": "COMPLETE: NativeBackingScaleTests finished every fixture and cleanup",
@@ -378,9 +380,9 @@ def input_snapshot(selected):
             for path in sorted(set(paths))}
 
 
-def native_receipt_complete(receipt):
+def native_receipt_complete(receipt, minimum_checks=1):
     return (isinstance(receipt, dict) and receipt.get("passed") is True
-            and type(receipt.get("checks")) is int and receipt["checks"] > 0)
+            and type(receipt.get("checks")) is int and receipt["checks"] >= minimum_checks)
 
 
 def verify_native_completion(suite, output):
@@ -402,8 +404,9 @@ def search_window_operation(executable, library, log, timeout, suite="SearchWind
     is_header = suite == "HeaderInteractionTests"
     is_workspace_input = suite == "WorkspaceInputTests"
     is_preview_ownership = suite == "PreviewZoomOwnershipTests"
+    is_project_selection = suite == "ProjectSelectionKeyboardTests"
     label = ("Header" if is_header else "Workspace Input" if is_workspace_input
-             else "Preview Ownership" if is_preview_ownership else "Search")
+             else "Preview Ownership" if is_preview_ownership else "Project Selection" if is_project_selection else "Search")
     identifier = label.replace(" ", "").lower()
     with tempfile.TemporaryDirectory(prefix=f"dabin-{identifier}-qa-",
                                      dir=fixture_root["path"] if fixture_root else None) as staging:
@@ -436,10 +439,11 @@ def search_window_operation(executable, library, log, timeout, suite="SearchWind
         stdout, stderr = stage / "stdout.log", stage / "stderr.log"
         evidence_env = ("DABIN_HEADER_QA_DIR" if is_header else "DABIN_WORKSPACE_INPUT_QA_OUTPUT"
                         if is_workspace_input else "DABIN_PREVIEW_OWNERSHIP_QA_OUTPUT"
-                        if is_preview_ownership else "DABIN_SEARCH_QA_DIR")
+                        if is_preview_ownership else "DABIN_PROJECT_SELECTION_QA_OUTPUT" if is_project_selection else "DABIN_SEARCH_QA_DIR")
         evidence_default = (ROOT / "build/qa/inbox-calendar" if is_header else ROOT / "build/qa/workspace-input"
                             if is_workspace_input else ROOT / "build/qa/preview-ownership"
-                            if is_preview_ownership else ROOT.parent / "docs/qa/global-date-search-2026-10-03")
+                            if is_preview_ownership else ROOT / "build/qa/project-selection-keyboard" if is_project_selection
+                            else ROOT.parent / "docs/qa/global-date-search-2026-10-03")
         evidence = os.environ.get(evidence_env, str(evidence_default))
         fixture_evidence = stage / "evidence"
         arguments = ["/usr/bin/open", "-n", "-W", "--stdout", stdout, "--stderr", stderr,
@@ -470,8 +474,10 @@ def search_window_operation(executable, library, log, timeout, suite="SearchWind
             completion = json.loads(sentinel.read_text())
         except (OSError, ValueError):
             completion = {"passed": False, "error": "The native test app did not write its completion receipt."}
-        receipt_complete = native_receipt_complete(completion)
-        if is_workspace_input or is_preview_ownership:
+        # The selector suite must finish all four native card flows; an early
+        # success sentinel cannot replace its 61 checks plus final count guard.
+        receipt_complete = native_receipt_complete(completion, minimum_checks=62 if is_project_selection else 1)
+        if is_workspace_input or is_preview_ownership or is_project_selection:
             receipt_complete = (receipt_complete and completion.get("suite") == suite
                                 and type(completion.get("pid")) is int and completion["pid"] > 0)
         if result["status"] == "passed" and not receipt_complete:
@@ -648,7 +654,7 @@ def main():
                 verify_fixture_root(fixture_root)
             environment = {**os.environ, FIXTURE_ROOT_ENV: fixture_root["path"]} if fixture_root else None
             log = run_dir / f"{name}.log"
-            if name in ("SearchWindowTests", "HeaderInteractionTests", "WorkspaceInputTests", "PreviewZoomOwnershipTests"):
+            if name in ("SearchWindowTests", "HeaderInteractionTests", "WorkspaceInputTests", "PreviewZoomOwnershipTests", "ProjectSelectionKeyboardTests"):
                 result = search_window_operation(executable, library, log, args.timeout,
                                                  suite=name, fixture_root=fixture_root)
             elif fixture_root:

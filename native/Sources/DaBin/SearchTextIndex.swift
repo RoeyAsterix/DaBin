@@ -36,6 +36,26 @@ final class SearchTextIndex {
     }
 }
 
+/// One bounded previous raw candidate; canonical Set<String> remains authoritative.
+struct PreviousRawDataLineCache {
+    static let maximumBytes = 4_096
+    private var lastRawData: Data?
+    var retainedBytes: Int { lastRawData?.count ?? 0 }
+
+    mutating func matchesAndRemember(_ candidate: String) -> Bool {
+        // Count, encoding allocation/copy, comparison and replacement all occur
+        // inside the caller's constructor timer. Never encode an oversized line.
+        guard candidate.utf8.count <= Self.maximumBytes,
+              let bytes = candidate.data(using: .utf8), bytes.count <= Self.maximumBytes else {
+            lastRawData = nil
+            return false
+        }
+        let repeated = lastRawData.map { $0 == bytes } ?? false
+        lastRawData = bytes
+        return repeated
+    }
+}
+
 struct PreparedSearchText {
     private static let rowBytes = 5 * MemoryLayout<UInt64>.size
     private static let headerBytes = 4 + 3 * MemoryLayout<UInt64>.size
@@ -85,6 +105,7 @@ struct PreparedSearchText {
         var selected: [Row] = []
         var foldedLines: [String: Int] = [:]
         var originals = Set<String>()
+        var previousRawData = PreviousRawDataLineCache()
         let original = source as NSString
         let trimSet = CharacterSet.whitespacesAndNewlines.inverted
         var start = 0
@@ -98,7 +119,8 @@ struct PreparedSearchText {
                 let last = original.rangeOfCharacter(from: trimSet, options: .backwards, range: lineRange)
                 let range = NSRange(location: first.location, length: NSMaxRange(last) - first.location)
                 let candidate = original.substring(with: range)
-                if originals.insert(candidate).inserted {
+                let repeatedRawLine = previousRawData.matchesAndRemember(candidate)
+                if !repeatedRawLine && originals.insert(candidate).inserted {
                     let folded = canonical(CaptureSearch.normalized(candidate))
                     let search = append(folded)
                     let row = Row(sourceLocation: range.location, sourceLength: range.length,

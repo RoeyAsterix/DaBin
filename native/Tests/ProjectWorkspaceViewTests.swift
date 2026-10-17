@@ -1271,6 +1271,38 @@ import SwiftUI
             "Live scratchpad text changes in the existing project card after zoom")
         try expect(revisedNotePreview.valueText == revisedNote && revisedNotePreview.valueText != initialNote,
             "The same hosted note preview replaces its initial excerpt with the latest workspace edit")
+        // Same native row/control identity and width, without a store revision:
+        // a descendant-only observable title edit must invalidate natural height.
+        try await selectMenu(host, id: "project-filter-menu", title: "Tasks")
+        try await settle(host)
+        let stableTaskTitle = replacement.title
+        replacement.title = "Fictional short task"
+        try await settle(host)
+        let shortTaskCard = try await find("project-card-" + taskID, in: host)
+        let shortTaskHeight = shortTaskCard.frame.height, taskWidth = shortTaskCard.frame.width
+        guard let taskTable = table(in: host) else { throw failure("Natural-height edit needs its existing native table") }
+        try expect(taskTable === originalTable && taskTable.numberOfRows == 1,
+            "The actual Tasks filter keeps the retained table and one real natural-height row")
+        replacement.title = (0..<6).map { "Fictional edited task line \($0)" }.joined(separator: "\n")
+        try await settle(host)
+        let tallTaskCard = try await find("project-card-" + taskID, in: host)
+        let tallTaskHeight = tallTaskCard.frame.height
+        try expect(abs(tallTaskCard.frame.width - taskWidth) <= 1 && tallTaskCard.frame.height > shortTaskHeight + 30,
+            "Observable multiline title grows the same-width card without saving or replacing its Capture")
+        try expect(taskTable.rect(ofRow: 0).height >= tallTaskCard.frame.height - 1,
+            "The native row grows to contain changed descendant height instead of reusing an old cached measurement")
+        replacement.title = "Fictional short task"
+        try await settle(host)
+        let shrunkTaskCard = try await find("project-card-" + taskID, in: host)
+        try expect(abs(shrunkTaskCard.frame.width - taskWidth) <= 1 && abs(shrunkTaskCard.frame.height - shortTaskHeight) <= 1,
+            "Restoring short observable text returns the original natural card height at the same width")
+        try expect(taskTable.rect(ofRow: 0).height < tallTaskHeight,
+            "The native row releases the grown height after the live content shrinks")
+        replacement.title = stableTaskTitle
+        try await selectMenu(host, id: "project-filter-menu", title: "Clear type filter")
+        try await settle(host)
+        try expect(table(in: host) === originalTable && taskTable.numberOfRows == originalRows,
+            "Clearing the actual filter restores the original retained row population")
         try await press("project-select-" + taskID, in: host, message: "Restored capture remains independently selectable")
         try await press("project-select-" + noteID, in: host, message: "Edited project notes join the current selection")
         try await settle(host)
@@ -1299,6 +1331,23 @@ import SwiftUI
         try await settle(host)
         try expect(state.projectPresentation[project]?.selectedIDs == [ProjectWorkspaceIdentity.capture(older.id)],
             "A changed date context prunes hidden selection and updates the stable action holder")
+        guard let previousDayTable = table(in: host), let previousDayScroll = previousDayTable.enclosingScrollView else {
+            throw failure("The previous-day date context retains its native table and scroll view")
+        }
+        let previousDayClip = previousDayScroll.contentView
+        let maximumPreviousDayY = max(0, previousDayTable.bounds.height - previousDayClip.bounds.height)
+        try expect(previousDayClip.bounds.minY >= -0.5 && previousDayClip.bounds.minY <= maximumPreviousDayY + 0.5,
+            "A changed date context clamps the real native viewport inside its current document extent")
+        var previousDayRows: [NSTableRowView] = []
+        previousDayTable.enumerateAvailableRowViews { row, _ in previousDayRows.append(row) }
+        try expect(previousDayTable.numberOfRows == 1 && previousDayRows.contains {
+            !$0.isHiddenOrHasHiddenAncestor && $0.frame.intersects(previousDayTable.visibleRect)
+        }, "The previous-day result materializes a real row in the retained visible viewport")
+        try expect(nativeViews(in: host).compactMap { $0 as? NativeContentDragView }.contains {
+            $0.dragLabel == older.title && !$0.isHiddenOrHasHiddenAncestor && $0.bounds.width > 0 && $0.bounds.height > 0
+        } && nodes(in: host).contains { $0.identifier == "project-card-" + ProjectWorkspaceIdentity.capture(older.id)
+            && $0.frame.width > 0 && $0.frame.height > 0 },
+            "The exact selected previous-day card exposes both its materialized AX identity and native drag surface")
         try await checkNativeProjectDrag(in: host, label: older.title, expected: [.capture(older)], store: store)
         try expect(!window.isKeyWindow && !window.isMainWindow && window.frame.maxX < 0,
             "Zoom, mutation, replacement, notes, dates and actual native drag payload checks stay in the fictional offscreen fixture")

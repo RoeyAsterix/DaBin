@@ -92,6 +92,8 @@ struct WorkspaceZoomItemAnchor: Equatable {
     let groups: [[String]]
     var historyAnchor: NavigationViewportAnchor? = nil
     var onHistoryAnchor: ((NavigationViewportAnchor) -> Void)? = nil
+    /// Presentation-only navigation; item arrivals and zoom regrouping keep it stable.
+    var historyContext: ExplorerViewportContext? = nil
     @Environment(\.workspaceZoom) private var zoom
     private static var registrations: [UUID: WeakCoordinator] = [:]
     private static var activeWindows = Set<Int>()
@@ -128,7 +130,8 @@ struct WorkspaceZoomItemAnchor: Equatable {
         return marker
     }
     func updateNSView(_ marker: Marker, context: Context) {
-        context.coordinator.update(groups: groups, factor: zoom.factor, history: historyAnchor, onHistory: onHistoryAnchor)
+        context.coordinator.update(groups: groups, factor: zoom.factor, history: historyAnchor,
+            onHistory: onHistoryAnchor, historyContext: historyContext)
         context.coordinator.connect(marker)
     }
     static func dismantleNSView(_ marker: Marker, coordinator: Coordinator) {
@@ -159,17 +162,22 @@ struct WorkspaceZoomItemAnchor: Equatable {
         private var onHistory: ((NavigationViewportAnchor) -> Void)?
         private var historyQueued = false
         private var contextRevision: UInt?
+        private var historyContext: ExplorerViewportContext?
         private var contextGeneration: UInt = 0
         private var historySuspended = false
+        private var liveScrolling = false
+        private var historyBoundsReconciliationEnabled = false
 
         func update(groups: [[String]], factor: CGFloat, history: NavigationViewportAnchor?,
-                    onHistory: ((NavigationViewportAnchor) -> Void)?, contextRevision: UInt? = nil) {
-            if contextRevision != self.contextRevision {
-                self.contextRevision = contextRevision
+                    onHistory: ((NavigationViewportAnchor) -> Void)?, contextRevision: UInt? = nil,
+                    historyContext: ExplorerViewportContext? = nil) {
+            if contextRevision != self.contextRevision || historyContext != self.historyContext {
+                self.contextRevision = contextRevision; self.historyContext = historyContext
                 contextGeneration &+= 1; settleGeneration += 1
                 self.history = nil; pendingHistory = nil; anchor = nil
                 historyQueued = false; restoreQueued = false; connecting = false
                 historySuspended = false
+                historyBoundsReconciliationEnabled = historyContext != nil
                 removeObservers(); table = nil; attempts = 20
             }
             self.groups = groups; self.factor = factor; self.onHistory = onHistory
@@ -195,7 +203,8 @@ struct WorkspaceZoomItemAnchor: Equatable {
                 }
                 guard self.table !== table else { return }
                 self.table = table; self.attempts = 20; self.removeObservers()
-                guard let clip = table.enclosingScrollView?.contentView else { return }
+                guard let scroll = table.enclosingScrollView else { return }
+                let clip = scroll.contentView
                 table.postsFrameChangedNotifications = true; clip.postsBoundsChangedNotifications = true
                 for (name, object) in [(NSView.frameDidChangeNotification, table as NSView),
                                        (NSView.boundsDidChangeNotification, clip as NSView)] {
@@ -203,7 +212,27 @@ struct WorkspaceZoomItemAnchor: Equatable {
                         MainActor.assumeIsolated { self?.scheduleRestore() }
                     })
                 }
-                self.restoreHistory()
+                self.observers.append(NotificationCenter.default.addObserver(forName: NSScrollView.willStartLiveScrollNotification,
+                    object: scroll, queue: .main) { [weak self, weak table] _ in
+                        MainActor.assumeIsolated {
+                            guard let self, let table, generation == self.contextGeneration,
+                                  self.table === table, self.historyContext != nil else { return }
+                            // A real user scroll owns this context immediately; a saved
+                            // history offset must not be replayed when that scroll ends.
+                            self.liveScrolling = true; self.pendingHistory = nil
+                            self.historyBoundsReconciliationEnabled = false
+                            self.anchor = nil; self.settleGeneration += 1
+                        }
+                    })
+                self.observers.append(NotificationCenter.default.addObserver(forName: NSScrollView.didEndLiveScrollNotification,
+                    object: scroll, queue: .main) { [weak self, weak table] _ in
+                        MainActor.assumeIsolated {
+                            guard let self, let table, generation == self.contextGeneration,
+                                  self.table === table, self.historyContext != nil else { return }
+                            self.liveScrolling = false; self.scheduleRestore()
+                        }
+                    })
+                self.restoreHistory(); self.reconcileHistoryBounds()
             }
         }
         private func scheduleRestore() {
@@ -216,12 +245,13 @@ struct WorkspaceZoomItemAnchor: Equatable {
             DispatchQueue.main.async { [weak self] in
                 guard let self, generation == self.contextGeneration else { return }; self.restoreQueued = false
                 guard !self.stopped else { return }
-                self.restoreHistory(); self.restore(); self.scheduleHistory()
+                self.restoreHistory(); self.restore(); self.reconcileHistoryBounds(); self.scheduleHistory()
             }
         }
         private func restoreHistory() {
-            guard !historySuspended, anchor == nil, let saved = pendingHistory, let table,
-                  table.numberOfRows == groups.count, let scroll = table.enclosingScrollView else { return }
+            guard !historySuspended, !liveScrolling, anchor == nil, let saved = pendingHistory, let table,
+                  table.numberOfRows == groups.count || (historyContext != nil && groups.isEmpty && table.numberOfRows == 1),
+                  let scroll = table.enclosingScrollView else { return }
             guard let resolved = saved.resolving(against: Set(groups.flatMap { $0 })),
                   let row = groups.firstIndex(where: { $0.contains(resolved.itemID) }) else { pendingHistory = nil; return }
             pendingHistory = nil
@@ -230,6 +260,27 @@ struct WorkspaceZoomItemAnchor: Equatable {
             restoring = true
             scroll.contentView.scroll(to: CGPoint(x: scroll.contentView.bounds.minX, y: y))
             scroll.reflectScrolledClipView(scroll.contentView)
+            restoring = false
+        }
+        /// List can shrink again after its saved history was consumed. In the
+        /// current explicit navigation context, reconcile only an impossible
+        /// native offset after geometry notifications; never pin a valid user
+        /// position or replay the saved offset. The first real user scroll
+        /// retires this invariant until another explicit context transition.
+        private func reconcileHistoryBounds() {
+            guard historyBoundsReconciliationEnabled, !stopped, !restoring, !historySuspended, !liveScrolling,
+                  pendingHistory == nil, anchor == nil, let table,
+                  !WorkspaceZoomViewport.isZooming(in: table.window),
+                  let scroll = table.enclosingScrollView else { return }
+            // An empty project List has either no native rows yet or its one
+            // EmptyMessage row. Do not mistake stale nonempty rows for it.
+            guard table.numberOfRows == groups.count || (groups.isEmpty && table.numberOfRows == 1) else { return }
+            let clip = scroll.contentView
+            let maximumY = max(0, table.bounds.height - clip.bounds.height)
+            let y = min(maximumY, max(0, clip.bounds.minY))
+            guard y.isFinite, abs(y - clip.bounds.minY) > 0.25 else { return }
+            restoring = true
+            clip.scroll(to: CGPoint(x: clip.bounds.minX, y: y)); scroll.reflectScrolledClipView(clip)
             restoring = false
         }
         private func scheduleHistory() {
@@ -309,7 +360,9 @@ struct WorkspaceZoomItemAnchor: Equatable {
                 self.restore(); self.anchor = nil
             }
         }
-        private func removeObservers() { observers.forEach(NotificationCenter.default.removeObserver); observers.removeAll() }
+        private func removeObservers() {
+            observers.forEach(NotificationCenter.default.removeObserver); observers.removeAll(); liveScrolling = false
+        }
         func stop() {
             stopped = true; contextGeneration &+= 1; settleGeneration += 1
             removeObservers(); anchor = nil; table = nil; onHistory = nil

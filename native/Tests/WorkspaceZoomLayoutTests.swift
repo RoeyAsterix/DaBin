@@ -25,6 +25,20 @@ import SwiftUI
     }
 }
 
+
+/// Native placeholder and populated-row fixture only. Notifications below are
+/// actual NSScrollView boundary delivery, not a physical trackpad simulation.
+@MainActor private final class ZoomContextTableRows: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    var count = 1
+    func numberOfRows(in tableView: NSTableView) -> Int { count }
+    func tableView(_ tableView: NSTableView, objectValueFor tableColumn: NSTableColumn?, row: Int) -> Any? {
+        count == 1 ? "Empty project fixture" : "Context row \(row)"
+    }
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        NSTextField(labelWithString: count == 1 ? "Empty project fixture" : "Context row \(row)")
+    }
+}
+
 @MainActor private final class ZoomFlippedView: NSView {
     override var isFlipped: Bool { true }
 }
@@ -301,6 +315,7 @@ private struct ZoomCardContentRegion {
         try expect(DetailLayout(viewport: CGSize(width: 1200, height: 900), factor: 2).usesTaskColumns == false,
                    "Detail task columns use readable logical width")
         try await testNativeAnchor()
+        try await testExplicitContextBoundsAndUserScroll()
         try await testDeferredInsertionAnchor()
         try await testNestedScrollAnchors()
         try await renderCards()
@@ -345,6 +360,97 @@ private struct ZoomCardContentRegion {
         WorkspaceZoomViewport.end(in: window); await settle()
         try expect(!WorkspaceZoomViewport.isZooming(in: window), "End clears transient anchoring ownership")
         withExtendedLifetime(source) {}
+    }
+    /// Real native bounds and observer delivery: the original Project fixture
+    /// separately proves the natural late-shrink route with visible card/drag.
+    private static func testExplicitContextBoundsAndUserScroll() async throws {
+        let window = ZoomLayoutWindow(contentRect: NSRect(x: -10000, y: -10000, width: 600, height: 400),
+                                      styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        let scroll = NSScrollView(frame: root.bounds)
+        let table = NSTableView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        table.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("context-content")))
+        table.headerView = nil; table.rowHeight = 100; table.intercellSpacing = .zero
+        let source = ZoomContextTableRows(); table.dataSource = source; table.delegate = source
+        scroll.documentView = table; root.addSubview(scroll); window.contentView = root
+        let marker = NSView(frame: root.bounds); root.addSubview(marker)
+        window.orderFront(nil); table.reloadData(); root.layoutSubtreeIfNeeded()
+        let coordinator = WorkspaceZoomViewport.Coordinator()
+        defer {
+            coordinator.stop(); window.orderOut(nil); window.contentView = nil; window.close()
+            withExtendedLifetime(source) {}
+        }
+        func context(_ date: String) -> ExplorerViewportContext {
+            ExplorerViewportContext(project: "Fictional context project", unfiledOnly: false, dailyFiles: false,
+                query: "", filter: "all", pinnedOnly: false, dateFilter: date, source: nil, origin: "all",
+                grouping: "project-navigation", selectedID: nil)
+        }
+        let clip = scroll.contentView
+        table.setFrameSize(NSSize(width: table.frame.width, height: clip.bounds.height))
+        let emptyContext = context("empty")
+        let missingSaved = NavigationViewportAnchor(itemID: "context-row:20", offset: 90, neighbors: [])
+        coordinator.update(groups: [], factor: 1, history: missingSaved,
+            onHistory: nil, historyContext: emptyContext)
+        coordinator.connect(marker)
+        // A plain NSClipView constrains an invalid origin synchronously. The
+        // actual SwiftUI Project fixture retains the natural late-shrink OOB
+        // regression; this native fixture proves missing-history consumption.
+        try expect(table.numberOfRows == 1 && table.bounds.height <= clip.bounds.height + 0.5
+            && abs(clip.bounds.minY) < 0.25 && scroll.documentView === table,
+            "Empty history fixture starts with zero item groups, one real native placeholder and its normal valid origin")
+        await settle(); root.layoutSubtreeIfNeeded(); await settle()
+        let placeholder = table.rowView(atRow: 0, makeIfNecessary: false)
+        try expect(abs(clip.bounds.minY) < 0.25 && placeholder.map {
+            $0.frame.intersects(table.visibleRect) && !$0.isHiddenOrHasHiddenAncestor
+        } == true,
+            "The empty explicit context retains a visible actual placeholder while consuming its missing saved identity")
+
+        source.count = 40; table.reloadData()
+        table.setFrameSize(NSSize(width: table.frame.width, height: 4000))
+        let groups = (0..<40).map { ["context-row:\($0)"] }
+        // No navigation/history change is allowed to erase the witness: an
+        // unconsumed saved identity would now resolve at deep row20 and jump.
+        coordinator.update(groups: groups, factor: 1, history: missingSaved,
+            onHistory: nil, historyContext: emptyContext)
+        coordinator.connect(marker); await settle(); root.layoutSubtreeIfNeeded(); await settle()
+        let firstArrivalRow = table.rowView(atRow: 0, makeIfNecessary: false)
+        try expect(table.numberOfRows == 40 && groups[20].first == missingSaved.itemID
+            && table.rect(ofRow: 20).minY > clip.bounds.height
+            && abs(clip.bounds.minY) < 0.25 && firstArrivalRow.map {
+                $0.frame.intersects(table.visibleRect) && !$0.isHiddenOrHasHiddenAncestor
+            } == true,
+            "Same-context arrivals containing the formerly missing deep identity do not replay the consumed saved history or hide the first native row")
+        let populated = context("populated")
+        let firstSaved = NavigationViewportAnchor(itemID: "context-row:12", offset: 15, neighbors: [])
+        coordinator.update(groups: groups, factor: 1, history: firstSaved, onHistory: nil,
+            historyContext: populated)
+        coordinator.connect(marker); await settle()
+        let restoredY = min(max(0, table.bounds.height - clip.bounds.height), table.rect(ofRow: 12).minY + 15)
+        try expect(table.numberOfRows == 40 && abs(clip.bounds.minY - restoredY) < 0.5 && restoredY > 100,
+            "Populated context first proves that this connected native coordinator really restores a saved identity and offset")
+
+        // A new saved offset is queued, then the actual NSScrollView observer
+        // boundary arrives before the deferred callback can consume that offset.
+        let nextSaved = NavigationViewportAnchor(itemID: "context-row:4", offset: 3, neighbors: [])
+        coordinator.update(groups: groups, factor: 1, history: nextSaved, onHistory: nil,
+            historyContext: populated)
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        let userY: CGFloat = 650
+        clip.scroll(to: CGPoint(x: 0, y: userY)); scroll.reflectScrolledClipView(clip)
+        try expect(userY <= max(0, table.bounds.height - clip.bounds.height)
+            && abs(clip.bounds.minY - userY) < 0.5,
+            "The native live-scroll boundary begins at a real valid user-selected offset")
+        await settle()
+        try expect(abs(clip.bounds.minY - userY) < 0.5,
+            "Real willStartLiveScroll delivery cancels queued saved-history restoration while the user owns scrolling")
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        await settle(); root.layoutSubtreeIfNeeded(); await settle()
+        try expect(abs(clip.bounds.minY - userY) < 0.5,
+            "Real didEndLiveScroll delivery keeps the user's valid offset instead of replaying the cancelled saved history")
+        try expect(!window.isKeyWindow && !window.isMainWindow && window.frame.maxX < 0,
+            "Context restoration and native scroll-notification checks remain in the owned offscreen non-key fixture")
+        print("FIXTURE: explicit-context native placeholder/bounds and NSScrollView observer boundaries; no physical trackpad claim")
     }
     private static func testDeferredInsertionAnchor() async throws {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinDeferredViewport-\(UUID())")

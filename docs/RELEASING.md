@@ -1,16 +1,16 @@
 # Releasing DaBin
 
-## Current candidate — 0.4.81 (137)
+## Current candidate — 0.4.84 (140)
 
-The current [QA report](qa/app-store-readiness-2026-10-16/REPORT.txt) and [materials pack](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) replace older candidate handoffs for new work. DaBin will be completely free, with no ads or in-app purchases. Price is an App Store Connect decision recorded in the pack; it has not been changed online by this preparation.
+The [central report](qa/production-ready-2026-10-17/REPORT.txt) owns final-source qualification and actual local delivery status. Record actual installed version, current materials and remaining gates there; do not copy changing results into guarded README or metadata. DaBin is completely free, with no ads or in-app purchases. The [build 137 materials pack](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) is historical and needs final signed-product parity.
 
-1. Resolve the current functional/performance failures and keep the final production/resource hashes frozen. Run all registered Release Store suites, mandatory native search-input checks, packaging and enforced Sandbox verification. Preserve failed and interrupted reports.
-2. Complete owner legal/support/review fields, rights and current Connect questionnaires. Publish the prepared current privacy policy and verify exact public/bundled parity. Eight fictional-data PNGs are in the current pack; compare them with the exact signed candidate before upload.
-3. In the generated Xcode project, use the existing DaBin scheme, Release Store configuration, bundle `com.dabin.mac`, team `8QG4967CSU` and the incremented build. Archive using installed signing assets through the normal Xcode signing workflow. Do not export keys or substitute a direct/ad-hoc app. `scripts/build_store_candidate.py` provides an isolated unsigned compile/preflight only.
-4. Validate the exact signed archive/package in Organizer. Exercise its clean install, upgrade/data recovery, permissions, search/tasks and supported OS/hardware. A synthetic core or ad-hoc Sandbox fixture is separate evidence.
-5. Deliver through Xcode or Transporter only under explicit upload authorization, then verify processing and the exact version/build in Connect. Choose internal TestFlight testing or public review according to the owner's instruction; neither source publication nor the materials ZIP performs these steps.
+1. Freeze adopted source, version, project, metadata and guarded documentation before final Direct/Store QA. Preserve every failed/interrupted receipt; update only the central report and new evidence extracts after qualification.
+2. Complete current-source native input, strict timing/resources, Sandbox, unsigned packaging and actual Xcode runtime checks. Complete supported hardware/OS, physical workflows and battery acceptance separately. A successful compile alone is insufficient.
+3. Resolve owner legal/support/review fields, rights and Connect questionnaires; publish the bundled privacy policy and verify live byte parity. Recheck or recapture fictional screenshots against the final signed product.
+4. Use the existing DaBin scheme and correct Release Store source/Info with installed signing assets. Validate the exact Apple-signed archive/package and its fresh install, upgrade, recovery, permissions and runtime. Keep direct/ad-hoc and isolated sandbox evidence separate; never export keys to prepare a release.
+5. Deliver through Xcode or Transporter under the applicable upload authorization, then verify exact version/build, processing and testing/review status in Connect. Record successful Git transport separately: approved commits/push do not create a binary release or Apple upload.
 
-Current source preparation does not authorize a Git push, policy publication, upload, account change or public release. The historical signing handoffs below are tied to their original source/build and must not be used as current-build attestations. Rich notes require build 136 or newer; downgrading after rich-note edits can lose fields in older workspace writers and is unsupported. Keep a verified current-format backup.
+No current upload, review submission or Apple approval follows from source preparation. Historical signing handoffs below retain their original build scope. Rich-note downgrades to build 135 or earlier are unsupported; keep a verified current-format backup.
 
 ## Historical internal TestFlight handoff — build 98
 

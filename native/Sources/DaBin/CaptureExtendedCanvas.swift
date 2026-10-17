@@ -9,8 +9,17 @@ struct ExtendedCaptureCanvas: View {
     let store: CaptureStore
     @ObservedObject var capture: Capture
     @ObservedObject var zoom: CaptureZoomState
-    var textContentOverride: String? = nil
+    private let textSourceOverride: CaptureTextSource?
     var onOpenOriginal: (() -> Void)? = nil
+
+    init(store: CaptureStore, capture: Capture, zoom: CaptureZoomState,
+         textContentOverride: String? = nil, onOpenOriginal: (() -> Void)? = nil) {
+        self.store = store
+        _capture = ObservedObject(wrappedValue: capture)
+        _zoom = ObservedObject(wrappedValue: zoom)
+        textSourceOverride = textContentOverride.map(CaptureTextSource.init)
+        self.onOpenOriginal = onOpenOriginal
+    }
 
     var body: some View {
         Group {
@@ -32,7 +41,7 @@ struct ExtendedCaptureCanvas: View {
                     ExtendedCaptureQuickLook(url: url, zoom: zoom, onOpenOriginal: onOpenOriginal)
                 } else { unavailable }
             case .text, .task, .link:
-                ExtendedCaptureText(text: displayedText, zoom: zoom, link: capture.kind == .link ? contentLink : nil)
+                ExtendedCaptureText(text: CaptureTextSource(displayedText), zoom: zoom, link: capture.kind == .link ? contentLink : nil)
             }
         }
         .background(Palette.surface)
@@ -58,7 +67,7 @@ struct ExtendedCaptureCanvas: View {
     }
 
     private var displayedText: String {
-        if let textContentOverride { return textContentOverride }
+        if let textSourceOverride { return textSourceOverride.value }
         if capture.kind == .link {
             return [capture.title, capture.originalURL].compactMap { value in
                 guard let value, !value.isEmpty else { return nil }
@@ -452,7 +461,7 @@ final class ExtendedNativePDFView: PDFView, DaBinDocumentGestureOwner {
 
 @MainActor
 private struct ExtendedCaptureText: View {
-    let text: String
+    let text: CaptureTextSource
     @ObservedObject var zoom: CaptureZoomState
     var link: URL? = nil
 
@@ -978,341 +987,5 @@ private struct CapturePreviewFailure: View {
             }.buttonStyle(.bordered).controlSize(.small)
         }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain).accessibilityIdentifier("capture-preview-failure")
-    }
-}
-
-/// Native selectable text reflows at a real font size. Its visible character,
-/// selection and scroll state survive zoom and layout changes independently of
-/// the inspector's editors, with no truncated "extended" reading gate.
-@MainActor
-private struct CaptureSelectableTextReader: NSViewRepresentable {
-    let text: String
-    let link: URL?
-    @ObservedObject var zoom: CaptureZoomState
-    let viewport: CGSize
-
-    func makeCoordinator() -> Coordinator { Coordinator(zoom: zoom) }
-    func makeNSView(context: Context) -> CaptureTextScrollView {
-        // Establish the clip geometry before mounting an autoresizing text
-        // document. A zero-sized clip would add its first width delta to an
-        // already viewport-sized reader and trigger native caret autoscroll.
-        let scroll = CaptureTextScrollView(frame: CGRect(origin: .zero, size: viewport))
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        let content = scroll.contentSize
-        let readerSize = NSSize(width: max(1, content.width), height: max(1, content.height))
-        let reader = NSTextView(frame: CGRect(origin: .zero, size: readerSize))
-        reader.isEditable = false; reader.isSelectable = true; reader.isRichText = false
-        reader.drawsBackground = false
-        reader.isVerticallyResizable = true; reader.isHorizontallyResizable = false
-        // The coordinator owns document geometry. Native clip autoresizing
-        // would otherwise resize NSTextView outside the reading-state guard.
-        reader.autoresizingMask = []
-        reader.textContainerInset = NSSize(width: 20, height: 20)
-        reader.textContainer?.lineFragmentPadding = 0
-        reader.textContainer?.widthTracksTextView = true
-        reader.textContainer?.heightTracksTextView = false
-        reader.setAccessibilityIdentifier("capture-preview-text-body")
-        reader.setAccessibilityLabel("Complete capture text")
-        scroll.documentView = reader
-        scroll.contentView.postsBoundsChangedNotifications = true
-        context.coordinator.connect(scroll, reader: reader)
-        return scroll
-    }
-
-    func updateNSView(_ scroll: CaptureTextScrollView, context: Context) {
-        context.coordinator.update(scroll, text: text, link: link, viewport: viewport, zoom: zoom)
-    }
-
-    static func dismantleNSView(_ view: CaptureTextScrollView, coordinator: Coordinator) { coordinator.stop() }
-
-    @MainActor final class Coordinator {
-        var zoom: CaptureZoomState
-        var applying = false
-        var renderedText: String?
-        var renderedFontSize: CGFloat?
-        var renderedLink: URL?
-        var renderedViewport: CGSize?
-        var measuredContainerWidth: CGFloat?
-        var measuredTextHeight: CGFloat?
-        private struct Request {
-            let text: String
-            let link: URL?
-            let viewport: CGSize
-        }
-        private struct ReadingAnchor {
-            let character: Int
-            let lineOffset: CGFloat
-        }
-        private struct ReadingIntent {
-            let anchor: ReadingAnchor
-            let fontSize: CGFloat
-            let origin: CGPoint
-        }
-        private var request: Request?
-        private var hasPendingRequest = false
-        private var nativeReadingAnchor: ReadingIntent?
-        private var logicalReadingAnchor: ReadingIntent?
-        private weak var scroll: CaptureTextScrollView?
-        private var nativeGeometryDepth = 0
-        private var applyingBeforeNativeGeometry = false
-        private var tokens: [NSObjectProtocol] = []
-        init(zoom: CaptureZoomState) { self.zoom = zoom }
-
-        func update(_ scroll: CaptureTextScrollView, text: String, link: URL?, viewport: CGSize, zoom: CaptureZoomState) {
-            if self.zoom !== zoom || request?.text != text { clearReadingAnchors() }
-            self.zoom = zoom
-            request = Request(text: text, link: link, viewport: viewport)
-            // SwiftUI can publish the final viewport before AppKit commits the
-            // corresponding native frame. Apply font and width together after
-            // that native layout, including first mount and font-only changes.
-            hasPendingRequest = true
-            scroll.needsLayout = true
-        }
-
-        private var effectiveFontSize: CGFloat {
-            min(CaptureZoomState.maximumTextFontSize,
-                max(CaptureZoomState.minimumTextFontSize, zoom.textFontSize * zoom.scale))
-        }
-
-        private func clearReadingAnchors() {
-            nativeReadingAnchor = nil
-            logicalReadingAnchor = nil
-        }
-
-        private func discardInvalidReadingAnchors(for fontSize: CGFloat) {
-            // New font input and explicit model resets start a new reading
-            // intent; a prior line's character must not override either one.
-            if let value = nativeReadingAnchor,
-               value.fontSize != fontSize || value.origin != zoom.textReadingOrigin { nativeReadingAnchor = nil }
-            if let value = logicalReadingAnchor,
-               value.fontSize != fontSize || value.origin != zoom.textReadingOrigin { logicalReadingAnchor = nil }
-        }
-
-        private func readingAnchorBeforeNativeGeometry() -> ReadingIntent? {
-            guard let request, renderedText == request.text,
-                  let reader = scroll?.documentView as? NSTextView,
-                  zoom.textReadingOrigin.y >= reader.textContainerInset.height,
-                  let manager = reader.layoutManager, let container = reader.textContainer,
-                  manager.numberOfGlyphs > 0 else { return nil }
-            let fontSize = effectiveFontSize
-            discardInvalidReadingAnchors(for: fontSize)
-            // Font and width may settle in separate synchronous native steps.
-            // Keep the same character, even if an intermediate line now starts
-            // earlier and would yield a different leftmost glyph.
-            if let logicalReadingAnchor { return logicalReadingAnchor }
-            let point = CGPoint(x: 0, y: max(0, zoom.textReadingOrigin.y - reader.textContainerInset.height))
-            let glyph = manager.glyphIndex(for: point, in: container)
-            guard glyph < manager.numberOfGlyphs else { return nil }
-            return ReadingIntent(anchor: ReadingAnchor(character: manager.characterIndexForGlyph(at: glyph),
-                lineOffset: point.y - manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY),
-                fontSize: fontSize, origin: zoom.textReadingOrigin)
-        }
-
-        private func beginNativeGeometry() {
-            if nativeGeometryDepth == 0 {
-                // Native clip sizing can reflow NSTextView before our next
-                // render. Capture its current character before calling super.
-                if !applying { nativeReadingAnchor = readingAnchorBeforeNativeGeometry() }
-                applyingBeforeNativeGeometry = applying
-                applying = true
-            }
-            nativeGeometryDepth += 1
-        }
-
-        private func endNativeGeometry(in scroll: CaptureTextScrollView) {
-            guard nativeGeometryDepth > 0 else { return }
-            nativeGeometryDepth -= 1
-            guard nativeGeometryDepth == 0 else { return }
-            applying = applyingBeforeNativeGeometry
-            // Native tiling can finish before the clip actually resizes. Keep
-            // its reading anchor until the final viewport, avoiding two full
-            // text reflows for one resize/zoom input.
-            if !applying, hasPendingRequest || renderedViewport != scroll.contentSize {
-                hasPendingRequest = false
-                applyCurrentRequest(to: scroll)
-            }
-        }
-
-        private func applyCurrentRequest(to scroll: CaptureTextScrollView) {
-            guard !applying, let request else { return }
-            // A legacy scroller can appear while the document's height is set.
-            // Finish that bounded native-width feedback now, rather than on an
-            // unrelated state delivery. Nested native layout never re-enters.
-            for _ in 0..<3 {
-                apply(request, to: scroll)
-                guard let reader = scroll.documentView as? NSTextView else { return }
-                let content = scroll.contentSize
-                let width = max(1, content.width.isFinite && content.width > 0 ? content.width : request.viewport.width)
-                let height = max(1, content.height.isFinite && content.height > 0 ? content.height : request.viewport.height)
-                if measuredContainerWidth == max(1, width - reader.textContainerInset.width * 2),
-                   renderedViewport == CGSize(width: width, height: height) { break }
-            }
-        }
-
-        private func apply(_ request: Request, to scroll: CaptureTextScrollView) {
-            let text = request.text, link = request.link, viewport = request.viewport
-            guard let reader = scroll.documentView as? NSTextView else { return }
-            let fontSize = effectiveFontSize
-            // The reader is noneditable. Retaining its last requested Swift String
-            // avoids bridging the complete native text on unrelated state updates.
-            let sameText = renderedText == text
-            let fontChanged = renderedFontSize != fontSize
-            let attributesChanged = !sameText || fontChanged || renderedLink != link
-            // AppKit owns the scroller style. A legacy vertical scroller takes
-            // width from the clip, so measure the native content width rather than
-            // repeatedly imposing the representable's wider outer viewport.
-            let contentWidth = scroll.contentSize.width
-            let width = max(1, contentWidth.isFinite && contentWidth > 0 ? contentWidth : viewport.width)
-            let containerSize = NSSize(width: max(1, width - reader.textContainerInset.width * 2),
-                                       height: .greatestFiniteMagnitude)
-            let widthChanged = measuredContainerWidth != containerSize.width
-            let contentHeight = scroll.contentSize.height
-            let height = max(1, contentHeight.isFinite && contentHeight > 0 ? contentHeight : viewport.height)
-            let nativeViewport = CGSize(width: width, height: height)
-            let viewportChanged = renderedViewport != nativeViewport
-            let oldOrigin = zoom.textReadingOrigin
-            discardInvalidReadingAnchors(for: fontSize)
-            let preservedAnchor = sameText ? (nativeReadingAnchor ?? logicalReadingAnchor)?.anchor : nil
-            nativeReadingAnchor = nil
-            var anchor = preservedAnchor?.character
-            var lineOffset = preservedAnchor?.lineOffset ?? 0
-            // A viewport still inside the top inset has no scrolled text anchor.
-            // Preserve that inset offset instead of adding it back as a new scroll.
-            if anchor == nil, sameText, oldOrigin.y >= reader.textContainerInset.height,
-               fontChanged || widthChanged, let manager = reader.layoutManager, let container = reader.textContainer,
-               manager.numberOfGlyphs > 0 {
-                let point = NSPoint(x: 0, y: max(0, oldOrigin.y - reader.textContainerInset.height))
-                let glyph = manager.glyphIndex(for: point, in: container)
-                if glyph < manager.numberOfGlyphs {
-                    anchor = manager.characterIndexForGlyph(at: glyph)
-                    lineOffset = point.y - manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
-                }
-            }
-            applying = true
-            defer { applying = false }
-            let selections = zoom.textSelections
-            let foreground = NSColor(Palette.foreground)
-            if attributesChanged {
-                let paragraph = NSMutableParagraphStyle(); paragraph.lineSpacing = fontSize * 0.25
-                let attributed = NSMutableAttributedString(string: text, attributes: [
-                    .font: NSFont.systemFont(ofSize: fontSize),
-                    .foregroundColor: foreground, .paragraphStyle: paragraph])
-                if let link {
-                    let range = (text as NSString).range(of: link.absoluteString)
-                    if range.location != NSNotFound { attributed.addAttribute(.link, value: link, range: range) }
-                }
-                reader.textStorage?.setAttributedString(attributed)
-                renderedText = text
-                renderedFontSize = fontSize
-                renderedLink = link
-            }
-            // Keep the adaptive NSColor itself, so appearance changes still redraw
-            // text without rewriting its font or invalidating line layout.
-            if reader.textColor?.isEqual(foreground) != true { reader.textColor = foreground }
-            let count = reader.textStorage?.length ?? 0
-            let desiredSelections = selections.isEmpty ? [NSValue(range: NSRange(location: 0, length: 0))] : selections.map {
-                let range = $0.rangeValue, location = min(count, $0.rangeValue.location)
-                return NSValue(range: NSRange(location: location, length: min(range.length, count - location)))
-            }
-            if reader.selectedRanges != desiredSelections { reader.selectedRanges = desiredSelections }
-            var geometryChanged = false
-            let widthFrame = NSSize(width: width, height: max(1, reader.frame.height))
-            if reader.frame.size != widthFrame { reader.setFrameSize(widthFrame); geometryChanged = true }
-            if let container = reader.textContainer, let manager = reader.layoutManager {
-                let containerChanged = container.containerSize != containerSize
-                if containerChanged { container.containerSize = containerSize }
-                // Font/text/width changes require real reflow of the complete text.
-                // Height-only, selection-only and no-op updates reuse that extent.
-                if attributesChanged || widthChanged || containerChanged || measuredTextHeight == nil {
-                    manager.ensureLayout(for: container)
-                    measuredTextHeight = manager.usedRect(for: container).height + reader.textContainerInset.height * 2
-                    measuredContainerWidth = containerSize.width
-                }
-            }
-            let documentHeight = max(1, max(height, measuredTextHeight ?? reader.frame.height))
-            let documentSize = NSSize(width: width, height: documentHeight)
-            if reader.frame.size != documentSize { reader.setFrameSize(documentSize); geometryChanged = true }
-            var y = oldOrigin.y
-            if let anchor, let manager = reader.layoutManager, manager.numberOfGlyphs > 0 {
-                let glyph = manager.glyphIndexForCharacter(at: min(max(0, count - 1), anchor))
-                if glyph < manager.numberOfGlyphs {
-                    y = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + reader.textContainerInset.height + lineOffset
-                }
-            }
-            let origin = NSPoint(x: 0, y: max(0, min(y, reader.frame.height - height)))
-            let originChanged = scroll.contentView.bounds.origin != origin
-            if originChanged { scroll.contentView.scroll(to: origin) }
-            if geometryChanged || originChanged || viewportChanged { scroll.reflectScrolledClipView(scroll.contentView) }
-            if zoom.textReadingOrigin != origin { zoom.textReadingOrigin = origin }
-            if sameText, let anchor, origin.y == y {
-                logicalReadingAnchor = ReadingIntent(anchor: ReadingAnchor(character: anchor, lineOffset: lineOffset),
-                    fontSize: fontSize, origin: origin)
-            } else { logicalReadingAnchor = nil }
-            renderedViewport = nativeViewport
-        }
-
-        func connect(_ scroll: CaptureTextScrollView, reader: NSTextView) {
-            self.scroll = scroll
-            scroll.onNativeGeometryWillChange = { [weak self] in self?.beginNativeGeometry() }
-            scroll.onNativeGeometryDidChange = { [weak self, weak scroll] in
-                guard let self, let scroll else { return }
-                self.endNativeGeometry(in: scroll)
-            }
-            let center = NotificationCenter.default
-            tokens.append(center.addObserver(forName: NSView.boundsDidChangeNotification,
-                object: scroll.contentView, queue: .main) { [weak self, weak scroll] _ in
-                    MainActor.assumeIsolated {
-                        guard let self, !self.applying, let scroll else { return }
-                        let origin = scroll.contentView.bounds.origin
-                        if self.zoom.textReadingOrigin != origin { self.clearReadingAnchors() }
-                        self.zoom.textReadingOrigin = origin
-                    }
-                })
-            tokens.append(center.addObserver(forName: NSTextView.didChangeSelectionNotification,
-                object: reader, queue: .main) { [weak self, weak reader] _ in
-                    MainActor.assumeIsolated {
-                        guard let self, !self.applying, let reader else { return }
-                        let selections = reader.selectedRanges
-                        if self.zoom.textSelections != selections { self.clearReadingAnchors() }
-                        self.zoom.textSelections = selections
-                    }
-                })
-        }
-        func stop() {
-            scroll?.onNativeGeometryWillChange = nil
-            scroll?.onNativeGeometryDidChange = nil
-            scroll = nil; request = nil; hasPendingRequest = false; clearReadingAnchors()
-            nativeGeometryDepth = 0; applyingBeforeNativeGeometry = false; applying = false
-            tokens.forEach(NotificationCenter.default.removeObserver); tokens = []
-        }
-        deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
-    }
-}
-
-@MainActor
-private final class CaptureTextScrollView: NSScrollView, DaBinDocumentGestureOwner {
-    var onNativeGeometryWillChange: (() -> Void)?
-    var onNativeGeometryDidChange: (() -> Void)?
-
-    // Only synchronous native geometry is guarded. Ordinary wheel, keyboard,
-    // link and selection scrolling keeps its normal bounds/selection observers.
-    override func layout() {
-        onNativeGeometryWillChange?()
-        super.layout()
-        onNativeGeometryDidChange?()
-    }
-
-    override func tile() {
-        onNativeGeometryWillChange?()
-        super.tile()
-        onNativeGeometryDidChange?()
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        onNativeGeometryWillChange?()
-        super.setFrameSize(newSize)
-        onNativeGeometryDidChange?()
     }
 }

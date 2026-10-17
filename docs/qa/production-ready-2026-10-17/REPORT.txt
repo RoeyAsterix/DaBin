@@ -1,0 +1,13 @@
+DaBin 0.4.84 (140) — final source qualification pending
+Status: NOT_PRODUCTION_QUALIFIED. Provisional integration; no final pass claimed.
+Source fingerprint/commit: PENDING final freeze.
+Installed: last verified 0.4.83 (139), Direct/ad-hoc; candidate 140 delivery pending.
+
+Final Direct/Store, tooling, native Search/build/install, Sandbox, unsigned Store
+packaging and actual XCTest runtime: PENDING source-bound receipts.
+Strict preview/workspace timing, sustained stress, resources, launch/search and
+native List stability: PENDING final-source evidence; retain every failed attempt.
+Reference hardware/macOS, physical workflows/accessibility, controlled battery,
+exact Apple-signed distribution, policy parity and owner/Connect fields remain gates.
+Build 137 Store materials/screenshots and older139 cohorts remain historical.
+Free app; no ads or in-app purchases. No Apple upload/review/approval is claimed.

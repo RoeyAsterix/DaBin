@@ -1,0 +1,21 @@
+{
+  "status": "PENDING_FINAL_SOURCE_QUALIFICATION",
+  "submissionReady": false,
+  "candidate": {
+    "version": "0.4.84",
+    "build": "140",
+    "sourceFingerprint": null
+  },
+  "previousVerifiedLocalRelease": {
+    "version": "0.4.83",
+    "build": "139",
+    "distribution": "direct/ad-hoc"
+  },
+  "candidateInstallationVerified": false,
+  "finalResults": {},
+  "currentReport": "REPORT.txt",
+  "historicalMaterials": "../../app-store/submission-pack-0.4.81-137-2026-10-16/README.txt",
+  "distributionValidated": false,
+  "uploaded": false,
+  "appStoreApproved": false
+}

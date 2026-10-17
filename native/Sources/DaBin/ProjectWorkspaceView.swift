@@ -183,10 +183,20 @@ private struct ProjectWorkspaceRowLayout: Layout {
                           focus: focus, notePresented: notePresented, undoReceipt: undoReceipt)
     }
 
+    /// Event modifiers belong to the activation being delivered. Keyboard
+    /// navigation and synthetic native input need not change physical key state.
+    private var activationModifiers: NSEvent.ModifierFlags {
+        guard let event = NSApp?.currentEvent else { return NSEvent.modifierFlags }
+        switch event.type {
+        case .leftMouseDown, .leftMouseUp, .keyDown, .keyUp: return event.modifierFlags
+        default: return []
+        }
+    }
+
     func select(_ item: ProjectWorkspaceItem) {
         let context = current
         var presentation = context.presentation
-        if NSEvent.modifierFlags.contains(.shift), let anchor = presentation.selectionAnchor,
+        if activationModifiers.contains(.shift), let anchor = presentation.selectionAnchor,
            let from = context.visibleIDs.firstIndex(of: anchor), let to = context.visibleIDs.firstIndex(of: item.id) {
             presentation.selectedIDs.formUnion(context.visibleIDs[min(from, to)...max(from, to)])
         } else {
@@ -198,7 +208,8 @@ private struct ProjectWorkspaceRowLayout: Layout {
     }
 
     func open(_ item: ProjectWorkspaceItem) {
-        if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) { select(item); return }
+        let modifiers = activationModifiers
+        if modifiers.contains(.command) || modifiers.contains(.shift) { select(item); return }
         let context = current
         guard let capture = item.capture else { context.notePresented.wrappedValue = true; return }
         context.state.workspace.selectedCaptureID = capture.id
@@ -349,6 +360,12 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.inputs == rhs.inputs }
 
+    private func viewportContext(grouping: String) -> ExplorerViewportContext {
+        ExplorerViewportContext(project: inputs.project, unfiledOnly: false, dailyFiles: false,
+            query: "", filter: inputs.filter, pinnedOnly: false, dateFilter: inputs.dateFilter,
+            source: nil, origin: "all", grouping: grouping, selectedID: nil)
+    }
+
     var body: some View {
         List {
             if layout.rows.isEmpty {
@@ -370,14 +387,15 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             .transaction { $0.animation = nil; $0.disablesAnimations = true }
             .background {
                 ExplorerViewport(store: store, rowIDs: layout.rowIDs,
-                    context: ExplorerViewportContext(project: inputs.project, unfiledOnly: false, dailyFiles: false,
-                        query: "", filter: inputs.filter, pinnedOnly: false, dateFilter: inputs.dateFilter,
-                        source: nil, origin: "all", grouping: "project-\(inputs.columns)-\(inputs.compact)-newest", selectedID: nil), handlesZoom: false)
+                    context: viewportContext(grouping: "project-\(inputs.columns)-\(inputs.compact)-newest"), handlesZoom: false)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
             .background {
                 WorkspaceZoomViewport(groups: layout.groups, historyAnchor: inputs.historyAnchor,
-                    onHistoryAnchor: { actions.recordHistory($0) })
+                    onHistoryAnchor: { actions.recordHistory($0) },
+                    // Navigation changes re-arm history; final zoom column
+                    // reflow keeps its live focal anchor until settling ends.
+                    historyContext: viewportContext(grouping: "project-navigation"))
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
             .accessibilityIdentifier("project-items")

@@ -1,8 +1,8 @@
 # DaBin — Mac App Store readiness
 
-The current source candidate is **0.4.83 (139), under QA and not ready for submission**. Final qualification, build and installation are pending; the last verified installed version remains 0.4.82 (138). [Current campaign](../docs/qa/full-app-qa-2026-10-17/REPORT.txt) · [Release notes](../docs/RELEASE_NOTES_0.4.83.md) · [Module/debugging guide](DEBUGGING.md). The preparation, evidence and materials in the checkpoint below are frozen to **build 137**; they do not certify the newer source. No current Apple-signed runtime, upload or approval is established.
+The current candidate is **0.4.84 (140), final source-bound qualification required**. The [central report](../docs/qa/production-ready-2026-10-17/REPORT.txt) owns current tests, delivery and unresolved gates; actual installed version and material status are recorded there. [Release notes](../docs/RELEASE_NOTES_0.4.84.md) · [Debugging guide](DEBUGGING.md). Owner/legal/support/review fields, policy parity, hardware/battery/physical acceptance and exact Apple-signed product validation remain separate. No current upload or Apple approval is established. The build 137 evidence and materials below remain historical.
 
-## Prepared Store checkpoint — 0.4.81 (137), 16 October 2026
+## Historical prepared Store checkpoint — 0.4.81 (137), 16 October 2026
 
 **Submission ready: false. Local delivery and materials are finalized with open release gates.** Strict preview/workspace timing, cold long-document search and native List reentrancy remain unresolved. Apple distribution validation, minimum hardware/OS, physical display/sleep/accessibility and controlled battery acceptance, public policy parity and owner/Connect declarations remain open. [Final current QA report](../docs/qa/app-store-readiness-2026-10-16/REPORT.txt).
 
