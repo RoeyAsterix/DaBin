@@ -125,6 +125,8 @@ import PDFKit
         for rtf in ["{\\rtf1{\\pict\\pngblip 00}}", "{\\rtf1{\\object\\objdata 00}}", "{\\rtf1\\bin4 xxxx}"] {
             try rejectsUnsafe({ _ = try RichNoteDocument.readRTF(Data(rtf.utf8)) },
                               "Plain rich paste refuses picture/object/binary control words before AppKit parses them")
+            try rejectsUnsafe({ _ = try RichNoteDocument.readTextRTF(Data(rtf.utf8), maximumEncodedBytes: 256) },
+                              "Clipboard/index text extraction cannot bypass the rich-paste embedded-control admission")
             try rejectsUnsafe({ _ = try RichNoteDocument.read(package(images: [], rtf: rtf)) },
                               "RTFD cannot hide inline picture/object/binary controls in its main RTF file")
         }
@@ -141,6 +143,13 @@ import PDFKit
             "Safe plain RTF retains its text and font formatting")
         try expect(try RichNoteDocument.readRTF(Data("{\\rtf1\\ansi literal \\\\pict}".utf8)).string.contains("\\pict"),
                    "A literal escaped picture-control spelling stays ordinary note text")
+        let plainRTF = Data("{\\rtf1\\ansi Exact limit}".utf8)
+        try expect(try RichNoteDocument.readTextRTF(plainRTF, maximumEncodedBytes: plainRTF.count) == "Exact limit",
+                   "Text-only RTF admission accepts an ordinary document at its caller's exact encoded limit")
+        try rejectsTooLarge({ _ = try RichNoteDocument.readTextRTF(plainRTF, maximumEncodedBytes: plainRTF.count - 1) },
+                            "Text-only RTF admission rejects one encoded byte over the caller's limit")
+        try expect(try RichNoteDocument.readTextRTF(Data("{\\rtf1\\ansi literal \\\\pict}".utf8), maximumEncodedBytes: 256)
+            .contains("\\pict"), "Text extraction preserves literal escaped control-word spelling")
         let wrapper = FileWrapper(regularFileWithContents: largeHeader); wrapper.preferredFilename = "Oversized.png"
         let oversized = NSAttributedString(attachment: NSTextAttachment(fileWrapper: wrapper))
         try rejectsUnsafe({ _ = try RichNoteDocument.encode(oversized) },

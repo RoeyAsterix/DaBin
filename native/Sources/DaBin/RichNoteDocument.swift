@@ -104,10 +104,23 @@ enum RichNoteDocument {
     /// the editor can inspect their decoded size. Accept text formatting only;
     /// RTFD has a separate, preflighted file-wrapper path for attachments.
     static func readRTF(_ data: Data) throws -> NSAttributedString {
+        let document = try readFormattingRTF(data, maximumEncodedBytes: maximumBytes)
+        try validateAttachments(in: document)
+        return document
+    }
+
+    /// Clipboard capture and document indexing need readable text, not note
+    /// editing admission. Keep their existing text limits while sharing the
+    /// same pre-decode rejection of embedded pictures, objects and file links.
+    static func readTextRTF(_ data: Data, maximumEncodedBytes: Int) throws -> String {
+        try readFormattingRTF(data, maximumEncodedBytes: maximumEncodedBytes).string
+    }
+
+    private static func readFormattingRTF(_ data: Data, maximumEncodedBytes: Int) throws -> NSAttributedString {
+        guard maximumEncodedBytes > 0, data.count <= maximumEncodedBytes else { throw RichNoteError.tooLarge }
         _ = try validateRTF(data, allowingFileAttachments: false)
         let document = try NSAttributedString(data: data,
             options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
-        try validateAttachments(in: document)
         var containsAttachment = false
         document.enumerateAttribute(.attachment, in: NSRange(location: 0, length: document.length)) { value, _, _ in
             if value != nil { containsAttachment = true }

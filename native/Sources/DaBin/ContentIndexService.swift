@@ -403,7 +403,7 @@ enum ContentTextExtractor {
         guard size.intValue <= maximumTextFileBytes else {
             return .unavailable("This document is larger than the 12 MB local text-search limit.", canRetry: false)
         }
-        guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]) else {
+        guard let data = try? LocalMetadataReader.read(url, maximumBytes: maximumTextFileBytes) else {
             return .unavailable("This document could not be read for text search.")
         }
         if packageTypes.contains(ext) {
@@ -420,8 +420,7 @@ enum ContentTextExtractor {
             }
         }
         if richTypes.contains(ext) {
-            guard let value = try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.rtf],
-                                                       documentAttributes: nil).string else {
+            guard let value = try? RichNoteDocument.readTextRTF(data, maximumEncodedBytes: maximumTextFileBytes) else {
                 return .unavailable("This formatted document could not be read for text search.", canRetry: false)
             }
             return boundedResult(clean(value))

@@ -286,6 +286,59 @@ private final class PromiseFixture: InputFilePromise {
             try expect(values[2...].allSatisfy { $0.sourceFilePath == nil && $0.sourceURL == nil }, "Unsafe, malformed and plain text paths remain unknown")
         }
         do {
+            let store = try CaptureStore(root: root.appendingPathComponent("rtf-admission"))
+            let input = InputService(store: store); let log = InputRecorder(input)
+            let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8ocAAAAASUVORK5CYII=")!
+            let hex = png.map { String(format: "%02x", $0) }.joined()
+            let originals = [
+                "{\\rtf1\\ansi Before{\\pict\\pngblip " + hex + "}After}",
+                "{\\rtf1\\ansi Before{\\object\\objdata 00}After}",
+                "{\\rtf1\\ansi Before\\bin4 xxxxAfter}",
+                "{\\rtf1\\ansi Before\\NeXTGraphic External.png \\width1\\height1 After}"
+            ].map { Data($0.utf8) }
+            var values = originals.map { bytes -> NSPasteboardItem in
+                let value = NSPasteboardItem(); value.setData(bytes, forType: .rtf); return value
+            }
+            let literal = NSPasteboardItem()
+            literal.setData(Data("{\\rtf1\\ansi literal \\\\pict}".utf8), forType: .rtf)
+            values.append(literal)
+            let alternative = item("Plain representation wins")
+            alternative.setData(originals[0], forType: .rtf); values.append(alternative)
+            let pb = try board(values); defer { pb.releaseGlobally() }
+            let publishedItems = pb.pasteboardItems ?? []
+            try expect(publishedItems.count == values.count, "The private board publishes exactly the supplied fixture items")
+            // AppKit can publish plain alternatives while writing RTF. Capture
+            // those actual higher-priority values before the app receives it.
+            let publishedPlain = publishedItems.map { $0.string(forType: .string) }
+            try expect(originals.indices.contains { publishedPlain[$0] == nil },
+                       "At least one blocked RTF has no published plain alternative, so raw fallback is exercised")
+            input.receive(pb)
+            try await wait("RTF admission completes without discarding supplied originals") { log.results.count == 1 }
+            let captures = log.results[0].0
+            try expect(captures.count == values.count && log.results[0].1.isEmpty,
+                       "Published clipboard representations still produce exactly one successful capture per item")
+            for (index, bytes) in originals.enumerated() {
+                let capture = captures[index]
+                if let plain = publishedPlain[index] {
+                    try expect(capture.kind == .text && capture.originalText == plain,
+                               "A native-published plain alternative keeps its existing priority and exact text")
+                } else {
+                    guard let url = store.managedURL(for: capture) else { throw FixtureError.unavailable }
+                    let savedBytes = try Data(contentsOf: url)
+                    try expect(capture.kind == .document && capture.originalFilename == "Captured item.rtf"
+                               && savedBytes == bytes,
+                               "Blocked RTF without plain text remains an exact managed original")
+                }
+            }
+            try expect(captures[originals.count].kind == .text
+                       && captures[originals.count].originalText?.contains("\\pict") == true,
+                       "Escaped RTF controls stay ordinary readable clipboard text")
+            try expect(captures.last?.originalText == "Plain representation wins",
+                       "A supplied plain representation still precedes rich-text parsing")
+            try expect(log.durableAtSuccess && !input.isBusy,
+                       "RTF fallback originals are durable before success and the input lifecycle finishes")
+        }
+        do {
             let store = try CaptureStore(root: root.appendingPathComponent("url-lines"))
             let input = InputService(store: store); let log = InputRecorder(input)
             let pb = try board([item("https://first.example/a\n\nhttps://second.example/b")]); defer { pb.releaseGlobally() }

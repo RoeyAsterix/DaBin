@@ -574,6 +574,47 @@ struct LocalContentSearchTests {
                    && !richResult.text.contains("\\rtf"),
                    "RTF indexing extracts rendered words instead of format control codes")
 
+        let unsafeStore = try CaptureStore(root: root.appendingPathComponent("rtf-admission"))
+        defer { unsafeStore.cancelArchiveRepair() }
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8ocAAAAASUVORK5CYII=")!
+        let hex = png.map { String(format: "%02x", $0) }.joined()
+        let blockedRTF = [
+            "{\\rtf1\\ansi Before{\\pict\\pngblip " + hex + "}After}",
+            "{\\rtf1\\ansi Before{\\object\\objdata 00}After}",
+            "{\\rtf1\\ansi Before\\bin4 xxxxAfter}",
+            "{\\rtf1\\ansi Before\\NeXTGraphic External.png \\width1\\height1 After}"
+        ]
+        for (index, value) in blockedRTF.enumerated() {
+            let bytes = Data(value.utf8)
+            let capture = try await unsafeStore.importData(bytes, filename: "Embedded-\(index).rtf")
+            let url = try unwrap(unsafeStore.managedURL(for: capture), "Rejected RTF keeps its managed original")
+            let result = await ContentTextExtractor.extract(url: url, kind: .document, filename: capture.originalFilename)
+            try expect(result.status == .unavailable && result.text.isEmpty && !result.canRetry,
+                       "RTF indexing refuses embedded picture/object/binary/file controls without claiming an index")
+            try expect(try Data(contentsOf: url) == bytes,
+                       "Rejected document indexing leaves the complete imported RTF original unchanged")
+        }
+        let literalURL = root.appendingPathComponent("literal-controls.rtf")
+        try Data("{\\rtf1\\ansi literal \\\\pict}".utf8).write(to: literalURL)
+        let literalResult = await ContentTextExtractor.extract(url: literalURL, kind: .document, filename: "literal-controls.rtf")
+        try expect(literalResult.status == .ready && literalResult.text.contains("\\pict"),
+                   "RTF indexing retains escaped literal control words")
+
+        // A benign 1 MB text fixture proves this shared parser did not inherit
+        // the note editor's separate 1 MB text limit. No large image is decoded.
+        let longText = String(repeating: "x", count: 1_000_001)
+        let longRTF = Data(("{\\rtf1\\ansi " + longText + "}").utf8)
+        let longURL = root.appendingPathComponent("long-readable.rtf")
+        try longRTF.write(to: longURL)
+        let longResult = await ContentTextExtractor.extract(url: longURL, kind: .document, filename: "long-readable.rtf")
+        try expect(longResult.status == .ready && longResult.text == String(longText.prefix(ContentTextExtractor.maximumCharacters))
+                   && longResult.message?.contains(ContentTextExtractor.maximumCharacters.formatted()) == true,
+                   "Long formatting-only RTF keeps the existing disclosed 300k document index limit")
+        var noteLimitPreserved = false
+        do { _ = try RichNoteDocument.readRTF(longRTF) }
+        catch RichNoteError.tooLarge { noteLimitPreserved = true }
+        try expect(noteLimitPreserved, "The same long RTF remains outside the note editor's original text budget")
+
         let corruptPDF = root.appendingPathComponent("corrupt.pdf")
         try Data("not a PDF".utf8).write(to: corruptPDF)
         let corrupt = await ContentTextExtractor.extract(url: corruptPDF, kind: .pdf, filename: "corrupt.pdf")

@@ -171,9 +171,14 @@ final class InputService {
                 payloads.append(.text(url, source))
             } else if let string = item.string(forType: .string) {
                 payloads.append(.text(string, source))
-            } else if let rtf = item.data(forType: .rtf),
-                      let text = try? NSAttributedString(data: rtf, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil).string {
-                payloads.append(.text(text, source))
+            } else if let rtf = item.data(forType: .rtf) {
+                if let text = try? RichNoteDocument.readTextRTF(rtf, maximumEncodedBytes: RichNoteDocument.maximumBytes) {
+                    payloads.append(.text(text, source))
+                } else {
+                    // Keep the complete supplied original when readable text
+                    // would require unsafe or oversized native rich parsing.
+                    payloads.append(.bytes(rtf, "Captured item.rtf", source))
+                }
             } else if let type = item.types.first(where: { Self.originalDataType($0) != nil }),
                       let data = item.data(forType: type) {
                 let ext = Self.originalDataType(type)?.preferredFilenameExtension ?? "bin"

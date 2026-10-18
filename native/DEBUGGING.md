@@ -19,10 +19,10 @@ Nothing in this guide is a new test result or an App Store qualification.
 | Bounded metadata reads | `LocalMetadataReader.swift` | Open one regular descriptor, reject size before buffering, bound growth, and verify descriptor/path identity and timestamps. Callers own size budgets and error wording. |
 | Clipboard retention | `ClipboardRetentionService.swift` | Load opt-in cleanup settings through the bounded reader; reject unreadable settings without enabling cleanup or overwriting the original. Recheck protected work before recoverable trash. |
 | Card preview presentation | `CaptureCardPreview.swift`, `ProjectWorkspaceCard.swift` | Share ready/loading/excerpt/unavailable media states. Put filename fallback in the unavailable state while retaining separate authored titles and accessible identity. |
-| Rich notes | `RichNoteDocument.swift`, `RichNoteEditor.swift`, `ScratchpadView.swift` | Codec/resource admission; native text storage and undo; save/export UI. Keep decoding policy out of the view. |
+| Rich notes and RTF admission | `RichNoteDocument.swift`, `RichNoteEditor.swift`, `ScratchpadView.swift` | Shared formatting-only RTF preflight before AppKit decoding; caller-specific encoded limits; separate note text/attachment budgets; native text storage, undo and save/export UI. Clipboard capture preserves rejected RTF originals, and indexing leaves them unindexed. |
 | Preview and text indexing | `PreviewService.swift`, `PreviewRequest.swift`, `ContentIndexService.swift` | Cancellable derived work, token/generation admission and local extracted text. A delayed result must not change a deleted capture or authored task title. |
 | Search | `Domain.swift` (`CaptureSearch`), `SearchTextIndex.swift`, `SearchTextCache.swift`, `SearchDateBoard.swift` | Exact matching/ranking, bounded normalized backing, date grouping and fallback rebuilds. Cache eviction cannot remove a hit. |
-| Reading and zoom | `CaptureExtendedCanvas.swift`, `CaptureZoom.swift`, `CaptureImageResolution.swift`, `CaptureImageViewport.swift`, `CaptureImageRegion.swift`, `WorkspaceZoom*.swift` | Preview reading anchors, bounded image resolution/regions, workspace scale, gesture ownership and scroll restoration. Preview zoom and workspace zoom are separate controls. |
+| Reading and zoom | `CaptureExtendedCanvas.swift`, `CaptureTextReader.swift`, `CaptureZoom.swift`, `CaptureImageResolution.swift`, `CaptureImageViewport.swift`, `CaptureImageRegion.swift`, `WorkspaceZoom*.swift` | The canvas chooses media; the native reader owns text layout, selection, anchors and teardown. The zoom model owns preview scale. Image resolution/regions, workspace scale, gesture ownership and scroll restoration have separate owners. |
 | Robot presentation | `RobotCharacterView.swift`, `RobotView.swift`, `RobotProjectSignView.swift`, robot presenters | Shared artwork and animation/presentation state. Keep persistence and capture permission policy in their owners. |
 
 Except for the first row, Swift filenames in the table are under
@@ -70,8 +70,9 @@ plain projection as the full note.
 
 **Retention settings:** `ClipboardRetentionService.init` validates the saved
 `ClipboardRetention.json` file, reads at most 65,536 bytes through
-`LocalMetadataReader`, then decodes its version and period. It is the fifth
-bounded-reader caller, alongside drafts, workspace, management and backup.
+`LocalMetadataReader`, then decodes its version and period. The same reader also
+serves drafts, workspace state, management receipts, backups, and daily/project
+archive sidecars; each caller keeps its own byte limit and failure policy.
 An unreadable file keeps the period at Never and preserves the settings error;
 cleanup and preference writes must not replace the rejected original. The new
 exact-limit, one-byte-over, sparse-file and symbolic-link regressions belong to

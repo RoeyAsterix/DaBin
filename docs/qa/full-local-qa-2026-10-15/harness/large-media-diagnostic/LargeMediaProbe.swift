@@ -43,6 +43,10 @@ private final class SyntheticCanvasEvent: NSEvent {
     override var window: NSWindow? { targetWindow }
     override var windowNumber: Int { targetWindow?.windowNumber ?? 0 }
     override var timestamp: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    // This synthetic NSEvent has no native backing. Supply its intended
+    // empty gesture phases, as in the current ExtendedMediaInteraction fixture.
+    override var phase: NSEvent.Phase { [] }
+    override var momentumPhase: NSEvent.Phase { [] }
     override var locationInWindow: NSPoint { point }
     override var magnification: CGFloat { zoomDelta }
     override var scrollingDeltaX: CGFloat { scrollX }
