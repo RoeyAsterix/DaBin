@@ -1,0 +1,190 @@
+{
+  "actualFinishedAtUTC": "2026-10-18T05:22:18.675761+00:00",
+  "boundaries": {
+    "archiveOrUploadOrAppleApproval": false,
+    "distributionSignedApplicationValidated": false,
+    "fullApplicationUIOrXCTestAcceptance": false,
+    "noPrivateArchiveDataUsed": true,
+    "productionQualified": false,
+    "realExternalPickerOrSecurityScopedGrantFlowValidated": false,
+    "testOnlyBundleIdentityNotProductionBundle": true
+  },
+  "classification": "AD_HOC_ENFORCED_SANDBOX_PRODUCTION_CORE_SMOKE_NOT_DISTRIBUTION_APP_RUNTIME",
+  "originalEvidence": {
+    "copiedEvidenceFiles": [
+      {
+        "SHA256": "7779cf4acdd6448a7716f7077889179670417474fa12598a9913751023da5a48",
+        "bytes": 26820,
+        "name": "report.json"
+      },
+      {
+        "SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "name": "compile.log"
+      },
+      {
+        "SHA256": "66318d44e399d24476764a29ca1cc3cf60aa1f70c8ae3e10caeeb1522c6d0dd7",
+        "bytes": 157,
+        "name": "sign-library.log"
+      },
+      {
+        "SHA256": "86ea72da6ca090c14ac0e9f20cd0980987287922a59e9025da560500ba3b0dfe",
+        "bytes": 114,
+        "name": "sign-app.log"
+      },
+      {
+        "SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "name": "signature-verify.log"
+      },
+      {
+        "SHA256": "f96486fa0e3cbe77a8bebf4be607d81cc6b43f35898972724264819a46cf53a8",
+        "bytes": 453,
+        "name": "signed-entitlements.log"
+      },
+      {
+        "SHA256": "e585f94dd1a39980e087bea1fda6fc901bd39fe5e1a75cce5239d8ed0480c30c",
+        "bytes": 1339,
+        "name": "save.stdout.json"
+      },
+      {
+        "SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "name": "save.stderr.log"
+      },
+      {
+        "SHA256": "f0832e1425d5ca1d85b8ffd778444221ad97deeed4cc0193f6a31d9c9527f820",
+        "bytes": 1949,
+        "name": "reopen-export.stdout.json"
+      },
+      {
+        "SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "name": "reopen-export.stderr.log"
+      }
+    ],
+    "copiedNativeReportSHA256": "7779cf4acdd6448a7716f7077889179670417474fa12598a9913751023da5a48",
+    "copiedReportByteIdenticalToActual": true,
+    "executionReceiptSHA256": "bd30f4b31b458b7fc6254f77e4596316d832b689b8f67c6238600cfbe12c05f8",
+    "originalsUnmodified": true,
+    "signedEntitlementsLogSHA256": "f96486fa0e3cbe77a8bebf4be607d81cc6b43f35898972724264819a46cf53a8"
+  },
+  "ownership": {
+    "actualSessionControlProofSHA256": "35cf1eec092af3c4f0d278cd0b83ce648419802b073920a0ec4b01f974f48ac2",
+    "fullCanonical384BeforeAfterVerifiedByOwner": true,
+    "innerRootReaped": true,
+    "innerSessionStoppedConfirmed": true,
+    "legacyPGIDFallbackUsed": false,
+    "nativeHarnessExitCode": 0,
+    "nativeSlotFreeConfirmed": true,
+    "sourceRunnerOwnershipGuardsUnchanged": true
+  },
+  "preparedAtUTC": "2026-10-18T05:25:10.354271+00:00",
+  "productionCodeCohort": {
+    "bindingSHA256": "bc6a6dbf6a1c313e1edc32ecf10b9099f411bdc089d675e90ec984a5a8f43dd2",
+    "build": "140",
+    "currentCanonicalHashIdentityRechecked": 384,
+    "currentProductInventoryFingerprint": "14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070",
+    "fingerprintScope": "Current bound product inventory; not a fingerprint embedded/verified in this distinct test-only smoke app",
+    "moduleCacheKey": "app-store-2b716427d5b316101f006d158cacf4fe724b82e45ebf4acc45a00be6ee4b5ab9",
+    "moduleCompileDefinitions": [],
+    "moduleConfiguration": "Release",
+    "moduleDistribution": "app-store",
+    "moduleLibrarySHA256": "88241a5386bd398ba9ec6527ba830de1c281de3a65cb2cc6fbc0465206032757",
+    "moduleOutputsVerifiedAgainstReceipt": true,
+    "moduleReceiptSHA256": "6e5f39b34e2560754930394329da6421d188c227a85f5a395d071cf46155cb07",
+    "moduleTarget": "arm64-apple-macosx14.0",
+    "storeModuleSourceHashesRechecked": 166,
+    "version": "0.4.84"
+  },
+  "rootReview": {
+    "preparedSummarySHA256": "e8f256fbe3e4877805a8ab61b11b01b4fc62ed0e6d5cbb09404ea3b8f9575eac",
+    "productionQualificationClaimed": false,
+    "rawEvidenceUnchanged": true,
+    "reviewedAtUTC": "2026-10-18T05:25:55.040015+00:00"
+  },
+  "runtime": {
+    "exportLeavesOriginalsUnchanged": true,
+    "launchMethod": "Direct headless fixture subprocesses; no LaunchServices/window activation",
+    "nativeProcessInvocations": 2,
+    "phases": [
+      {
+        "checkCount": 12,
+        "checks": [
+          "Only phase, unique bundle ID, and synthetic denial fixture are supplied",
+          "The fixture phase is known",
+          "The process has its unique test-only bundle identity",
+          "The running process has App Sandbox enabled",
+          "The fixture has no network or user-selected file-access entitlements",
+          "Foundation routes this process to its unique App Sandbox container",
+          "Reading the ungranted fictional private file is denied by the sandbox",
+          "Writing an ungranted fictional private sibling is denied by the sandbox",
+          "Application Support belongs to this fixture container",
+          "The linked production core is the Store channel",
+          "The synthetic archive starts fresh",
+          "Production capture and import save without archive warnings"
+        ],
+        "exitCode": 0,
+        "passed": true,
+        "phase": "save"
+      },
+      {
+        "checkCount": 19,
+        "checks": [
+          "Only phase, unique bundle ID, and synthetic denial fixture are supplied",
+          "The fixture phase is known",
+          "The process has its unique test-only bundle identity",
+          "The running process has App Sandbox enabled",
+          "The fixture has no network or user-selected file-access entitlements",
+          "Foundation routes this process to its unique App Sandbox container",
+          "Reading the ungranted fictional private file is denied by the sandbox",
+          "Writing an ungranted fictional private sibling is denied by the sandbox",
+          "Application Support belongs to this fixture container",
+          "The linked production core is the Store channel",
+          "A second sandbox process reopens the saved archive without warnings",
+          "Capture identity, exact original text, and comment survive process relaunch",
+          "Imported original bytes survive process relaunch",
+          "Production search finds the reopened fictional original text",
+          "Production search finds the persisted synthetic comment",
+          "Production day export includes both saved actions and the comment",
+          "The sandbox can publish and reread its own day export",
+          "Production collection ZIP export publishes a readable archive inside the container",
+          "Export preserves the saved originals"
+        ],
+        "exitCode": 0,
+        "passed": true,
+        "phase": "reopen-export"
+      }
+    ],
+    "saveOriginalsCommentsAndIDsPreservedAcrossReopen": true,
+    "searchAndDayAndZIPExportPassed": true,
+    "syntheticManagedArchiveAndExportsRemoved": true,
+    "syntheticManagedRootAbsenceRechecked": true,
+    "totalChecks": 31,
+    "wholeMacOSManagedContainerRemovalClaimed": false
+  },
+  "schemaVersion": 1,
+  "signatureAndEnforcement": {
+    "actualReadErrnoBothPhases": 1,
+    "actualSignedEntitlements": {
+      "com.apple.security.app-sandbox": true
+    },
+    "actualWriteErrnoBothPhases": 1,
+    "appleSigningKeysUsed": false,
+    "deniedFixtureUnixModeScope": "Owned read/write synthetic file in owner-only directory; no selected grant",
+    "errnoMeaning": "EPERM",
+    "nativeRuntimeEntitlementChecksBothPhasesPassed": true,
+    "noForbiddenSiblingWritten": true,
+    "noNetworkOrUserSelectedFileEntitlementBothPhases": true,
+    "outsideFixtureBytesPreserved": true,
+    "outsideFixtureFilesAndDirectoryRemoved": true,
+    "signature": "ad-hoc test app and copied core library; --sign -",
+    "strictDeepSignatureVerificationReachedAndPassed": true
+  },
+  "status": "31_CHECKS_PASSED",
+  "summaryPreparation": {
+    "absoluteHostPathsUserDataAndRawDenialLogExcluded": true,
+    "localMetadataHashAndOwnedFixtureAbsenceReadsOnly": true,
+    "nativeCompilerUIKeysGitNetworkExecution": false
+  }
+}

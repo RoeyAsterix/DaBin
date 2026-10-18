@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "createdAtUTC": "2026-10-17T20:31:46.515337+00:00",
+  "candidate": "0.4.84 (140)",
+  "commit": "333afab28b28e5107cef13c5a10bc9bf8a379fb1",
+  "distribution": "app-store",
+  "configuration": "Release",
+  "sourceFingerprint": "ebafe58ce9067f1c653f1c8520c11998715771c2d0a5abb2351c0af0a69f4086",
+  "status": "FULL_STORE_COMPLETED_WITH_RETAINED_FAILURES",
+  "registeredSuites": 147,
+  "passedSuites": 145,
+  "failedSuites": 2,
+  "completedSuiteParentSignalExits": 0,
+  "sourceQualification": {
+    "sourceInputsVerified": 336,
+    "campaignInputsVerified": 384,
+    "sourceInputsMatchCurrentFiles": true,
+    "sourceChangedDuringRun": false,
+    "campaignBeforeAfterAndOwnedCleanupGuards": true,
+    "fixtureAdapterUsed": false,
+    "keyboardBypass": false,
+    "temporaryDirectoryBehavior": "unmodified Foundation default",
+    "compiledProductionSourceCount": 166
+  },
+  "sourceOwnerAndCore": {
+    "owner": {
+      "planRelativeToCampaignRoot": "final-campaign-140-v3/plan.json",
+      "planSHA256": "00f4b79c82959d367937b1e7c0c40b5d889a2767edcfda5820dacd2979385532",
+      "sourceBindingRelativeToCampaignRoot": "frozen-source-140-v3.json",
+      "sourceBindingSHA256": "638bab15dcaa2e49423bd1a0b3765fa78965f24b0b68b6e25cac15a8a3510b69",
+      "ownerCodeSHA256": {
+        "official_native_owner.py": "18662398ac86c8560f2ad34df4d8c72ac9a78a67a318f70688ff48e1526214ca",
+        "official_runner_bootstrap.py": "52d1d3fccc6a8893f02c4d45001528b3246985d98d3247ec991bc9a017d90b42",
+        "prepare_binding.py": "13fd29168c958926e8fb4c14865c7e1e6b283b2caa169730fd35b9f3378ba8c4",
+        "run_full_qa.py": "b625d460422c4789c2692de471d1dc282441a30339fa0f971f8865b39bef615a",
+        "session_control_proof.py": "dc2a85ef672b8a8638b23468318d78f78c934fa2889d6f448bb9ef993c038ca8",
+        "source_binding.py": "592af8ae608a0139c206fd363aa8e968b9b720a33b5d70a01e680b4f03e80db8"
+      },
+      "sharedHelperSHA256": {
+        "groupOwner": "c970bb7dfd5abf9dd0f9af97afa1d26e3bd3fe39a523d3fba8b2da1872b8a5ef",
+        "sessionOwner": "da2a27abe1238a53896df35da6f65654d96e9bdc3b4af05a669577a5cde772fb",
+        "signalLifecycle": "2221dd14cc1392b5fbe1f5cd45963b667b47bb8ea354ed70dc1ed4798c6002d2"
+      },
+      "actualSessionControlProofSHA256": "35cf1eec092af3c4f0d278cd0b83ce648419802b073920a0ec4b01f974f48ac2",
+      "ownerAndSharedCodeHashesIndependentlyMatch": true,
+      "rootCommitContext": "333afab28b28e5107cef13c5a10bc9bf8a379fb1",
+      "gitCommandIssuedForThisReview": false
+    },
+    "core": {
+      "pathRelativeToNative": "build/qa-cache/app-store-b891c4a19564b475a9acc966fcab47ced00a8e6ed1405339997554b336bfdf22",
+      "receiptSHA256": "16f2a12b7b46c57e6f8af955930ae40ab6b48ab4f3fef54012f965c2c71dfa88",
+      "declaredOutputs": {
+        "DaBinTestCore.swiftmodule": "9dc470a9025292e23901a003ce2fa8927b3fc1636e21220fb2ede5f853bf3070",
+        "libDaBinTestCore.dylib": "9088bcf04ac8749f8ef43eb34e2697cb183224644ab8ead162449f1fc3c0258b"
+      },
+      "allSixRootFileSHA256": {
+        "DaBinTestCore.abi.json": "4277ac6b49f8511196028a5ac20f5b1b1dfa754c24615d34068089f0b1739728",
+        "DaBinTestCore.swiftdoc": "9bab1abe2f2163be83853d3acd22948acdae211cb17d107730d892db549813b2",
+        "DaBinTestCore.swiftmodule": "9dc470a9025292e23901a003ce2fa8927b3fc1636e21220fb2ede5f853bf3070",
+        "DaBinTestCore.swiftsourceinfo": "fe578402a78ecf6bd688cdcca46ad3cde74663c6ffe280b7db713a523c7df28c",
+        "libDaBinTestCore.dylib": "9088bcf04ac8749f8ef43eb34e2697cb183224644ab8ead162449f1fc3c0258b",
+        "module-ready.json": "16f2a12b7b46c57e6f8af955930ae40ab6b48ab4f3fef54012f965c2c71dfa88"
+      },
+      "completeRootHashesAndIdentitiesIndependentlyMatch": true,
+      "productionSourceCount": 166,
+      "distribution": "app-store",
+      "configuration": "Release",
+      "compileDefinitions": [],
+      "target": "arm64-apple-macosx14.0",
+      "compiler": "swift-driver version: 1.168.6 Apple Swift version 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)\nTarget: arm64-apple-macosx26.0",
+      "sdk": "27.0",
+      "productionCompileSeconds": 108.658,
+      "sourceInputFingerprint": "b891c4a19564b475a9acc966fcab47ced00a8e6ed1405339997554b336bfdf22"
+    }
+  },
+  "failures": [
+    {
+      "suite": "PreviewReadingPerformanceTests",
+      "inputP95Milliseconds": 27.58287510368973,
+      "timerP95Milliseconds": 34.32191663887352,
+      "inputLimitMilliseconds": 50,
+      "timerLimitMilliseconds": 33
+    },
+    {
+      "suite": "WorkspaceZoomPerformanceTests",
+      "inputP95Milliseconds": 37.86024998407811,
+      "timerP95Milliseconds": 49.63258339557797,
+      "inputLimitMilliseconds": 50,
+      "timerLimitMilliseconds": 33
+    }
+  ],
+  "runtimeWarnings": {
+    "nativeListReentrancy": 15,
+    "nativeRangeTruncation": 1,
+    "attributeGraphCycleSignatures": 0,
+    "crashOrUncaughtAssertionSignatures": 0,
+    "disposition": "List/range warnings unresolved; semantic passes do not waive them. Malformed-fixture diagnostics distinguished; one generic PDF message remains unattributed."
+  },
+  "representativeFunctionalPasses": {
+    "ProjectWorkspaceViewTests": 971,
+    "ProjectWorkspaceCardTests": 1011,
+    "ExtendedMediaInteractionTests": 146,
+    "PreviewZoomOwnershipTests": 287,
+    "WorkspaceZoomLayoutTests": 1354,
+    "WorkspaceInputTests": 182,
+    "RichNoteEditorTests": 64,
+    "ProjectSelectionKeyboardTests": 62
+  },
+  "scopeNotes": [
+    "147 suites are distinct from assertion counts and independent user workflows.",
+    "Both33ms timer gates fail; neither pass counts nor historical standalone precursors waive them.",
+    "Store-definition test-core QA is separate from enforced Sandbox, runtime XCTest, signed distribution app, installed pixels and App Store acceptance.",
+    "Physical trackpad/NSApplication classification, reference hardware/OS, controlled battery and exact signed-product qualification remain separate.",
+    "No unconditional production-ready or crash-free claim."
+  ],
+  "evidenceSHA256": {
+    "nativeReport": "75761f619b97ee1e58cb58e9e2b93fbe9d4b461ab646f0b91070e5fce21cd76a",
+    "campaignExecution": "4c4320cec19d491537d54e936b7b57e6f05561986883c4f2837e9739d0b03df9",
+    "completeWarningReview": "ab1598ac8e03a9cf031d7c86d27a2a44fd55666267f28bebf4adf9c95c69a0e4",
+    "frozenSourceBinding": "638bab15dcaa2e49423bd1a0b3765fa78965f24b0b68b6e25cac15a8a3510b69",
+    "ownerPlan": "00f4b79c82959d367937b1e7c0c40b5d889a2767edcfda5820dacd2979385532",
+    "storeCoreReceipt": "16f2a12b7b46c57e6f8af955930ae40ab6b48ab4f3fef54012f965c2c71dfa88"
+  },
+  "publicSummary": "Build140 completed all147 registered Store Release native suites on unchanged source:145 passed and two strict zoom timing suites failed. Both50ms input gates passed;33ms timer gates failed at34.322ms for preview reading and49.633ms for workspace. Fifteen native List reentrancy warnings and one range truncation remain unresolved. No AttributeGraph cycle or crash signatures appeared in these suite logs. This source-qualified test-core evidence does not qualify enforced Sandbox, signed-product/App Store review, reference hardware or physical gestures."
+}

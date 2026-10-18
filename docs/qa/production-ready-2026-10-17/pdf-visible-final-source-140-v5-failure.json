@@ -1,0 +1,94 @@
+{
+  "actualCUA": {
+    "actualScreenImageAcquired": false,
+    "onScreenFitVerified": false,
+    "onScreenZoomVerified": false,
+    "provenance": "Attributed root observation; no screen-image artifact was acquired or provided.",
+    "rootReportedAppNeverAppearedInFreshListApps": true
+  },
+  "logs": [
+    {
+      "bytes": 0,
+      "evidenceRoot": "ownedVisibleLSRun",
+      "path": "view-pdf-380/process.stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "evidenceRoot": "ownedVisibleLSRun",
+      "path": "view-pdf-380/process.stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "evidenceRoot": "ownedVisibleLSRun",
+      "path": "launchservices-visible-pdf.stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "evidenceRoot": "ownedVisibleLSRun",
+      "path": "launchservices-visible-pdf.stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "nativeProcessUIOrCanonicalActionsByReviewer": false,
+  "outcome": {
+    "actualFixtureChecksCompleted": null,
+    "allCommandSessionsStoppedConfirmed": true,
+    "cleanupScope": "Only exact newly owned executable+UID+birth and owned command sessions. One TERM went to the exact app; no broad kill.",
+    "exactOwnedLSHostObserved": true,
+    "exactOwnedLSHostStoppedConfirmed": true,
+    "finishedAtUTC": "2026-10-18T05:04:40.253973+00:00",
+    "inputsUnchanged": true,
+    "launchDeadlineSeconds": 120,
+    "launchTimedOut": true,
+    "nativeFixtureReportPresent": false,
+    "nativeReadyReceiptsPresent": false,
+    "nativeSlotFreeConfirmed": true,
+    "openCommandExitCode": -15,
+    "rawCompletion": "incomplete",
+    "rawStatus": "failed_or_incomplete_visible_supplement",
+    "startedAtUTC": "2026-10-18T05:02:32.146705+00:00"
+  },
+  "productionQualified": false,
+  "rawEvidence": {
+    "evidenceRoot": "ownedVisibleLSRun",
+    "path": "execution.json",
+    "rootAliasMeaning": "Exact root-owned private LaunchServices PDF run supplied to reviewer. Alias omits absolute host paths/PID; root retains original raw receipt.",
+    "sha256": "8e59da522932e35bbb448b8eb0dcd1941d17f9e714cf743e7988274ee5eec3fa"
+  },
+  "rootReview": {
+    "preparedDraftSHA256": "99928017b0eebdc37cc63781431d1ad76a98fd2ff98494b4cc19391a43cf85c6",
+    "productionQualificationClaimed": false,
+    "rawReceiptsUnmodified": true,
+    "reviewedAtUTC": "2026-10-18T05:10:49.963372+00:00"
+  },
+  "schemaVersion": 1,
+  "scope": [
+    "Explicit current-core QA app launched through proper LS open-n-W, but no case report/ready receipt appeared within120seconds.",
+    "Empty output/no ready metadata cannot locate loader/AppKit startup, callback admission or earliest fixture setup. No product/PDF defect or startup correction is proven.",
+    "This failed visual attempt does not waive historical cacheDisplay Fit failures or constitute visible-PDF success.",
+    "Ad-hoc signature is only an owned QA launch prerequisite, not Apple distribution signing or signed-product parity.",
+    "No timeout extension, extra process probe, product edit, alternate raster or favorable pass."
+  ],
+  "source": {
+    "actualLSOwnerBindingMatchesFinalV5": true,
+    "binding": {
+      "path": "frozen-source-140-v5-final.json",
+      "sha256": "bc6a6dbf6a1c313e1edc32ecf10b9099f411bdc089d675e90ec984a5a8f43dd2"
+    },
+    "build": "140",
+    "commit": "d5fd07ad10039f0885818e699e490b5e9fb3b945",
+    "compiledSourceCount": 166,
+    "version": "0.4.84"
+  },
+  "status": "CURRENT_V5_LS_PDF_SUPPLEMENT_TIMED_OUT_SCREEN_PIXELS_UNVERIFIED",
+  "successfulPreparation": {
+    "AppleSigningKeysUsed": false,
+    "compilerSDKMatchedExplicitCurrentCore": true,
+    "helperCompileExitCode": 0,
+    "ownedAdHocSignatureExitCode": 0,
+    "strictSignatureVerifyExitCode": 0
+  }
+}

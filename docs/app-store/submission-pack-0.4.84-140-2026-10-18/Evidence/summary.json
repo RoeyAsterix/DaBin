@@ -1,0 +1,123 @@
+{
+  "status": "LOCAL_QUALIFICATION_COMPLETE_RELEASE_BLOCKED",
+  "submissionReady": false,
+  "candidate": {
+    "version": "0.4.84",
+    "build": "140",
+    "commit": "d5fd07ad10039f0885818e699e490b5e9fb3b945",
+    "sourceFingerprint": "14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070",
+    "sourceFingerprintScope": "199 production inputs; full Direct QA has a separate336-input fingerprint and384-input outer binding."
+  },
+  "previousVerifiedLocalRelease": {
+    "version": "0.4.83",
+    "build": "139",
+    "distribution": "direct/ad-hoc"
+  },
+  "candidateInstallationVerified": true,
+  "finalResults": {
+    "directNative": {
+      "requested": 147,
+      "passed": 146,
+      "failed": 1,
+      "pending": 0,
+      "summary": "direct-final-source-140-v5-summary.json"
+    },
+    "storeSelected": {
+      "requested": 3,
+      "passed": 3,
+      "failed": 0,
+      "checks": 344,
+      "summary": "store-selected-final-source-140-v5-summary.json",
+      "scope": "Selected common RTF regressions, not full Store147 acceptance"
+    },
+    "pdfVisibleSupplement": {
+      "status": "TIMED_OUT_NO_SCREEN_PIXELS_VERIFIED",
+      "summary": "pdf-visible-final-source-140-v5-failure.json"
+    },
+    "sustained600": {
+      "status": "COMPLETED_WITH_RETAINED_TIMING_FAILURE",
+      "durationSeconds": 600.0280017083278,
+      "captures": 5399,
+      "automaticArrivals": 399,
+      "inputP95ms": 40.55308329407126,
+      "timerP95ms": 49.395999987609684,
+      "summary": "sustained600-final-source-140-v5-summary.json"
+    },
+    "xctestRuntime": {
+      "status": "ACTUAL_TWO_METHODS_PASSED",
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "summary": "xcode2-final-source-140-v5-summary.json",
+      "scope": "Unsigned testable Release Store host; not shipping-product or signing qualification"
+    },
+    "buildInstallLive": {
+      "status": "VERIFIED_INSTALLED_AND_LEFT_OPEN",
+      "freshSearchInputChecks": 887,
+      "summary": "local-delivery-final-source-140-v5-summary.json"
+    },
+    "pythonTooling": {
+      "passed": 153,
+      "failed": 0,
+      "skipped": 0,
+      "summary": "tooling-final-source-140-v5-summary.json",
+      "strictSubmissionValidation": "EXPECTED_FAILURE_10_OWNER_FIELDS_AND_EXTERNAL_GATES"
+    },
+    "staticPackaging": {
+      "passed": 30,
+      "summary": "tooling-final-source-140-v5-summary.json"
+    },
+    "enforcedAdHocSandbox": {
+      "passed": 31,
+      "summary": "sandbox-final-source-140-v5-summary.json",
+      "appleDistributionSigningValidated": false
+    },
+    "unsignedStorePackaging": {
+      "passed": 51,
+      "summary": "unsigned-store-final-source-140-v5-summary.json",
+      "appleDistributionSigningValidated": false
+    },
+    "storeMaterials": {
+      "status": "CURRENT_DRAFT_PACK_ASSEMBLED_SIGNED_PARITY_AND_OWNER_GATES_OPEN",
+      "summary": "screenshots-final-source-140-v5-summary.json",
+      "exactSignedParity": false,
+      "submissionReady": false
+    }
+  },
+  "historical333afabCohort": {
+    "commit": "333afab28b28e5107cef13c5a10bc9bf8a379fb1",
+    "productFingerprint": "2fe15e7c8e3ec15ab444d576d55330e2396785172fdf99fd01686278531d89ac",
+    "note": "Historical results are not transferred to the final RTF-hardened source. Retained resource launch and zoom failures remain evidence.",
+    "direct": "direct-140-source-qualified-summary.json",
+    "store": "store-140-source-qualified-summary.json",
+    "resources": "resource-140-source-qualified-summary.json",
+    "longText": "long-text-140-source-qualified-summary.json",
+    "largeMedia": "large-media-333afab-source-qualified-summary.json"
+  },
+  "currentReport": "REPORT.txt",
+  "remainingInternalGates": [
+    "Workspace steady-zoom timer fails33ms at2x:47.573ms full30s /49.396ms sustained600s; input passes50ms",
+    "Earlier2x preview timing failure is not cleared by current1x pass",
+    "14 native List reentrancy warnings and1 range-truncation warning need a proven causal fix",
+    "Expanded PDF initial-Fit diagnostic pixels remain unresolved; actual screen verification unavailable"
+  ],
+  "remainingExternalGates": [
+    "Minimum M1Air8GiB/macOS14 reference, signed-product launch, physical trackpad/display-disconnect/sleep-wake/VoiceOver",
+    "Controlled paired battery and full enabled-product energy",
+    "Apple distribution signing/archive validation and signed clean install/upgrade",
+    "10 owner legal/contact/territory/Connect fields; public support/privacy parity",
+    "GitHub saved token invalid; normal push awaits authentication",
+    "Optional keyboard-navigation-on override blocked by automatic approval review pending specific consent"
+  ],
+  "distributionValidated": false,
+  "uploaded": false,
+  "appStoreApproved": false,
+  "updatedAtUTC": "2026-10-18T05:37:07.579166+00:00",
+  "installedRelease": {
+    "version": "0.4.84",
+    "build": "140",
+    "distribution": "Direct/ad-hoc",
+    "sourceFingerprint": "14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070",
+    "leftOpen": true
+  }
+}

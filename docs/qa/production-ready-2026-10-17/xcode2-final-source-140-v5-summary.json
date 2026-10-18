@@ -1,0 +1,279 @@
+{
+  "cleanupAndBoundaries": {
+    "AppleSigningKeysUsed": false,
+    "allCommandSessionsStoppedConfirmed": true,
+    "archiveCreated": false,
+    "exactHostStoppedConfirmed": true,
+    "exactNewOwnedHostObserved": true,
+    "finishedAtUTC": "2026-10-18T05:24:30.965858+00:00",
+    "hostCleanupFailures": [],
+    "inputsUnchanged": true,
+    "inputsVerifiedBefore": true,
+    "installed": false,
+    "nativeSlotFreeConfirmed": true,
+    "nativeTemporaryDirectoryChanged": false,
+    "personalArchiveUsedAsFixture": false,
+    "startedAtUTC": "2026-10-18T05:22:52.860142+00:00",
+    "uploaded": false
+  },
+  "createdAtUTC": "2026-10-18T05:26:55.060077+00:00",
+  "evidence": {
+    "actualTestBundleInfo": {
+      "path": "private-xcode-runtime-final/DerivedData/Build/Products/Release/DaBin.app/Contents/PlugIns/DaBinTests.xctest/Contents/Info.plist",
+      "sha256": "63787e7c98c4cf3223f741b4e5b8476ec07f8a51042dae4ad3d30c02b3e0644a"
+    },
+    "buildForTestingStderr": {
+      "path": "private-xcode-runtime-final/build-for-testing.stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "buildForTestingStdout": {
+      "path": "private-xcode-runtime-final/build-for-testing.stdout.log",
+      "sha256": "9b50124e6a06a3303f895d98db4eaa0d39904d14ecb0d0891f430e94384ce5a3"
+    },
+    "entryConditions": {
+      "path": "final-xcode-runtime-140-v4e-file-references/conditions-final-v5.json",
+      "sha256": "9dc4ab76704616b51d30033bd6d25a0eeb19956b2363bd5d04fa80665da4430a"
+    },
+    "guardProtocolSupplement": {
+      "path": "xcode-guard-transport-supplement-v2/actual-v2-qualified.json",
+      "sha256": "1d6a0f29795aa2529d23a8d0d305fadfc51a63ea184c96d9a7a3fde58b2e6f8f"
+    },
+    "outerReceipt": {
+      "path": "private-xcode-runtime-final/execution.json",
+      "sha256": "8eecb79c7c2c2a28e01d099a4921d307be5bb96e051642d5da42444edb6c413d"
+    },
+    "plan": {
+      "path": "final-xcode-runtime-140-v4e-file-references/plan.json",
+      "sha256": "1cec98675d19c4c31d0d17fbc8766829ae27e557fb5c81e31016ccee5bc2678b"
+    },
+    "preparedAppInfo": {
+      "path": "private-xcode-runtime-final/Store-Info.plist",
+      "sha256": "d672e823be533a8f4b612d519c5de0e2faee5d775f30637336b2dd421ad652bc"
+    },
+    "resolvedBuildSettingsJSON": {
+      "path": "private-xcode-runtime-final/resolved-build-settings.stdout.log",
+      "sha256": "437921f2ca979dc9c4e12b1e319d24c0b3151b82ad09cf52656aa81f83a21896"
+    },
+    "runtimeStderr": {
+      "path": "private-xcode-runtime-final/runtime-tests.stderr.log",
+      "sha256": "4c4859b0f6af3e3e20004d1548495331414d375daa286d9ddc853267cf9b6339"
+    },
+    "runtimeStdout": {
+      "path": "private-xcode-runtime-final/runtime-tests.stdout.log",
+      "sha256": "33da99a9a199d9575a2633131f650c448b1a590718c07644dd7ee99419b4e83d"
+    },
+    "xcresultRootMachineJSON": {
+      "path": "private-xcode-runtime-final/xcresult-root.stdout.log",
+      "sha256": "ac0d194d557a1e5297928623e75965d034184bccfd1e0bd7604e4929828aa9df"
+    },
+    "xcresultTestsMachineJSON": {
+      "path": "private-xcode-runtime-final/xcresult-tests-0.stdout.log",
+      "sha256": "fe42e0ee7faa144375e8d2b1376e33c877e8277c73ed1f4714836b02a509f45d"
+    },
+    "xctestrun": {
+      "path": "private-xcode-runtime-final/DerivedData/Build/Products/DaBin_macosx27.0-arm64.xctestrun",
+      "sha256": "78e3c1e9ce415c682bc8349522f4eabaac5a21183f10d380da8cadeee98b9b66"
+    }
+  },
+  "guardControl": {
+    "applicationDidFinishLaunchingAndBothMethodsPresent": true,
+    "canonicalPredicate": "environment[\"XCTestConfigurationFilePath\"] != nil",
+    "classification": "Separate actual-Xcode guard environment protocol control; not DaBin runtime acceptance",
+    "evidence": {
+      "path": "xcode-guard-transport-supplement-v2/actual-v2-qualified.json",
+      "sha256": "1d6a0f29795aa2529d23a8d0d305fadfc51a63ea184c96d9a7a3fde58b2e6f8f"
+    },
+    "manuallyInjectedXCTestFlag": false,
+    "nonemptyObservations": [
+      false,
+      false,
+      false
+    ],
+    "nonemptyRequired": false,
+    "oneControlProcessVerified": true,
+    "originalFailedControlReceiptRelabeled": false,
+    "qualification": "The separate actual control establishes presence at the canonical guard callback; the current app host uses that unmodified guard before constructing the application coordinator. The runtime wrapper did not inject the flag."
+  },
+  "history": {
+    "failedAttemptsSourceAndNoHostGatesNotWaived": "Prior precommand/resolved-settings/resource failures and no-host/runtime guard outcomes remain failed/unaccepted in their immutable receipts; current success applies only to this fresh run.",
+    "priorEvidencePreserved": [
+      {
+        "originalReceiptUnmodified": true,
+        "rawReceipt": {
+          "path": "private-historical-xcode-runtime/preservedV4bPrecommandFailure/execution.json",
+          "sha256": "fbfc1e9c941466ab7274972a96c284f83a2ee76cd99702774516c970c9023783"
+        },
+        "role": "preservedV4bPrecommandFailure",
+        "runtimeAcceptance": false
+      },
+      {
+        "originalReceiptUnmodified": true,
+        "rawReceipt": {
+          "path": "private-historical-xcode-runtime/preservedV4cResolvedSettingsFailure/execution.json",
+          "sha256": "211f1c1bbdaa0ce2a36e0bf94dfcf5d0d254522f141a14e67430b087f23d9e53"
+        },
+        "role": "preservedV4cResolvedSettingsFailure",
+        "runtimeAcceptance": false
+      },
+      {
+        "originalReceiptUnmodified": true,
+        "rawReceipt": {
+          "path": "private-historical-xcode-runtime/preservedV4dResourceFailure/execution.json",
+          "sha256": "67264e04185b19275a1ad75008dbdb480d6d5a0e55dc98c3873396669a51c9eb"
+        },
+        "role": "preservedV4dResourceFailure",
+        "runtimeAcceptance": false
+      },
+      {
+        "evidence": {
+          "path": "final-xcode-runtime-140-v2/plan.json",
+          "sha256": "43e2154c82e23fc930e5643b207bf8395e74d51db698af8220e5e587342def8d"
+        },
+        "originalUnmodified": true,
+        "role": "preservedV2Plan"
+      },
+      {
+        "evidence": {
+          "path": "final-xcode-runtime-140-v3/plan.json",
+          "sha256": "d40f56c426ec612c58b4fc312d40b899f2d61ab771b2b1d4feb2ae340ccef2da"
+        },
+        "originalUnmodified": true,
+        "role": "preservedV3Plan"
+      },
+      {
+        "evidence": {
+          "path": "final-xcode-runtime-140-v4/retained-v3-contamination.json",
+          "sha256": "6c7227c4c7e6df3cd03845c46bffe2e4fedda78e4773e77604da83b3c225fc10"
+        },
+        "originalUnmodified": true,
+        "role": "preservedV3FailureEvidence"
+      },
+      {
+        "evidence": {
+          "path": "final-xcode-runtime-140-v4/plan.json",
+          "sha256": "4f874fa44a2e324ed7f63a944d7b151b1900b36d143508b02eb968ee533873fc"
+        },
+        "originalUnmodified": true,
+        "role": "preservedV4Plan"
+      },
+      {
+        "evidence": {
+          "path": "final-xcode-runtime-140-v4b/plan.json",
+          "sha256": "be229ccfdcaab1a262454877c57e0af480b143de1195e3589aaf5151846599f3"
+        },
+        "originalUnmodified": true,
+        "role": "preservedV4bPlan"
+      },
+      {
+        "evidence": {
+          "path": "final-xcode-runtime-140-v4c/plan.json",
+          "sha256": "1721ee294bcf670d931a3bd3397f800936211db5b22e093559805089bde91dc6"
+        },
+        "originalUnmodified": true,
+        "role": "preservedV4cPlan"
+      },
+      {
+        "evidence": {
+          "path": "final-xcode-runtime-140-v4d/plan.json",
+          "sha256": "e50dfe205d68f5627d96ea3d3f7a90903023b6df594ed3439db49414fe57b626"
+        },
+        "originalUnmodified": true,
+        "role": "preservedV4dPlan"
+      }
+    ],
+    "priorV2OutcomeRootReportedOnly": {
+      "actualHostObserved": false,
+      "buildForTesting": "passed",
+      "message": "Must specify -test-iterations with more than1 iteration.",
+      "runtimeAccepted": false,
+      "runtimeCommandExitCode": 64,
+      "scope": "Root-reported existing outcome; no native observation repeated by preparing agent"
+    },
+    "priorV3Disposition": "The retained build-for-testing pass/runtime duplicate-NSApplication trap with zero executed tests is a failed harness attempt; test-target app Info contamination was preserved. The current private app-only Info setup and actual BNDL pre-runtime guard correct the harness boundary without modifying production source."
+  },
+  "machineResults": {
+    "countsAndUniqueSuccessLeavesIndependentlyVerified": true,
+    "executed": 2,
+    "failed": 0,
+    "methods": [
+      {
+        "identifier": "DaBinTests/testSearchIncludesOnlySameDayNeighborsAcrossTypeFilter()",
+        "status": "Success"
+      },
+      {
+        "identifier": "DaBinTests/testStoredOriginalAndDaySurviveReopen()",
+        "status": "Success"
+      }
+    ],
+    "passed": 2,
+    "skipped": 0
+  },
+  "nativeCompilerUIProcessGitOrCanonicalActionsByReviewer": false,
+  "privacy": "Portable relative evidence aliases/hashes/source and method identifiers/boolean scope only. No absolute private host paths, PIDs, environment values, personal capture content or arbitrary system logs.",
+  "productionQualified": false,
+  "qualification": [
+    "Exactly two actual Xcode XCTest methods executed with unique machine Success leaves and zero skips. This qualifies the narrow unsigned Release Store XCTest host workflow only.",
+    "ENABLE_TESTABILITY=YES and the prepared target-scoped app Info belong to this test host. This is not the shipping unsigned Store packaging51 result, an installed/ad-hoc/Apple-signed runtime, sandbox enforcement, archived/uploaded product, AppStore review, or a full147 XCTest suite.",
+    "The host startup guard intentionally avoids normal ApplicationCoordinator/service startup during XCTest. These storage/day/search methods do not test the robot, clipboard polling, full application startup, every UI flow, real input or performance.",
+    "Current Workspace33ms failures, native List/range warnings, actual PDF Fit screen-pixel gap and remaining release requirements are independent and not waived."
+  ],
+  "rootReview": {
+    "preparedSummarySHA256": "c6f89f39b5c12531abc98afdd3a8c87226fd0a829ab41aa53cb7a6689a44c974",
+    "productionQualificationClaimed": false,
+    "rawEvidenceUnchanged": true,
+    "reviewedAtUTC": "2026-10-18T05:32:45.529395+00:00"
+  },
+  "runtimeAcceptance": true,
+  "schemaVersion": 1,
+  "source": {
+    "all325ReferencesCanonicalPathHashPhysicalIdentityVerified": true,
+    "allFrozenCurrentBytesVerified": true,
+    "binding": {
+      "path": "frozen-source-140-v5-final.json",
+      "sha256": "bc6a6dbf6a1c313e1edc32ecf10b9099f411bdc089d675e90ec984a5a8f43dd2"
+    },
+    "build": "140",
+    "bundledSourceFingerprintMatchesBeforeAfter": true,
+    "canonicalSourceOrProjectMutatedByWrapper": false,
+    "commit": "d5fd07ad10039f0885818e699e490b5e9fb3b945",
+    "frozenInputs": 384,
+    "privateProjectReferenceCount": 325,
+    "productFingerprint": "14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070",
+    "sourceUnchangedBeforeAfterRuntime": true,
+    "version": "0.4.84"
+  },
+  "status": "CURRENT_V5_ACTUAL_XCODE_TWO_METHOD_RUNTIME_PASSED_UNSIGNED_HOST_ONLY",
+  "testScope": [
+    {
+      "behavior": "Synthetic import retains exact original bytes, capture-day time-zone calculation and comment after reopening its owned temporary store.",
+      "method": "testStoredOriginalAndDaySurviveReopen",
+      "source": "native/Tests/XcodeSmokeTests.swift:19"
+    },
+    {
+      "behavior": "A link-filter query includes its same-day before/after neighbors with exact match flags and excludes a next-day record.",
+      "method": "testSearchIncludesOnlySameDayNeighborsAcrossTypeFilter",
+      "source": "native/Tests/XcodeSmokeTests.swift:43"
+    }
+  ],
+  "workflow": {
+    "SDK": "27.0",
+    "Xcode": "27.0(27A266a)",
+    "actualTestBundleInfoHasNoNSPrincipalClassLSUIElementOrAppMetadata": true,
+    "actualTestBundleType": "BNDL",
+    "appOnlyInfoBuildSettingReplacements": 2,
+    "architecture": "arm64",
+    "bothResolvedActualTargetSettingsVerifiedBeforeCompile": true,
+    "buildForTestingExitCode": 0,
+    "configuration": "Release",
+    "deploymentTarget": "macOS14.0",
+    "distribution": "Store configuration without direct-update definition",
+    "enableTestability": true,
+    "parallelTestingEnabled": false,
+    "preparedAppInfoBeforeCompile": true,
+    "signing": "Unsigned; Apple signing identities unused",
+    "testBundleInsideOwnedHost": true,
+    "testTargetUsesGeneratedInfoWithoutAppOverride": true,
+    "testWithoutBuildingExitCode": 0,
+    "xctestrunUnchangedAcrossRuntime": true
+  }
+}

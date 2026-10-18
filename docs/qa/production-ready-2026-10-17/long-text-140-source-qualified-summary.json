@@ -1,0 +1,311 @@
+{
+  "DirectCore": {
+    "allSixCoreRootFileSHA256": {
+      "DaBinTestCore.abi.json": "4277ac6b49f8511196028a5ac20f5b1b1dfa754c24615d34068089f0b1739728",
+      "DaBinTestCore.swiftdoc": "9bab1abe2f2163be83853d3acd22948acdae211cb17d107730d892db549813b2",
+      "DaBinTestCore.swiftmodule": "c2f59f88a9cf5ccb93496be9ae48ab5199c0b900066ae9097a3191cbe2ed0dbd",
+      "DaBinTestCore.swiftsourceinfo": "a1b05611aa900eaf865bbfdeaa57159f2b15a2178f3c66bf83c256def5746733",
+      "libDaBinTestCore.dylib": "a965f52454fecb02f998c0d8082532629b37904e021f1bbe8c61f62999187dff",
+      "module-ready.json": "19f541481771221fd4c70aa919d33bb79d80c718565d46c0c21293c9f30ef945"
+    },
+    "compileDefinitions": [
+      "DABIN_DIRECT_UPDATES"
+    ],
+    "compiler": "swift-driver version: 1.168.6 Apple Swift version 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)\nTarget: arm64-apple-macosx26.0",
+    "configuration": "Release",
+    "coreIdentitiesAutomaticallyEnforcedByGenericOuter": false,
+    "currentCoreHashesAndIdentitiesIndependentlyMatch": true,
+    "distribution": "direct",
+    "pathRelativeToNative": "build/qa-cache/direct-5c9cb301b1687afb14b55fd40ef5ca571e927d6bd8efddc95a25d3f81c104153",
+    "productionSourceCount": 166,
+    "receiptSHA256": "19f541481771221fd4c70aa919d33bb79d80c718565d46c0c21293c9f30ef945",
+    "runtimeOuterEnforcesCompleteCoreFileHashes": true,
+    "sdk": "27.0",
+    "target": "arm64-apple-macosx14.0"
+  },
+  "candidate": {
+    "build": "140",
+    "commitContext": "333afab28b28e5107cef13c5a10bc9bf8a379fb1",
+    "commitVerifiedByThisReview": false,
+    "version": "0.4.84"
+  },
+  "correctness": {
+    "allExactIDsVerified": true,
+    "exactIDChecksPassed": 18,
+    "expectedMatchCountsPerRound": [
+      0,
+      1,
+      86,
+      86,
+      1,
+      0
+    ],
+    "expectedQueryOrderPerRound": [
+      "roadmapzeta",
+      "folio017",
+      "cafe",
+      "מפתדרכים",
+      "folio255",
+      "budgetomega"
+    ],
+    "queryRows": [
+      {
+        "cpuSeconds": 0.660339,
+        "exactIDsVerified": true,
+        "matchCount": 0,
+        "milliseconds": 663.0863749887794,
+        "query": "roadmapzeta",
+        "queryIndex": 0,
+        "round": 0
+      },
+      {
+        "cpuSeconds": 0.0011740000000000084,
+        "exactIDsVerified": true,
+        "matchCount": 1,
+        "milliseconds": 1.170624978840351,
+        "query": "folio017",
+        "queryIndex": 1,
+        "round": 0
+      },
+      {
+        "cpuSeconds": 0.003090000000000037,
+        "exactIDsVerified": true,
+        "matchCount": 86,
+        "milliseconds": 3.0847915913909674,
+        "query": "cafe",
+        "queryIndex": 2,
+        "round": 0
+      },
+      {
+        "cpuSeconds": 0.0036399999999999766,
+        "exactIDsVerified": true,
+        "matchCount": 86,
+        "milliseconds": 3.635541652329266,
+        "query": "מפתדרכים",
+        "queryIndex": 3,
+        "round": 0
+      },
+      {
+        "cpuSeconds": 0.0010040000000000049,
+        "exactIDsVerified": true,
+        "matchCount": 1,
+        "milliseconds": 1.0022083297371864,
+        "query": "folio255",
+        "queryIndex": 4,
+        "round": 0
+      },
+      {
+        "cpuSeconds": 0.0010320000000000329,
+        "exactIDsVerified": true,
+        "matchCount": 0,
+        "milliseconds": 1.0297083063051105,
+        "query": "budgetomega",
+        "queryIndex": 5,
+        "round": 0
+      },
+      {
+        "cpuSeconds": 0.0010119999999999019,
+        "exactIDsVerified": true,
+        "matchCount": 0,
+        "milliseconds": 1.0096249170601368,
+        "query": "roadmapzeta",
+        "queryIndex": 0,
+        "round": 1
+      },
+      {
+        "cpuSeconds": 0.0009730000000000016,
+        "exactIDsVerified": true,
+        "matchCount": 1,
+        "milliseconds": 0.9711249731481075,
+        "query": "folio017",
+        "queryIndex": 1,
+        "round": 1
+      },
+      {
+        "cpuSeconds": 0.0029839999999999867,
+        "exactIDsVerified": true,
+        "matchCount": 86,
+        "milliseconds": 2.979625016450882,
+        "query": "cafe",
+        "queryIndex": 2,
+        "round": 1
+      },
+      {
+        "cpuSeconds": 0.00363800000000003,
+        "exactIDsVerified": true,
+        "matchCount": 86,
+        "milliseconds": 3.633416607044637,
+        "query": "מפתדרכים",
+        "queryIndex": 3,
+        "round": 1
+      },
+      {
+        "cpuSeconds": 0.0010130000000000416,
+        "exactIDsVerified": true,
+        "matchCount": 1,
+        "milliseconds": 1.0107500711455941,
+        "query": "folio255",
+        "queryIndex": 4,
+        "round": 1
+      },
+      {
+        "cpuSeconds": 0.0009890000000000176,
+        "exactIDsVerified": true,
+        "matchCount": 0,
+        "milliseconds": 0.9848750196397305,
+        "query": "budgetomega",
+        "queryIndex": 5,
+        "round": 1
+      },
+      {
+        "cpuSeconds": 0.0009810000000000096,
+        "exactIDsVerified": true,
+        "matchCount": 0,
+        "milliseconds": 0.9789584437385201,
+        "query": "roadmapzeta",
+        "queryIndex": 0,
+        "round": 2
+      },
+      {
+        "cpuSeconds": 0.0009709999999999441,
+        "exactIDsVerified": true,
+        "matchCount": 1,
+        "milliseconds": 0.968541600741446,
+        "query": "folio017",
+        "queryIndex": 1,
+        "round": 2
+      },
+      {
+        "cpuSeconds": 0.0029840000000000977,
+        "exactIDsVerified": true,
+        "matchCount": 86,
+        "milliseconds": 2.979583339765668,
+        "query": "cafe",
+        "queryIndex": 2,
+        "round": 2
+      },
+      {
+        "cpuSeconds": 0.003607000000000027,
+        "exactIDsVerified": true,
+        "matchCount": 86,
+        "milliseconds": 3.603083430789411,
+        "query": "מפתדרכים",
+        "queryIndex": 3,
+        "round": 2
+      },
+      {
+        "cpuSeconds": 0.0010340000000000904,
+        "exactIDsVerified": true,
+        "matchCount": 1,
+        "milliseconds": 1.033791690133512,
+        "query": "folio255",
+        "queryIndex": 4,
+        "round": 2
+      },
+      {
+        "cpuSeconds": 0.0009909999999999641,
+        "exactIDsVerified": true,
+        "matchCount": 0,
+        "milliseconds": 0.9874582756310701,
+        "query": "budgetomega",
+        "queryIndex": 5,
+        "round": 2
+      }
+    ],
+    "rounds": 3
+  },
+  "finishedAtUTC": "2026-10-17T21:36:58.457681+00:00",
+  "formalLatencyGatePassed": null,
+  "limitations": [
+    "Small model-only fixture, not end-to-end installed-app or large-archive acceptance",
+    "Footprint sampled at boundaries may miss transient peaks; process peak RSS is also recorded",
+    "Search results are exact-ID checked; CPU and wall timing are uncontrolled local diagnostics",
+    "Allocator retention after model release is not evidence of a leak",
+    "Timing and CPU are uncontrolled local model diagnostics, not main-thread UI typing responsiveness or App Store qualification.",
+    "The first fresh-process query includes cold normalized index/snippet preparation; later queries reuse prepared models.",
+    "Footprint is sampled at phase boundaries; process peak RSS and footprint are distinct metrics.",
+    "Allocator retention after model release is not proof of a leak.",
+    "No reference-Mac/battery qualification, host paths, process identities, environment values or personal data are included."
+  ],
+  "liveSamplerFingerprintReview": {
+    "current199InputBuildDomainMatches": true,
+    "expectedSourceFingerprint": "2fe15e7c8e3ec15ab444d576d55330e2396785172fdf99fd01686278531d89ac",
+    "installed140OrLiveSamplesQualifiedByThisReview": false,
+    "matchesActualUnsignedBundled140Fingerprint": true,
+    "pathRelativeToCampaignRoot": "local-delivery-140/sample_live_process.py",
+    "samplerImportedOrExecutedByReviewer": false,
+    "sha256": "6bb72a934bc7224283c771982bcbb7f74ae5115a78bdc5c88f4d71e63763eb0f"
+  },
+  "nativeOrCompilerExecutionByReviewer": false,
+  "observations": {
+    "firstAbsentQueryMilliseconds": 663.0863749887794,
+    "firstSearchFootprintGrowthBytes": 3801088,
+    "formal26MBLatencyThresholdDefined": false,
+    "latencyConcernRetained": "663ms first absent-query cost remains an engineering observation; no formal gate is invented or marked passed/failed.",
+    "medianFootprintBytes": {
+      "constructed": 33473112,
+      "firstSearchSettled": 37274200,
+      "released": 37618264,
+      "repeatedSearchSettled": 37618264
+    },
+    "peakResidentBytes": 52707328,
+    "peakSampledFootprintBytes": 37618264,
+    "repeatedSearchFootprintGrowthBytes": 344064,
+    "subsequentQueryMaximumMilliseconds": 3.635541652329266,
+    "subsequentQueryMinimumMilliseconds": 0.968541600741446,
+    "totalQueryCPUSeconds": 0.6914560000000002
+  },
+  "processCleanup": {
+    "allCommandSessionsStoppedConfirmed": true,
+    "commandExitCode": 0,
+    "outerSessionOwnerProofSHA256": "35cf1eec092af3c4f0d278cd0b83ce648419802b073920a0ec4b01f974f48ac2",
+    "safeToReleaseNativeSlot": true,
+    "sameUIDInvocationSessionIncludingCompilerPGIDs": true
+  },
+  "productionAcceptanceClaimed": false,
+  "rawEvidence": {
+    "owner": {
+      "pathRelativeToCampaignRoot": "final-stages/20261017T213646515210Z-655f0cd8850547358ad75a3acff2c2ad/execution.json",
+      "sha256": "cf5209fdd5402dd41c41619a3e0d9270526d8027abd1338149b4c18c9f9dea4d",
+      "status": "command_passed_requires_semantic_receipt_review"
+    },
+    "probeExecutableSHA256": "48434c32367ed2f6a21baf0044b61f801e6a1eaea94624b0564c4955bf12e04e",
+    "probeRunnerSHA256": "32a9599aa0d33c581183ecf9e1efbad51af58570db4fb6d42921867155d24eaf",
+    "probeSourceSHA256": "7473a98925f8f5bb247f54d37018e109ee982786ed01ba4392a906e3c1c0cc18",
+    "report": {
+      "pathRelativeToCampaignRoot": "final-resource-plans-140-bound-v1/outputs/long-text-final-140/report.json",
+      "sha256": "9e3ba51cdd65dc242b01ea10f6ebd41deb7b1b9be0e8fdafeb3c6f3448a05892",
+      "status": "complete"
+    }
+  },
+  "schemaVersion": 1,
+  "scope": "Production search domain on synthetic in-memory models; no archive, installed app, input/typing or UI performance measured",
+  "sourceQualification": {
+    "currentCanonicalHashesAndIdentitiesIndependentlyMatch": true,
+    "fingerprintDomain": "Exact project_inventory.build_inventory source/resource/buildscript/updater domain; distinct from384 QA campaign and166 testcore source maps",
+    "fullCampaignInputCount": 384,
+    "outer384SourceGuardUnchanged": true,
+    "productionBuildInventoryFingerprint": "2fe15e7c8e3ec15ab444d576d55330e2396785172fdf99fd01686278531d89ac",
+    "productionBuildInventoryInputCount": 199,
+    "rawDiagnosticInputsCount": 178,
+    "rawDiagnosticInputsUnchanged": true,
+    "sourceBindingRelativeToCampaignRoot": "frozen-source-140-v3.json",
+    "sourceBindingSHA256": "638bab15dcaa2e49423bd1a0b3765fa78965f24b0b68b6e25cac15a8a3510b69"
+  },
+  "status": "COMPLETE_EXACT_MODEL_DIAGNOSTIC_SOURCE_QUALIFIED_NOT_UI_OR_LATENCY_ACCEPTANCE",
+  "workload": {
+    "captureCount": 256,
+    "characterLengths": [
+      48000,
+      80000,
+      112000,
+      144000
+    ],
+    "corpusCharacters": 24576000,
+    "corpusSHA256": "3309156bce3a47c49449d27d07d076615efd651c2b9d2205af2574031dced837",
+    "corpusUTF8Bytes": 26569156,
+    "documentCount": 192,
+    "originalNoteCount": 64,
+    "unicodeCaptureCount": 86
+  }
+}

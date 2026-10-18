@@ -1,0 +1,373 @@
+{
+  "canonicalWritesNativeCompilerUIOrProcessActionsByReviewer": false,
+  "createdAtUTC": "2026-10-18T05:18:26.534940+00:00",
+  "durableSaveObservation": {
+    "formalBudgetOrAcceptanceClaimed": false,
+    "p95Milliseconds": 35.132916644215584
+  },
+  "evidence": {
+    "nativeRuntimeLog": {
+      "path": "native/build/qa/runs/20261018T050551086353Z-direct/WorkspaceZoomPerformanceTests.log",
+      "sha256": "afc21e1403fee5ce964f9faeceb5762946864cbd04742365124e3bfe803a5fb5"
+    },
+    "officialReport": {
+      "path": "quiet-qa/20261018T050551040770Z-5130bdc588e94fd3ae4a8e54e4b64e3d/report.json",
+      "sha256": "761b42814e3cc25f283a3038f43c8eb9c2cff80945fdb3cf524ad167dd48714a"
+    },
+    "outerReceipt": {
+      "path": "final-stages/20261018T050550934074Z-cf93cd6138b54cbf939dedb7754d37fb/execution.json",
+      "sha256": "581a4fabb94f0a7fe45acc91c0d26ef7291796689c7407ccf61627bc703e28b5"
+    },
+    "outerStderr": {
+      "path": "final-stages/20261018T050550934074Z-cf93cd6138b54cbf939dedb7754d37fb/stage.stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "outerStdout": {
+      "path": "final-stages/20261018T050550934074Z-cf93cd6138b54cbf939dedb7754d37fb/stage.stdout.log",
+      "sha256": "bb5ed0ae60f33dc2c1b577e9b275a5d612d094be78e10c2505fcede21eb3e73c"
+    },
+    "performance": {
+      "path": "quiet-qa/20261018T050551040770Z-5130bdc588e94fd3ae4a8e54e4b64e3d/renders/dabin_zoom_performance_qa_output/performance.json",
+      "sha256": "c2c7cb99d50065e5dcbec347a38cacfbb5cc271ed4a0b5b689c1c2981ded445c"
+    },
+    "quietOutput": {
+      "path": "quiet-qa/20261018T050551040770Z-5130bdc588e94fd3ae4a8e54e4b64e3d/output.log",
+      "sha256": "0168c4989157141520b94c83ef650beb53211f47f693c9fa21bd57b2d33cc51f"
+    },
+    "quietReceipt": {
+      "path": "quiet-qa/20261018T050551040770Z-5130bdc588e94fd3ae4a8e54e4b64e3d/execution.json",
+      "sha256": "bd96eb31f61c81cd4b66c28575c16ae2906cb057039a639a7ae26f1d6a7af6d9"
+    }
+  },
+  "measurement": {
+    "architecture": "arm64",
+    "arrivalCadenceSeconds": 2,
+    "automaticArrivals": 399,
+    "backingScale": 2,
+    "baselineTimerP95Milliseconds": 18.33125005941838,
+    "burstSize": 100,
+    "cycles": [
+      {
+        "captures": 5102,
+        "cycle": 1,
+        "durationSeconds": 4.325369833270088,
+        "rssBytes": 255606784,
+        "sameAnchorBeforeAfter": true
+      },
+      {
+        "captures": 5160,
+        "cycle": 2,
+        "durationSeconds": 1.6495952915865928,
+        "rssBytes": 258179072,
+        "sameAnchorBeforeAfter": true
+      },
+      {
+        "captures": 5220,
+        "cycle": 3,
+        "durationSeconds": 1.6302170833805576,
+        "rssBytes": 259620864,
+        "sameAnchorBeforeAfter": true
+      },
+      {
+        "captures": 5280,
+        "cycle": 4,
+        "durationSeconds": 1.7821268750121817,
+        "rssBytes": 259735552,
+        "sameAnchorBeforeAfter": true
+      },
+      {
+        "captures": 5340,
+        "cycle": 5,
+        "durationSeconds": 1.641891916631721,
+        "rssBytes": 259833856,
+        "sameAnchorBeforeAfter": true
+      }
+    ],
+    "durationSeconds": 600.0280017083278,
+    "fixedData": false,
+    "fullTenMinuteRun": true,
+    "initialRecords": 5000,
+    "inputSamples": 160,
+    "inputStageMilliseconds": [
+      {
+        "count": 160,
+        "maximumMilliseconds": 35.671666730195284,
+        "medianMilliseconds": 0.015833298675715923,
+        "p95Milliseconds": 0.03737490624189377,
+        "stage": "firstLayout"
+      },
+      {
+        "count": 160,
+        "maximumMilliseconds": 19.979999982751906,
+        "medianMilliseconds": 3.6359167424961925,
+        "p95Milliseconds": 6.876666680909693,
+        "stage": "schedulingWait"
+      },
+      {
+        "count": 160,
+        "maximumMilliseconds": 8.090583374723792,
+        "medianMilliseconds": 0.2788333222270012,
+        "p95Milliseconds": 1.208166591823101,
+        "stage": "secondLayout"
+      },
+      {
+        "count": 160,
+        "maximumMilliseconds": 44.90900004748255,
+        "medianMilliseconds": 21.925208275206387,
+        "p95Milliseconds": 32.50587498769164,
+        "stage": "update.coupledResize"
+      },
+      {
+        "count": 160,
+        "maximumMilliseconds": 0.08533336222171783,
+        "medianMilliseconds": 0.04779163282364607,
+        "p95Milliseconds": 0.06799993570894003,
+        "stage": "update.excludingCoupledResize"
+      },
+      {
+        "count": 160,
+        "maximumMilliseconds": 44.98374997638166,
+        "medianMilliseconds": 21.968083223327994,
+        "p95Milliseconds": 32.54958335310221,
+        "stage": "update.total"
+      }
+    ],
+    "inputToLayoutP95Milliseconds": 40.55308329407126,
+    "limitations": [
+      "No physical trackpad or mouse-driver coverage",
+      "Offscreen native rendering cannot measure presentation timestamps",
+      "RSS includes the growing fixture archive, caches and retained timing arrays"
+    ],
+    "maximumAvailableNativeRows": 4,
+    "measurement": "Synthetic native input-to-layout flush and main-runloop timer intervals; not physical input-to-display latency",
+    "memory": [
+      {
+        "phase": "baseline",
+        "rssBytes": 240648192
+      },
+      {
+        "phase": "cycle 1",
+        "rssBytes": 255606784
+      },
+      {
+        "phase": "cycle 2",
+        "rssBytes": 258179072
+      },
+      {
+        "phase": "cycle 3",
+        "rssBytes": 259620864
+      },
+      {
+        "phase": "cycle 4",
+        "rssBytes": 259735552
+      },
+      {
+        "phase": "cycle 5",
+        "rssBytes": 259833856
+      },
+      {
+        "phase": "end of measured run",
+        "rssBytes": 258080768
+      }
+    ],
+    "nativeDisplayStageMilliseconds": [
+      {
+        "count": 309,
+        "maximumMilliseconds": 0.37337501998990774,
+        "medianMilliseconds": 0.014041666872799397,
+        "p95Milliseconds": 0.16900000628083944,
+        "stage": "displayIfNeeded"
+      }
+    ],
+    "observedTimerSamples": 34581,
+    "os": "Version 26.6.2 (Build 25G83)",
+    "percentileMethod": "nearest-rank: ceil(p * count) - 1",
+    "performanceGates": {
+      "inputToLayoutP95MaximumMilliseconds": 50,
+      "passed": false,
+      "steadyZoomTimerP95MaximumMilliseconds": 33
+    },
+    "physicalMemoryBytes": 51539607552,
+    "processors": 15,
+    "requestedDurationSeconds": 600,
+    "retainedCaptureModels": 5399,
+    "retainedInputStageCapacityBytes": 15168,
+    "retainedNativeDisplayStageCapacityBytes": 2528,
+    "retainedTimerCapacityBytes": 794160,
+    "steadyZoomTimerMaxMilliseconds": 62.8600416239351,
+    "steadyZoomTimerP95Milliseconds": 49.395999987609684,
+    "timerIntervalsByPhase": [
+      {
+        "count": 20,
+        "intervalsAbove100Milliseconds": 20,
+        "maximumMilliseconds": 163.9327083248645,
+        "p95Milliseconds": 153.10708328615874,
+        "phase": "100 durable arrivals during zoom"
+      },
+      {
+        "count": 2,
+        "intervalsAbove100Milliseconds": 0,
+        "maximumMilliseconds": 68.30100005026907,
+        "p95Milliseconds": 68.30100005026907,
+        "phase": "durable arrival"
+      },
+      {
+        "count": 34105,
+        "intervalsAbove100Milliseconds": 41,
+        "maximumMilliseconds": 232.81754169147462,
+        "p95Milliseconds": 19.26295831799507,
+        "phase": "idle between inputs"
+      },
+      {
+        "count": 39,
+        "intervalsAbove100Milliseconds": 1,
+        "maximumMilliseconds": 114.1327916411683,
+        "p95Milliseconds": 94.70854164101183,
+        "phase": "navigation"
+      },
+      {
+        "count": 49,
+        "intervalsAbove100Milliseconds": 0,
+        "maximumMilliseconds": 43.33870834670961,
+        "p95Milliseconds": 33.36266672704369,
+        "phase": "settling"
+      },
+      {
+        "count": 304,
+        "intervalsAbove100Milliseconds": 0,
+        "maximumMilliseconds": 62.8600416239351,
+        "p95Milliseconds": 49.395999987609684,
+        "phase": "steady zoom"
+      },
+      {
+        "count": 62,
+        "intervalsAbove100Milliseconds": 0,
+        "maximumMilliseconds": 18.46691663376987,
+        "p95Milliseconds": 18.33125005941838,
+        "phase": "warm baseline"
+      }
+    ],
+    "timerPhaseAttribution": "Every interval is retained including burst, navigation, save, settle and idle phases; labels describe phase at callback delivery, so an interval can span an earlier phase boundary",
+    "timerSamples": 304,
+    "validatedImageThumbnails": 1000,
+    "validatedManagedOriginals": 2000,
+    "wholeRunTimerIntervalsAbove100Milliseconds": 62,
+    "wholeRunTimerMaximumMilliseconds": 232.81754169147462,
+    "wholeRunTimerP95Milliseconds": 19.625541637651622,
+    "wholeRunTimerSamples": 34581
+  },
+  "memoryObservation": {
+    "baselineRSSBytes": 240648192,
+    "caveat": "Growing archive/caches and retained timing buffers are included. Phase observations do not prove a continuous RSS peak or leak freedom.",
+    "endMinusBaselineRSSBytes": 17432576,
+    "endRSSBytes": 258080768,
+    "formalLeakReferenceBudgetOrAcceptanceClaimed": false,
+    "maximumObservedPhaseRSSBytes": 259833856
+  },
+  "privacy": "Relative evidence paths/hashes/source IDs and numeric observations only; no absolute host paths, PIDs, environment values, capture identifiers or personal archive content.",
+  "productionQualified": false,
+  "qualification": [
+    "The unchanged canonical suite measured the full600.028 seconds and all5 cycles/160 inputs/399 arrivals. It ended with exit1 because the49.396ms steady-zoom p95 exceeded the unchanged33ms gate; the40.553ms input p95 passed50ms. It is not an accepted suite pass.",
+    "The raw outer owner remains status failed/completion incomplete; its child command completed, the measured duration is full, and source/SID cleanup/slot guards are true. No raw receipt is relabeled.",
+    "The report binds177 selected inputs, each byte-equal to the corresponding frozen384/full336 entries. The outer owner guards the full frozen source; the cached166-source Release Direct module inputs, cache key and six root files were independently verified.",
+    "All34581 timer intervals are retained in aggregate phase counts, whose sum was verified. The performance JSON contains counts/statistics rather than every raw per-interval duration. Delivery-phase labels can span prior operation boundaries; idle-labelled stalls cannot establish idle as the cause.",
+    "RSS/save timings are observations only. No formal leak/reference, memory budget, lowest-supported-Mac, battery, GPU/WindowServer, physical input-to-display, sandboxed/signed app, or production-pass claim follows.",
+    "This sustained failure is additional current-source evidence. It does not waive or replace the same-source30-second workspace failure, historical2x preview failures, unresolved native List/range warnings, or unverified actual PDF Fit screen pixels."
+  ],
+  "rootReview": {
+    "draftSHA256": "50ae37d3a6633dfee5da49f3e0305a12794fa79ef5412efc46f713a3fd45c1e5",
+    "productionQualificationClaimed": false,
+    "rawEvidenceUnchanged": true,
+    "reviewedAtUTC": "2026-10-18T05:19:39.678775+00:00"
+  },
+  "run": {
+    "allCommandSessionsStoppedConfirmed": true,
+    "commandCompletion": "complete",
+    "commandExitCode": 1,
+    "finishedAtUTC": "2026-10-18T05:15:56.285299+00:00",
+    "fixtureRootAdapter": false,
+    "fixtureScope": "Unmodified Foundation temporary-directory behavior",
+    "inputsUnchanged": true,
+    "keyboardBypass": false,
+    "nativeRuntimeSeconds": 604.492,
+    "nativeTMPDIRChanged": false,
+    "officialFailedSuites": 1,
+    "officialPassedSuites": 0,
+    "officialStatus": "failed",
+    "other146SuitesNotRequested": true,
+    "outerRawCompletion": "incomplete",
+    "outerRawStatus": "failed",
+    "ownedSessionStoppedConfirmed": true,
+    "safeToReleaseNativeSlot": true,
+    "sourceChangedDuringRun": false,
+    "startedAtUTC": "2026-10-18T05:05:51.047310+00:00",
+    "suite": "WorkspaceZoomPerformanceTests",
+    "suiteCompletionVerified": false,
+    "testWrapperSHA256": "ace909bd024f23ba070807ec1ddf5df4ef095499e99a92b566bd30fddf270765"
+  },
+  "schemaVersion": 1,
+  "source": {
+    "allCompiledSourceBytesEqualFrozenAndSelectedInputs": true,
+    "allFrozen384InputsStillMatchAtReview": true,
+    "allModuleRegularRootFiles": [
+      {
+        "bytes": 149,
+        "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/DaBinTestCore.abi.json",
+        "sha256": "4277ac6b49f8511196028a5ac20f5b1b1dfa754c24615d34068089f0b1739728"
+      },
+      {
+        "bytes": 244812,
+        "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/DaBinTestCore.swiftdoc",
+        "sha256": "b19b4cc975125e2d27de58e65780a674a42851113383b49b98e1d0a83389ea9b"
+      },
+      {
+        "bytes": 7574756,
+        "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/DaBinTestCore.swiftmodule",
+        "sha256": "b57fc725040e717936fe5664bd7cff18341e93d802d745a2468a293dba999ba1"
+      },
+      {
+        "bytes": 1032784,
+        "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/DaBinTestCore.swiftsourceinfo",
+        "sha256": "2d63140d14e7d4c01d72320fd1b4715eda51f2e09105019aea3d35a97b96a894"
+      },
+      {
+        "bytes": 28612696,
+        "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/libDaBinTestCore.dylib",
+        "sha256": "01e60e67f143c779371d3095746fa47e55eb8aa00e357bf9afdd6ad6d8eb3ed0"
+      },
+      {
+        "bytes": 18782,
+        "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/module-ready.json",
+        "sha256": "6dfd807fb3b7400c695095a85864ccd22e422197a3d01e3cb3abb178533d6384"
+      }
+    ],
+    "allSixCoreRootFilesMatchPriorCurrentSourceProof": true,
+    "binding": {
+      "path": "frozen-source-140-v5-final.json",
+      "sha256": "bc6a6dbf6a1c313e1edc32ecf10b9099f411bdc089d675e90ec984a5a8f43dd2"
+    },
+    "build": "140",
+    "cachedModuleInputsMatchExactRunnerCompilerSDKTargetConfigurationDistribution": true,
+    "commit": "d5fd07ad10039f0885818e699e490b5e9fb3b945",
+    "compileDefinitions": [
+      "DABIN_DIRECT_UPDATES"
+    ],
+    "compiledProductionSources": 166,
+    "configuration": "Release",
+    "coreCacheKeyIndependentlyRecomputed": true,
+    "distribution": "direct",
+    "frozenInputCount": 384,
+    "moduleOutputsVerifiedAgainstReceipt": true,
+    "moduleReceipt": {
+      "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/module-ready.json",
+      "sha256": "6dfd807fb3b7400c695095a85864ccd22e422197a3d01e3cb3abb178533d6384"
+    },
+    "productFingerprint": "14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070",
+    "productInputCount": 199,
+    "selectedQAFingerprint": "a13aa1ec7b60f1006b35473f31e9e9884f1e70e348b7e93e287bf86b4e183a3a",
+    "selectedQAInputCount": 177,
+    "selectedQAInputsEqualFrozenOfficialSubset": true,
+    "version": "0.4.84"
+  },
+  "status": "CURRENT_V5_FULL600_MEASURED_STRICT_WORKSPACE_TIMER_FAILED"
+}

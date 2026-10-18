@@ -1,0 +1,70 @@
+{
+  "businessModel": {
+    "ads": false,
+    "appPrice": "FREE",
+    "appStoreConnectApplied": false,
+    "externalPayments": false,
+    "inAppPurchases": false,
+    "ownerInstructionDate": "2026-10-16",
+    "paidFeatures": false,
+    "subscriptions": false
+  },
+  "candidate": {
+    "architecture": "arm64",
+    "build": "140",
+    "bundleIdentifier": "com.dabin.mac",
+    "minimumMacOS": "14.0",
+    "version": "0.4.84"
+  },
+  "locale": "en-US",
+  "ownerDecisions": {
+    "EUTraderStatus": null,
+    "legalRightsHolder": null,
+    "price": "FREE \u2014 zero price in every selected storefront; explicitly requested by owner 2026-10-16",
+    "releaseMethod": null,
+    "supportEmail": null,
+    "territories": null
+  },
+  "pendingGates": [
+    "Use docs/qa/production-ready-2026-10-17/REPORT.txt for current 0.4.84 (140) source identity, actual Direct/Store/tooling/native input tests, installed version, materials and remaining gates. Never combine older source cohorts into a clean final pass.",
+    "Strict preview/workspace 50 ms input and 33 ms runloop p95, sustained arrivals, launch/search/memory/CPU and cold long-document behavior require final-source receipts. Preserve workloads, complete text/selection/anchors and every sample. Status belongs to docs/qa/production-ready-2026-10-17/REPORT.txt; diagnostics alone are not release acceptance.",
+    "Native List reentrancy/range warnings and visibly operable filtered project results require explicit source-scoped disposition in docs/qa/production-ready-2026-10-17/REPORT.txt; successful compilation alone does not close stability gates.",
+    "Complete M1 Air 8 GiB/macOS 14 and supported-system runtime, physical trackpad/displays/Spaces/sleep/accessibility, external picker/bookmark/transfer workflows and controlled paired battery/all enabled capture services. Host-only diagnostics do not establish these gates; see docs/qa/production-ready-2026-10-17/REPORT.txt.",
+    "Publish the bundled current privacy policy and verify live public-byte parity. Keep prior mismatches and publication observations scoped in docs/qa/production-ready-2026-10-17/REPORT.txt; HTTP success alone is not parity.",
+    "Confirm real maintained support/contact, legal copyright/name/code/robot/icon/artwork rights, private App Review name/email/international phone, territories/release method and EU trader status. Pricing remains resolved: completely Free, no ads, IAP, subscriptions or external payments; do not invent missing owner fields.",
+    "Confirm App Store Connect record/bundle ownership, available version/build, agreements and current privacy/age/export-compliance/content-rights/regional/accessibility declarations against the exact Store product. Source uses Apple HTTPS/CryptoKit encryption; the owner confirms the exemption.",
+    "Validate the exact Apple-distribution-signed Store archive/package, provisioning, entitlements, clean install/upgrade and runtime. Compare or recapture the historical build 137 fictional screenshots against that final product. The frozen 137 materials and historicalVerificationBuild137 object do not qualify candidate 140; see docs/qa/production-ready-2026-10-17/REPORT.txt. No upload/review/approval is established."
+  ],
+  "privacyDraft": {
+    "accessibilityLabels": "Evaluate common workflows in exact signed build against Apple criteria before declaring support; Larger Text label is not offered for Mac.",
+    "accounts": false,
+    "ageRating": "Complete the current questionnaire honestly; no final numeric rating assigned by this local audit. Private imported user content is not a public social/user-content service. Do not choose Made for Kids based on robot artwork.",
+    "developerDataCollection": "Draft: Data Not Collected, based on local-only content processing and no developer/partner collection. Reconfirm exact Store binary and optional website-preview practices before answering Apple.",
+    "encryptionBasis": "Info.plist declares ITSAppUsesNonExemptEncryption=false. Uses Apple HTTPS and CryptoKit AES-GCM for a temporary local search cache; do not answer that the app has no encryption. Owner must confirm export-compliance exemption against the exact build.",
+    "thirdPartySDKs": "No external package, advertising, analytics or purchasing SDK found in source/project audit on 2026-10-16.",
+    "tracking": false,
+    "usesNonExemptEncryption": false
+  },
+  "productPage": {
+    "copyright": null,
+    "description": "DaBin is a desktop companion for the useful bits of your day. Keep captures, tasks and project notes together on your Mac, then find them when you need them.\n\nSAVE WHAT MATTERS\nPaste text or links, drop images and files, or import a document. Preview images, screenshots and supported PDFs and documents. Turn a saved item into a task while keeping its image or document preview. Open the saved file's folder when you need the original copy stored by DaBin.\n\nFIND IT AGAIN\nSearch stays visible in Captions, Day and Week. Find saved text and words recognized locally in supported images, PDFs and documents, then refine results by project, type, source or date. Search covers content saved into DaBin, not every file on your Mac.\n\nPLAN YOUR TASKS\nSee Today, Upcoming and Completed tasks, and keep planned work and deadlines in view. Add checklist steps, priorities, reminders and focus time. A timer ending alerts you through the robot; you decide when to mark the task complete.\n\nKEEP PROJECTS TOGETHER\nOrganize related captures, tasks and notes by project. Rename, archive, move a project's contents into another project, or remove it through project management. Select one or many cards using the visible upper-left controls, then copy, export, archive or delete them. Recently Deleted supports recovery before permanent deletion.\n\nMAKE ROOM FOR IDEAS\nProject notes support rich text, headings, lists, links, color, find and undo. Paste or drop images and files, or draw with your mouse or trackpad and insert the sketch. Notes autosave locally. Export an editable RTFD note or save a visual PDF copy. Rich notes use inline attachments, with document and image-size limits.\n\nCHOOSE WHAT TO CAPTURE\nAuto Capture is optional and off by default. Enable clipboard changes, new images in a screenshot folder you choose, or both. It does not record the live screen or import existing folder contents. A visible menu-bar indicator shows monitoring, and you can pause at any time. App exclusions and sensitive-clipboard checks are best effort.\n\nLOCAL BY DESIGN\nNo account, ads, in-app purchases, analytics or cloud sync. Captures, project notes and searchable text stay on this Mac. Optional website previews are off by default; enabling them contacts websites for manually saved links. Automatically captured links never fetch previews. You control exports, local backups and removal. A folder synchronized by another service may upload files you place there.\n\nMade for Apple Silicon Macs running macOS 14 or later.",
+    "keywords": "clipboard,screenshots,notes,files,tasks,projects,focus,reminders,organizer,local,robot",
+    "marketingURL": null,
+    "name": "DaBin",
+    "primaryCategory": "PRODUCTIVITY",
+    "privacyPolicyURL": "https://github.com/RoeyAsterix/DaBin/blob/main/native/Resources/PrivacyPolicy.md",
+    "promotionalText": "Keep useful text, images, documents and tasks close at hand. Find them locally, organize projects, and write rich notes with your desktop companion.",
+    "subtitle": "Capture, organize and focus",
+    "supportURL": null
+  },
+  "review": {
+    "contactEmail": null,
+    "contactName": null,
+    "contactPhone": null,
+    "notes": "DaBin is an Apple Silicon macOS 14+ menu-bar app with a floating desktop companion and workspace. No account, demo login, payment, advertising or in-app purchase is required. Updates in the Store build are managed by the Mac App Store.\n\nOPEN AND QUIT: Open DaBin, then use its menu-bar item > Open DaBin or click the revealed desktop robot. Closing the workspace leaves the menu-bar app running. Quit from the menu bar or Settings to stop services and close the robot.\n\nCAPTURE AND SEARCH: Paste fictional text with Command-V, drop a sample image/PDF/file, or use Import files. Search stays visible in Captions, Day and Week; try sidebar Captions and the DaBin logo; Command-K also opens search. Type a unique phrase, clear it, paste another query, and open a result. Local OCR/document search only indexes supported saved content. Project/type/date/source filters narrow the result set.\n\nCARDS: Selectors are always at the upper left. Select multiple image, file, text or task cards to Copy, Export ZIP, Archive or Delete. Delete moves content to Recently Deleted; permanent removal needs a separate confirmation. Export uses a native destination picker. Open original folder reveals DaBin's saved copy; external source files are not removed.\n\nTASKS: Create a task or turn a capture into one; its image/file preview remains available. Test Today, Upcoming and Completed task views, a planned date, deadline, checklist, reminder and focus timer. Ending focus alerts through the robot without completing the task; clicking it dismisses the alert. Notification permission is requested only when a reminder is saved; notification text omits capture contents. A robot focus alert can show the first three task-title words locally.\n\nPROJECTS AND NOTES: Create a fictional project. The project menu offers Manage projects below New project, with rename, archive, move contents and remove. Open project notes, type and format text, add a small image/file, insert a drawing, close and reopen to verify autosave. Export editable note writes RTFD; Save note makes a separate PDF capture for rich content. Make task can use that copy. A protected/unreadable rich note reports an error instead of saving an incomplete plain-text PDF; original data stays intact. Notes use inline attachments, not an unlimited spatial canvas. Embedded images are limited to 2400 pixels, 32 attachments and 16 million eight-bit image pixel-equivalents; oversized rich imports are refused with guidance, retaining existing notes.\n\nAUTO CAPTURE: Both channels start OFF. Enable clipboard and/or screenshot-folder monitoring through explicit consent. Screenshot capture needs a dedicated folder chosen in the native picker. Only later clipboard changes and new regular image files are considered; existing contents are a baseline. A red recording symbol indicates active monitoring, including with the workspace closed. Pause stops both selected channels. Exclusions and sensitive markers are best effort. This reads clipboard/file representations, not the live display.\n\nPRIVACY AND PERMISSIONS: Settings includes the full bundled policy and data controls. Captures, search/OCR and notes stay local; there is no developer analytics or cloud service. Optional manual website previews, off by default, contact the saved sites. Automatic links never fetch previews. The archive and backups are not separately encrypted by DaBin. The app does not request camera, microphone, Accessibility or Screen Recording permission. Sandbox grants support files/folders explicitly chosen by the user; networking supports optional previews. No privileged helper or automatic login item is installed.\n\nPlease use fictional review data. No backend or credentials are needed.",
+    "signInRequired": false
+  },
+  "schemaVersion": 1,
+  "status": "DRAFT_NOT_FOR_UPLOAD",
+  "updatedAt": "2026-10-17"
+}

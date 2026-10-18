@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "createdAtUTC": "2026-10-17T19:57:44.219060+00:00",
+  "candidate": "0.4.84 (140)",
+  "commit": "333afab28b28e5107cef13c5a10bc9bf8a379fb1",
+  "distribution": "direct",
+  "configuration": "Release",
+  "sourceFingerprint": "ebafe58ce9067f1c653f1c8520c11998715771c2d0a5abb2351c0af0a69f4086",
+  "status": "FULL_DIRECT_COMPLETED_WITH_RETAINED_FAILURES",
+  "registeredSuites": 147,
+  "passedSuites": 145,
+  "failedSuites": 2,
+  "completedSuiteParentSignalExits": 0,
+  "sourceQualification": {
+    "sourceInputsVerified": 336,
+    "sourceInputsMatchCurrentFiles": true,
+    "sourceChangedDuringRun": false,
+    "campaignBeforeAfterAndOwnedCleanupGuards": true,
+    "fixtureAdapterUsed": false,
+    "keyboardBypass": false,
+    "temporaryDirectoryBehavior": "unmodified Foundation default",
+    "compiledProductionSourceCount": 166
+  },
+  "failures": [
+    {
+      "suite": "PreviewReadingPerformanceTests",
+      "inputP95Milliseconds": 28.07833335828036,
+      "timerP95Milliseconds": 34.04758335091174,
+      "inputLimitMilliseconds": 50,
+      "timerLimitMilliseconds": 33
+    },
+    {
+      "suite": "WorkspaceZoomPerformanceTests",
+      "inputP95Milliseconds": 39.05875002965331,
+      "timerP95Milliseconds": 47.64654173050076,
+      "inputLimitMilliseconds": 50,
+      "timerLimitMilliseconds": 33
+    }
+  ],
+  "runtimeWarnings": {
+    "nativeListReentrancy": 14,
+    "nativeRangeTruncation": 1,
+    "attributeGraphCycleSignatures": 0,
+    "crashOrUncaughtAssertionSignatures": 0,
+    "disposition": "List/range warnings unresolved; semantic passes do not waive them. Expected corrupt-fixture diagnostics are distinguished; one generic PDF message remains unattributed."
+  },
+  "representativeFunctionalPasses": {
+    "ProjectWorkspaceViewTests": 971,
+    "ProjectWorkspaceCardTests": 1011,
+    "ExtendedMediaInteractionTests": 146,
+    "PreviewZoomOwnershipTests": 287,
+    "WorkspaceZoomLayoutTests": 1354,
+    "WorkspaceInputTests": 182,
+    "RichNoteEditorTests": 64,
+    "ProjectSelectionKeyboardTests": 62
+  },
+  "scopeNotes": [
+    "147 suites are distinct from reported assertion totals and independent user workflows.",
+    "Thirty-second official performance fixtures; not a ten-minute stress or controlled battery qualification.",
+    "Direct native QA only; Store, installed pixels, signed Sandbox, Apple signing/upload/review and minimum hardware remain separate scopes.",
+    "No unconditional production-ready or crash-free claim."
+  ],
+  "evidenceSHA256": {
+    "nativeReport": "db0d48d5ecbf598d76915356149047e5b44851b47f1f061b5b3ee5dd5c7819d9",
+    "campaignExecution": "702564f77105aaf86ccc9e5fbe14d898d0c92d5a0924093e9768c97cc35ec4d6",
+    "completeWarningReview": "5019330ec5950f825102b8cf00212133175e05caf3b5fa98081013447bae2fef"
+  },
+  "publicSummary": "Build 140 completed all 147 registered Direct Release native suites on unchanged source inputs: 145 passed and two strict zoom timing suites failed. Both 50 ms input gates passed; 33 ms timer gates failed at 34.048 ms for preview reading and 47.647 ms for the workspace. Fourteen native List reentrancy warnings and one range truncation warning remain unresolved. No AttributeGraph cycle or crash signatures appeared in these suite logs. This is qualified Direct test evidence; production and App Store acceptance remain open."
+}

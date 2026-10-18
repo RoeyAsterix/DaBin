@@ -1,0 +1,1768 @@
+{
+  "allRuntimeAndAvailableCompileLogs": [
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectFileArchiveTests.log",
+        "sha256": "234832d509971e0f8224e69558d706bb2e6eb5fb304b306bbe10c91ac3489583"
+      },
+      "status": "passed",
+      "suite": "ProjectFileArchiveTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ExplorerTransferTests.log",
+        "sha256": "af09681f63dcba7dcdf9aeafe4758f64a535b96bedc57e4941ed09a60ec04405"
+      },
+      "status": "passed",
+      "suite": "ExplorerTransferTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ExplorerQueryTests.log",
+        "sha256": "24ad440bf8f02b8cd07dd6ba5c42f110caa51ca1502022be997cd21d32577b40"
+      },
+      "status": "passed",
+      "suite": "ExplorerQueryTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureProvenanceTests.log",
+        "sha256": "da0805d8a4477fce1308d004ba1569e213f8746c2b25d938d8b82b5a214dc496"
+      },
+      "status": "passed",
+      "suite": "CaptureProvenanceTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TaskFocusTests.log",
+        "sha256": "34d3877400506e7238d32efb3104d31c317f00b076cd890f99eedef3fc1b2551"
+      },
+      "status": "passed",
+      "suite": "TaskFocusTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectPickerTests.log",
+        "sha256": "d626de47b4c84640449d830b8cadf747507e68dc8f2bc34e7811d6fe6035cc08"
+      },
+      "status": "passed",
+      "suite": "ProjectPickerTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/QuickAccessTests.log",
+        "sha256": "64bd79e6a7d02b1de7631d8ecf5028be4515483c081bf2147178ced37efc79d0"
+      },
+      "status": "passed",
+      "suite": "QuickAccessTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProductFoundationTests.log",
+        "sha256": "394d4812823c2b48b93155291a096ee3b8ac7b60ee16d6250238aeb834c8283a"
+      },
+      "status": "passed",
+      "suite": "ProductFoundationTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ConnectedWorkflowTests.log",
+        "sha256": "977f5500527233b55ee1b08c8b5571cc460a6011bcb37c3cb32f3dabeeff059c"
+      },
+      "status": "passed",
+      "suite": "ConnectedWorkflowTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkInboxTests.log",
+        "sha256": "0c65789ee25394352163b829070b20cf2e3e04090f13770d39936ce5d861d664"
+      },
+      "status": "passed",
+      "suite": "WorkInboxTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkspaceTests.log",
+        "sha256": "5a807c019a0893fdc839232d8e995443b14eb6a3635fb8a668966a6279321bde"
+      },
+      "status": "passed",
+      "suite": "WorkspaceTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ManualCaptureLifecycleTests.log",
+        "sha256": "91e601f7b2c18871984b5edaf4c63be6fa863233fcc06967e424988761fb5c03"
+      },
+      "status": "passed",
+      "suite": "ManualCaptureLifecycleTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ArchiveRecoveryTests.log",
+        "sha256": "3d5496b7d06b403cfe86f78749023af8b48049ad50081806011c90e08330f55e"
+      },
+      "status": "passed",
+      "suite": "ArchiveRecoveryTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ArchiveBackupTests.log",
+        "sha256": "82cb30012cfee77930e2b629801d2efe2f763acdf51854abd0e84fe4735893b3"
+      },
+      "status": "passed",
+      "suite": "ArchiveBackupTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ThemeSettingsTests.log",
+        "sha256": "ab8aedd36900cc939a683487e7106aa5e451796da6c84712c39e46cc13cd33d2"
+      },
+      "status": "passed",
+      "suite": "ThemeSettingsTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/PrivacyInformationTests.log",
+        "sha256": "e118da245aa3c2406d7c7420cbff1b43e2764db89c855a293327f124de8694f4"
+      },
+      "status": "passed",
+      "suite": "PrivacyInformationTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DomainTests.log",
+        "sha256": "593372442cc421d851951c1ae10bfc592545ba90ce0d6dd709173c7fb4fd2c1d"
+      },
+      "status": "passed",
+      "suite": "DomainTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ArchiveLayoutTests.log",
+        "sha256": "be87d7ef32d0f3c97b283256831f9d51c9c8584b695d64f7b251be110e24ae47"
+      },
+      "status": "passed",
+      "suite": "ArchiveLayoutTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ArchiveStoreTests.log",
+        "sha256": "eae9ec1c3fb71c4534394c46d6a0bb135deacdb76ce358886e8c4f3465be32a7"
+      },
+      "status": "passed",
+      "suite": "ArchiveStoreTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DeferredArchiveRepairTests.log",
+        "sha256": "72688be60b2d2ff21c8f3bd62c9abffb22620219fae183edd9d95cec3b10b6aa"
+      },
+      "status": "passed",
+      "suite": "DeferredArchiveRepairTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RepositoryBatchTests.log",
+        "sha256": "c026ee1b7ac3fe72d6b0620d796d9693cac675dd0d7a787a0ddb1b5af1734d3b"
+      },
+      "status": "passed",
+      "suite": "RepositoryBatchTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureRemovalTests.log",
+        "sha256": "25556b23cbe08d5542989641bf0f959ddb5c7091b8fbf4a6e978299ca4ff1349"
+      },
+      "status": "passed",
+      "suite": "CaptureRemovalTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ServiceTests.log",
+        "sha256": "1156971b32de2382d41919679bdeef7da28c8a6a3f06aa6d4e4c612c386f8dd4"
+      },
+      "status": "passed",
+      "suite": "ServiceTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/QAStorageScopedSaveTests.log",
+        "sha256": "cbd88fd35a2974d50881620bd283b4567e74251c97b8792e5b9d9e23a1969d23"
+      },
+      "status": "passed",
+      "suite": "QAStorageScopedSaveTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/QALifecycleTests.log",
+        "sha256": "4c42d31de8e50400e622e7f6a6ad7c270bbba54e764b5190138affcfface3504"
+      },
+      "status": "passed",
+      "suite": "QALifecycleTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ApplicationLifecycleTests.log",
+        "sha256": "a4fe364719c71642d13b3fcec8ca13e2947b8523449c61bd589d86e16f79facb"
+      },
+      "status": "passed",
+      "suite": "ApplicationLifecycleTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/PreviewLifecycleTests.log",
+        "sha256": "0350ab170295037c0f637ed8306659055351cfe29b04daf4e1ce7a56d76faa05"
+      },
+      "status": "passed",
+      "suite": "PreviewLifecycleTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TaskStateTests.log",
+        "sha256": "6d16c5942e809bfd25b2d48179b13da94217f23c73af0175ee51ccb7c00e3470"
+      },
+      "status": "passed",
+      "suite": "TaskStateTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TaskPlanningTests.log",
+        "sha256": "4754ffff3f5f6674edb2bbebe5fab728d311efcad84aef332471b5d3ab543d78"
+      },
+      "status": "passed",
+      "suite": "TaskPlanningTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureActionTests.log",
+        "sha256": "e78a21a8b5f4f04c71192407dd927798d4b54a13dacd7d1c77bc30ee180cd69c"
+      },
+      "status": "passed",
+      "suite": "CaptureActionTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureClipboardTests.log",
+        "sha256": "8c01f14a87a9f11871c541d3b422fc344512072e383302fd5863582cc746ef32"
+      },
+      "status": "passed",
+      "suite": "CaptureClipboardTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ClipboardRetentionTests.log",
+        "sha256": "4d224fcb4d89ee3e5989ecacf1632408af71378552f7629e59694d16ad36fafb"
+      },
+      "status": "passed",
+      "suite": "ClipboardRetentionTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureTaskConversionTests.log",
+        "sha256": "838dd19e5875667a1e2a6a5b064c6379b93cac4e7e414827c52447c3f7b43ede"
+      },
+      "status": "passed",
+      "suite": "CaptureTaskConversionTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/LocalContentSearchTests.log",
+        "sha256": "5bae5fd3f4115c2f6879eefba9f450278957f544efb51be7b4e3c8dffabfe18d"
+      },
+      "status": "passed",
+      "suite": "LocalContentSearchTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/LocalDOCXTextExtractorTests.log",
+        "sha256": "ec77d5a697ca7a8f92800771c7976e69bcb8cab03f9c27e7e7be84f623162b62"
+      },
+      "status": "passed",
+      "suite": "LocalDOCXTextExtractorTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SearchScopeStateTests.log",
+        "sha256": "143d3469e6f958f1217fc0ac86b5b15214b82068abff26e10d57411e166cd888"
+      },
+      "status": "passed",
+      "suite": "SearchScopeStateTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/HourlyGroupingTests.log",
+        "sha256": "858a95411a094e787293d7e26386aa075112c7bf9c2fea3b63d3514bbec1c463"
+      },
+      "status": "passed",
+      "suite": "HourlyGroupingTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DayExportTests.log",
+        "sha256": "6877d82d7dbb01bbf975710293537a01008fbd75a8353f8752fb8d27abe1c31c"
+      },
+      "status": "passed",
+      "suite": "DayExportTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DayExportUITests.log",
+        "sha256": "962762552ad42c42aa531f7a4e4a0bf45f60e06b429bb6dd3b736ea245cd4971"
+      },
+      "status": "passed",
+      "suite": "DayExportUITests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WeeklyStateTests.log",
+        "sha256": "cbb200259b7e804b4260b261dea89cc997cd2a105246590e0ac96a32788336a9"
+      },
+      "status": "passed",
+      "suite": "WeeklyStateTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/InputTests.log",
+        "sha256": "d98da39d83c2f2d9584e0e270345262a1e0c21dad2b70e4048087022db2b934e"
+      },
+      "status": "passed",
+      "suite": "InputTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/AutoCaptureServiceTests.log",
+        "sha256": "5fd7a8dce11e7aa71884f80853fee461438047df8826e1ba44fc9d4a955eaba7"
+      },
+      "status": "passed",
+      "suite": "AutoCaptureServiceTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/AutoCaptureRobotPresenterTests.log",
+        "sha256": "f1f4a183320be8c6ac8bba27dc268439c605ac9cca1f8fd7ff207e5a4264a9df"
+      },
+      "status": "passed",
+      "suite": "AutoCaptureRobotPresenterTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/AutoCaptureRobotCelebrationTests.log",
+        "sha256": "06a8c2520db18a558edfaab41da7f5c4e1f3188653b6036d3e14c1dd99485398"
+      },
+      "status": "passed",
+      "suite": "AutoCaptureRobotCelebrationTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SoftwareUpdateTests.log",
+        "sha256": "6d489f6e54545555a2019eb5227746137246fcb11c7fb464c84755a308ebee1b"
+      },
+      "status": "passed",
+      "suite": "SoftwareUpdateTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/UpdateConfigurationTests.log",
+        "sha256": "805d4440d74a9501b0d265f156673953ccb569b1778fc82dad4f46f815acbf04"
+      },
+      "status": "passed",
+      "suite": "UpdateConfigurationTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RobotMotionTests.log",
+        "sha256": "dfbb40a3c08a59bb9469c19058678a80907432caf0b2533f16c1ccae0eabb094"
+      },
+      "status": "passed",
+      "suite": "RobotMotionTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/IslandRobotChoreographyTests.log",
+        "sha256": "c628719d8b26927215462e8f59a4bdc34568a1c699c57c6a6905eed134dfea57"
+      },
+      "status": "passed",
+      "suite": "IslandRobotChoreographyTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RobotLifecycleTests.log",
+        "sha256": "6d7fd522f4e14cf7e349630e077843241e50253797a58c57356efa1b4fe425be"
+      },
+      "status": "passed",
+      "suite": "RobotLifecycleTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RobotAppFrameTests.log",
+        "sha256": "e3f34507d54ddadd265d08fecd166ae658376a5cf71d22f0ea585ab864936d0d"
+      },
+      "status": "passed",
+      "suite": "RobotAppFrameTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/QuietOrbitRenderTests.log",
+        "sha256": "63fcf14ce460252e3589970f02f90f8f77f55b36a4c304df8287daf20190b849"
+      },
+      "status": "passed",
+      "suite": "QuietOrbitRenderTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureZoomStateTests.log",
+        "sha256": "efb28fa6ca38ae365fdd5a152a7cb6d8d3f33cb4f191e14be86209606b92a3e5"
+      },
+      "status": "passed",
+      "suite": "CaptureZoomStateTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RobotProjectSignRenderTests.log",
+        "sha256": "7787e14481f0cead922a7d22606f33f8dbefec2f4c2ea707ac51038172237535"
+      },
+      "status": "passed",
+      "suite": "RobotProjectSignRenderTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/AutoCaptureSignMotionTests.log",
+        "sha256": "9bfbbc88b936d6d8b46b400d499d74f3bdd746f0ea8be6b0aa999661b5d33662"
+      },
+      "status": "passed",
+      "suite": "AutoCaptureSignMotionTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/AutoCaptureSignPresenterTests.log",
+        "sha256": "e928a2dd04a647eac09a46b46f28ba817b5a0d93768ca76cb8e6a8c7e6908e79"
+      },
+      "status": "passed",
+      "suite": "AutoCaptureSignPresenterTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/AutoCaptureSignRenderTests.log",
+        "sha256": "cf5299d3208fd38bc2459f24d2e18f0b79fb75f4d5ee917cf24a360aca992d8b"
+      },
+      "status": "passed",
+      "suite": "AutoCaptureSignRenderTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureOriginalFolderTests.log",
+        "sha256": "651ae0e955508a24271b7da418214dbca71e9e1a33fe8015d7a8e9b0c2d5f632"
+      },
+      "status": "passed",
+      "suite": "CaptureOriginalFolderTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TaskPagePolicyTests.log",
+        "sha256": "1abf1a4c6adfdf1accbd90cc99afc31360819d6c25a4093bb9c4f1405ae24055"
+      },
+      "status": "passed",
+      "suite": "TaskPagePolicyTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureCardPreviewTests.log",
+        "sha256": "0f50acb61d9f272620398cb959b0badb000fbdd4e23d163f2ad196117c69a5ac"
+      },
+      "status": "passed",
+      "suite": "CaptureCardPreviewTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectManagementTests.log",
+        "sha256": "16047cc47d0ed4eaf2822d67b270c111bf709b17a1132305fda285340225b566"
+      },
+      "status": "passed",
+      "suite": "ProjectManagementTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CardManagementTests.log",
+        "sha256": "f21a2d9def1accd2017bfce2e0c143086d19ba0dad25d8a83a9e046f8a0d8163"
+      },
+      "status": "passed",
+      "suite": "CardManagementTests"
+    },
+    {
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ManagementRecoveryTests.log",
+        "sha256": "96fdc0cb2f3bdfa1183ba99c29278a2e1eb422216e07950340e68de1d6a3c510"
+      },
+      "status": "passed",
+      "suite": "ManagementRecoveryTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/BackupRestoreRecoveryTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/BackupRestoreRecoveryTests.log",
+        "sha256": "0df4b9f51f942fa0c47ae526d3a884a0d58440ec5b80588e3f7b746fc2431715"
+      },
+      "status": "passed",
+      "suite": "BackupRestoreRecoveryTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/IndexedTextSnippetSelectionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/IndexedTextSnippetSelectionTests.log",
+        "sha256": "1d3a07c63d67d02fadf17a701857a9970253b85e72f6d0d8e246fa158044643c"
+      },
+      "status": "passed",
+      "suite": "IndexedTextSnippetSelectionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NormalizedBodySearchTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NormalizedBodySearchTests.log",
+        "sha256": "f3a3c21aa3edd1b21ad4c3fa624562542b0694bb26ddde4557ce8fb47fbc5a52"
+      },
+      "status": "passed",
+      "suite": "NormalizedBodySearchTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/BoundedTextSearchTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/BoundedTextSearchTests.log",
+        "sha256": "934025e297ea59e81b28a79a6200dda641a8aa1b57b3d89c092e5755f35e114c"
+      },
+      "status": "passed",
+      "suite": "BoundedTextSearchTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CapturePreviewPerformanceTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CapturePreviewPerformanceTests.log",
+        "sha256": "a11a2b7e8640789be63dca48163c5f9f6b93b1fd416908de5eb5b5fde4c9eb85"
+      },
+      "status": "passed",
+      "suite": "CapturePreviewPerformanceTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/BoredRobotArtworkTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/BoredRobotArtworkTests.log",
+        "sha256": "2528bcc143c95180497b3154cc1433bd9f91bc1deba1f0942b30241959262b63"
+      },
+      "status": "passed",
+      "suite": "BoredRobotArtworkTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TooltipBehaviorTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TooltipBehaviorTests.log",
+        "sha256": "6e092e2cadd257fbecba02c59cfe4df7324473c5ea39e04dd612bb43dc957c4f"
+      },
+      "status": "passed",
+      "suite": "TooltipBehaviorTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SearchDateBoardTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SearchDateBoardTests.log",
+        "sha256": "71a4953b44342316c76825c5b66bec9befcc486fa4b008758550810570e7bfcb"
+      },
+      "status": "passed",
+      "suite": "SearchDateBoardTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SearchResultExcerptTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SearchResultExcerptTests.log",
+        "sha256": "696d92e92dcc1b7794264dfbe8e73038bd8233cf12160efa921e3c8e4c2a3736"
+      },
+      "status": "passed",
+      "suite": "SearchResultExcerptTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureAnnotationTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureAnnotationTests.log",
+        "sha256": "d37049b0b5fdb0ca8fc2bd830314c1aaace7d62cda5b814797f49f7d3c65fb0f"
+      },
+      "status": "passed",
+      "suite": "CaptureAnnotationTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ReminderAlertCoordinatorTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ReminderAlertCoordinatorTests.log",
+        "sha256": "cf3e11ee248233db3b6789af43c54fea63d2642357445f482be9b83fa58d4830"
+      },
+      "status": "passed",
+      "suite": "ReminderAlertCoordinatorTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CommentDraftArchiveTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CommentDraftArchiveTests.log",
+        "sha256": "78b17904a273f77ee6d187a64f46580310d1802b121475c5ac58a8f5f2205f82"
+      },
+      "status": "passed",
+      "suite": "CommentDraftArchiveTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ExternalTransferProcessTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ExternalTransferProcessTests.log",
+        "sha256": "09ed677c0c2fc0f523db7fbdbb76af62b6f2f571030cffc0e8515b362641cd9a"
+      },
+      "status": "passed",
+      "suite": "ExternalTransferProcessTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectWorkspaceStateTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectWorkspaceStateTests.log",
+        "sha256": "e373b691bb1c55a54d0dfd85d7c5526645bd787925ef14cc08b01a95ecc5fe61"
+      },
+      "status": "passed",
+      "suite": "ProjectWorkspaceStateTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectWorkspaceExportTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectWorkspaceExportTests.log",
+        "sha256": "d88ca10b16a52ffd806b3325d2366ba237f3daffa9aed007bd1e576381e3b195"
+      },
+      "status": "passed",
+      "suite": "ProjectWorkspaceExportTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectWorkspaceViewTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectWorkspaceViewTests.log",
+        "sha256": "387a960c0dc7e1d5465143e9c8c67d52806d14232969ebe15db87ee5f2047655"
+      },
+      "status": "passed",
+      "suite": "ProjectWorkspaceViewTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectWorkspaceCardTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectWorkspaceCardTests.log",
+        "sha256": "3e25b96fbed50df10ed7c73e63105cd486014ca235401a754fcdd114004dbfc8"
+      },
+      "status": "passed",
+      "suite": "ProjectWorkspaceCardTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NavigationHistoryTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NavigationHistoryTests.log",
+        "sha256": "2157b13b743e3f14f2a9d05d9807220127f643fd77a4fd30bcd635dadce7dcdf"
+      },
+      "status": "passed",
+      "suite": "NavigationHistoryTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DurabilityStressTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DurabilityStressTests.log",
+        "sha256": "34379ef1ef2de364a8c3af1ffe0e22179ac8dc8192dfefc13ede72195ccfcf3f"
+      },
+      "status": "passed",
+      "suite": "DurabilityStressTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/FlowActionStressTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/FlowActionStressTests.log",
+        "sha256": "bee74607bce9da389df141f7c49517f8e8836d0d6e2e3049909a6b7caec215f6"
+      },
+      "status": "passed",
+      "suite": "FlowActionStressTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/MediaIntegrationTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/MediaIntegrationTests.log",
+        "sha256": "57ce83744aa2e28373131e696bcdd1d38a4cecccfde39ea2e7517c27171972c5"
+      },
+      "status": "passed",
+      "suite": "MediaIntegrationTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RichNoteStorageTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RichNoteStorageTests.log",
+        "sha256": "0a3aeaf1424ad66c4f3d65503ee18bbb5b3f2d86a0846e600d578f6836fcf040"
+      },
+      "status": "passed",
+      "suite": "RichNoteStorageTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/OutgoingFileBatchTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/OutgoingFileBatchTests.log",
+        "sha256": "c1ae920bf1b200700ac659ab1838eaebbafd5a0fd3be42b283ec399542b635b0"
+      },
+      "status": "passed",
+      "suite": "OutgoingFileBatchTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/OutgoingFileSnapshotTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/OutgoingFileSnapshotTests.log",
+        "sha256": "be97a22d49700c004d7c22d170617234f1416dbb81b532534db08b2328ff06c7"
+      },
+      "status": "passed",
+      "suite": "OutgoingFileSnapshotTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/UpdateArchiveSecurityTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/UpdateArchiveSecurityTests.log",
+        "sha256": "8e9147dd732b25938e0bc08c203151e16e56b69df4b1a19ca75b42637f94f632"
+      },
+      "status": "passed",
+      "suite": "UpdateArchiveSecurityTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NativeBackingScaleTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NativeBackingScaleTests.log",
+        "sha256": "1cee993987e5ac30c0669e8ec2a965e4589a358c8566422ecf66bed8ae623bc5"
+      },
+      "status": "passed",
+      "suite": "NativeBackingScaleTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WindowDraftDurabilityTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WindowDraftDurabilityTests.log",
+        "sha256": "9e4ce62566bbbef7a2dc12751d26e7b82d3f4bd02df42f5e8247da501835be12"
+      },
+      "status": "passed",
+      "suite": "WindowDraftDurabilityTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RedesignInteractionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RedesignInteractionTests.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "status": "passed",
+      "suite": "RedesignInteractionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WindowResizeInteractionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WindowResizeInteractionTests.log",
+        "sha256": "f8bc46b5743ef902d690c0d69bfa52235c009488737be7d8bcac44f1f5618ae0"
+      },
+      "status": "passed",
+      "suite": "WindowResizeInteractionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WindowTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WindowTests.log",
+        "sha256": "38a982dfdd9f6ad3513e423c5064b936e713205098945f58fdb059bf3c4caf85"
+      },
+      "status": "passed",
+      "suite": "WindowTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WeeklyWindowTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WeeklyWindowTests.log",
+        "sha256": "d2855233c6e7745ec79c99e6c16f07ec40edfd5ea4af93238d94b27d4f3f737a"
+      },
+      "status": "passed",
+      "suite": "WeeklyWindowTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/FilterResizeTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/FilterResizeTests.log",
+        "sha256": "4859c8b50f2b9c1874c4605b634643934447c49185e557c78479550d2db87a26"
+      },
+      "status": "passed",
+      "suite": "FilterResizeTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RobotDropTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RobotDropTests.log",
+        "sha256": "f2ab7a7fddea91121b293e0e9755fc8ce022b8a24448061887d48396c51bfa30"
+      },
+      "status": "passed",
+      "suite": "RobotDropTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DailyCaptureTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DailyCaptureTests.log",
+        "sha256": "4dfd104c23104bd3a83af2c074345ba6d49ba32388c8b1db3f6461c21d585b18"
+      },
+      "status": "passed",
+      "suite": "DailyCaptureTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/HeaderInteractionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/HeaderInteractionTests.log",
+        "sha256": "4d2ff560e3e138332dcf96f826766f63ab5868dc7b05e69c1cbe01a53674c2a1"
+      },
+      "status": "passed",
+      "suite": "HeaderInteractionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkspaceWindowTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkspaceWindowTests.log",
+        "sha256": "46349a447357174902becaeda60db1772082c5549ae0cc4ac3dc2d1d3ac26189"
+      },
+      "status": "passed",
+      "suite": "WorkspaceWindowTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RobotWindowTransitionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RobotWindowTransitionTests.log",
+        "sha256": "26bb612dee30c210e0746f99c29503c3e575d33449b337c2bdaf0d0b1f033a28"
+      },
+      "status": "passed",
+      "suite": "RobotWindowTransitionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DetailPreviewInteractionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DetailPreviewInteractionTests.log",
+        "sha256": "a6fc6262d27e24cfda3eeef6ae02f5d4d925f58ab8ca48c8ed0648ee01ad9eef"
+      },
+      "status": "passed",
+      "suite": "DetailPreviewInteractionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureDetailReadabilityTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureDetailReadabilityTests.log",
+        "sha256": "1274c39798f6d1ada6380b12e5bbde9a79294770fbbbf7f8ab60d36875a28491"
+      },
+      "status": "passed",
+      "suite": "CaptureDetailReadabilityTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureDetailNavigationTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureDetailNavigationTests.log",
+        "sha256": "5c5932d05721d34cac3a836117e1d471fb7694e0fa0910f4b4e0564e63183e09"
+      },
+      "status": "passed",
+      "suite": "CaptureDetailNavigationTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TaskPlanInteractionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TaskPlanInteractionTests.log",
+        "sha256": "ffbf86883027b562c7141b7dbc1b98bdf865037dfff98d8bc7613c394a0b1e2c"
+      },
+      "status": "passed",
+      "suite": "TaskPlanInteractionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureExtendedInteractionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureExtendedInteractionTests.log",
+        "sha256": "9c8a92586e82120bd827134cfc161a6f79cf827ce5ea1987e518b1db471895c6"
+      },
+      "status": "passed",
+      "suite": "CaptureExtendedInteractionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/PreviewZoomOwnershipTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/PreviewZoomOwnershipTests.log",
+        "sha256": "c7f890468ba7653eb3bab6b9e7e3a946cc35be34e44cf541944a53d05eef62bb"
+      },
+      "status": "passed",
+      "suite": "PreviewZoomOwnershipTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/PreviewReadingPerformanceTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/PreviewReadingPerformanceTests.log",
+        "sha256": "0da44864fc5b0b1905585243ae29c23d2a553241672d94aef925db5f633b1b08"
+      },
+      "status": "passed",
+      "suite": "PreviewReadingPerformanceTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ExtendedMediaInteractionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ExtendedMediaInteractionTests.log",
+        "sha256": "d98cf9f4be4e2c16002e3255d2b943e95b43f1a8e2b9588383b3a19fa1a2f626"
+      },
+      "status": "passed",
+      "suite": "ExtendedMediaInteractionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureTimestampPresentationTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptureTimestampPresentationTests.log",
+        "sha256": "e9c33b6b4fdd5307a222d75d6c7289e4886e07ebaa81260aeea8eaabbaf1e10f"
+      },
+      "status": "passed",
+      "suite": "CaptureTimestampPresentationTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RobotVisualConsistencyTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RobotVisualConsistencyTests.log",
+        "sha256": "6cfb9726adfd41717566b826da24869c0551dce8f427b9d19581256a086fc613"
+      },
+      "status": "passed",
+      "suite": "RobotVisualConsistencyTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NativeTooltipPreferenceTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NativeTooltipPreferenceTests.log",
+        "sha256": "529a2612408b47f5db5d37d44444542392654e4982b149952be09309c225fd39"
+      },
+      "status": "passed",
+      "suite": "NativeTooltipPreferenceTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TooltipPresentationTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TooltipPresentationTests.log",
+        "sha256": "96080f4c279e184dc4b41dd153703da9095f955ab734c1e511d48fe6e0acdaf6"
+      },
+      "status": "passed",
+      "suite": "TooltipPresentationTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RobotCloseVisualTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RobotCloseVisualTests.log",
+        "sha256": "c02a4ccbfd0db324aadf250be5910a443eb5f5c394fe6a8d9610da3b16c9b6ac"
+      },
+      "status": "passed",
+      "suite": "RobotCloseVisualTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CollectionCardPresentationTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CollectionCardPresentationTests.log",
+        "sha256": "1bf5b9b7137cb678e894f80250c679687a154d7cfe88d22d2290c20bcdabcdb0"
+      },
+      "status": "passed",
+      "suite": "CollectionCardPresentationTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TaskTimerRobotTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TaskTimerRobotTests.log",
+        "sha256": "19c3de3abde21cb8e92cb5913c1ed28de849def7842e8a91de5e219e69a14f5c"
+      },
+      "status": "passed",
+      "suite": "TaskTimerRobotTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ExplorerCaptureCardPresentationTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ExplorerCaptureCardPresentationTests.log",
+        "sha256": "ed4545a061d0bf5c4484c157b813150f10f330ed02e1c3af924025816ef977ad"
+      },
+      "status": "passed",
+      "suite": "ExplorerCaptureCardPresentationTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/AutoCaptureExplorerResponsivenessTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/AutoCaptureExplorerResponsivenessTests.log",
+        "sha256": "30707804bf7cbec52cd248da7b14e916c0cfa299492e10e0b9fc1a5ea956248b"
+      },
+      "status": "passed",
+      "suite": "AutoCaptureExplorerResponsivenessTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ExplorerKeyboardTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ExplorerKeyboardTests.log",
+        "sha256": "8008b4b33607df4c916f15101a30abb329324ef63d09cf86acaf3bebe66ef752"
+      },
+      "status": "passed",
+      "suite": "ExplorerKeyboardTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NotificationPresentationTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NotificationPresentationTests.log",
+        "sha256": "0535957a186a133ddd84a1cea534a296f99c53c86397f448bc31ed39900a2db8"
+      },
+      "status": "passed",
+      "suite": "NotificationPresentationTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WindowChromePresentationTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WindowChromePresentationTests.log",
+        "sha256": "e814786e267af956a9bc29996a52a1e6ce4b07e4cdf9d357494eb9c0a3e2a332"
+      },
+      "status": "passed",
+      "suite": "WindowChromePresentationTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectRecordingRobotTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectRecordingRobotTests.log",
+        "sha256": "f4d70fe5bf29f303319fedb87d25cf00a0a3942faf9ec87ca3c16f44990cd77c"
+      },
+      "status": "passed",
+      "suite": "ProjectRecordingRobotTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectManagementInteractionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectManagementInteractionTests.log",
+        "sha256": "2cf76bf7cbfb8e71dfae0adcaa3f71bd91949a36ab0300559e26f660371f61af"
+      },
+      "status": "passed",
+      "suite": "ProjectManagementInteractionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SearchWindowTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SearchWindowTests.log",
+        "sha256": "2646b8f9e8091872b6f270b8dea3b2b2d32807e79e7cc5e4f7f3b4fc0b9a6b97"
+      },
+      "status": "passed",
+      "suite": "SearchWindowTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TaskPriorityTagTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TaskPriorityTagTests.log",
+        "sha256": "438a6b95de425f3898fbb4aa9558b39f32cf4773aa3ff7fd3cd9fef53603ddeb"
+      },
+      "status": "passed",
+      "suite": "TaskPriorityTagTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/LocalFileLocationTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/LocalFileLocationTests.log",
+        "sha256": "e99a41c36efc536f1815b0c230bc700d62e0c6f11c602cb617785e7298920f48"
+      },
+      "status": "passed",
+      "suite": "LocalFileLocationTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NativeContentDragTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NativeContentDragTests.log",
+        "sha256": "429ea6c482704d067e63564b8e5c9b1e9965c72487174480977bac8e6013cc0a"
+      },
+      "status": "passed",
+      "suite": "NativeContentDragTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptionDragTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptionDragTests.log",
+        "sha256": "15e37e9934fe9eb69c186c00d07bf07de963f32417327ebe54c4aea4fec87550"
+      },
+      "status": "passed",
+      "suite": "CaptionDragTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SearchInputTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SearchInputTests.log",
+        "sha256": "a781e82751c693795c5d098350391940ea2cac93a1fd3cdcdd1621bcbb31804d"
+      },
+      "status": "passed",
+      "suite": "SearchInputTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/AutoRecordIndicatorTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/AutoRecordIndicatorTests.log",
+        "sha256": "6a598e67cc878eff47a179340bba054197cd12cb87b08aa08e17cb3fb8df3324"
+      },
+      "status": "passed",
+      "suite": "AutoRecordIndicatorTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TimelineCalendarTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TimelineCalendarTests.log",
+        "sha256": "dfd91d94c8ad8ced7e22151976ab08541b01256ac85c5cbc861a8ab0cab5fde2"
+      },
+      "status": "passed",
+      "suite": "TimelineCalendarTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TodayTaskCardTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/TodayTaskCardTests.log",
+        "sha256": "e65a7052b8fc7d9450c7601668b26f2e11b47ab4671c7e34615aeeb79c0d44bf"
+      },
+      "status": "passed",
+      "suite": "TodayTaskCardTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WeeklyLayoutTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WeeklyLayoutTests.log",
+        "sha256": "ad513273ffab6575ea08959647ebb55b7f26c731fa471f417ddc62fb79f5d555"
+      },
+      "status": "passed",
+      "suite": "WeeklyLayoutTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DailyGridLayoutTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DailyGridLayoutTests.log",
+        "sha256": "629cbd42f64749c67449d2297959fd2dce7dfeb4a4a8fbb40437e63277372c9a"
+      },
+      "status": "passed",
+      "suite": "DailyGridLayoutTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkspaceZoomTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkspaceZoomTests.log",
+        "sha256": "50a0c7a5fe294d98e0d8d966a22a31406911289ac31151250128ee40d8eebfdc"
+      },
+      "status": "passed",
+      "suite": "WorkspaceZoomTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkspaceZoomLayoutTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkspaceZoomLayoutTests.log",
+        "sha256": "bfcfd129fd858d5ea230e052eee3c97740a0781bef50bd2a0b8e0870fa4f2d3e"
+      },
+      "status": "passed",
+      "suite": "WorkspaceZoomLayoutTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkspaceInputTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkspaceInputTests.log",
+        "sha256": "95d4740bf19fff2e340afe8eae723273a9d76ab5d36fcaf70c2c49568eee1e60"
+      },
+      "status": "passed",
+      "suite": "WorkspaceInputTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkspaceZoomPerformanceTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 1,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkspaceZoomPerformanceTests.log",
+        "sha256": "4920a142df77b0877a1b96abf94f21c559531f23555a8ed5c261da6e31cca1e1"
+      },
+      "status": "failed",
+      "suite": "WorkspaceZoomPerformanceTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ViewportLifecycleTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ViewportLifecycleTests.log",
+        "sha256": "965e156d49812213740e4b2f13a385ab09b056d3459b83108c2c9275b7e87b6a"
+      },
+      "status": "passed",
+      "suite": "ViewportLifecycleTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NavigationGestureTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/NavigationGestureTests.log",
+        "sha256": "7610d0ae8b6fa19325e24a47a4373d241c8454f8a8ec6a970a3886d8532da8b7"
+      },
+      "status": "passed",
+      "suite": "NavigationGestureTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/VisualAnimationStressTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/VisualAnimationStressTests.log",
+        "sha256": "661920643880f80761fe43977f45b9a52ab96915d497087da59e17301c828a9b"
+      },
+      "status": "passed",
+      "suite": "VisualAnimationStressTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/VideoPlaybackIntegrationTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/VideoPlaybackIntegrationTests.log",
+        "sha256": "b3785355b6b902f80cff278e189108d5f104f7ce4607c3c35dc5ff0e6aef6271"
+      },
+      "status": "passed",
+      "suite": "VideoPlaybackIntegrationTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectBrowsingNavigationTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectBrowsingNavigationTests.log",
+        "sha256": "8065b96d0532c23bc2a8aa432e0b6c1a20f0c463ac182b0dce55010dbca56785"
+      },
+      "status": "passed",
+      "suite": "ProjectBrowsingNavigationTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SnippetNamingInteractionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SnippetNamingInteractionTests.log",
+        "sha256": "5b66c2955b617cfcfa7e0e00c9610c20a16c30c413183319458d72d62931b26b"
+      },
+      "status": "passed",
+      "suite": "SnippetNamingInteractionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CardDeletionInteractionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CardDeletionInteractionTests.log",
+        "sha256": "b9a36ba8edfb4e8224d772b4f0ebba3819ec6b8fb877394796c8789c7b71036b"
+      },
+      "status": "passed",
+      "suite": "CardDeletionInteractionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptionSelectionInteractionTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CaptionSelectionInteractionTests.log",
+        "sha256": "be0d4298a86e187935a9bb072447a00410920d11b05a51fe9db70f2605689548"
+      },
+      "status": "passed",
+      "suite": "CaptionSelectionInteractionTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CrossDisplayStabilityTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/CrossDisplayStabilityTests.log",
+        "sha256": "60ed897604437e44631addfc7aa438e84e52d6ff7377aed6079b88728edb8ce4"
+      },
+      "status": "passed",
+      "suite": "CrossDisplayStabilityTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RichNoteEditorTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/RichNoteEditorTests.log",
+        "sha256": "7ad6c8397a533103bd0b401ed88c6f08f4817edce0bdfb3a7cc59cab66c200ae"
+      },
+      "status": "passed",
+      "suite": "RichNoteEditorTests"
+    },
+    {
+      "compileLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectSelectionKeyboardTests-compile.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exitCode": 0,
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectSelectionKeyboardTests.log",
+        "sha256": "16e99f9f13db2083754e18f75512ff744c7e5f29a355e9a0722d87cd2948d04a"
+      },
+      "status": "passed",
+      "suite": "ProjectSelectionKeyboardTests"
+    }
+  ],
+  "compileLogCount": 85,
+  "counts": {
+    "attributeGraphCycle": 0,
+    "corruptFixtureCoreDataError": 8,
+    "crashSignature": 0,
+    "nativeListReentrancy": 14,
+    "nativeRangeTruncation": 1
+  },
+  "disposition": {
+    "attributeGraphCycle": "No matching cycle signature in all147 final runtime logs.",
+    "corruptFixtureCoreDataError": "EXPECTED FIXTURE:8 CoreData error lines in DomainTests intentionally open corrupt-store/metadata.store; the recovery suite passed225 assertions. These are separate from unresolved native UI warnings.",
+    "crashSignature": "No matching fatal/uncaught/signal/illegal-instruction/assertion signature in all147 runtime logs. This bounded scan is not a proof of a crash-free app.",
+    "nativeListReentrancy": "UNRESOLVED.14 AppKit future-assert warnings across ProjectWorkspaceView10/SearchWindow3/WorkspaceZoomPerformance1. Semantic suite passes do not waive these. Retained older stack evidence is within SwiftUI/AppKit List update/height/focus machinery; current logs do not identify an application callback to safely change.",
+    "nativeRangeTruncation": "UNRESOLVED. ProjectWorkspaceView line22 native range{0,1006} was truncated against count296. No current app stack/owner proof ties it to saved text, selection or model corruption; do not change user text/selection merely to hide the warning.",
+    "otherMediaOutput": "MediaIntegration39 checks and ExtendedMedia146 checks passed. Expected failed-local-video fixture labels and manual physical-pinch gate notices are not observed crashes; no external website smoke was run."
+  },
+  "executionReceipt": {
+    "path": "final-campaign-140-v3/runs/20261018T042905024222Z-direct-dbf229d2d101434bbaa4555a90e747d1/execution.json",
+    "sha256": "69ab1a3b28d13c8a44b0b4ae783c3c2b70270e72ace2c8000d314d6f5d717c49"
+  },
+  "newCausalProductionFixEstablished": false,
+  "occurrences": [
+    {
+      "lineNumbers": {
+        "corruptFixtureCoreDataError": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          12
+        ]
+      },
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/DomainTests.log",
+        "sha256": "593372442cc421d851951c1ae10bfc592545ba90ce0d6dd709173c7fb4fd2c1d"
+      },
+      "suite": "DomainTests"
+    },
+    {
+      "lineNumbers": {
+        "nativeListReentrancy": [
+          1,
+          2,
+          13,
+          14,
+          15,
+          16,
+          19,
+          23,
+          50,
+          51
+        ],
+        "nativeRangeTruncation": [
+          22
+        ]
+      },
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/ProjectWorkspaceViewTests.log",
+        "sha256": "387a960c0dc7e1d5465143e9c8c67d52806d14232969ebe15db87ee5f2047655"
+      },
+      "suite": "ProjectWorkspaceViewTests"
+    },
+    {
+      "lineNumbers": {
+        "nativeListReentrancy": [
+          9,
+          24,
+          36
+        ]
+      },
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/SearchWindowTests.log",
+        "sha256": "2646b8f9e8091872b6f270b8dea3b2b2d32807e79e7cc5e4f7f3b4fc0b9a6b97"
+      },
+      "suite": "SearchWindowTests"
+    },
+    {
+      "lineNumbers": {
+        "nativeListReentrancy": [
+          2
+        ]
+      },
+      "runtimeLog": {
+        "path": "native/build/qa/runs/20261018T042905116958Z-direct/WorkspaceZoomPerformanceTests.log",
+        "sha256": "4920a142df77b0877a1b96abf94f21c559531f23555a8ed5c261da6e31cca1e1"
+      },
+      "suite": "WorkspaceZoomPerformanceTests"
+    }
+  ],
+  "officialReport": {
+    "path": "final-campaign-140-v3/runs/20261018T042905024222Z-direct-dbf229d2d101434bbaa4555a90e747d1/report.json",
+    "sha256": "b7ddeb28567eed4ab8579f51da007e52bfbbfa0cb1204498fb482378c3ca65b1"
+  },
+  "productFingerprint": "14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070",
+  "reviewerNativeProcessOrUIActions": false,
+  "schemaVersion": 1,
+  "scope": "ALL147_COMPLETED_FINAL_V5_DIRECT_LOGS_ONLY",
+  "sourceCommit": "d5fd07ad10039f0885818e699e490b5e9fb3b945"
+}

@@ -1,0 +1,78 @@
+{
+  "bindingSHA256": "bc6a6dbf6a1c313e1edc32ecf10b9099f411bdc089d675e90ec984a5a8f43dd2",
+  "build": "140",
+  "metadata": [
+    {
+      "errors": [],
+      "exitCode": 0,
+      "expectedExitCode": 0,
+      "logSHA256": "2ede74e61502c558c542088b7ad4a23cf88cde521fade0cb7534b44aae97e0f6",
+      "name": "metadata-default",
+      "reportedStatus": "LOCAL_DRAFT_CHECKS_PASS",
+      "submissionReady": false
+    },
+    {
+      "errors": [
+        "owner confirmed supportURL",
+        "owner confirmed copyright",
+        "owner confirmed review contactName",
+        "owner confirmed review contactEmail",
+        "owner confirmed review contactPhone",
+        "owner confirmed legalRightsHolder",
+        "owner confirmed supportEmail",
+        "owner confirmed territories",
+        "owner confirmed releaseMethod",
+        "owner confirmed EUTraderStatus",
+        "all externally verified submission gates are resolved"
+      ],
+      "exitCode": 1,
+      "expectedExitCode": 1,
+      "logSHA256": "8343781cbfc26a58efd1cccb1c45aaefe6baa6a3c1d17475aff37d5eec2678c7",
+      "name": "metadata-strict",
+      "reportedStatus": "FAIL",
+      "submissionReady": false
+    }
+  ],
+  "ownerReceiptSHA256": [
+    "1339d61963126957fc733050bb11f4f5e8a12b39039b820713510fa6503ba70d",
+    "6042b9d0f519f7ce43ff5254758f756bad3f6b21ea10bbcf820a89c6a3c8bb27"
+  ],
+  "productionQualified": false,
+  "python": {
+    "allowedOwnedZipCommands": 2,
+    "blockedOperations": 0,
+    "failed": 0,
+    "fixtureRootRemoved": true,
+    "guardedProcesses": 4,
+    "passed": 153,
+    "rawReceiptSHA256": "3299572ad8be26f0e3c27ce83be633023b44dd79bc6d93de38e5d0123347b83a",
+    "skipped": 0,
+    "sourceUnchanged": true,
+    "suites": [
+      {
+        "exitCode": 0,
+        "logSHA256": "4c4a7d1034e2559b673c847f4bd07118795a00c0972cad94f1d6c19624c4019f",
+        "name": "native-tests",
+        "skips": 0,
+        "status": "passed",
+        "tests": 90
+      },
+      {
+        "exitCode": 0,
+        "logSHA256": "a7250702362844e7717ce0386a081b043918493b968acb55b7054f9ee2c9f363",
+        "name": "script-tests",
+        "skips": 0,
+        "status": "passed",
+        "tests": 63
+      }
+    ]
+  },
+  "reviewedAtUTC": "2026-10-18T05:34:42.958596+00:00",
+  "sourceAndAllSessionsVerified": true,
+  "staticPackaging": {
+    "passed": 30,
+    "stdoutSHA256": "fe6b5f2161d5d33553e661d66d43ca01c86946cb45121a61b9b010533312e4e6"
+  },
+  "status": "PASSED_TOOLING_NOT_SUBMISSION_ACCEPTANCE",
+  "version": "0.4.84"
+}

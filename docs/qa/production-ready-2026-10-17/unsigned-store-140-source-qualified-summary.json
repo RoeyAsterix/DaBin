@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "candidate": "0.4.84 (140)",
+  "commit": "333afab28b28e5107cef13c5a10bc9bf8a379fb1",
+  "status": "UNSIGNED_STORE_RELEASE_PACKAGING_51_PASS",
+  "distribution": "app-store",
+  "configuration": "Release",
+  "buildMode": "testability NO; signing NO",
+  "checksPassed": 51,
+  "preparedBeforeCompile": true,
+  "postBuildStamping": false,
+  "sourceBuildInventoryFingerprint": "2fe15e7c8e3ec15ab444d576d55330e2396785172fdf99fd01686278531d89ac",
+  "sourceQualification": {
+    "frozenCanonicalInputs": 384,
+    "canonicalBeforeAfterIdentitiesAndHashesVerified": true,
+    "productionAndResourceBuildInventoryUnchanged": true,
+    "preparedAndActualBundleFingerprintMatch": true,
+    "sourceURLsUnchanged": true,
+    "directUpdaterKeysRemoved": true
+  },
+  "ownership": {
+    "structure": "One in-process driver; each actual build/preflight command has its own qualified unreaped session owner",
+    "allTwoInnerSessionsStoppedAndRootsReaped": true,
+    "sourceCodeAndActualControlProofsUnchanged": true,
+    "noOuterProcessGroupCleanupClaimed": true,
+    "differentUIDOrSessionSignalsAuthorized": false
+  },
+  "retainedAttempts": [
+    "A nested outer/inner monitor interrupted two earlier builds on a transient other-UID child. Those failed receipts are retained.",
+    "The system process-list tool is root-owned setuid04755; this is consistent with the nested monitor conflict. No foreign-UID guard was relaxed."
+  ],
+  "evidenceSHA256": {
+    "singleOwnerExecution": "6e384a030317b9c698b41184a5c228c4ad71216fb12575eabf33199e5a53c497",
+    "exactCopiedInnerExecution": "31a9ae4c1a5d7d254ede619ff62d2883052ab7b72fc5186784b81f23fdbdfcb2",
+    "preflightLog": "3185396f156f35ca73d76a5316de4fc6430ef96756d29e5e9fe4bcc9437aa005"
+  },
+  "runtimeLaunched": false,
+  "appleDistributionSigningValidated": false,
+  "archiveCreated": false,
+  "uploaded": false,
+  "submissionReady": false
+}

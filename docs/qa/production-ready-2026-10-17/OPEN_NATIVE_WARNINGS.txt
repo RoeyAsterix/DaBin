@@ -1,0 +1,114 @@
+OPEN NATIVE WARNINGS — HUMAN DEBUGGING HANDOFF
+
+FinalV5 source d5fd07ad10039f0885818e699e490b5e9fb3b945 /0.4.84(140).
+Full Direct completed146/147; Workspace's33ms timer gate failed. All source and
+owned-process cleanup guards passed. These semantic passes do NOT waive the
+14 List warnings or1 native range-truncation warning. No safe causal fix is known.
+
+Authoritative complete index:
+ docs/runtime-warning-review-140-v5-direct-complete.json
+ SHA256 cbd291b8477a065f6668b0f0a0333a13119f5eaea6461acb49dc078ea0ca6668
+Every reference below is source-relative under native/. The index pins all147
+runtime and85 available compile logs. No personal archive/clipboard is required.
+
+1. ProjectWorkspaceViewTests —10 List warnings and the only range warning
+   Log: build/qa/runs/20261018T042905116958Z-direct/ProjectWorkspaceViewTests.log
+   SHA256 387a960c0dc7e1d5465143e9c8c67d52806d14232969ebe15db87ee5f2047655
+   List lines:1,2,13,14,15,16,19,23,50,51.
+   Range line22: native warning truncates range{0,1006} against count296.
+   Actual outcome:972 UI checks passed; up to27 materialized native rows.
+   Fixture:1000 fictional text captures, image, live note, real native menus,
+   filtering, selection, insertion, resize/zoom, live note/task changes and Back.
+   Entry/setup: Tests/ProjectWorkspaceViewTests.swift:745 and:768; first mount:786.
+   Later narrow filter/1006-item selection transition:1007–1038; retained-host
+   live edits and replacement checks:1204–1301. These are reproduction coverage,
+   NOT a proven mapping from a particular warning to those actions.
+   Warning stderr and fixture stdout can be buffered differently. Menu messages
+   bracket line22, but the current log lacks flushed per-action stage markers;
+   adjacent PNG or menu lines alone cannot establish the offending operation.
+
+2. SearchWindowTests —3 List warnings, clearer flushed action brackets
+   Log: build/qa/runs/20261018T042905116958Z-direct/SearchWindowTests.log
+   SHA256 2646b8f9e8091872b6f270b8dea3b2b2d32807e79e7cc5e4f7f3b4fc0b9a6b97
+   Line9: mounting the Alpha Project workspace/resizing it to736, before pressing
+   project Search (log8–12). Line24: mounting the2000-row Search List (log22–25).
+   Line36: returning Back from a deep result (log33–38), before restored viewport
+   inspection. This is the smallest existing action-labeled reproduction.
+   Tests/SearchWindowTests.swift:1065 mounts the large query;1090 scrolls to row
+   1000;1113 inserts a matching capture;1133 opens a deep result;1138 presses Back.
+   Preserve109 native Search checks, native keyboard/focus and remembered-row
+   assertions; don't remove Back, live insertion or accessibility to hide warnings.
+
+3. WorkspaceZoomPerformanceTests —1 List warning; separate timing failure
+   Log: build/qa/runs/20261018T042905116958Z-direct/WorkspaceZoomPerformanceTests.log
+   SHA256 4920a142df77b0877a1b96abf94f21c559531f23555a8ed5c261da6e31cca1e1
+   Warning line2 appears before the first logged CYCLE marker. There is no flushed
+   per-input warning correlation, so its exact initialization/zoom tick is unknown.
+   Existing fixture:5000 mixed records,160 factor inputs/5cycles,114 durable arrivals
+   including100burst, genuine board host, at most4 materialized native rows.
+   Current backing2x; input p9537.605083ms<=50, steady timer47.572833ms>33.
+   Tests/WorkspaceZoomPerformanceTests.swift:198–218 mounts the host and installs
+   direct window.setFrame(display:true);:291–330 runs the unchanged factor loop.
+   It does NOT instantiate CornerController. Actual controller ownership is
+   Sources/DaBin/CornerController.swift:1245 and:1657. Avoid attributing the measured
+   whole callback to controller-only bookkeeping or calling later paint cost the
+   entire synchronous resize. Timing failures remain failures.
+
+Likely investigation owners — hypotheses, not established causes
+- Sources/DaBin/ProjectWorkspaceView.swift:350–400 owns the SwiftUI List/row roots;
+  :55–88 owns natural variable-height row proposals;:90–151 owns cached row/ID data.
+- Sources/DaBin/SearchScreen.swift:187 installs each Search date-column viewport.
+- Sources/DaBin/ExplorerViewport.swift:154,212,275 coordinates identity changes,
+  insertion/history anchors and deferred native geometry correction.
+- Sources/DaBin/WorkspaceZoomLayout.swift:171,238–310 coordinates zoom/history
+  restoration and reads native row geometry. Notification reconciliation already
+  defers to a later main-loop turn; do not claim a synchronous notification scroll
+  is the cause without capturing that actual path.
+- Retained scoped stacks implicated SwiftUI/AppKit List updates, row heights and
+  focus/key-loop work, but did not identify a proven current application callback.
+  FocusBridge appearing in a stack is not proof focus controls should be removed.
+- The range warning does not identify its destination collection/text storage.
+  The numbers alone do not prove a stale NSTextView selection or corrupt note.
+  RichNoteEditor/CaptureTextReader ownership becomes relevant ONLY if a new actual
+  warning stack identifies native text storage. Do not clamp/truncate user content
+  or reset selection speculatively.
+
+Concrete next diagnostic — one owned fixture, not another architecture rewrite
+1. Root/human runs the existing official selected suites serially, logged in and
+   unlocked, installed DaBin closed, canonical budgets/default keyboard/TMP kept:
+   python3 scripts/run_qa.py --configuration Release --distribution direct --only
+   ProjectWorkspaceViewTests --only SearchWindowTests --only WorkspaceZoomPerformanceTests
+   --report-output <NEW_PRIVATE_REPORT.json>
+   Join those wrapped command lines normally. Use the reviewed native owner;
+   no agent concurrency or real app/system-process attachment.
+2. If warnings reproduce, make an isolated, hash-bound diagnostic copy of the
+   existing fixture/core. Add flushed monotonic BEFORE/AFTER action labels around
+   mount, type/date filter, selection-size change, live insertion, detail/Back,
+   native setFrame and layout flush. Keep all existing actions/assertions/gates.
+   Instrumented timings are diagnostic only, never acceptance measurements.
+3. Capture the warning-emission call stack for ONLY that exact owned QA PID/path/
+   UID/birth with the reviewed forwarding trace facility or debugger. Require its
+   positive forwarding controls; retain original logs/counts. Do not attach the
+   installed app, swizzle system processes, suppress warnings or change focus policy.
+   Do not traverse AX/materialize rows or call table geometry from the warning hook;
+   those extra operations can themselves change delegate/layout behavior.
+4. Outside the warning callback, record table identity/row-count versus supplied
+   rowIDs, context generation, callback depth, clip bounds and pending anchor state.
+   For the range warning additionally record native text UTF16 length/selectedRanges
+   and collection counts only, never text contents. This determines whether1006→296
+   concerns rows, text or another native buffer rather than guessing from numbers.
+5. Change only a demonstrated caller/lifetime/order defect, then prove it with the
+   unchanged semantic suite plus zero warning recurrence. Re-run the official quiet
+   performance gates without instrumentation; all160 inputs and50/33 limits remain.
+   If only framework internals appear again, retain this open warning gate and file
+   a minimal source-bound reproduction with the OS/framework version, not a fake fix.
+
+Safety of interpretation
+Current all147 logs contain0 AttributeGraph cycles and0 scanned crash signatures.
+That does not make the app crash-free. Eight Domain CoreData error lines belong to
+an intentional corrupt-store recovery fixture and are separate from these UI warnings.
+NativeTable/draw-deferral experiments were rejected; partial favorable samples do
+not authorize adopting them or weakening native focus/row-height behavior.
+
+This handoff is source-only/report work. No canonical edits, native/compiler/UI/
+process actions, log suppression or threshold relaxation were performed by reviewer.

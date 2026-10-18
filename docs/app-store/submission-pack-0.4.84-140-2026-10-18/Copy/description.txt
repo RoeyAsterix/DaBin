@@ -1,0 +1,24 @@
+DaBin is a desktop companion for the useful bits of your day. Keep captures, tasks and project notes together on your Mac, then find them when you need them.
+
+SAVE WHAT MATTERS
+Paste text or links, drop images and files, or import a document. Preview images, screenshots and supported PDFs and documents. Turn a saved item into a task while keeping its image or document preview. Open the saved file's folder when you need the original copy stored by DaBin.
+
+FIND IT AGAIN
+Search stays visible in Captions, Day and Week. Find saved text and words recognized locally in supported images, PDFs and documents, then refine results by project, type, source or date. Search covers content saved into DaBin, not every file on your Mac.
+
+PLAN YOUR TASKS
+See Today, Upcoming and Completed tasks, and keep planned work and deadlines in view. Add checklist steps, priorities, reminders and focus time. A timer ending alerts you through the robot; you decide when to mark the task complete.
+
+KEEP PROJECTS TOGETHER
+Organize related captures, tasks and notes by project. Rename, archive, move a project's contents into another project, or remove it through project management. Select one or many cards using the visible upper-left controls, then copy, export, archive or delete them. Recently Deleted supports recovery before permanent deletion.
+
+MAKE ROOM FOR IDEAS
+Project notes support rich text, headings, lists, links, color, find and undo. Paste or drop images and files, or draw with your mouse or trackpad and insert the sketch. Notes autosave locally. Export an editable RTFD note or save a visual PDF copy. Rich notes use inline attachments, with document and image-size limits.
+
+CHOOSE WHAT TO CAPTURE
+Auto Capture is optional and off by default. Enable clipboard changes, new images in a screenshot folder you choose, or both. It does not record the live screen or import existing folder contents. A visible menu-bar indicator shows monitoring, and you can pause at any time. App exclusions and sensitive-clipboard checks are best effort.
+
+LOCAL BY DESIGN
+No account, ads, in-app purchases, analytics or cloud sync. Captures, project notes and searchable text stay on this Mac. Optional website previews are off by default; enabling them contacts websites for manually saved links. Automatically captured links never fetch previews. You control exports, local backups and removal. A folder synchronized by another service may upload files you place there.
+
+Made for Apple Silicon Macs running macOS 14 or later.

@@ -1,0 +1,101 @@
+{
+  "ExactSignedProductParity": false,
+  "PixelsCaptured": true,
+  "SourceFrozen": true,
+  "VisualInspectionComplete": true,
+  "build": "140",
+  "images": [
+    {
+      "alpha": false,
+      "file": "DABIN__APP_STORE__01_CAPTURE.png",
+      "height": 1600,
+      "mode": "RGB",
+      "nativeSHA256": "601e72e7ad06149627475cb65197d0ac2e3b1bab7c0d11d85a25c382e42653d2",
+      "rgbPixelsUnchanged": true,
+      "sha256": "da602e1e2ad294f228403b65ceb1620696f8283772c2f8621a55f3e98752e18b",
+      "width": 2560
+    },
+    {
+      "alpha": false,
+      "file": "DABIN__APP_STORE__02_PROJECTS.png",
+      "height": 1600,
+      "mode": "RGB",
+      "nativeSHA256": "f26bc5db059c04f2891a821f4ce3ab767f76c032637311d7b1ab405e9459e6f9",
+      "rgbPixelsUnchanged": true,
+      "sha256": "118dbdcc616226b22f8b878f83b7d8494311726918613442bc61dde40ab10209",
+      "width": 2560
+    },
+    {
+      "alpha": false,
+      "file": "DABIN__APP_STORE__03_TASKS.png",
+      "height": 1600,
+      "mode": "RGB",
+      "nativeSHA256": "1bbb890528cc0e66679e4de1b8492cbd50b4530fff96e2bdc6895484e88bed69",
+      "rgbPixelsUnchanged": true,
+      "sha256": "615f10dfd4abe1e023bd166aee00e2b41c37d01ccb824d9ec24ff5bb3b14f178",
+      "width": 2560
+    },
+    {
+      "alpha": false,
+      "file": "DABIN__APP_STORE__04_WEEK.png",
+      "height": 1600,
+      "mode": "RGB",
+      "nativeSHA256": "b3b348165116a5e17e5121d0dd56ee87e6059203ce6ac564f3940228d7ea10e7",
+      "rgbPixelsUnchanged": true,
+      "sha256": "29fc8d97f089cccc68e2fd988c76734f04176703fea64842c202a78b863745a3",
+      "width": 2560
+    },
+    {
+      "alpha": false,
+      "file": "DABIN__APP_STORE__05_SELECT.png",
+      "height": 1600,
+      "mode": "RGB",
+      "nativeSHA256": "c46597caa581f1b7c220f7d0dc4fec8936d835816feb7dfdf0ad4d4d24e6802c",
+      "rgbPixelsUnchanged": true,
+      "sha256": "36086b2815056836febff62eb6c07155f55ad6ba22b9d36f0a1a76e10b0346f8",
+      "width": 2560
+    },
+    {
+      "alpha": false,
+      "file": "DABIN__APP_STORE__06_SEARCH.png",
+      "height": 1600,
+      "mode": "RGB",
+      "nativeSHA256": "e53d446419bf3d5938045ffa7dfb13eca23e62a70e978a147147237a2e0aa72a",
+      "rgbPixelsUnchanged": true,
+      "sha256": "e46fdb01deff6d22c828bd82a33650756532c39709c0578235d4c62310ea9eba",
+      "width": 2560
+    },
+    {
+      "alpha": false,
+      "file": "DABIN__APP_STORE__07_NOTES.png",
+      "height": 1600,
+      "mode": "RGB",
+      "nativeSHA256": "1372cb5528028ed0c6379c13637727c425d47d5a8daf20aabd4fdc2d34e127f4",
+      "rgbPixelsUnchanged": true,
+      "sha256": "d58546d1804e33d4e44ca8ef3d45205bfee806c31b823e8fd2cb4b0de3670078",
+      "width": 2560
+    },
+    {
+      "alpha": false,
+      "file": "DABIN__APP_STORE__08_EXPANDED.png",
+      "height": 1600,
+      "mode": "RGB",
+      "nativeSHA256": "d29f4f788bb04621f9cd31e66ec92305f83d1ef7e036f02b03c6a66ed3e59931",
+      "rgbPixelsUnchanged": true,
+      "sha256": "aca9025d0637a5e04b6d3835ac7c70f77201da7e6969c3a9253f54a934176dc5",
+      "width": 2560
+    }
+  ],
+  "method": "Current Store core; isolated fictional native views; no installed app, personal archive, screen capture or repainted UI.",
+  "moduleOutputs": {
+    "DaBinTestCore.swiftmodule": "5b229407eef8c47131257ebf186c1f69a323b152d07eca7b5aec6210af3f0b51",
+    "libDaBinTestCore.dylib": "88241a5386bd398ba9ec6527ba830de1c281de3a65cb2cc6fbc0465206032757"
+  },
+  "moduleReceiptSHA256": "6e5f39b34e2560754930394329da6421d188c227a85f5a395d071cf46155cb07",
+  "nativeExecutionSHA256": "3c3b2b850e54a4ec245fe1b1462fdb1d5aa62bd6d156bbb5e05eb806751ee614",
+  "pixelManifestSHA256": "aac156d29866633a682b1e4280231168a933dd5fbf8a7f3493d04ffb4b627c44",
+  "preparedSHA256": "2a261ee0214b00f532808071f951220f254a27e2c30327816bf0979fa1e8ef72",
+  "sourceFingerprint": "14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070",
+  "version": "0.4.84",
+  "visualReviewSHA256": "2683b64fff6d3e89d9b9dd4d642c21e2832a8418b04c574584f097f39c184b04"
+}

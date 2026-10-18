@@ -1,0 +1,28 @@
+{
+  "appStoreApproved": false,
+  "atUTC": "2026-10-18T05:26:37.026051+00:00",
+  "build": "140",
+  "bundleIdentifier": "com.dabin.mac",
+  "configuration": "Release",
+  "distributionChannel": "github",
+  "distributionValidated": false,
+  "helperExecutableSHA256": "fe6865c934c7c299dbdd98e2bef82044875ca1d24504046c0af3428ee3c1cbe1",
+  "mainExecutableSHA256": "81c5c1915b284dd2fc7a024c5ae88aa6134078a40460a2b4fca59c61681c74e4",
+  "matchesBuiltAppBytes": true,
+  "schemaVersion": 1,
+  "scope": "Installed optimized local direct/ad-hoc app and embedded helper; not Apple distribution signing, App Store validation or review",
+  "sourceFingerprint": "14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070",
+  "sourceInputsCurrent": true,
+  "strictSignatureChecks": [
+    {
+      "component": "app",
+      "exitCode": 0
+    },
+    {
+      "component": "update-helper",
+      "exitCode": 0
+    }
+  ],
+  "uploaded": false,
+  "version": "0.4.84"
+}

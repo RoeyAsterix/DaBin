@@ -1,0 +1,142 @@
+{
+  "CUASmoke": {
+    "captureOrNoteContentEdited": false,
+    "leftOpenOnCaptions": true,
+    "method": "Root observed real installed app through CUA; ASCII native input, no clipboard paste",
+    "permanentSearchEnabledInDayAndWeek": true,
+    "projectsNavigationResponsive": true,
+    "scope": "Live smoke supplements controlled fictional native tests; it is not full physical-input or hardware acceptance",
+    "searchClearAndBack": true,
+    "searchTypedAndZeroMatchResult": true,
+    "settingsAndZoomAndResizeSwitchesAccessible": true,
+    "tasksScopesVisibleAndEnabled": true,
+    "zoomPreferencesChanged": false
+  },
+  "archivePreservation": {
+    "allFileTreesUnchangedAcrossInstall": true,
+    "existingRoots": 2,
+    "originalTreesUnchangedAfterLiveNavigation": true,
+    "personalFingerprintsPublished": false
+  },
+  "build": "140",
+  "buildReceiptSHA256": "399dbbe2fe3d0d7324cf817a0d713ad2b2ea39e9650ba677b34376c074259a3e",
+  "distributionScope": "Optimized local Direct/ad-hoc app; no Apple distribution qualification",
+  "installedVerificationSHA256": "7dea7505471f929998309506e3f291d6e6c5865f6ff00ebf8af979d678700a30",
+  "previousAppBackupRetained": true,
+  "productionQualified": false,
+  "reviewedAtUTC": "2026-10-18T05:34:42.958596+00:00",
+  "sourceCurrentAndAppAndHelperBytesMatch": true,
+  "sourceFingerprint": "14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070",
+  "status": "LOCAL_UPDATE_AND_ROOT_OBSERVED_UI_SMOKE_COMPLETE",
+  "strictAppAndHelperSignaturesPassed": true,
+  "version": "0.4.84",
+  "visibleProcessObservation": {
+    "autoCaptureAtObservation": "Existing clipboard and screenshot capture enabled; preferences not changed",
+    "elapsedSeconds": 60.005844500032254,
+    "formalBudgetAcceptanceClaimed": false,
+    "limitations": [
+      "Visible app opened by root; sampler does not inspect windows or inject input",
+      "Ordinary applications uncontrolled; observed intervals include ps scheduling time",
+      "ps cumulative CPU has centisecond quantization; short-interval percentages are approximate",
+      "RSS is resident size from ps KiB converted to bytes, not physical footprint",
+      "GPU, WindowServer, child/helper CPU, battery and energy are not measured",
+      "Actual-app observation only; no formal budget, reference-Mac or production qualification"
+    ],
+    "maximumRSSBytes": 241319936,
+    "meanCPUPercentOneCore": 1.4331937283201426,
+    "rawReceiptSHA256": "d0a8161d31b0d83ff9b06492101bbc4928d7847bdd57600ddefa7c447211ca43",
+    "samples": [
+      {
+        "cumulativeCPUSeconds": 9.08,
+        "elapsedSeconds": 0.004125166917219758,
+        "identityVerified": true,
+        "rssBytes": 241319936
+      },
+      {
+        "cumulativeCPUSeconds": 9.15,
+        "elapsedSeconds": 5.009439083980396,
+        "identityVerified": true,
+        "intervalCPUPercentOneCore": 1.3985136828555234,
+        "rssBytes": 241319936
+      },
+      {
+        "cumulativeCPUSeconds": 9.22,
+        "elapsedSeconds": 10.00912020902615,
+        "identityVerified": true,
+        "intervalCPUPercentOneCore": 1.400089290681707,
+        "rssBytes": 241319936
+      },
+      {
+        "cumulativeCPUSeconds": 9.29,
+        "elapsedSeconds": 15.008670083945617,
+        "identityVerified": true,
+        "intervalCPUPercentOneCore": 1.400126046369846,
+        "rssBytes": 241319936
+      },
+      {
+        "cumulativeCPUSeconds": 9.37,
+        "elapsedSeconds": 20.010227959020995,
+        "identityVerified": true,
+        "intervalCPUPercentOneCore": 1.599501635253884,
+        "rssBytes": 241319936
+      },
+      {
+        "cumulativeCPUSeconds": 9.44,
+        "elapsedSeconds": 25.010052916943096,
+        "identityVerified": true,
+        "intervalCPUPercentOneCore": 1.4000490134977024,
+        "rssBytes": 241319936
+      },
+      {
+        "cumulativeCPUSeconds": 9.51,
+        "elapsedSeconds": 30.005079500027932,
+        "identityVerified": true,
+        "intervalCPUPercentOneCore": 1.4013939432684575,
+        "rssBytes": 241319936
+      },
+      {
+        "cumulativeCPUSeconds": 9.59,
+        "elapsedSeconds": 35.00640966696665,
+        "identityVerified": true,
+        "intervalCPUPercentOneCore": 1.5995744597875172,
+        "rssBytes": 241319936
+      },
+      {
+        "cumulativeCPUSeconds": 9.66,
+        "elapsedSeconds": 40.00483083399013,
+        "identityVerified": true,
+        "intervalCPUPercentOneCore": 1.4004422128694836,
+        "rssBytes": 241319936
+      },
+      {
+        "cumulativeCPUSeconds": 9.73,
+        "elapsedSeconds": 45.00879283400718,
+        "identityVerified": true,
+        "intervalCPUPercentOneCore": 1.3988915183560888,
+        "rssBytes": 241319936
+      },
+      {
+        "cumulativeCPUSeconds": 9.8,
+        "elapsedSeconds": 50.00810741703026,
+        "identityVerified": true,
+        "intervalCPUPercentOneCore": 1.4001919430657508,
+        "rssBytes": 241319936
+      },
+      {
+        "cumulativeCPUSeconds": 9.87,
+        "elapsedSeconds": 55.00925379199907,
+        "identityVerified": true,
+        "intervalCPUPercentOneCore": 1.3996790885856654,
+        "rssBytes": 241319936
+      },
+      {
+        "cumulativeCPUSeconds": 9.94,
+        "elapsedSeconds": 60.00996966694947,
+        "identityVerified": true,
+        "intervalCPUPercentOneCore": 1.3997995837084938,
+        "rssBytes": 241319936
+      }
+    ],
+    "status": "complete_observation_not_budget_acceptance"
+  }
+}

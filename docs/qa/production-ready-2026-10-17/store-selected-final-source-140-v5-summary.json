@@ -1,0 +1,161 @@
+{
+  "campaign": {
+    "allCommandSessionsStoppedConfirmed": true,
+    "commandExitCode": 0,
+    "commandOwnedSessionStoppedConfirmed": true,
+    "failedSuites": 0,
+    "finishedAtUTC": "2026-10-18T05:00:40.176888+00:00",
+    "fixtureScope": "Unmodified Foundation temporary-directory behavior",
+    "inputsUnchanged": true,
+    "notRequestedSuites": 144,
+    "officialReport": {
+      "path": "store-final-140-v5-selected-report.json",
+      "sha256": "eed973123d995e23e702ba2c1feedb4bc84577b5cbe7e4763230b790f7d128ee"
+    },
+    "officialStatus": "passed",
+    "outerReceipt": {
+      "path": "final-stages/20261018T045825691805Z-1eca2cbce9ea494bb9ef080aa854ff20/execution.json",
+      "sha256": "9322fb5c9182b2874d35e79e1cfa95b781db2274194e1ff28fbe99c8c1b25f69"
+    },
+    "passedSuites": 3,
+    "pendingSelectedSuites": 0,
+    "productionModuleCompileLog": {
+      "path": "native/build/qa/runs/20261018T045825772707Z-app-store/production-module.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "productionModuleCompileSeconds": 114.527,
+    "productionModuleWasCached": false,
+    "rawOwnerCompletion": "complete",
+    "rawOwnerStatus": "command_passed_requires_semantic_receipt_review",
+    "safeToReleaseNativeSlot": true,
+    "sourceChangedDuringRun": false,
+    "startedAtUTC": "2026-10-18T04:58:25.692781+00:00",
+    "suites": [
+      {
+        "compileLog": {
+          "path": "native/build/qa/runs/20261018T045825772707Z-app-store/LocalContentSearchTests-compile.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "compileSeconds": 5.462,
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "reportedChecks": 106,
+        "runtimeLog": {
+          "path": "native/build/qa/runs/20261018T045825772707Z-app-store/LocalContentSearchTests.log",
+          "sha256": "5bae5fd3f4115c2f6879eefba9f450278957f544efb51be7b4e3c8dffabfe18d"
+        },
+        "runtimeSeconds": 2.455,
+        "status": "passed",
+        "suite": "LocalContentSearchTests",
+        "wrapperSHA256": "8a84d63fc3ba417c931135f27947748e60b139799572f65351cc979408aafd5b"
+      },
+      {
+        "compileLog": {
+          "path": "native/build/qa/runs/20261018T045825772707Z-app-store/InputTests-compile.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "compileSeconds": 3.59,
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "reportedChecks": 148,
+        "runtimeLog": {
+          "path": "native/build/qa/runs/20261018T045825772707Z-app-store/InputTests.log",
+          "sha256": "d98da39d83c2f2d9584e0e270345262a1e0c21dad2b70e4048087022db2b934e"
+        },
+        "runtimeSeconds": 1.892,
+        "status": "passed",
+        "suite": "InputTests",
+        "wrapperSHA256": "844175638cab97e89f337b30b87c48c321d4a6436821ee474a5c0d96c9745837"
+      },
+      {
+        "compileLog": {
+          "path": "native/build/qa/runs/20261018T045825772707Z-app-store/RichNoteStorageTests-compile.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "compileSeconds": 3.558,
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "reportedChecks": 90,
+        "runtimeLog": {
+          "path": "native/build/qa/runs/20261018T045825772707Z-app-store/RichNoteStorageTests.log",
+          "sha256": "0a3aeaf1424ad66c4f3d65503ee18bbb5b3f2d86a0846e600d578f6836fcf040"
+        },
+        "runtimeSeconds": 0.907,
+        "status": "passed",
+        "suite": "RichNoteStorageTests",
+        "wrapperSHA256": "cb5c3405ab28050f1befe3fc3bfb79aa01db9fa1664d125fc38d5b7a29cdf7a5"
+      }
+    ],
+    "totalReportedChecks": 344
+  },
+  "createdAtUTC": "2026-10-18T05:08:35.316808+00:00",
+  "nativeCompilerUIOrCanonicalActionsByReviewer": false,
+  "privacy": "Relative evidence paths/hashes/source and suite IDs/numeric booleans only. No absolute host path, PID, environment value or personal archive content.",
+  "productionQualified": false,
+  "qualification": [
+    "Exactly the three affected Store-configuration regressions executed: local-content search106, input148, rich-note storage90.344 reported checks, all pass.",
+    "Unmodified canonical tests/default Foundation temporary directories; no fixture adapter. All166 current source files compile in Store configuration without the direct-update definition.",
+    "The selected report binds179 inputs, each byte-equal to its entry in the frozen384 inventory/full336 official map. It does not contain the full336 map because only three suites were requested. The outer owner independently guards the full frozen source.",
+    "144 not-requested suites were not executed here. This is not a full147 Store pass and does not merge with historical333afab full Store coverage.",
+    "Store-configuration test-core compilation is not an installed/sandboxed/signed Store app, actual Xcode runtime, TestFlight/AppStore review, notarization or package qualification.",
+    "Current full Direct146of147 and unresolved Workspace33ms/native List/range/PDF visual gates remain independent evidence; selected3 does not waive them."
+  ],
+  "rootReview": {
+    "preparedDraftSHA256": "3b2a71463825ee0b50e9e308d671de3741bb2d3ca5d7e7b74aa3a31f3defd536",
+    "productionQualificationClaimed": false,
+    "rawReceiptsUnmodified": true,
+    "reviewedAtUTC": "2026-10-18T05:10:49.963118+00:00"
+  },
+  "schemaVersion": 1,
+  "source": {
+    "actualCoreRootFiles": [
+      {
+        "path": "native/build/qa-cache/app-store-2b716427d5b316101f006d158cacf4fe724b82e45ebf4acc45a00be6ee4b5ab9/DaBinTestCore.abi.json",
+        "sha256": "4277ac6b49f8511196028a5ac20f5b1b1dfa754c24615d34068089f0b1739728"
+      },
+      {
+        "path": "native/build/qa-cache/app-store-2b716427d5b316101f006d158cacf4fe724b82e45ebf4acc45a00be6ee4b5ab9/DaBinTestCore.swiftdoc",
+        "sha256": "b19b4cc975125e2d27de58e65780a674a42851113383b49b98e1d0a83389ea9b"
+      },
+      {
+        "path": "native/build/qa-cache/app-store-2b716427d5b316101f006d158cacf4fe724b82e45ebf4acc45a00be6ee4b5ab9/DaBinTestCore.swiftmodule",
+        "sha256": "5b229407eef8c47131257ebf186c1f69a323b152d07eca7b5aec6210af3f0b51"
+      },
+      {
+        "path": "native/build/qa-cache/app-store-2b716427d5b316101f006d158cacf4fe724b82e45ebf4acc45a00be6ee4b5ab9/DaBinTestCore.swiftsourceinfo",
+        "sha256": "742bbfce400eeb569eda9387ea6c4aa764683469d866e8d7fd429fac0156077e"
+      },
+      {
+        "path": "native/build/qa-cache/app-store-2b716427d5b316101f006d158cacf4fe724b82e45ebf4acc45a00be6ee4b5ab9/libDaBinTestCore.dylib",
+        "sha256": "88241a5386bd398ba9ec6527ba830de1c281de3a65cb2cc6fbc0465206032757"
+      },
+      {
+        "path": "native/build/qa-cache/app-store-2b716427d5b316101f006d158cacf4fe724b82e45ebf4acc45a00be6ee4b5ab9/module-ready.json",
+        "sha256": "6e5f39b34e2560754930394329da6421d188c227a85f5a395d071cf46155cb07"
+      }
+    ],
+    "binding": {
+      "path": "frozen-source-140-v5-final.json",
+      "sha256": "bc6a6dbf6a1c313e1edc32ecf10b9099f411bdc089d675e90ec984a5a8f43dd2"
+    },
+    "build": "140",
+    "commit": "d5fd07ad10039f0885818e699e490b5e9fb3b945",
+    "compileDefinitions": [],
+    "compiledProductionSourceCount": 166,
+    "configuration": "Release",
+    "coreSourcesMatchAllFrozenProductionBytes": true,
+    "distribution": "app-store",
+    "frozenInputs": 384,
+    "fullOfficialQAInputCount": 336,
+    "moduleOutputsVerifiedAgainstReceipt": true,
+    "moduleReceipt": {
+      "path": "native/build/qa-cache/app-store-2b716427d5b316101f006d158cacf4fe724b82e45ebf4acc45a00be6ee4b5ab9/module-ready.json",
+      "sha256": "6e5f39b34e2560754930394329da6421d188c227a85f5a395d071cf46155cb07"
+    },
+    "productFingerprint": "14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070",
+    "selectedQAInputCount": 179,
+    "selectedQAInputsEqualFrozenSubset": true,
+    "version": "0.4.84"
+  },
+  "status": "CURRENT_V5_SELECTED_STORE3_PASSED_NOT_FULL_STORE147"
+}

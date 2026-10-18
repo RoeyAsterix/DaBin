@@ -1,0 +1,374 @@
+{
+  "actualCUAInspection": {
+    "actualScreenImageAcquired": false,
+    "attemptedByRoot": true,
+    "laterListApps": "Root reported its later explicit10second listApps completed and showed no DaBin/probe app. That later inventory does not establish what the earlier visible window displayed.",
+    "onScreenFitVerified": false,
+    "onScreenZoomVerified": false,
+    "operation": "getApp(unique QA bundle identifier)",
+    "provenance": "Root collaboration report after the owned fixture completed; no raw CUA screenshot or receipt was available to the reviewer. This is an explicitly attributed observation, not a cryptographically bound image proof.",
+    "result": "TIMEOUT",
+    "rootReportedLargeToolDelay": true
+  },
+  "actualRun": {
+    "actualCommandCompletion": "complete",
+    "beforeAndAfterCanonical384AndCoreSixVerified": true,
+    "caseID": "view-pdf-380",
+    "checks": [
+      {
+        "message": "PDF starts with complete media box in Fit",
+        "passed": true
+      },
+      {
+        "message": "PDF retains vector text",
+        "passed": true
+      },
+      {
+        "message": "pdf-fit: all four source corner colors are visible",
+        "passed": false
+      },
+      {
+        "message": "pdf-fit: equal corner markers retain comparable area",
+        "passed": false
+      },
+      {
+        "message": "PDF page navigation reaches page two",
+        "passed": true
+      },
+      {
+        "message": "PDF zoom increases its native rendering scale",
+        "passed": true
+      },
+      {
+        "message": "PDF native scale matches durable zoom state",
+        "passed": true
+      },
+      {
+        "message": "Memory counters are valid",
+        "passed": true
+      }
+    ],
+    "checksFailed": 2,
+    "checksPassed": 6,
+    "durationSeconds": 61.35144437500276,
+    "exitCode": 1,
+    "finishedAtUTC": "2026-10-17T21:58:00.129297+00:00",
+    "innerBindingReceipt": {
+      "path": "proposals/large-media-visible-pdf-v1/binding-checks-85fc5fb38cc9467a9b0886cbaa01b4d0.json",
+      "sha256": "4101891115488b60bd1455679c11ffd57c728bed75d1130afb8b6350ad736bb9"
+    },
+    "nativeBackingScale": 1,
+    "nativeCompleted": true,
+    "nativePassed": false,
+    "nativeReport": {
+      "path": "proposals/large-media-visible-pdf-v1/output/view-pdf-380/report.json",
+      "sha256": "9f597b5c1201ac73639792166a3b245b704b5f15d5849243f63adb1759b77613"
+    },
+    "outerReceipt": {
+      "path": "final-stages/20261017T215651236442Z-d7e17a6ee7514c2b852d99eab0d6838f/execution.json",
+      "sha256": "66acb0e9ae8f980082c09e1106a1f50a8c967c24ff95763c94a07173084141f3"
+    },
+    "ownedSessionStoppedConfirmed": true,
+    "patch": {
+      "path": "proposals/large-media-visible-pdf-v1/proposed.patch",
+      "sha256": "f3e70681e60decc32855c278cb1c3a7692adf3ab3e473688cb3c68eaf4f99bfd"
+    },
+    "plan": {
+      "path": "proposals/large-media-visible-pdf-v1/plan.json",
+      "sha256": "cb859135ac7e5b83a017d6ba5dd8de36d1c236fc980dbf3aebbee906a6cdb0a2"
+    },
+    "rawOuterCompletionField": "incomplete",
+    "rawOuterStatus": "failed",
+    "rawReport": {
+      "path": "proposals/large-media-visible-pdf-v1/output/report.json",
+      "sha256": "2055d8b221397506be3bdeb763fb4fec20473a95a5d230b7741ad626bfbf2e2a"
+    },
+    "rawStatus": "FAILED",
+    "safeToReleaseNativeSlot": true,
+    "sourceAndInputsUnchanged": true,
+    "startedAtUTC": "2026-10-17T21:56:51.237093+00:00",
+    "timedOut": false,
+    "viewportPoints": [
+      380,
+      430
+    ]
+  },
+  "appendsTo": {
+    "path": "docs/large-media-combined-140-proposal.json",
+    "sha256": "e23bc3e1f12b75f9666ba044af59e7f62b7ae6b03785429e14d8902ebd08b767"
+  },
+  "candidate": {
+    "actualSourceReceiptMatchesCorrected17": true,
+    "build": "140",
+    "commit": "333afab28b28e5107cef13c5a10bc9bf8a379fb1",
+    "compiledSourceCount": 166,
+    "historicalScope": "Exact old333afab before the later shared-RTF/source-freeze-v4 changes. No qualification transfers to that later source.",
+    "moduleReceiptSHA256": "19f541481771221fd4c70aa919d33bb79d80c718565d46c0c21293c9f30ef945",
+    "sourceBinding": {
+      "path": "frozen-source-140-v3.json",
+      "sha256": "638bab15dcaa2e49423bd1a0b3765fa78965f24b0b68b6e25cac15a8a3510b69"
+    },
+    "version": "0.4.84"
+  },
+  "canonicalOrPriorEvidenceModifiedByReviewer": false,
+  "changedPresentation": {
+    "attachedDisplayRealKeyActiveVisibleEligibilityGuard": true,
+    "directOwnedBundleNotLaunchServices": true,
+    "exactRetainedOriginalPDF": "de6aa8d3579a35dacb9d6b4ea35b4b9a7ed724e13643d8019f413abbd38bc1c4",
+    "holdsAfterOriginalFitAndZoomSnapshotsSeconds": 25,
+    "nativeReadyMetadata": [
+      {
+        "actualEligibilityAndGeometry": {
+          "active": true,
+          "autoScales": true,
+          "holdSeconds": 25,
+          "key": true,
+          "nativeScale": 0.5429292929292929,
+          "pageIndex": 0,
+          "pdfHeight": 430,
+          "pdfWidth": 380,
+          "viewportHeight": 430,
+          "viewportWidth": 380,
+          "visible": true
+        },
+        "phase": "pdf-fit",
+        "rawReadyReceipt": {
+          "path": "proposals/large-media-visible-pdf-v1/output/view-pdf-380/pdf-fit-visible-ready.json",
+          "sha256": "3934ce98c9b4258917e733e64ea83f7780c084ba4a8ffef013570f83dc253fe3"
+        }
+      },
+      {
+        "actualEligibilityAndGeometry": {
+          "active": true,
+          "autoScales": false,
+          "holdSeconds": 25,
+          "key": true,
+          "nativeScale": 0.5997474747474747,
+          "pageIndex": 1,
+          "pdfHeight": 430,
+          "pdfWidth": 380,
+          "viewportHeight": 430,
+          "viewportWidth": 380,
+          "visible": true
+        },
+        "phase": "pdf-zoom",
+        "rawReadyReceipt": {
+          "path": "proposals/large-media-visible-pdf-v1/output/view-pdf-380/pdf-zoom-visible-ready.json",
+          "sha256": "8e246fdb39675d3e4f4b35249ed9b3be8788fe542aa361507bc62fd9c53956b5"
+        }
+      }
+    ],
+    "note": "The content viewport remains380x430points. Presentation is visible/key instead of offscreen, with additional holds. Actual backing scale was1 versus2 in the original offscreen380 case; do not call these identical raster conditions.",
+    "sameOriginalFitColorAssertionsAnd120SecondDeadline": true,
+    "sameProductionExtendedCaptureCanvasAndNativePDFKit": true,
+    "uniqueFictionalQABundle": true
+  },
+  "claims": {
+    "actualScreenPixelsVerified": false,
+    "allPixelChecksPassed": false,
+    "formalResourceOrStoreAcceptance": false,
+    "newSourceFreezeV4Qualified": false,
+    "productionReady": false
+  },
+  "numericObservations": {
+    "kernelLifetimeResidentPeakBytes": 213712896,
+    "lastPhysicalFootprintBytes": 158385208,
+    "lastResidentBytes": 204177408,
+    "limit": "20ms own-process sampling excludes GPU/WindowServer/QuickLook helpers and can miss between-sample peaks. Extra visible holds alter duration/resource phases; no formal production budget applies.",
+    "ownObservedPhysicalFootprintPeakBytes": 232834128,
+    "ownObservedResidentPeakBytes": 211058688,
+    "phaseAggregates": {
+      "baseline": {
+        "durationSeconds": 1.000033333315514,
+        "footprintBytes": {
+          "peak": 9798376,
+          "settled": 9798376,
+          "start": 9765608
+        },
+        "residentBytes": {
+          "peak": 37683200,
+          "settled": 37683200,
+          "start": 37650432
+        },
+        "sampleCount": 51
+      },
+      "fit-again": {
+        "durationSeconds": 1.4939713749336079,
+        "footprintBytes": {
+          "peak": 228082768,
+          "settled": 149865552,
+          "start": 149079120
+        },
+        "residentBytes": {
+          "peak": 209846272,
+          "settled": 204210176,
+          "start": 209846272
+        },
+        "sampleCount": 76
+      },
+      "fit-held": {
+        "durationSeconds": 2.013293541735038,
+        "footprintBytes": {
+          "peak": 223003704,
+          "settled": 133612600,
+          "start": 17269600
+        },
+        "residentBytes": {
+          "peak": 198377472,
+          "settled": 178307072,
+          "start": 55214080
+        },
+        "sampleCount": 102
+      },
+      "pdf-fit-fidelity": {
+        "durationSeconds": 25.01931433333084,
+        "footprintBytes": {
+          "peak": 133809208,
+          "settled": 128451616,
+          "start": 133809208
+        },
+        "residentBytes": {
+          "peak": 183222272,
+          "settled": 182943744,
+          "start": 178487296
+        },
+        "sampleCount": 1252
+      },
+      "pdf-page2-and-zoom": {
+        "durationSeconds": 2.0342521250713617,
+        "footprintBytes": {
+          "peak": 229770344,
+          "settled": 141558864,
+          "start": 129467424
+        },
+        "residentBytes": {
+          "peak": 211058688,
+          "settled": 193888256,
+          "start": 184631296
+        },
+        "sampleCount": 103
+      },
+      "pdf-zoom-fidelity": {
+        "durationSeconds": 25.02009362494573,
+        "footprintBytes": {
+          "peak": 150324304,
+          "settled": 148112440,
+          "start": 141558864
+        },
+        "residentBytes": {
+          "peak": 208371712,
+          "settled": 208240640,
+          "start": 193904640
+        },
+        "sampleCount": 1252
+      },
+      "settled": {
+        "durationSeconds": 1.0413616249570623,
+        "footprintBytes": {
+          "peak": 158630992,
+          "settled": 158385208,
+          "start": 158630992
+        },
+        "residentBytes": {
+          "peak": 204341248,
+          "settled": 204177408,
+          "start": 204341248
+        },
+        "sampleCount": 54
+      },
+      "unmount": {
+        "durationSeconds": 3.030592625029385,
+        "footprintBytes": {
+          "peak": 232834128,
+          "settled": 158630992,
+          "start": 149865552
+        },
+        "residentBytes": {
+          "peak": 204423168,
+          "settled": 204341248,
+          "start": 204210176
+        },
+        "sampleCount": 153
+      },
+      "view-load": {
+        "durationSeconds": 0.06033520842902362,
+        "footprintBytes": {
+          "peak": 15287088,
+          "settled": 15287088,
+          "start": 9798376
+        },
+        "residentBytes": {
+          "peak": 50544640,
+          "settled": 50544640,
+          "start": 37683200
+        },
+        "sampleCount": 4
+      }
+    },
+    "rawSampleCount": 3047
+  },
+  "privacy": "Relative evidence paths and hashes, fictional fixture identifiers, booleans and numeric observations only; no absolute host path, environment value, personal archive content, PID or window number is copied into this portable proposal. Raw local receipts remain retained.",
+  "rasterEvidence": {
+    "artifacts": [
+      {
+        "path": "proposals/large-media-visible-pdf-v1/output/view-pdf-380/pdf-fit-after-visible-hold.png",
+        "sha256": "08241fa1e4aa85fe863172227520f77e6119ea547d951a2abbc8be9469188655"
+      },
+      {
+        "path": "proposals/large-media-visible-pdf-v1/output/view-pdf-380/pdf-fit.png",
+        "sha256": "08241fa1e4aa85fe863172227520f77e6119ea547d951a2abbc8be9469188655"
+      },
+      {
+        "path": "proposals/large-media-visible-pdf-v1/output/view-pdf-380/pdf-zoom-after-visible-hold.png",
+        "sha256": "d867e5a721e7cdf1351b76cee4c6ecc388b197b79f43c3d2dae07260235386e9"
+      },
+      {
+        "path": "proposals/large-media-visible-pdf-v1/output/view-pdf-380/pdf-zoom.png",
+        "sha256": "d867e5a721e7cdf1351b76cee4c6ecc388b197b79f43c3d2dae07260235386e9"
+      }
+    ],
+    "disposition": "The two initial Fit raster checks still fail, including zero observed marker colors after the supplemental hold. Metadata showing a real key/visible/active native window does not establish actual WindowServer pixels. With CUA timing out, on-screen blank versus native snapshot omission remains UNRESOLVED.",
+    "fitAfter25SecondVisibleHoldCornerCounts": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "originalFitCornerCounts": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "snapshotMethod": "Native NSView.cacheDisplay on actual production view. No PDFPage.draw or substituted page raster.",
+    "zoomAfter25SecondVisibleHoldCornerCounts": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "zoomCornerCounts": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "rawLogs": [
+    {
+      "path": "proposals/large-media-visible-pdf-v1/output/view-pdf-380/process.log",
+      "sha256": "4d79348f99c181f83a15399de76622cb0d2e73edb13c0935ddbed3cb181710c1"
+    },
+    {
+      "path": "final-stages/20261017T215651236442Z-d7e17a6ee7514c2b852d99eab0d6838f/stage.stdout.log",
+      "sha256": "36dd5bd7912c6a2c73e85cf41e21230425ee2109d1347e002ba6b92a9adda8d3"
+    },
+    {
+      "path": "final-stages/20261017T215651236442Z-d7e17a6ee7514c2b852d99eab0d6838f/stage.stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "schemaVersion": 1,
+  "scope": "DIAGNOSTIC_ONLY_CHANGED_PRESENTATION_NOT_ACCEPTANCE",
+  "status": "VISIBLE_SUPPLEMENT_COMPLETED_WITH_TWO_FIT_PIXEL_FAILURES_AND_NO_ACTUAL_SCREEN_IMAGE"
+}

@@ -1,0 +1,86 @@
+DaBin 0.4.84 (140) — local QA complete; release blocked
+Status: NOT_PRODUCTION_QUALIFIED / NOT_READY_FOR_SUBMISSION.
+Code commit: d5fd07ad10039f0885818e699e490b5e9fb3b945
+Production fingerprint (199 inputs):
+14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070
+Installed and open: 0.4.84 (140), optimized Direct/ad-hoc app.
+
+Changes and maintainability
+The final source shares formatting-only RTF checks between rich notes, clipboard
+capture and document indexing. Embedded objects are rejected before native AppKit
+decoding. Rejected RTF-only captures retain exact originals; readable native plain
+text retains its existing priority. Bounded descriptor reads protect indexing
+against file growth/replacement. The debugging guide records module ownership,
+limits, cancellation and reproduction paths. Large coordinators remain; no broad
+architecture rewrite or unproven focus/layout optimization is adopted.
+
+Completed current-source checks
+- Full Direct Release: 146/147 suites passed, 0 pending. The one failure is the
+  unchanged Workspace zoom timing gate, described below. Every suite compiled
+  with warnings-as-errors; all frozen inputs and owned session/host cleanup passed.
+- Selected Store regressions:344 checks across 3 suites passed. This is selected
+  common-code coverage, not a new full147 Store campaign.
+- Fresh local-build Search gate: 887 native typing/permanent Captions/Day/Week,
+  clear/Back, zoom/display/key-window and reopen checks passed.
+- Actual connected mixed-scale display integration: 8,484 checks and 24 native drags
+  passed. Physical input, unplug, sleep/wake and VoiceOver still need acceptance.
+- Python/tooling: 153 passed, 0 failed/skipped; static packaging: 30 passed.
+- Enforced isolated ad-hoc Sandbox: 12 save + 19 reopen/export checks passed; actual
+  read/write denial, outside-file preservation and owned-fixture cleanup verified.
+- Unsigned Store Release: 51 packaging checks passed, testability/signing disabled.
+  App Info was prepared before compile and source/bundle fingerprints match.
+- Actual Xcode runtime: 2 unique XCTest methods passed, 0 failed/skipped, in an
+  unsigned testable Release Store host. App/test Info is separated; exact source,
+  products, xctestrun and host/session cleanup are verified. Prior harness failures
+  remain intact. This host is separate from the unsigned shipping 51-check product.
+
+Strict timing and open native warnings
+Full 30 s Workspace at 2×: input p95 37.605 ms passes 50 ms; timer 47.573 ms fails 33 ms.
+The unchanged 600.028 s run retains 5 cycles / 160 inputs and all 399 incoming captures
+(5,399 total): input 40.553 ms passes 50 ms; timer 49.396 ms fails 33 ms. RSS begins
+240,648,192 bytes, peaks at259,833,856 sampled bytes and ends258,080,768 bytes.
+Save p95 35.133 ms is an observation, not a declared save-budget acceptance.
+Preview reading passes 171 checks at 1× (input 27.297 / timer 31.207 ms); earlier 2×
+failures remain separate and are not cleared by that different backing scale.
+Fourteen native List reentrancy warnings and one range-truncation warning remain.
+No crash/AttributeGraph signatures were found in 147 logs; this is not a guarantee.
+OPEN_NATIVE_WARNINGS.txt records exact suites and a scoped next diagnostic.
+
+PDF/media evidence limits
+The visible PDF supplement timed out at 120 s before native readiness or actual
+screen pixels were verified; source/session/exact-host cleanup passed. Historical
+PDF initial-Fit bitmap failures remain diagnostic evidence. Current native media
+interaction checks pass, but no on-screen blank-PDF diagnosis or visual waiver is
+claimed. Earlier 333afab large-media evidence separates native synthetic-event
+fixture failures from production behavior; none is relabeled as final-source QA.
+
+Local delivery and live observation
+Installed app and helper bytes match the actual optimized build and both strict
+signatures pass. The previous app is retained for rollback. Both archive trees
+were byte-identical across installation; existing original trees remain unchanged
+after live navigation. Personal fingerprints and contents are kept outside Git.
+Root observed native search typing/no-match/clear/Back, permanent Day/Week search,
+Tasks scopes, Projects and Settings with zoom/resize switches. No cards, notes or
+zoom preferences were edited; the app is left open on Captions.
+A 60 s / 13-sample visible-process observation, with existing clipboard/screenshot
+capture enabled, averages 1.43% of one CPU core and holds 241,319,936 RSS bytes
+(about 230 MiB). No GPU/WindowServer/helper/footprint/battery or formal idle-budget
+acceptance is inferred from this uncontrolled current-host observation.
+
+Materials and remaining release gates
+Eight fresh fictional-data native screenshots are opaque 2560×1600 RGB, preserve
+native pixels and passed individual visual review. A current draft pack has been assembled; signed-product parity remains open.
+Free/no ads/no in-app purchases is the approved product model. Exact Apple-signed
+product parity, archive/clean install/upgrade, minimum M1 Air 8 GiB / macOS 14 reference,
+physical workflows/accessibility and controlled paired battery remain unverified.
+Strict metadata validation correctly fails on 10 owner fields plus unresolved
+external gates; The free business model is recorded; Connect pricing still needs verification. Public support/privacy parity remains
+open. The saved GitHub token is invalid. The optional process keyboard-policy
+ON override was blocked by automatic approval review because specific consent is
+required; default keyboard checks passed, additional ON coverage remains pending.
+
+Historical cohorts keep their own source identity. Earlier 333afab Direct/Store
+runs passed 145/147, quiet timing failed, and resources passed 23/24 numeric targets:
+the retained 5K launch outlier is 2,499 ms against 2,000 ms. Long-text/media results and
+build 137 materials remain historical. They do not qualify the changed final binary.
+No Apple distribution signing, upload, review submission or approval is claimed.

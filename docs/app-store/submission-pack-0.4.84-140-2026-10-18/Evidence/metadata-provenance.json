@@ -1,0 +1,16 @@
+{
+  "bundledPrivacyPolicySHA256": "c15b3b0cc8c82470dce4d392bb845bb123bae834e6544a2286b2c9e070ecc552",
+  "businessModelUnchanged": true,
+  "canonicalMetadataSHA256": "22421d5c6ab5fc8638ce5cda38c0dbec8a409a62e195bfc6cfa0677dc9319987",
+  "evergreen137Allowlist": {
+    "Assets/AppIcon.icns": "9ba9c0e655b1b9956a016d9d1a547d5fa598522664d1d21d2caf292ef6a1dadd",
+    "Assets/DaBin-App-Icon-1024.png": "44ad308890153268409b08ee22050d66557327c92cbd3f9bb8d0f071c03e72b5",
+    "Copy/owner-fields-to-complete.txt": "7d66ea61c7ab2735834497ae27445f943ff281e42714e31daa99351cd1cd6686",
+    "Copy/pricing-and-business-model.txt": "0d180f92d48feaf068d1349580cce51493b4aad2e67a61784c6d793ad074b2c4"
+  },
+  "historicalVerificationBlocksCopied": false,
+  "metadataIsListingFieldExcerpt": true,
+  "old137PackManifestSHA256": "79be1f456d54aaef344cbb31f5acda8865379328e6e84303a58c0e1c1f34b649",
+  "ownerValuesInventedOrResolved": false,
+  "publicPolicyParityVerifiedHere": false
+}

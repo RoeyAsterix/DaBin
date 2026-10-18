@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "status": "MEASURED_WITH_RETAINED_NUMERIC_FAILURE",
+  "version": "0.4.84",
+  "build": "140",
+  "sourceCommit": "333afab28b28e5107cef13c5a10bc9bf8a379fb1",
+  "coreSourceCount": 166,
+  "coreReceiptSHA256": "19f541481771221fd4c70aa919d33bb79d80c718565d46c0c21293c9f30ef945",
+  "rawReportSHA256": "3fc747a6e811bde60927fff1ba4b5354fa6418862aabf4d0eef93b3c2c0d8fdc",
+  "ownerReceiptSHA256": "afd94729b402574d539e7bbdbd6ffdf02a1187de81dc8c177b115fe41bcffd46",
+  "nativeCompletionReceipts": 22,
+  "freshLaunchSamples": 20,
+  "resourceMeasurements": 2,
+  "numericGatesPassed": 23,
+  "numericGatesFailed": 1,
+  "evaluation": {
+    "budgetStatus": "ENFORCED_TARGETS_REFERENCE_VALIDATION_PENDING",
+    "failures": [
+      "5000 fixtureLaunchP95Milliseconds exceeded budget"
+    ],
+    "fixtures": [
+      {
+        "gates": {
+          "fixtureLaunchP95Milliseconds": {
+            "maximum": 2000.0,
+            "observed": 2499.1555419983342,
+            "status": "FAIL"
+          },
+          "idleCPUPercentOneCore": {
+            "maximum": 1.0,
+            "observed": 0.27544507559747405,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "memoryGrowthBytes": {
+            "maximum": 33554432.0,
+            "observed": 7143472,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "peakResidentBytes": {
+            "maximum": 536870912.0,
+            "observed": 270237696,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "peakSampledFootprintBytes": {
+            "maximum": 536870912.0,
+            "observed": 150176824,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardIdleCPUPercentOneCore": {
+            "maximum": 1.0,
+            "observed": 0.2942369114354735,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardPeakResidentBytes": {
+            "maximum": 536870912.0,
+            "observed": 296747008,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardPeakSampledFootprintBytes": {
+            "maximum": 536870912.0,
+            "observed": 143639704,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardSettledFootprintBytes": {
+            "maximum": 268435456.0,
+            "observed": 138118296,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "searchCachedP95Milliseconds": {
+            "maximum": 5.0,
+            "observed": 0.002731666900217533,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "searchColdP95Milliseconds": {
+            "maximum": 100.0,
+            "observed": 31.268291641026735,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "settledFootprintBytes": {
+            "maximum": 268435456.0,
+            "observed": 104399976,
+            "status": "PASS_ON_MEASURED_HOST"
+          }
+        },
+        "records": 5000
+      },
+      {
+        "gates": {
+          "fixtureLaunchP95Milliseconds": {
+            "maximum": 2000.0,
+            "observed": 1066.784291062504,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "idleCPUPercentOneCore": {
+            "maximum": 1.0,
+            "observed": 0.27511128280170133,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "memoryGrowthBytes": {
+            "maximum": 33554432.0,
+            "observed": 0,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "peakResidentBytes": {
+            "maximum": 536870912.0,
+            "observed": 331726848,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "peakSampledFootprintBytes": {
+            "maximum": 536870912.0,
+            "observed": 204948512,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardIdleCPUPercentOneCore": {
+            "maximum": 1.0,
+            "observed": 0.27779635509915035,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardPeakResidentBytes": {
+            "maximum": 536870912.0,
+            "observed": 411418624,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardPeakSampledFootprintBytes": {
+            "maximum": 536870912.0,
+            "observed": 224429256,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "privateClipboardSettledFootprintBytes": {
+            "maximum": 268435456.0,
+            "observed": 224363720,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "searchCachedP95Milliseconds": {
+            "maximum": 5.0,
+            "observed": 0.0029808341059833765,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "searchColdP95Milliseconds": {
+            "maximum": 100.0,
+            "observed": 63.935750047676265,
+            "status": "PASS_ON_MEASURED_HOST"
+          },
+          "settledFootprintBytes": {
+            "maximum": 268435456.0,
+            "observed": 149849216,
+            "status": "PASS_ON_MEASURED_HOST"
+          }
+        },
+        "records": 10000
+      }
+    ],
+    "measurementQualification": "diagnostic_uncontrolled_conditions",
+    "observedFixtureBudgetsPass": false,
+    "referenceHardwareMatched": false,
+    "requiredUnverifiedCoverage": [
+      "Genuine shipped-bundle launch in an isolated macOS account or an audited product fixture launch path",
+      "Physical input-to-presentation and multi-display behavior",
+      "Full enabled Auto Capture coordinator/presenter and screenshot-watcher idle CPU/energy; private clipboard component phase is separate",
+      "Minimum reference hardware run",
+      "Controlled paired battery run"
+    ],
+    "status": "FAIL",
+    "unchangedRequiredGates": {
+      "inputToLayoutP95MaximumMilliseconds": 50,
+      "steadyZoomTimerP95MaximumMilliseconds": 33,
+      "zoomDurationSeconds": 600
+    },
+    "unverifiedRunConditions": [
+      "fixedDisplaySettings",
+      "otherAppsQuiescent",
+      "displayBrightnessPercent",
+      "keyboardBacklightPercent",
+      "roomCelsius",
+      "refreshRateHertz"
+    ]
+  },
+  "sourceUnchanged": true,
+  "allOwnedSessionsStopped": true,
+  "exactCoreHashesAndIdentitiesUnchanged": true,
+  "host": {
+    "chip": "Apple M5 Pro",
+    "memoryGiB": 48,
+    "macOS": "26.6.2",
+    "displayCount": 2
+  },
+  "launchScope": "Fresh process to QA-core composition plus native layout; filesystem caches uncontrolled; no shipped-bundle or displayed-pixel launch claim.",
+  "privateClipboardScope": "Real350ms polling of private unchanged clipboard component only. Coordinator capture and screenshot watching disabled.",
+  "submissionReady": false
+}

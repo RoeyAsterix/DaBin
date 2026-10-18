@@ -1,0 +1,64 @@
+{
+  "status": "EIGHT_CURRENT_NATIVE_DRAFT_SCREENSHOTS_PIXEL_AND_VISUAL_REVIEW_PASSED",
+  "version": "0.4.84",
+  "build": "140",
+  "sourceFingerprint": "14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070",
+  "codeCommit": "d5fd07ad10039f0885818e699e490b5e9fb3b945",
+  "preparedSHA256": "2a261ee0214b00f532808071f951220f254a27e2c30327816bf0979fa1e8ef72",
+  "executionSHA256": "3c3b2b850e54a4ec245fe1b1462fdb1d5aa62bd6d156bbb5e05eb806751ee614",
+  "screenshotManifestSHA256": "aac156d29866633a682b1e4280231168a933dd5fbf8a7f3493d04ffb4b627c44",
+  "visualReviewSHA256": "2683b64fff6d3e89d9b9dd4d642c21e2832a8418b04c574584f097f39c184b04",
+  "images": [
+    {
+      "accepted": true,
+      "file": "DABIN__APP_STORE__01_CAPTURE.png",
+      "sha256": "da602e1e2ad294f228403b65ceb1620696f8283772c2f8621a55f3e98752e18b"
+    },
+    {
+      "accepted": true,
+      "file": "DABIN__APP_STORE__02_PROJECTS.png",
+      "sha256": "118dbdcc616226b22f8b878f83b7d8494311726918613442bc61dde40ab10209"
+    },
+    {
+      "accepted": true,
+      "file": "DABIN__APP_STORE__03_TASKS.png",
+      "sha256": "615f10dfd4abe1e023bd166aee00e2b41c37d01ccb824d9ec24ff5bb3b14f178"
+    },
+    {
+      "accepted": true,
+      "file": "DABIN__APP_STORE__04_WEEK.png",
+      "sha256": "29fc8d97f089cccc68e2fd988c76734f04176703fea64842c202a78b863745a3"
+    },
+    {
+      "accepted": true,
+      "file": "DABIN__APP_STORE__05_SELECT.png",
+      "sha256": "36086b2815056836febff62eb6c07155f55ad6ba22b9d36f0a1a76e10b0346f8"
+    },
+    {
+      "accepted": true,
+      "file": "DABIN__APP_STORE__06_SEARCH.png",
+      "sha256": "e46fdb01deff6d22c828bd82a33650756532c39709c0578235d4c62310ea9eba"
+    },
+    {
+      "accepted": true,
+      "file": "DABIN__APP_STORE__07_NOTES.png",
+      "sha256": "d58546d1804e33d4e44ca8ef3d45205bfee806c31b823e8fd2cb4b0de3670078"
+    },
+    {
+      "accepted": true,
+      "file": "DABIN__APP_STORE__08_EXPANDED.png",
+      "sha256": "aca9025d0637a5e04b6d3835ac7c70f77201da7e6969c3a9253f54a934176dc5"
+    }
+  ],
+  "width": 2560,
+  "height": 1600,
+  "mode": "RGB",
+  "opaque": true,
+  "nativeRGBPixelsUnchanged": true,
+  "sourceAndCoreAndSessionCleanupVerified": true,
+  "mockDataOnly": true,
+  "allEightIndividuallyInspected": true,
+  "reviewNote": "Root inspected all eight fresh PNGs individually. Readable native text and controls, valid previews, current Today tasks and permanent Captions Week search, selection actions, rich notes and expanded image are visible. Natural scrolling crops lower content. No task-week or freeform-canvas claim; signed-product parity remains unverified.",
+  "exactAppleSignedProductParity": false,
+  "submissionReady": false
+}

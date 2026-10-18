@@ -1,0 +1,1501 @@
+{
+  "canonicalWritesOrNativeCompilerUIActionsByReviewer": false,
+  "createdAtUTC": "2026-10-18T05:00:59.467215+00:00",
+  "directCampaign": {
+    "all147SuitesExecuted": true,
+    "allCommandSessionsStoppedConfirmed": true,
+    "exactLaunchServicesHostsStoppedConfirmed": true,
+    "executionReceipt": {
+      "path": "final-campaign-140-v3/runs/20261018T042905024222Z-direct-dbf229d2d101434bbaa4555a90e747d1/execution.json",
+      "sha256": "69ab1a3b28d13c8a44b0b4ae783c3c2b70270e72ace2c8000d314d6f5d717c49"
+    },
+    "failedSuiteNames": [
+      "WorkspaceZoomPerformanceTests"
+    ],
+    "failedSuites": 1,
+    "finishedAtUTC": "2026-10-18T04:58:16.454585+00:00",
+    "fixtureAdapterUsed": false,
+    "inputsUnchanged": true,
+    "inputsVerifiedBefore": true,
+    "keyboardBypass": false,
+    "localNativeAcceptance": false,
+    "nativeSlotFreeConfirmed": true,
+    "nativeTemporaryDirectoryChanged": false,
+    "officialExitCode": 1,
+    "officialReport": {
+      "path": "final-campaign-140-v3/runs/20261018T042905024222Z-direct-dbf229d2d101434bbaa4555a90e747d1/report.json",
+      "sha256": "b7ddeb28567eed4ab8579f51da007e52bfbbfa0cb1204498fb482378c3ca65b1"
+    },
+    "officialStatus": "failed",
+    "passedSuites": 146,
+    "pendingSuites": 0,
+    "productionQualified": false,
+    "rawCompletion": "complete",
+    "rawStatus": "full147_completed_with_retained_failures",
+    "registeredSuites": 147,
+    "sourceChangedDuringRun": false,
+    "startedAtUTC": "2026-10-18T04:29:05.024611+00:00",
+    "suiteResults": [
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.617,
+        "status": "passed",
+        "suite": "ProjectFileArchiveTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 2.094,
+        "status": "passed",
+        "suite": "ExplorerTransferTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.041,
+        "status": "passed",
+        "suite": "ExplorerQueryTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.402,
+        "status": "passed",
+        "suite": "CaptureProvenanceTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.458,
+        "status": "passed",
+        "suite": "TaskFocusTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.074,
+        "status": "passed",
+        "suite": "ProjectPickerTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.132,
+        "status": "passed",
+        "suite": "QuickAccessTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.242,
+        "status": "passed",
+        "suite": "ProductFoundationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.513,
+        "status": "passed",
+        "suite": "ConnectedWorkflowTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.616,
+        "status": "passed",
+        "suite": "WorkInboxTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.564,
+        "status": "passed",
+        "suite": "WorkspaceTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.107,
+        "status": "passed",
+        "suite": "ManualCaptureLifecycleTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.838,
+        "status": "passed",
+        "suite": "ArchiveRecoveryTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.778,
+        "status": "passed",
+        "suite": "ArchiveBackupTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.077,
+        "status": "passed",
+        "suite": "ThemeSettingsTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.019,
+        "status": "passed",
+        "suite": "PrivacyInformationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.567,
+        "status": "passed",
+        "suite": "DomainTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.128,
+        "status": "passed",
+        "suite": "ArchiveLayoutTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.722,
+        "status": "passed",
+        "suite": "ArchiveStoreTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.535,
+        "status": "passed",
+        "suite": "DeferredArchiveRepairTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.187,
+        "status": "passed",
+        "suite": "RepositoryBatchTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.568,
+        "status": "passed",
+        "suite": "CaptureRemovalTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.669,
+        "status": "passed",
+        "suite": "ServiceTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 8.36,
+        "status": "passed",
+        "suite": "QAStorageScopedSaveTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.456,
+        "status": "passed",
+        "suite": "QALifecycleTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.649,
+        "status": "passed",
+        "suite": "ApplicationLifecycleTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.783,
+        "status": "passed",
+        "suite": "PreviewLifecycleTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 4.473,
+        "status": "passed",
+        "suite": "TaskStateTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.514,
+        "status": "passed",
+        "suite": "TaskPlanningTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.187,
+        "status": "passed",
+        "suite": "CaptureActionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.132,
+        "status": "passed",
+        "suite": "CaptureClipboardTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 5.15,
+        "status": "passed",
+        "suite": "ClipboardRetentionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.437,
+        "status": "passed",
+        "suite": "CaptureTaskConversionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.209,
+        "status": "passed",
+        "suite": "LocalContentSearchTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.622,
+        "status": "passed",
+        "suite": "LocalDOCXTextExtractorTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.675,
+        "status": "passed",
+        "suite": "SearchScopeStateTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.078,
+        "status": "passed",
+        "suite": "HourlyGroupingTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.078,
+        "status": "passed",
+        "suite": "DayExportTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.384,
+        "status": "passed",
+        "suite": "DayExportUITests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.614,
+        "status": "passed",
+        "suite": "WeeklyStateTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.601,
+        "status": "passed",
+        "suite": "InputTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 3.922,
+        "status": "passed",
+        "suite": "AutoCaptureServiceTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.312,
+        "status": "passed",
+        "suite": "AutoCaptureRobotPresenterTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.384,
+        "status": "passed",
+        "suite": "AutoCaptureRobotCelebrationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 3.499,
+        "status": "passed",
+        "suite": "SoftwareUpdateTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.403,
+        "status": "passed",
+        "suite": "UpdateConfigurationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.294,
+        "status": "passed",
+        "suite": "RobotMotionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.019,
+        "status": "passed",
+        "suite": "IslandRobotChoreographyTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.019,
+        "status": "passed",
+        "suite": "RobotLifecycleTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.508,
+        "status": "passed",
+        "suite": "RobotAppFrameTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.419,
+        "status": "passed",
+        "suite": "QuietOrbitRenderTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.041,
+        "status": "passed",
+        "suite": "CaptureZoomStateTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.483,
+        "status": "passed",
+        "suite": "RobotProjectSignRenderTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.021,
+        "status": "passed",
+        "suite": "AutoCaptureSignMotionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 9.776,
+        "status": "passed",
+        "suite": "AutoCaptureSignPresenterTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.624,
+        "status": "passed",
+        "suite": "AutoCaptureSignRenderTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.184,
+        "status": "passed",
+        "suite": "CaptureOriginalFolderTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.021,
+        "status": "passed",
+        "suite": "TaskPagePolicyTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.45,
+        "status": "passed",
+        "suite": "CaptureCardPreviewTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 2.918,
+        "status": "passed",
+        "suite": "ProjectManagementTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.157,
+        "status": "passed",
+        "suite": "CardManagementTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 2.033,
+        "status": "passed",
+        "suite": "ManagementRecoveryTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 9.736,
+        "status": "passed",
+        "suite": "BackupRestoreRecoveryTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.391,
+        "status": "passed",
+        "suite": "IndexedTextSnippetSelectionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.454,
+        "status": "passed",
+        "suite": "NormalizedBodySearchTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.322,
+        "status": "passed",
+        "suite": "BoundedTextSearchTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.154,
+        "status": "passed",
+        "suite": "CapturePreviewPerformanceTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.651,
+        "status": "passed",
+        "suite": "BoredRobotArtworkTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.272,
+        "status": "passed",
+        "suite": "TooltipBehaviorTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.406,
+        "status": "passed",
+        "suite": "SearchDateBoardTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.295,
+        "status": "passed",
+        "suite": "SearchResultExcerptTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.249,
+        "status": "passed",
+        "suite": "CaptureAnnotationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.937,
+        "status": "passed",
+        "suite": "ReminderAlertCoordinatorTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.514,
+        "status": "passed",
+        "suite": "CommentDraftArchiveTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.57,
+        "status": "passed",
+        "suite": "ExternalTransferProcessTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.613,
+        "status": "passed",
+        "suite": "ProjectWorkspaceStateTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.662,
+        "status": "passed",
+        "suite": "ProjectWorkspaceExportTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 50.125,
+        "status": "passed",
+        "suite": "ProjectWorkspaceViewTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 15.847,
+        "status": "passed",
+        "suite": "ProjectWorkspaceCardTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.67,
+        "status": "passed",
+        "suite": "NavigationHistoryTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 49.498,
+        "status": "passed",
+        "suite": "DurabilityStressTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 14.702,
+        "status": "passed",
+        "suite": "FlowActionStressTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.873,
+        "status": "passed",
+        "suite": "MediaIntegrationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.943,
+        "status": "passed",
+        "suite": "RichNoteStorageTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.609,
+        "status": "passed",
+        "suite": "OutgoingFileBatchTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.444,
+        "status": "passed",
+        "suite": "OutgoingFileSnapshotTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 0.499,
+        "status": "passed",
+        "suite": "UpdateArchiveSecurityTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 1.756,
+        "status": "passed",
+        "suite": "NativeBackingScaleTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": false,
+        "seconds": 3.431,
+        "status": "passed",
+        "suite": "WindowDraftDurabilityTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 5.47,
+        "status": "passed",
+        "suite": "RedesignInteractionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 1.64,
+        "status": "passed",
+        "suite": "WindowResizeInteractionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 7.147,
+        "status": "passed",
+        "suite": "WindowTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 30.329,
+        "status": "passed",
+        "suite": "WeeklyWindowTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 15.768,
+        "status": "passed",
+        "suite": "FilterResizeTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 2.205,
+        "status": "passed",
+        "suite": "RobotDropTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 5.192,
+        "status": "passed",
+        "suite": "DailyCaptureTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 56.746,
+        "status": "passed",
+        "suite": "HeaderInteractionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 68.786,
+        "status": "passed",
+        "suite": "WorkspaceWindowTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 12.361,
+        "status": "passed",
+        "suite": "RobotWindowTransitionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 11.966,
+        "status": "passed",
+        "suite": "DetailPreviewInteractionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 49.188,
+        "status": "passed",
+        "suite": "CaptureDetailReadabilityTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 65.392,
+        "status": "passed",
+        "suite": "CaptureDetailNavigationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 24.672,
+        "status": "passed",
+        "suite": "TaskPlanInteractionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 7.185,
+        "status": "passed",
+        "suite": "CaptureExtendedInteractionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 41.335,
+        "status": "passed",
+        "suite": "PreviewZoomOwnershipTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 32.275,
+        "status": "passed",
+        "suite": "PreviewReadingPerformanceTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 10.883,
+        "status": "passed",
+        "suite": "ExtendedMediaInteractionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 19.533,
+        "status": "passed",
+        "suite": "CaptureTimestampPresentationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 7.519,
+        "status": "passed",
+        "suite": "RobotVisualConsistencyTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 2.548,
+        "status": "passed",
+        "suite": "NativeTooltipPreferenceTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 24.231,
+        "status": "passed",
+        "suite": "TooltipPresentationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 37.992,
+        "status": "passed",
+        "suite": "RobotCloseVisualTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 109.527,
+        "status": "passed",
+        "suite": "CollectionCardPresentationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 20.669,
+        "status": "passed",
+        "suite": "TaskTimerRobotTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 36.585,
+        "status": "passed",
+        "suite": "ExplorerCaptureCardPresentationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 22.011,
+        "status": "passed",
+        "suite": "AutoCaptureExplorerResponsivenessTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 7.621,
+        "status": "passed",
+        "suite": "ExplorerKeyboardTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 9.459,
+        "status": "passed",
+        "suite": "NotificationPresentationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 2.652,
+        "status": "passed",
+        "suite": "WindowChromePresentationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 8.483,
+        "status": "passed",
+        "suite": "ProjectRecordingRobotTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 15.795,
+        "status": "passed",
+        "suite": "ProjectManagementInteractionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 31.486,
+        "status": "passed",
+        "suite": "SearchWindowTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 8.366,
+        "status": "passed",
+        "suite": "TaskPriorityTagTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 8.171,
+        "status": "passed",
+        "suite": "LocalFileLocationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 2.022,
+        "status": "passed",
+        "suite": "NativeContentDragTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 7.364,
+        "status": "passed",
+        "suite": "CaptionDragTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 49.742,
+        "status": "passed",
+        "suite": "SearchInputTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 4.65,
+        "status": "passed",
+        "suite": "AutoRecordIndicatorTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 4.086,
+        "status": "passed",
+        "suite": "TimelineCalendarTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 29.638,
+        "status": "passed",
+        "suite": "TodayTaskCardTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 34.759,
+        "status": "passed",
+        "suite": "WeeklyLayoutTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 11.279,
+        "status": "passed",
+        "suite": "DailyGridLayoutTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 2.097,
+        "status": "passed",
+        "suite": "WorkspaceZoomTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 50.734,
+        "status": "passed",
+        "suite": "WorkspaceZoomLayoutTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 3.002,
+        "status": "passed",
+        "suite": "WorkspaceInputTests"
+      },
+      {
+        "exitCode": 1,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 34.639,
+        "status": "failed",
+        "suite": "WorkspaceZoomPerformanceTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 4.169,
+        "status": "passed",
+        "suite": "ViewportLifecycleTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 9.328,
+        "status": "passed",
+        "suite": "NavigationGestureTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 24.376,
+        "status": "passed",
+        "suite": "VisualAnimationStressTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 14.544,
+        "status": "passed",
+        "suite": "VideoPlaybackIntegrationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 10.293,
+        "status": "passed",
+        "suite": "ProjectBrowsingNavigationTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 6.349,
+        "status": "passed",
+        "suite": "SnippetNamingInteractionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 24.798,
+        "status": "passed",
+        "suite": "CardDeletionInteractionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 6.858,
+        "status": "passed",
+        "suite": "CaptionSelectionInteractionTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 11.367,
+        "status": "passed",
+        "suite": "CrossDisplayStabilityTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 7.239,
+        "status": "passed",
+        "suite": "RichNoteEditorTests"
+      },
+      {
+        "exitCode": 0,
+        "fixtureAdapterEnabled": false,
+        "requiresWindowFocus": true,
+        "seconds": 5.726,
+        "status": "passed",
+        "suite": "ProjectSelectionKeyboardTests"
+      }
+    ]
+  },
+  "history": "Prior333afab full Direct/Store145of147, timed/failed/incomplete infrastructure and synthetic-event diagnoses remain historical preserved evidence. The finalV5 complete147 result here is a separate run, not a stitched clean pass.",
+  "performance": {
+    "causalAssessment": {
+      "currentSourceReview": "Project rows/IDs/layouts are cached independently from zoom, columns are locked during gestures, scalar zoom publishes once per changed factor and defaults persist once at interaction end. Native anchors defer row-height reconciliation out of table notifications. No new proven per-tick whole-archive sort/persistence or narrowly justified production correction was found.",
+      "freshEvidence": "Current p95 update.coupledResize28.570458ms nearly equals update.total28.612708ms; non-resize update0.057167ms. Later explicit displayIfNeeded p95.159ms does not measure all work done inside native setFrame.",
+      "harnessVsController": "The official performance fixture directly installs a factor callback that calls window.setFrame(display:true) at Tests/WorkspaceZoomPerformanceTests.swift215. It shares production DailyCaptureHostingView/RobotAppFrameView/zoom state/content but does not instantiate CornerController. Production CornerController.applyWorkspaceZoom1245 calls setBoardFrame1657, which retains synchronous display:true, screen constraints and controller state. Do not present the measured callback as the complete production-controller call path.",
+      "retainedExperiments": "NativeTable and continuous-window drawing candidates were not adopted after functional/timing failures; their favorable partial measurements cannot waive this gate.",
+      "safeConclusion": "A synchronous content/List resize remains the measured expensive region; actual application callback causality for native List/range warnings is unproven. No new production patch or gate relaxation is recommended from static evidence alone."
+    },
+    "limitations": [
+      "Synthetic native-handler input/layout and delivery-phase timer intervals, not physical input-to-display latency.",
+      "Backing scale and window eligibility differ across experiments and must remain explicit.",
+      "No current full600s qualification, minimum-supported-Mac resource/battery measurement, sleep/wake or actual on-screen PDF Fit verification follows from this30s campaign."
+    ],
+    "previewCurrent": {
+      "activeZoomTimerP95Milliseconds": 31.207249965518713,
+      "automaticCommittedCaptures": 15,
+      "backingScale": 1,
+      "captureErrors": [],
+      "checks": 171,
+      "failures": [],
+      "inputBudgetMilliseconds": 50,
+      "inputP95Milliseconds": 27.296625077724457,
+      "inputs": 30,
+      "performanceGatesPassed": true,
+      "privatePasteboardWrites": 15,
+      "raw": {
+        "path": "final-campaign-140-v3/runs/20261018T042905024222Z-direct-dbf229d2d101434bbaa4555a90e747d1/renders/dabin_preview_reading_qa_output/performance.json",
+        "sha256": "fc5927ec5178bfc4e6abe46a1e069f5214521239dafdaa0d11ef8bdae9ad7e19"
+      },
+      "scope": "This actual171-check current-source pass was at1x. It does not erase retained2x failures or certify the current reader at2x.",
+      "timerBudgetMilliseconds": 33
+    },
+    "retainedHistorical2xPreviewFailure": {
+      "activeZoomTimerP95Milliseconds": 34.04758335091174,
+      "backingScale": 1,
+      "disposition": "Retained failed timer gate. Current1x success is separate evidence, not a favorable replacement of the2x condition.",
+      "inputP95Milliseconds": 28.07833335828036,
+      "performanceGatesPassed": false,
+      "raw": {
+        "path": "final-campaign-140-v3/runs/20261017T192239180256Z-direct-9bb554a532f14b7b8250d92da626124d/renders/dabin_preview_reading_qa_output/performance.json",
+        "sha256": "c7b0006d683cf8c186fa05bc3d2ce753e40b3a160c97af4655813dde159f00ae"
+      },
+      "sourceScope": "Historical333afab; not finalV5 current-source acceptance"
+    },
+    "workspaceCurrent": {
+      "activeZoomTimerP95Milliseconds": 47.572833369486034,
+      "allPhaseTimerAggregates": [
+        {
+          "count": 20,
+          "intervalsAbove100Milliseconds": 20,
+          "maximumMilliseconds": 148.92004162538797,
+          "p95Milliseconds": 123.02733329124749,
+          "phase": "100 durable arrivals during zoom"
+        },
+        {
+          "count": 1,
+          "intervalsAbove100Milliseconds": 0,
+          "maximumMilliseconds": 66.65333337150514,
+          "p95Milliseconds": 66.65333337150514,
+          "phase": "durable arrival"
+        },
+        {
+          "count": 1066,
+          "intervalsAbove100Milliseconds": 0,
+          "maximumMilliseconds": 83.36308330763131,
+          "p95Milliseconds": 20.311000058427453,
+          "phase": "idle between inputs"
+        },
+        {
+          "count": 40,
+          "intervalsAbove100Milliseconds": 0,
+          "maximumMilliseconds": 99.7621250571683,
+          "p95Milliseconds": 82.92366669047624,
+          "phase": "navigation"
+        },
+        {
+          "count": 50,
+          "intervalsAbove100Milliseconds": 0,
+          "maximumMilliseconds": 46.11958330497146,
+          "p95Milliseconds": 44.69058336690068,
+          "phase": "settling"
+        },
+        {
+          "count": 309,
+          "intervalsAbove100Milliseconds": 0,
+          "maximumMilliseconds": 60.71158335544169,
+          "p95Milliseconds": 47.572833369486034,
+          "phase": "steady zoom"
+        },
+        {
+          "count": 62,
+          "intervalsAbove100Milliseconds": 0,
+          "maximumMilliseconds": 23.399624973535538,
+          "p95Milliseconds": 20.237375050783157,
+          "phase": "warm baseline"
+        }
+      ],
+      "automaticArrivals": 114,
+      "backingScale": 2,
+      "burstSize": 100,
+      "cycles": 5,
+      "durableSaveClassification": "OBSERVATION_ONLY",
+      "durableSaveP95Milliseconds": 15.559166669845581,
+      "durationSeconds": 30.02225929161068,
+      "fullTenMinuteRun": false,
+      "initialRecords": 5000,
+      "inputBudgetMilliseconds": 50,
+      "inputP95Milliseconds": 37.605083314701915,
+      "inputStageMilliseconds": [
+        {
+          "count": 160,
+          "maximumMilliseconds": 35.35258327610791,
+          "medianMilliseconds": 0.015249941498041153,
+          "p95Milliseconds": 0.03200001083314419,
+          "stage": "firstLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 20.467250025831163,
+          "medianMilliseconds": 3.369124955497682,
+          "p95Milliseconds": 5.291000008583069,
+          "stage": "schedulingWait"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 8.095499943010509,
+          "medianMilliseconds": 0.2677083248272538,
+          "p95Milliseconds": 0.4160832613706589,
+          "stage": "secondLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 45.20725004840642,
+          "medianMilliseconds": 22.063166717998683,
+          "p95Milliseconds": 28.57045829296112,
+          "stage": "update.coupledResize"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.08774991147220135,
+          "medianMilliseconds": 0.0451250234618783,
+          "p95Milliseconds": 0.05716679152101278,
+          "stage": "update.excludingCoupledResize"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 45.29499995987862,
+          "medianMilliseconds": 22.105374955572188,
+          "p95Milliseconds": 28.61270832363516,
+          "stage": "update.total"
+        }
+      ],
+      "inputs": 160,
+      "maximumAvailableNativeRows": 4,
+      "nativeDisplayStageMilliseconds": [
+        {
+          "count": 307,
+          "maximumMilliseconds": 0.2714167349040508,
+          "medianMilliseconds": 0.013375072740018368,
+          "p95Milliseconds": 0.15900004655122757,
+          "stage": "displayIfNeeded"
+        }
+      ],
+      "performanceGatesPassed": false,
+      "raw": {
+        "path": "final-campaign-140-v3/runs/20261018T042905024222Z-direct-dbf229d2d101434bbaa4555a90e747d1/renders/dabin_zoom_performance_qa_output/performance.json",
+        "sha256": "0f1c0b49b6bbc935fe21a78e4f3713eea764b132862199343777e4d2bc0a8e41"
+      },
+      "retainedCaptureModels": 5114,
+      "scope": "33ms steady timer gate FAIL remains.50ms input gate passes. All160 inputs/5cycles/114arrivals including100burst are retained; no threshold/sample/workload adjustment.",
+      "timerBudgetMilliseconds": 33,
+      "validatedImageThumbnails": 1000,
+      "validatedManagedOriginals": 2000,
+      "wholeRunTimerIntervalsAbove100Milliseconds": 20,
+      "wholeRunTimerMaximumMilliseconds": 148.92004162538797
+    }
+  },
+  "privacy": "Only relative evidence paths, hashes, source IDs, suite names and numeric/boolean observations are copied. Absolute host paths, processIDs, environment values, personal archives and raw warning lines containing paths are omitted.",
+  "remainingReadinessGates": [
+    "Current2x workspace33ms timer gate fails; current reader2x performance remains distinct from1x pass.",
+    "14 native List future-assert warnings and1 native range-truncation warning remain unresolved.",
+    "PDF initial-Fit marker pixels fail in historical diagnostic captures; actual screen pixels remain unverified after CUA timeout; no raster substitution/waiver.",
+    "Current-source Store selected tests/package/XCTest/sandbox/resource/sustained/build/install/live/assets are separate root-owned campaigns; do not infer their outcome from this Direct run.",
+    "Apple production signing/Store account metadata/policy/support fields and lowest-supported-hardware battery/sleep coverage remain external or separate gates."
+  ],
+  "rootReview": {
+    "preparedDraftSHA256": "df42f64296f36b38e6f7ca7f307c9c656183e2188d964ed03399821e69ed748e",
+    "productionQualificationClaimed": false,
+    "rawReceiptsUnmodified": true,
+    "reviewedAtUTC": "2026-10-18T05:10:49.961850+00:00"
+  },
+  "runtimeWarnings": {
+    "attributeGraphCycles": 0,
+    "expectedCorruptStoreCoreDataErrors": 8,
+    "nativeListReentrancy": 14,
+    "nativeRangeTruncation": 1,
+    "receipt": {
+      "path": "docs/runtime-warning-review-140-v5-direct-complete.json",
+      "sha256": "cbd291b8477a065f6668b0f0a0333a13119f5eaea6461acb49dc078ea0ca6668"
+    },
+    "scannedCrashSignatures": 0,
+    "unresolvedNativeWarnings": true
+  },
+  "schemaVersion": 1,
+  "selectedFunctionalEvidence": {
+    "CrossDisplay": {
+      "attachedDisplays": 2,
+      "backingScales": [
+        1,
+        2
+      ],
+      "checks": 8484,
+      "mixedScaleVerified": true,
+      "nativeDrags": 24,
+      "scope": "Actual native header/chrome drag integration and geometry, paused and active sign; not physical-user-input or performance coverage of every display."
+    },
+    "ExtendedMedia": 146,
+    "InputLifecycle": 148,
+    "LocalContentSearch": 106,
+    "ProjectSelectorKeyboard": 62,
+    "ProjectWorkspaceView": 972,
+    "RichNoteEditor": 64,
+    "RichNoteStorage": 90,
+    "SearchInput": 887,
+    "SearchWindow": 109,
+    "WorkspaceInput": 182,
+    "WorkspaceZoomLayout": 1354
+  },
+  "source": {
+    "QAInputCount": 336,
+    "QAInputsEqualFrozenOfficialMap": true,
+    "allModuleRegularRootFiles": [
+      {
+        "bytes": 149,
+        "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/DaBinTestCore.abi.json",
+        "sha256": "4277ac6b49f8511196028a5ac20f5b1b1dfa754c24615d34068089f0b1739728"
+      },
+      {
+        "bytes": 244812,
+        "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/DaBinTestCore.swiftdoc",
+        "sha256": "b19b4cc975125e2d27de58e65780a674a42851113383b49b98e1d0a83389ea9b"
+      },
+      {
+        "bytes": 7574756,
+        "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/DaBinTestCore.swiftmodule",
+        "sha256": "b57fc725040e717936fe5664bd7cff18341e93d802d745a2468a293dba999ba1"
+      },
+      {
+        "bytes": 1032784,
+        "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/DaBinTestCore.swiftsourceinfo",
+        "sha256": "2d63140d14e7d4c01d72320fd1b4715eda51f2e09105019aea3d35a97b96a894"
+      },
+      {
+        "bytes": 28612696,
+        "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/libDaBinTestCore.dylib",
+        "sha256": "01e60e67f143c779371d3095746fa47e55eb8aa00e357bf9afdd6ad6d8eb3ed0"
+      },
+      {
+        "bytes": 18782,
+        "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/module-ready.json",
+        "sha256": "6dfd807fb3b7400c695095a85864ccd22e422197a3d01e3cb3abb178533d6384"
+      }
+    ],
+    "binding": {
+      "path": "frozen-source-140-v5-final.json",
+      "sha256": "bc6a6dbf6a1c313e1edc32ecf10b9099f411bdc089d675e90ec984a5a8f43dd2"
+    },
+    "build": "140",
+    "commit": "d5fd07ad10039f0885818e699e490b5e9fb3b945",
+    "compiledProductionSources": 166,
+    "compiledSourcesEqualFrozenSourceBytes": true,
+    "frozenInputCount": 384,
+    "moduleReceipt": {
+      "path": "native/build/qa-cache/direct-84e66edc085e6238f8ba10d1fb3dd46945c5b6f956147d0091e0d36c4a19dcae/module-ready.json",
+      "sha256": "6dfd807fb3b7400c695095a85864ccd22e422197a3d01e3cb3abb178533d6384"
+    },
+    "productFingerprint": "14ff94dc0f4d8aa5e8ff92eb5d7ac0c2ce8b6740023702e9664516c72df15070",
+    "productFingerprintIndependentlyRecomputed": true,
+    "productInputCount": 199,
+    "qaSourceFingerprint": "ef422c0d6c3baed0321d1cdd638299f0eaca957b1982108ab969d79ebf472a36",
+    "version": "0.4.84"
+  },
+  "status": "FINAL_DIRECT_FULL147_COMPLETED_WITH_RETAINED_GATES"
+}

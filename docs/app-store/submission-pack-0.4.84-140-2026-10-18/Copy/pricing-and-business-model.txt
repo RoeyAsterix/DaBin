@@ -1,0 +1,7 @@
+Owner-approved model — 16 October 2026
+
+Set the app price to Free (zero) in every selected storefront. All included features are available without purchases. There are no ads, in-app purchases, subscriptions or external payment links. Do not create purchase products, promotional purchase artwork, a paid unlock or a trial.
+
+This decision is recorded locally; App Store Connect settings have not been changed. The owner must still choose availability and release method and confirm current account agreements. A paid-app agreement/tax/banking setup should not be represented as a blocker solely because this app is completely free; address only requirements that Connect actually presents for this account and distribution.
+
+Keep pricing claims out of the app name, subtitle, keywords and screenshots. The product page price is set in Connect, not by describing a price in images.
