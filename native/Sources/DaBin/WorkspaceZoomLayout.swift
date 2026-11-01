@@ -216,9 +216,10 @@ struct WorkspaceZoomItemAnchor: Equatable {
                     object: scroll, queue: .main) { [weak self, weak table] _ in
                         MainActor.assumeIsolated {
                             guard let self, let table, generation == self.contextGeneration,
-                                  self.table === table, self.historyContext != nil else { return }
-                            // A real user scroll owns this context immediately; a saved
-                            // history offset must not be replayed when that scroll ends.
+                                  self.table === table else { return }
+                            // A real user scroll owns every viewport immediately.
+                            // Retire the final zoom anchor even on screens that
+                            // have no saved navigation-history context.
                             self.liveScrolling = true; self.pendingHistory = nil
                             self.historyBoundsReconciliationEnabled = false
                             self.anchor = nil; self.settleGeneration += 1
@@ -228,7 +229,7 @@ struct WorkspaceZoomItemAnchor: Equatable {
                     object: scroll, queue: .main) { [weak self, weak table] _ in
                         MainActor.assumeIsolated {
                             guard let self, let table, generation == self.contextGeneration,
-                                  self.table === table, self.historyContext != nil else { return }
+                                  self.table === table else { return }
                             self.liveScrolling = false; self.scheduleRestore()
                         }
                     })
@@ -339,7 +340,7 @@ struct WorkspaceZoomItemAnchor: Equatable {
                 pointerOffset: point == nil ? nil : target.y - clip.bounds.minY)
         }
         private func restore() {
-            guard !stopped, !restoring, let anchor, let table,
+            guard !stopped, !restoring, !liveScrolling, let anchor, let table,
                   table.numberOfRows == groups.count, let row = anchor.row(in: groups),
                   let scroll = table.enclosingScrollView else { return }
             let clip = scroll.contentView

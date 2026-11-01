@@ -95,9 +95,13 @@ import SwiftUI
         return object.perform(selector, with: name as NSString)?.takeUnretainedValue()
     }
     var identifier: String? { (value("accessibilityIdentifier") as? String) ?? (attribute("AXIdentifier") as? String) }
+    // Native menu titles can expose attributed text on newer macOS versions.
+    static func plainText(_ value: Any?) -> String? {
+        (value as? String) ?? (value as? NSAttributedString)?.string
+    }
     var label: String {
         [value("accessibilityLabel"), value("accessibilityTitle"), attribute("AXTitle"), attribute("AXDescription")]
-            .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
+            .compactMap { Self.plainText($0) }.first { !$0.isEmpty } ?? ""
     }
     var valueText: String { (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String) ?? "" }
     var role: String { (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String) ?? "" }
@@ -424,6 +428,11 @@ import SwiftUI
     }
 
     private static func run() async throws {
+        let fullAXTitle = "Fictional project — שלום / 日本語"
+        try expect(ProjectCardAX.plainText(fullAXTitle) == fullAXTitle
+            && ProjectCardAX.plainText(NSAttributedString(string: fullAXTitle)) == fullAXTitle
+            && ProjectCardAX.plainText(NSNull()) == nil,
+            "AX label extraction preserves complete plain and attributed titles without inventing non-text labels")
         let watchdog = DispatchWorkItem {
             FileHandle.standardError.write(Data("FAIL: Project card QA exceeded 90 seconds\n".utf8)); _exit(124)
         }
@@ -705,7 +714,16 @@ import SwiftUI
             try await settle(view)
             try await checkImagePreview(attachmentItem, in: view)
             let menu = try await find("card-attachments-" + attachmentTask.id.uuidString, in: view)
-            try expect(menu.label.contains("2 files"), "All attachments remain available through the compact count menu")
+            do {
+                try expect(menu.label.contains("2 files"), "All attachments remain available through the compact count menu")
+            } catch {
+                let attachments = store.attachments(for: attachmentTask).map { $0.id.uuidString }
+                let matching = nodes(view).filter { $0.identifier == "card-attachments-" + attachmentTask.id.uuidString }
+                    .map { "\(type(of: $0.object)): role=\($0.role), label=\($0.label), value=\($0.valueText), frame=\(NSStringFromRect($0.frame))" }
+                let failure = error as NSError
+                throw NSError(domain: failure.domain, code: failure.code,
+                    userInfo: [NSLocalizedDescriptionKey: "\(failure.localizedDescription); storeAttachmentIDs=\(attachments); selectedNode=\(type(of: menu.object)), label=\(menu.label), role=\(menu.role), frame=\(NSStringFromRect(menu.frame)); matchingNodes=\(matching)"])
+            }
             let firstPreview = try await find(previewID, in: view)
             try expect(firstPreview.press() && attachmentActions.opened == 2,
                        "The primary attachment preview opens the parent task content page")

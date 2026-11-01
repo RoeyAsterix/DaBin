@@ -27,9 +27,21 @@ import SwiftUI
     }
     var identifier: String? { (value("accessibilityIdentifier") as? String) ?? (attribute("AXIdentifier") as? String) }
     var role: String { (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String) ?? "" }
+    // Native menu titles can expose attributed text on newer macOS versions.
+    static func plainText(_ value: Any?) -> String? {
+        (value as? String) ?? (value as? NSAttributedString)?.string
+    }
     var label: String? {
         [value("accessibilityLabel"), value("accessibilityTitle"), attribute("AXTitle"), attribute("AXDescription"),
-         value("accessibilityValue"), attribute("AXValue")].compactMap { $0 as? String }.first { !$0.isEmpty }
+         value("accessibilityValue"), attribute("AXValue")].compactMap { Self.plainText($0) }.first { !$0.isEmpty }
+    }
+    var textDiagnostic: String {
+        let modern = ["accessibilityLabel", "accessibilityTitle", "accessibilityDescription", "accessibilityValue"]
+            .map { "\($0)=\(String(describing: value($0)))" }
+        let legacy = ["AXTitle", "AXDescription", "AXValue"]
+            .map { "\($0)=\(String(describing: attribute($0)))" }
+        return "type=\(type(of: object)), role=\(role), resolvedLabel=\(String(describing: label)), "
+            + "frame=\(frame), interactionFrame=\(interactionFrame), " + (modern + legacy).joined(separator: ", ")
     }
     var valueText: String { (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String) ?? "" }
     var help: String? { (value("accessibilityHelp") as? String) ?? (attribute("AXHelp") as? String) }
@@ -894,6 +906,11 @@ import SwiftUI
     }
 
     @MainActor private static func run() async throws {
+        let fullAXTitle = "Fictional project — שלום / 日本語"
+        try expect(WorkspaceAXNode.plainText(fullAXTitle) == fullAXTitle
+            && WorkspaceAXNode.plainText(NSAttributedString(string: fullAXTitle)) == fullAXTitle
+            && WorkspaceAXNode.plainText(NSNull()) == nil,
+            "AX label extraction preserves complete plain and attributed titles without inventing non-text labels")
         let application = NSApplication.shared
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("DaBin-WorkspaceWindow-\(UUID())")
@@ -1051,7 +1068,9 @@ import SwiftUI
                     if size.width == 380 {
                         let more = try await nativeWorkspaceMenu(hosting, id: "board-more", containing: "Settings")
                         let compactActions = menuItems(more)
-                        try expect(["New task", "Toggle Auto Capture", "Settings", "Expand or restore window"].allSatisfy { title in
+                        try expect(["New task", "Toggle Auto Capture", "Settings", "Expand or restore window",
+                                    "Manage projects…", "Archived cards…", "Recently Deleted",
+                                    "Back up archive…", "Restore archive backup…"].allSatisfy { title in
                             compactActions.contains { $0.title == title && $0.isEnabled && $0.action != nil }
                         }, "Compact Projects keeps secondary app actions in its real accessible More menu")
                     }
@@ -1145,15 +1164,19 @@ import SwiftUI
             let todayProject = try find(hosting, id: "today-project-picker")
             try expect(visible.insetBy(dx: -1, dy: -1).contains(todayProject.interactionFrame),
                 "Long Tasks project remains inside the \(Int(size.width))-point window")
+            try saveImage(hosting, to: evidence.appendingPathComponent("today-long-project-\(Int(size.width))x\(Int(size.height))-light.png"))
+            let projectNameDiagnostic = todayProject.label?.contains(longProject) == true ? "" :
+                "; project=\(String(describing: state.libraryProject)), size=\(size), selected={\(todayProject.textDiagnostic)}, same-ID nodes=["
+                + nodes(hosting).filter { $0.identifier == "today-project-picker" }
+                    .map(\.textDiagnostic).joined(separator: "; ") + "]"
             try expect(todayProject.label?.contains(longProject) == true,
-                "The visible project picker retains the full project name in accessibility")
+                "The visible project picker retains the full project name in accessibility" + projectNameDiagnostic)
             let add = try find(hosting, id: "timeline-action-add")
             try expect(add.frame.width >= 28 && add.frame.height >= 28 && visible.contains(add.frame)
                 && !nodes(hosting).contains { $0.identifier == "today-add-task" },
                 "Tasks has one reachable New task entry in the Board header")
             try expect(store.captures.contains { $0.id == incoming.id && $0.originalText == "Fictional incoming project capture" },
                 "Removing duplicate receipt presentation does not remove or alter the captured item")
-            try saveImage(hosting, to: evidence.appendingPathComponent("today-long-project-\(Int(size.width))x\(Int(size.height))-light.png"))
         }
         // Use a real task in the fixed compact Board. Its original receipt is
         // also from today, but Tasks must render one work card, not two cards.
@@ -1172,8 +1195,10 @@ import SwiftUI
                 "The task card fits the compact content width at \(Int(factor * 100)) percent")
             try expect(!nodes(hosting).contains { $0.identifier?.hasPrefix("today-receipt-card-") == true },
                 "A task captured today has no duplicate receipt card at \(Int(factor * 100)) percent")
-            let summary = try find(hosting, id: "today-plan-summary")
-            try expect(summary.label == "1 item in this task view", "The displayed task count includes the card once")
+            let summary = try find(hosting, id: "caption-selection-count")
+            try expect(summary.label == "1 item"
+                && !nodes(hosting).contains { $0.identifier == "today-plan-summary" },
+                "The selection toolbar displays the task count once without a duplicate summary")
             let openTask = try await scrollControlIntoView(hosting, id: "today-plan-task-\(zoomTask.id.uuidString)", window: window)
             let more = try find(hosting, id: "capture-more-\(zoomTask.id.uuidString)")
             for action in [openTask, more] {

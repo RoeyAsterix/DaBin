@@ -131,21 +131,31 @@ struct BuddyIconButton: View {
 }
 
 /// Keep one set of labeled actions alive while moving whole buttons onto new
-/// rows. The label and symbol remain inside the same native button hit region.
+/// rows. Center each row's mixed-height labels and controls without changing
+/// their native hit regions or mounting duplicate responsive alternatives.
 struct BuddyActionFlow: Layout {
     var spacing: CGFloat = 6
 
     private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
         var result: [CGRect] = [], x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
+        var rowStart = 0
+        func alignRow() {
+            for index in rowStart..<result.count {
+                result[index].origin.y += (rowHeight - result[index].height) / 2
+            }
+        }
         for view in subviews {
             let ideal = view.sizeThatFits(.unspecified)
             let size = view.sizeThatFits(ProposedViewSize(width: min(width, ideal.width), height: nil))
             if x > 0 && x + size.width > width {
+                alignRow()
+                rowStart = result.count
                 x = 0; y += rowHeight + spacing; rowHeight = 0
             }
             result.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
             x += size.width + spacing; rowHeight = max(rowHeight, size.height)
         }
+        alignRow()
         return result
     }
 

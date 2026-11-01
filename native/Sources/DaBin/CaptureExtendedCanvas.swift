@@ -1,5 +1,6 @@
 import AppKit
 import AVKit
+import Combine
 import PDFKit
 import QuickLookUI
 import SwiftUI
@@ -303,7 +304,17 @@ private struct ExtendedPDFView: NSViewRepresentable {
 
 @MainActor
 final class ExtendedNativePDFView: PDFView, DaBinDocumentGestureOwner {
-    weak var zoom: CaptureZoomState?
+    weak var zoom: CaptureZoomState? {
+        didSet {
+            guard oldValue !== zoom else { return }
+            zoomAvailabilitySubscription = zoom?.$isEnabled.dropFirst().sink { [weak self] enabled in
+                guard !enabled, let self else { return }
+                self.nativePinchHasMovement = false
+                self.clearZoomAnchor()
+            }
+        }
+    }
+    private var zoomAvailabilitySubscription: AnyCancellable?
     private var lastReportedFit: CGFloat = 0
     private struct ZoomAnchor {
         weak var page: PDFPage?
@@ -314,6 +325,7 @@ final class ExtendedNativePDFView: PDFView, DaBinDocumentGestureOwner {
     private var anchorGeneration = 0
     private var wheelMonitor: Any?
     private var stopped = false
+    private var nativePinchHasMovement = false
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -330,6 +342,7 @@ final class ExtendedNativePDFView: PDFView, DaBinDocumentGestureOwner {
     func stop() {
         guard !stopped else { return }
         stopped = true
+        nativePinchHasMovement = false
         removeWheelMonitor()
         clearZoomAnchor()
         zoom = nil
@@ -343,6 +356,19 @@ final class ExtendedNativePDFView: PDFView, DaBinDocumentGestureOwner {
     func clearZoomAnchor() {
         anchorGeneration &+= 1
         pendingAnchor = nil
+    }
+
+    override var canZoomIn: Bool { zoom?.isEnabled != false && super.canZoomIn }
+    override var canZoomOut: Bool { zoom?.isEnabled != false && super.canZoomOut }
+
+    override func zoomIn(_ sender: Any?) {
+        guard zoom?.isEnabled != false else { return }
+        super.zoomIn(sender)
+    }
+
+    override func zoomOut(_ sender: Any?) {
+        guard zoom?.isEnabled != false else { return }
+        super.zoomOut(sender)
     }
 
     private func rememberZoomAnchor(_ event: NSEvent) {
@@ -361,6 +387,15 @@ final class ExtendedNativePDFView: PDFView, DaBinDocumentGestureOwner {
         guard !stopped, let zoom, scaleFactor.isFinite, scaleFactor > 0 else { return }
         // Fit notifications can occur inside PDFKit's layout. The existing
         // guarded layout callback publishes its fitted scale on the next turn.
+        // PDFKit's internal responder can magnify without entering our public
+        // handlers. Restore the locked scale before publishing or resizing.
+        if !zoom.isEnabled {
+            clearZoomAnchor()
+            if zoom.mode == .fit {
+                if !autoScales { autoScales = true }
+            } else if abs(scaleFactor - zoom.scale) > 0.0001 { scaleFactor = zoom.scale }
+            return
+        }
         guard !autoScales else { return }
         guard abs(scaleFactor - zoom.scale) > 0.0001 || zoom.mode != .custom else { return }
         if pendingAnchor == nil, let window {
@@ -409,20 +444,29 @@ final class ExtendedNativePDFView: PDFView, DaBinDocumentGestureOwner {
         guard !stopped, event.type == .scrollWheel, event.window === window,
               window?.isVisible == true, !isHiddenOrHasHiddenAncestor,
               !event.modifierFlags.contains(.control),
-              bounds.contains(convert(event.locationInWindow, from: nil)), let zoom else { return false }
+              let zoom else { return false }
         let forceZoom = !event.modifierFlags.intersection([.command, .option]).isEmpty
         guard case .zoom(let factor) = CaptureZoomNativeInput.wheelIntent(deltaX: event.scrollingDeltaX,
             deltaY: event.scrollingDeltaY, isPrecise: event.hasPreciseScrollingDeltas, forceZoom: forceZoom) else {
             clearZoomAnchor()
             return false
         }
+        guard bounds.contains(convert(event.locationInWindow, from: nil))
+            || CapturePreviewGestureAdmission.ownsGesture(event, in: self) else { return false }
         switch CapturePreviewGestureAdmission.resolve(event, in: self) {
         case .native: return false
         case .consumed: return true
         case .preview: break
         }
+        guard zoom.isEnabled else {
+            clearZoomAnchor()
+            return forceZoom
+        }
+        guard factor.isFinite, factor > 0, factor != 1 else { return true }
         rememberZoomAnchor(event)
+        let previousScale = zoom.scale
         zoom.zoom(by: factor, isContinuous: true)
+        guard zoom.scale != previousScale else { clearZoomAnchor(); return true }
         autoScales = false
         scaleFactor = zoom.scale
         finishAnchoredZoom()
@@ -447,15 +491,39 @@ final class ExtendedNativePDFView: PDFView, DaBinDocumentGestureOwner {
 
     override func magnify(with event: NSEvent) {
         guard !stopped else { return }
+        guard zoom?.isEnabled != false else {
+            nativePinchHasMovement = false
+            clearZoomAnchor()
+            return
+        }
+        if event.phase.contains(.began) { nativePinchHasMovement = false }
+        defer {
+            if event.phase.contains(.ended) || event.phase.contains(.cancelled) || event.phase.isEmpty {
+                nativePinchHasMovement = false
+            }
+        }
         switch CapturePreviewGestureAdmission.resolve(event, in: self) {
         case .native, .consumed: return
         case .preview: break
         }
+        // PDFKit must keep fitting on a zero-only pinch. The native handler
+        // still owns nonzero magnification and its page-point anchoring.
+        guard event.magnification.isFinite else { return }
+        guard event.magnification != 0 else {
+            if nativePinchHasMovement { super.magnify(with: event) }
+            return
+        }
+        nativePinchHasMovement = true
         rememberZoomAnchor(event)
         autoScales = false
         super.magnify(with: event)
         zoom?.adoptNativeScale(scaleFactor)
         finishAnchoredZoom()
+    }
+
+    override func smartMagnify(with event: NSEvent) {
+        guard zoom?.isEnabled != false else { return }
+        super.smartMagnify(with: event)
     }
 }
 
@@ -588,13 +656,23 @@ private struct ExtendedCaptureQuickLook: View {
                 // selection remains owned by Quick Look.
                 .background(CaptureZoomPassiveInputSurface(zoom: zoom,
                     handlesMagnification: true, preciseScrollPansState: false))
-                .onAppear { zoom.updateGeometry(viewport: geometry.size, content: geometry.size) }
-                .onChange(of: geometry.size) { _, size in
-                    zoom.updateGeometry(viewport: size, content: size)
+                .onAppear { updateGeometry(geometry.size) }
+                .onChange(of: geometry.size) { _, size in updateGeometry(size) }
+                .onChange(of: zoom.mode) { _, mode in
+                    if mode == .fit { updateGeometry(geometry.size) }
                 }
         }
         .accessibilityLabel("Document preview")
         .accessibilityIdentifier("capture-extended-document")
+    }
+
+    private func updateGeometry(_ viewport: CGSize) {
+        // Quick Look has no intrinsic public page extent. Treat its fitted
+        // surface as the logical source until the next Fit, instead of growing
+        // both that source and its scale during zoom-driven window expansion.
+        let hasReference = zoom.contentSize.width > 0 && zoom.contentSize.height > 0
+        let content = zoom.mode == .fit || !hasReference ? viewport : zoom.contentSize
+        zoom.updateGeometry(viewport: viewport, content: content)
     }
 }
 
@@ -687,8 +765,10 @@ private final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGest
 
     private func layoutDocument() {
         guard !stopped, let preview, let zoom, viewport.width > 0, viewport.height > 0 else { return }
-        let scaled = CGSize(width: max(1, viewport.width * zoom.scale),
-                            height: max(1, viewport.height * zoom.scale))
+        let extent = zoom.contentSize
+        guard extent.width > 0, extent.height > 0 else { return }
+        let scaled = CGSize(width: max(1, extent.width * zoom.scale),
+                            height: max(1, extent.height * zoom.scale))
         let hostSize = CGSize(width: max(viewport.width, scaled.width),
                               height: max(viewport.height, scaled.height))
         if documentHost.frame.size != hostSize { documentHost.frame = CGRect(origin: .zero, size: hostSize) }
@@ -751,11 +831,13 @@ final class CaptureZoomPassiveInputView: NSView, DaBinDocumentGestureOwner {
     private var handlesWheelZoom = true
     private var monitor: Any?
     private var stopped = false
+    private var pinch = CapturePinchInput()
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override var isFlipped: Bool { true }
 
     func configure(zoom: CaptureZoomState, handlesMagnification: Bool,
                    preciseScrollPansState: Bool, handlesWheelZoom: Bool) {
+        if self.zoom !== zoom { pinch.reset() }
         self.zoom = zoom
         self.handlesMagnification = handlesMagnification
         self.preciseScrollPansState = preciseScrollPansState
@@ -764,9 +846,10 @@ final class CaptureZoomPassiveInputView: NSView, DaBinDocumentGestureOwner {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        pinch.reset()
         removeMonitor()
         guard window != nil, !stopped else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify, .smartMagnify]) {
             [weak self] event in
             guard let self else { return event }
             return self.handle(event)
@@ -775,6 +858,7 @@ final class CaptureZoomPassiveInputView: NSView, DaBinDocumentGestureOwner {
 
     func stop() {
         stopped = true
+        pinch.reset()
         removeMonitor()
         zoom = nil
     }
@@ -785,10 +869,20 @@ final class CaptureZoomPassiveInputView: NSView, DaBinDocumentGestureOwner {
     }
 
     func handle(_ event: NSEvent) -> NSEvent? {
+        defer {
+            if event.type == .magnify && (event.phase.contains(.ended) || event.phase.contains(.cancelled)) {
+                pinch.reset()
+            }
+        }
         guard !stopped, event.window === window, window?.isVisible == true,
               bounds.width > 0, bounds.height > 0, !hasHiddenAncestor,
-              bounds.contains(convert(event.locationInWindow, from: nil)), let zoom else { return event }
+              let zoom else { return event }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
         switch event.type {
+        case .smartMagnify where !zoom.isEnabled:
+            // Quick Look may implement its own double-tap smart zoom beneath
+            // this passive surface. Lock it without intercepting other input.
+            return inside && !event.modifierFlags.contains(.control) ? nil : event
         case .scrollWheel where handlesWheelZoom:
             let forceZoom = !event.modifierFlags.intersection([.command, .option]).isEmpty
             switch CaptureZoomNativeInput.wheelIntent(deltaX: event.scrollingDeltaX,
@@ -796,15 +890,22 @@ final class CaptureZoomPassiveInputView: NSView, DaBinDocumentGestureOwner {
                                                       isPrecise: event.hasPreciseScrollingDeltas,
                                                       forceZoom: forceZoom) {
             case .zoom(let factor):
+                guard inside || CapturePreviewGestureAdmission.ownsGesture(event, in: self) else { return event }
                 switch CapturePreviewGestureAdmission.resolve(event, in: self) {
                 case .native: return event
                 case .consumed: return nil
                 case .preview: break
                 }
+                guard zoom.isEnabled else {
+                    if forceZoom { return nil }
+                    guard preciseScrollPansState else { return event }
+                    zoom.pan(by: CGSize(width: -event.scrollingDeltaX, height: event.scrollingDeltaY))
+                    return nil
+                }
                 zoom.zoom(by: factor, anchor: convert(event.locationInWindow, from: nil))
                 return nil
             case .pan(let translation):
-                guard preciseScrollPansState else { return event }
+                guard inside, preciseScrollPansState else { return event }
                 switch CapturePreviewGestureAdmission.resolve(event, in: self) {
                 case .native: return event
                 case .consumed: return nil
@@ -814,13 +915,16 @@ final class CaptureZoomPassiveInputView: NSView, DaBinDocumentGestureOwner {
                 return nil
             }
         case .magnify where handlesMagnification:
+            guard inside || CapturePreviewGestureAdmission.ownsGesture(event, in: self) else { return event }
             switch CapturePreviewGestureAdmission.resolve(event, in: self) {
             case .native: return event
             case .consumed: return nil
             case .preview: break
             }
-            zoom.zoom(by: max(0.05, 1 + event.magnification),
-                      anchor: convert(event.locationInWindow, from: nil))
+            guard zoom.isEnabled else { pinch.reset(); return nil }
+            if let factor = pinch.factor(magnification: event.magnification, phase: event.phase, scale: zoom.scale) {
+                zoom.zoom(by: factor, anchor: convert(event.locationInWindow, from: nil))
+            }
             return nil
         default:
             return event
@@ -854,8 +958,11 @@ private struct CaptureZoomInteractionSurface: NSViewRepresentable {
 
 @MainActor
 final class CaptureZoomInteractionView: NSView, DaBinDocumentGestureOwner {
-    weak var zoom: CaptureZoomState?
+    weak var zoom: CaptureZoomState? {
+        didSet { if oldValue !== zoom { pinch.reset() } }
+    }
     private var dragStart: CGSize?
+    private var pinch = CapturePinchInput()
     private var windowObservers: [NSObjectProtocol] = []
     private var originUpdateQueued = false
     override var acceptsFirstResponder: Bool { true }
@@ -864,6 +971,7 @@ final class CaptureZoomInteractionView: NSView, DaBinDocumentGestureOwner {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        pinch.reset()
         removeWindowObservers()
         zoom?.updateViewportScreenOrigin(nil)
         guard let window else { return }
@@ -886,6 +994,7 @@ final class CaptureZoomInteractionView: NSView, DaBinDocumentGestureOwner {
     }
 
     func stop() {
+        pinch.reset()
         removeWindowObservers()
         zoom?.updateViewportScreenOrigin(nil)
         zoom = nil
@@ -928,6 +1037,10 @@ final class CaptureZoomInteractionView: NSView, DaBinDocumentGestureOwner {
                                                   isPrecise: event.hasPreciseScrollingDeltas,
                                                   forceZoom: forceZoom) {
         case .zoom(let factor):
+            guard zoom.isEnabled else {
+                if !forceZoom { zoom.pan(by: CGSize(width: -event.scrollingDeltaX, height: event.scrollingDeltaY)) }
+                return
+            }
             zoom.zoom(by: factor, anchor: convert(event.locationInWindow, from: nil))
         case .pan(let translation):
             zoom.pan(by: translation)
@@ -935,15 +1048,25 @@ final class CaptureZoomInteractionView: NSView, DaBinDocumentGestureOwner {
     }
 
     override func magnify(with event: NSEvent) {
+        defer {
+            if event.phase.contains(.ended) || event.phase.contains(.cancelled) { pinch.reset() }
+        }
         guard let zoom else { return }
+        guard zoom.isEnabled else { pinch.reset(); return }
         switch CapturePreviewGestureAdmission.resolve(event, in: self) {
         case .native: super.magnify(with: event); return
         case .consumed: return
         case .preview: break
         }
         updateScreenOrigin()
-        zoom.zoom(by: max(0.05, 1 + event.magnification),
-                  anchor: convert(event.locationInWindow, from: nil))
+        if let factor = pinch.factor(magnification: event.magnification, phase: event.phase, scale: zoom.scale) {
+            zoom.zoom(by: factor, anchor: convert(event.locationInWindow, from: nil))
+        }
+    }
+
+    override func smartMagnify(with event: NSEvent) {
+        guard zoom?.isEnabled != false else { return }
+        super.smartMagnify(with: event)
     }
 
     override func mouseDown(with event: NSEvent) {

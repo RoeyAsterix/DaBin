@@ -72,8 +72,12 @@ final class PreviewService {
         guard !hasShutDown else { return }
         var changed: [Capture] = []
         for capture in captures {
+            // Text already is its preview. This common startup case needs no
+            // membership scan or filesystem check when its metadata is ready.
+            if (capture.kind == .text || capture.kind == .task),
+               capture.previewState == "ready", capture.previewError == nil { continue }
             guard !cancelling.contains(capture.id), tokens[capture.id] == nil,
-                  store.captures.contains(where: { $0 === capture }), needsPreview(for: capture) else { continue }
+                  store.containsCurrentCapture(capture), needsPreview(for: capture) else { continue }
             if capture.kind == .text || capture.kind == .task {
                 if capture.previewState != "ready" || capture.previewError != nil {
                     capture.previewState = "ready"
@@ -243,7 +247,7 @@ final class PreviewService {
         // Disabling website previews during an image fetch/write must also suppress its UI update.
         guard tokens[job.id] == job.token,
               job.kind != "link" || (enabled && job.networkGeneration == networkGeneration && capture.permitsWebsitePreview),
-              store.captures.contains(where: { $0 === capture }) else {
+              store.containsCurrentCapture(capture) else {
             // Defensive cleanup also covers removal outside the normal cancel-
             // then-delete flow while the thumbnail write was suspended.
             if !store.captures.contains(where: { $0.id == job.id }) { removeThumbnail(for: job.id) }

@@ -37,6 +37,7 @@ final class RobotCharacterView: NSView {
     private var islandMotionActive = false
     private var islandResting = false
     private var islandStageEnabled = false
+    private(set) var isArtworkMirrored = false
     private var islandCompletionTask: Task<Void, Never>?
     private(set) var currentCompanionPose: RobotCompanionPose?
 
@@ -78,6 +79,8 @@ final class RobotCharacterView: NSView {
 
     private(set) var currentAutoCaptureReaction: AutoCaptureRobotReaction?
     private(set) var autoCaptureCelebrationStartCount = 0
+    /// Counts deliberate result reactions, never incidental pointer updates.
+    private(set) var feedbackAnimationStartCount = 0
     private(set) var autoCaptureTokenCount = 1
 
     private static let designSize = CGSize(width: 64, height: 78)
@@ -262,6 +265,16 @@ final class RobotCharacterView: NSView {
         layoutSubtreeIfNeeded()
     }
 
+    /// AppKit rewrites an NSView backing layer's transform during frame/layout
+    /// updates. Reflect only our artwork container so the pose and its hands
+    /// keep their orientation across native layout, backing-scale and snapshots.
+    func setArtworkMirrored(_ mirrored: Bool) {
+        guard isArtworkMirrored != mirrored else { return }
+        isArtworkMirrored = mirrored
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
     private var artworkScale: CGFloat {
         islandStageEnabled
             ? min(1.35, bounds.height / 112, bounds.width / 174)
@@ -276,33 +289,53 @@ final class RobotCharacterView: NSView {
             artLayer.bounds = CGRect(origin: .zero, size: Self.designSize)
             artLayer.position = CGPoint(x: bounds.midX,
                                         y: islandStageEnabled ? bounds.maxY - Self.designSize.height * scale / 2 : bounds.midY)
-            artLayer.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+            artLayer.setAffineTransform(CGAffineTransform(scaleX: isArtworkMirrored ? -scale : scale, y: scale))
         }
     }
 
     func send(_ event: RobotMotionEvent) {
-        // Pointer entry commonly happens before the climb has finished. Retain
-        // its latest gaze without replacing the coherent entrance layer tracks.
-        // A drag, save, hide or opening still interrupts immediately.
-        if islandMotionActive, case .hover = event {
-            motionState.send(event)
+        let previous = motionState
+        motionState.send(event)
+        let previousMood = previous.mood
+        let nextMood = motionState.mood
+
+        // Keep the latest pointer state during a coherent entrance or capture.
+        // Only a new drag, save, result, reveal or hide may interrupt that scene.
+        if case .hover = event, islandMotionActive || currentAutoCaptureReaction != nil {
             if islandResting { updateIslandGaze() }
             return
         }
+
+        let isResult: Bool
+        if case .result = event { isResult = true } else { isResult = false }
+        let isHide = event == .hide
+        let isReveal: Bool
+        if case .reveal = event { isReveal = true } else { isReveal = false }
+        let replacesScene = isReveal && (islandMotionActive || currentAutoCaptureReaction != nil || currentCompanionPose != nil)
+        let changedEntrance = previous.entrance != motionState.entrance
+        guard nextMood != previousMood || changedEntrance || isResult || isHide || replacesScene else { return }
+
+        let reduceMotion = reduceMotionProvider()
+        if previousMood.isCurious, nextMood.isCurious,
+           currentCompanionPose == nil, !islandMotionActive, !changedEntrance {
+            // Pointer motion changes gaze and lean without replaying the wave
+            // or rebuilding the mouth, lid, feet and shadow on every sample.
+            applyPointerPose(RobotMotionDescriptor.make(for: .mood(nextMood), reduceMotion: reduceMotion),
+                             duration: reduceMotion ? 0 : 0.08)
+            return
+        }
+
         cancelIslandCompletion()
         if currentAutoCaptureReaction != nil || islandMotionActive || currentCompanionPose != nil {
             removeAllAnimations()
             resetAutomaticCelebrationLayers()
+        } else {
+            finishInteractionAnimations()
         }
         currentAutoCaptureReaction = nil
         currentCompanionPose = nil
         islandMotionActive = false
         islandResting = false
-        let previous = motionState
-        let previousMood = previous.mood
-        motionState.send(event)
-        let nextMood = motionState.mood
-        let reduceMotion = reduceMotionProvider()
 
         if nextMood == .hidden {
             stopAmbientMotion()
@@ -312,12 +345,33 @@ final class RobotCharacterView: NSView {
         }
 
         if case .reveal(let entrance) = event,
-           previousMood == .hidden || previous.entrance != entrance {
+           previousMood == .hidden || changedEntrance {
             animateReveal(from: entrance, reduceMotion: reduceMotion)
         } else {
             applyMood(nextMood, previous: previousMood, event: event, reduceMotion: reduceMotion)
         }
         updateAmbientMotion(reduceMotion: reduceMotion)
+    }
+
+    /// Cancel the old action before the next one takes ownership of its layers.
+    /// Freeze their displayed pose first, so a save or drag can interrupt a
+    /// greeting or result without old animation tracks resurfacing afterward.
+    private func finishInteractionAnimations() {
+        for target in [bodyLayer, faceLayer, feetLayer, lidLayer, leftArmLayer,
+                       rightArmLayer, leftEyeLayer, rightEyeLayer, mouthLayer,
+                       intakeLayer, shadowLayer] {
+            if let displayed = target.presentation() {
+                withoutActions {
+                    target.transform = displayed.transform
+                    target.opacity = displayed.opacity
+                    if let shape = target as? CAShapeLayer,
+                       let displayedShape = displayed as? CAShapeLayer {
+                        shape.path = displayedShape.path
+                    }
+                }
+            }
+            target.removeAllAnimations()
+        }
     }
 
     /// Re-evaluates the injected macOS preference without changing the semantic state.
@@ -581,9 +635,13 @@ final class RobotCharacterView: NSView {
             currentAutoCaptureReaction = nil
             islandMotionActive = false
             islandResting = false
+            motionState.send(.hide)
         }
         let pose = RobotCompanionPose.make(revealProgress: revealProgress, pointer: pointer,
             entrance: entrance, expressionOnly: expressionOnly || reduceMotionProvider(), gripPoint: gripPoint)
+        // The encounter timer also observes an unmoving pointer. Let its current
+        // interpolation finish instead of continually starting the same pose.
+        guard pose != currentCompanionPose || duration == 0 else { return }
         currentCompanionPose = pose
         let isVisible = revealProgress.isFinite && revealProgress > 0
         if isVisible {
@@ -1710,14 +1768,18 @@ final class RobotCharacterView: NSView {
 
         switch mood {
         case .digesting where descriptor.isAnimated && (previous != .digesting || event == .saving(true)):
+            applyPartTransforms(descriptor, duration: 0)
             animateDigest(descriptor)
-        case .delighted where descriptor.isAnimated && event != nil:
+        case .delighted where descriptor.isAnimated && event == .result(.success):
+            feedbackAnimationStartCount += 1
             applyPartTransforms(descriptor, duration: 0)
             animateDelight(descriptor)
-        case .partialSuccess where descriptor.isAnimated && event != nil:
+        case .partialSuccess where descriptor.isAnimated && event == .result(.partialSuccess):
+            feedbackAnimationStartCount += 1
             applyPartTransforms(descriptor, duration: 0)
             animatePartialSuccess(descriptor)
-        case .puzzled where descriptor.isAnimated && event != nil:
+        case .puzzled where descriptor.isAnimated && event == .result(.failure):
+            feedbackAnimationStartCount += 1
             applyPartTransforms(descriptor, duration: 0)
             animatePuzzled(descriptor)
         default:
@@ -1730,31 +1792,39 @@ final class RobotCharacterView: NSView {
     }
 
     private func applyPartTransforms(_ descriptor: RobotMotionDescriptor, duration: TimeInterval) {
-        animateTransform(bodyLayer, to: transform(descriptor.body), duration: duration, key: "robot.body.pose")
-        animateTransform(faceLayer, to: transform(descriptor.face), duration: duration, key: "robot.face.pose")
+        applyPointerPose(descriptor, duration: duration)
+        animateTransform(feetLayer, to: CATransform3DIdentity, duration: duration, key: "robot.feet.pose")
         animateTransform(lidLayer, to: transform(descriptor.lid), duration: duration, key: "robot.lid.pose")
         animateTransform(leftArmLayer, to: transform(descriptor.leftArm), duration: duration, key: "robot.left-arm.pose")
         animateTransform(rightArmLayer, to: transform(descriptor.rightArm), duration: duration, key: "robot.right-arm.pose")
-        let eyeTransform = RobotPartTransform(translation: descriptor.pupilOffset)
-        animateTransform(leftEyeLayer, to: transform(eyeTransform), duration: duration, key: "robot.left-eye.gaze")
-        animateTransform(rightEyeLayer, to: transform(eyeTransform), duration: duration, key: "robot.right-eye.gaze")
         animateTransform(shadowLayer, to: CATransform3DMakeScale(descriptor.shadowScale, 1, 1),
                          duration: duration, key: "robot.shadow.pose")
         animateOpacity(shadowLayer, to: quietOrbitEnabled ? 0 : Float(descriptor.shadowOpacity), duration: duration, key: "robot.shadow.opacity")
         if descriptor.intakeProgress == 0 { animateOpacity(intakeLayer, to: 0, duration: min(0.12, duration), key: "robot.intake.opacity") }
     }
 
-    private func applyExpression(_ mood: RobotMood, duration: TimeInterval) {
+    private func applyPointerPose(_ descriptor: RobotMotionDescriptor, duration: TimeInterval) {
+        animateTransform(bodyLayer, to: transform(descriptor.body), duration: duration, key: "robot.body.pose")
+        animateTransform(faceLayer, to: transform(descriptor.face), duration: duration, key: "robot.face.pose")
         let scales: (CGFloat, CGFloat)
-        switch mood {
-        case .delighted: scales = (0.30, 0.30)
-        case .partialSuccess: scales = (0.38, 1)
-        case .puzzled: scales = (1, 0.48)
-        case .hungry: scales = (1.16, 1.16)
+        switch descriptor.transition {
+        case .mood(.delighted): scales = (0.30, 0.30)
+        case .mood(.partialSuccess): scales = (0.38, 1)
+        case .mood(.puzzled): scales = (1, 0.48)
+        case .mood(.hungry): scales = (1.16, 1.16)
         default: scales = (1, 1)
         }
-        animateEyeScale(leftEyeLayer, scaleY: scales.0, duration: duration, key: "robot.left-eye.expression")
-        animateEyeScale(rightEyeLayer, scaleY: scales.1, duration: duration, key: "robot.right-eye.expression")
+        // Expression and gaze share one transform; a translation must not
+        // overwrite the happy squint or the puzzled asymmetry of the eyes.
+        animateTransform(leftEyeLayer,
+            to: transform(RobotPartTransform(translation: descriptor.pupilOffset, scaleY: scales.0)),
+            duration: duration, key: "robot.left-eye.gaze")
+        animateTransform(rightEyeLayer,
+            to: transform(RobotPartTransform(translation: descriptor.pupilOffset, scaleY: scales.1)),
+            duration: duration, key: "robot.right-eye.gaze")
+    }
+
+    private func applyExpression(_ mood: RobotMood, duration: TimeInterval) {
         animatePath(mouthLayer, to: mouthPath(for: mood), duration: duration, key: "robot.mouth.expression")
     }
 
@@ -1983,19 +2053,6 @@ final class RobotCharacterView: NSView {
         let animation = CABasicAnimation(keyPath: "transform")
         animation.fromValue = NSValue(caTransform3D: source)
         animation.toValue = NSValue(caTransform3D: target)
-        animation.duration = duration
-        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        layer.add(animation, forKey: key)
-    }
-
-    private func animateEyeScale(_ layer: CALayer, scaleY: CGFloat,
-                                 duration: TimeInterval, key: String) {
-        let current = layer.presentation()?.value(forKeyPath: "transform.scale.y") as? CGFloat ?? 1
-        withoutActions { layer.setValue(scaleY, forKeyPath: "transform.scale.y") }
-        guard duration > 0 else { layer.removeAnimation(forKey: key); return }
-        let animation = CABasicAnimation(keyPath: "transform.scale.y")
-        animation.fromValue = current
-        animation.toValue = scaleY
         animation.duration = duration
         animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
         layer.add(animation, forKey: key)

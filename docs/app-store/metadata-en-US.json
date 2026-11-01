@@ -4,8 +4,8 @@
   "locale": "en-US",
   "candidate": {
     "bundleIdentifier": "com.dabin.mac",
-    "version": "0.4.84",
-    "build": "140",
+    "version": "0.4.89",
+    "build": "145",
     "minimumMacOS": "14.0",
     "architecture": "arm64"
   },
@@ -26,15 +26,16 @@
     "contactEmail": null,
     "contactPhone": null,
     "signInRequired": false,
-    "notes": "DaBin is an Apple Silicon macOS 14+ menu-bar app with a floating desktop companion and workspace. No account, demo login, payment, advertising or in-app purchase is required. Updates in the Store build are managed by the Mac App Store.\n\nOPEN AND QUIT: Open DaBin, then use its menu-bar item > Open DaBin or click the revealed desktop robot. Closing the workspace leaves the menu-bar app running. Quit from the menu bar or Settings to stop services and close the robot.\n\nCAPTURE AND SEARCH: Paste fictional text with Command-V, drop a sample image/PDF/file, or use Import files. Search stays visible in Captions, Day and Week; try sidebar Captions and the DaBin logo; Command-K also opens search. Type a unique phrase, clear it, paste another query, and open a result. Local OCR/document search only indexes supported saved content. Project/type/date/source filters narrow the result set.\n\nCARDS: Selectors are always at the upper left. Select multiple image, file, text or task cards to Copy, Export ZIP, Archive or Delete. Delete moves content to Recently Deleted; permanent removal needs a separate confirmation. Export uses a native destination picker. Open original folder reveals DaBin's saved copy; external source files are not removed.\n\nTASKS: Create a task or turn a capture into one; its image/file preview remains available. Test Today, Upcoming and Completed task views, a planned date, deadline, checklist, reminder and focus timer. Ending focus alerts through the robot without completing the task; clicking it dismisses the alert. Notification permission is requested only when a reminder is saved; notification text omits capture contents. A robot focus alert can show the first three task-title words locally.\n\nPROJECTS AND NOTES: Create a fictional project. The project menu offers Manage projects below New project, with rename, archive, move contents and remove. Open project notes, type and format text, add a small image/file, insert a drawing, close and reopen to verify autosave. Export editable note writes RTFD; Save note makes a separate PDF capture for rich content. Make task can use that copy. A protected/unreadable rich note reports an error instead of saving an incomplete plain-text PDF; original data stays intact. Notes use inline attachments, not an unlimited spatial canvas. Embedded images are limited to 2400 pixels, 32 attachments and 16 million eight-bit image pixel-equivalents; oversized rich imports are refused with guidance, retaining existing notes.\n\nAUTO CAPTURE: Both channels start OFF. Enable clipboard and/or screenshot-folder monitoring through explicit consent. Screenshot capture needs a dedicated folder chosen in the native picker. Only later clipboard changes and new regular image files are considered; existing contents are a baseline. A red recording symbol indicates active monitoring, including with the workspace closed. Pause stops both selected channels. Exclusions and sensitive markers are best effort. This reads clipboard/file representations, not the live display.\n\nPRIVACY AND PERMISSIONS: Settings includes the full bundled policy and data controls. Captures, search/OCR and notes stay local; there is no developer analytics or cloud service. Optional manual website previews, off by default, contact the saved sites. Automatic links never fetch previews. The archive and backups are not separately encrypted by DaBin. The app does not request camera, microphone, Accessibility or Screen Recording permission. Sandbox grants support files/folders explicitly chosen by the user; networking supports optional previews. No privileged helper or automatic login item is installed.\n\nPlease use fictional review data. No backend or credentials are needed."
+    "notes": "DaBin is an Apple Silicon macOS 14+ menu-bar app with a floating desktop companion and workspace. No account, demo login, payment, advertising or in-app purchase is required. Updates in the Store build are managed by the Mac App Store.\n\nOPEN AND QUIT: Open DaBin, then use its menu-bar item > Open DaBin or click the revealed desktop robot. Closing the workspace leaves the menu-bar app running. Quit from the menu bar or Settings to stop services and close the robot.\n\nCAPTURE AND SEARCH: Paste fictional text with Command-V, drop a sample image/PDF/file, or use Import files. Search stays visible in Captions, Day and Week; try sidebar Captions and the DaBin logo; Command-K also opens search. Type a unique phrase, clear it, paste another query, and open a result. Local OCR/document search only indexes supported saved content. Project/type/date/source filters narrow the result set.\n\nCARDS: Selectors are always at the upper left. Select multiple image, file, text or task cards to Copy, Export ZIP, Archive or Delete. Delete moves content to Recently Deleted; permanent removal needs a separate confirmation. Export uses a native destination picker. Open original folder reveals DaBin's saved copy; external source files are not removed.\n\nTASKS: Create a task or turn a capture into one; its image/file preview remains available. Test Today, Upcoming and Completed task views, a planned date, deadline, checklist, reminder and focus timer. Ending focus creates a pending robot alert without completing the task; clicking the alert dismisses it. While active named-project recording owns the robot, it holds the project-name sign and task-alarm presentation waits. Pending reminders and focus completion remain available in Reminders; ending recording releases the robot when other presentation conditions permit. Notification permission is requested only when a reminder is saved; notification text omits capture contents. A robot focus alert can show the first three task-title words locally.\n\nPROJECTS AND NOTES: Create a fictional project. The project menu offers Manage projects below New project, with rename, archive, move contents and remove. Open project notes, type and format text, add a small image/file, insert a drawing, close and reopen to verify autosave. Export editable note writes RTFD; Save note makes a separate PDF capture for rich content. Make task can use that copy. A protected/unreadable rich note reports an error instead of saving an incomplete plain-text PDF; original data stays intact. Notes use inline attachments, not an unlimited spatial canvas. Embedded images are limited to 2400 pixels, 32 attachments and 16 million eight-bit image pixel-equivalents; oversized rich imports are refused with guidance, retaining existing notes.\n\nAUTO CAPTURE: Both channels start OFF. Enable clipboard and/or screenshot-folder monitoring through explicit consent. Screenshot capture needs a dedicated folder chosen in the native picker. Only later clipboard changes and new regular image files are considered; existing contents are a baseline. A red recording symbol indicates active monitoring, including with the workspace closed. Pause stops both selected channels. Exclusions and sensitive markers are best effort. This reads clipboard/file representations, not the live display.\n\nPRIVACY AND PERMISSIONS: Settings includes the full bundled policy and data controls. Captures, search/OCR and notes stay local; there is no developer analytics or cloud service. Optional manual website previews, off by default, contact the saved sites. Automatic links never fetch previews. The archive and backups are not separately encrypted by DaBin. The app does not request camera, microphone, Accessibility or Screen Recording permission. Sandbox grants support files/folders explicitly chosen by the user; networking supports optional previews. No privileged helper or automatic login item is installed.\n\nPlease use fictional review data. No backend or credentials are needed."
   },
   "ownerDecisions": {
     "legalRightsHolder": null,
     "supportEmail": null,
-    "price": "FREE — zero price in every selected storefront; explicitly requested by owner 2026-10-16",
+    "price": "FREE \u2014 zero price in every selected storefront; explicitly requested by owner 2026-10-16",
     "territories": null,
     "releaseMethod": null,
-    "EUTraderStatus": null
+    "EUTraderStatus": "NON_TRADER \u2014 owner self-declaration confirmed 2026-10-27",
+    "contentRights": "Owner confirms necessary rights or permission to distribute DaBin code, robot, icon, artwork and included sample content; 2026-10-27"
   },
   "privacyDraft": {
     "tracking": false,
@@ -47,16 +48,17 @@
     "encryptionBasis": "Info.plist declares ITSAppUsesNonExemptEncryption=false. Uses Apple HTTPS and CryptoKit AES-GCM for a temporary local search cache; do not answer that the app has no encryption. Owner must confirm export-compliance exemption against the exact build."
   },
   "pendingGates": [
-    "Use docs/qa/production-ready-2026-10-17/REPORT.txt for current 0.4.84 (140) source identity, actual Direct/Store/tooling/native input tests, installed version, materials and remaining gates. Never combine older source cohorts into a clean final pass.",
-    "Strict preview/workspace 50 ms input and 33 ms runloop p95, sustained arrivals, launch/search/memory/CPU and cold long-document behavior require final-source receipts. Preserve workloads, complete text/selection/anchors and every sample. Status belongs to docs/qa/production-ready-2026-10-17/REPORT.txt; diagnostics alone are not release acceptance.",
-    "Native List reentrancy/range warnings and visibly operable filtered project results require explicit source-scoped disposition in docs/qa/production-ready-2026-10-17/REPORT.txt; successful compilation alone does not close stability gates.",
-    "Complete M1 Air 8 GiB/macOS 14 and supported-system runtime, physical trackpad/displays/Spaces/sleep/accessibility, external picker/bookmark/transfer workflows and controlled paired battery/all enabled capture services. Host-only diagnostics do not establish these gates; see docs/qa/production-ready-2026-10-17/REPORT.txt.",
+    "Candidate 0.4.89 (145) keeps the regular robot and project-name sign during active named-project recording. Task alarms wait while recording owns the robot, with reminders and focus-completion receipts retained. Source-bound QA, actual local delivery and remaining gates are recorded in docs/qa/recording-sign-2026-11-01/REPORT.txt. Existing App Store Connect drafts and historical materials remain unchanged; do not submit without owner approval.",
+    "Historical 0.4.84 (140) evidence remains in docs/qa/production-ready-2026-10-17/REPORT.txt for its source identity, actual Direct/Store/tooling/native input tests, installed version, materials and remaining gates. Never combine older source cohorts into a clean final pass.",
+    "Retain the unchanged 33 ms steady-zoom and 50 ms input-to-layout budgets. Build 144 optimization results, retained failures and invalid thermal qualification remain in docs/qa/optimization-2026-11-01/REPORT.txt; this recording-sign correction does not close those gates. Current source scope belongs to docs/qa/recording-sign-2026-11-01/REPORT.txt. Sustained arrivals, launch/search/memory/CPU and cold long-document qualification remain source-scoped requirements. Preserve every sample and complete text/selection/anchors.",
+    "Native List reentrancy/range warnings and visibly operable filtered project results require explicit source-scoped disposition in docs/qa/recording-sign-2026-11-01/REPORT.txt; successful compilation alone does not close stability gates.",
+    "Complete M1 Air 8 GiB/macOS 14 and supported-system runtime, physical trackpad/displays/Spaces/sleep/accessibility, external picker/bookmark/transfer workflows and controlled paired battery/all enabled capture services. Host-only diagnostics do not establish these gates; see docs/qa/recording-sign-2026-11-01/REPORT.txt.",
     "Publish the bundled current privacy policy and verify live public-byte parity. Keep prior mismatches and publication observations scoped in docs/qa/production-ready-2026-10-17/REPORT.txt; HTTP success alone is not parity.",
-    "Confirm real maintained support/contact, legal copyright/name/code/robot/icon/artwork rights, private App Review name/email/international phone, territories/release method and EU trader status. Pricing remains resolved: completely Free, no ads, IAP, subscriptions or external payments; do not invent missing owner fields.",
+    "Confirm real maintained support/contact, copyright-holder name, private App Review name/email/international phone, territories and release method. The owner confirmed non-trader status and necessary distribution rights on 2026-10-27; applying the corresponding declarations in Apple remains pending. Pricing remains resolved: completely Free, no ads, IAP, subscriptions or external payments; do not invent missing owner fields.",
     "Confirm App Store Connect record/bundle ownership, available version/build, agreements and current privacy/age/export-compliance/content-rights/regional/accessibility declarations against the exact Store product. Source uses Apple HTTPS/CryptoKit encryption; the owner confirms the exemption.",
-    "Validate the exact Apple-distribution-signed Store archive/package, provisioning, entitlements, clean install/upgrade and runtime. Compare or recapture the historical build 137 fictional screenshots against that final product. The frozen 137 materials and historicalVerificationBuild137 object do not qualify candidate 140; see docs/qa/production-ready-2026-10-17/REPORT.txt. No upload/review/approval is established."
+    "Validate the exact Apple-distribution-signed Store archive/package, provisioning, entitlements, clean install/upgrade and runtime. Compare or recapture the historical build 137 fictional screenshots against that final product. The frozen 137 materials and historicalVerificationBuild137 object do not qualify candidate 145; see docs/qa/recording-sign-2026-11-01/REPORT.txt. No upload/review/approval is established."
   ],
-  "updatedAt": "2026-10-17",
+  "updatedAt": "2026-11-01",
   "businessModel": {
     "appPrice": "FREE",
     "paidFeatures": false,
@@ -90,10 +92,10 @@
     "appStoreApproved": false
   },
   "localVerification": {
-    "candidateVersion": "0.4.84",
-    "candidateBuild": "140",
+    "candidateVersion": "0.4.89",
+    "candidateBuild": "145",
     "status": "CURRENT_STATUS_IN_CENTRAL_REPORT",
-    "currentReport": "docs/qa/production-ready-2026-10-17/REPORT.txt",
+    "currentReport": "docs/qa/recording-sign-2026-11-01/REPORT.txt",
     "distributionValidated": false,
     "appStoreApproved": false,
     "historicalLocalRelease139": "0.4.83 (139), direct/ad-hoc; historical verified delivery, not the current installation statement",
@@ -105,5 +107,26 @@
       "currentCandidateParityVerified": false
     },
     "note": "Actual test, installed-version and current screenshot/material status is owned by the central report. This draft does not duplicate changing local pass/install counts; build 137 evidence remains historical. No App Store acceptance is inferred."
+  },
+  "ownerConfirmations": {
+    "EUTraderStatus": {
+      "value": "NON_TRADER",
+      "confirmedAt": "2026-10-27",
+      "basis": "Direct owner response: I\u2019m not a trader under the DSA",
+      "appStoreConnectApplied": false
+    },
+    "contentRights": {
+      "confirmed": true,
+      "confirmedAt": "2026-10-27",
+      "scope": [
+        "code",
+        "robot",
+        "icon",
+        "artwork",
+        "included sample content"
+      ],
+      "basis": "Direct owner response confirming necessary rights; does not assert sole ownership",
+      "appStoreConnectApplied": false
+    }
   }
 }

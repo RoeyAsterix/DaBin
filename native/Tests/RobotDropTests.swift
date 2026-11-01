@@ -339,6 +339,7 @@ import Foundation
             let freshPreviews = PreviewService(store: freshStore)
             let freshReminders = ReminderService(store: freshStore, client: DropNotificationClient())
             let freshState = AppState(store: freshStore, previews: freshPreviews, reminders: freshReminders)
+            freshState.robotPlacement.setExternalCorner(.bottomRight)
             let freshController = CornerController(state: freshState, input: freshInput, placementDefaults: preferences, animateRobotTransitions: false)
             defer { freshController.dismiss(); freshController.bin.orderOut(nil); freshController.board.orderOut(nil); freshPreviews.cancelNetwork() }
             freshController.reveal(on: initialScreen, corner: .bottomRight)
@@ -347,6 +348,8 @@ import Foundation
             let initialTopLeft = NSPoint(x: initialFrame.minX, y: initialFrame.maxY)
             try expect(preferences.object(forKey: CornerController.boardPlacementKey) == nil, "Initial automatic board placement is not persisted")
             let targetScreen = NSScreen.screens.first(where: { $0 !== initialScreen }) ?? initialScreen
+            freshState.robotPlacement.setExternalCorner(.topLeft)
+            try await Task.sleep(for: .milliseconds(70))
             freshController.pollPointer(at: point(.topLeft, screen: targetScreen), pressedMouseButtons: 1)
             try expect(freshController.bin.isVisible && freshController.board.frame == initialFrame, "Opposite-corner reveal leaves the unplaced board where it opened")
             _ = freshController.robot.draggingEntered(textDrag)
@@ -376,6 +379,8 @@ import Foundation
         for (index, screen) in NSScreen.screens.enumerated() {
             let away = NSPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY)
             for corner in ScreenCorner.allCases {
+                state.robotPlacement.setExternalCorner(corner)
+                try await Task.sleep(for: .milliseconds(70))
                 controller.openDaily()
                 let start = Date().addingTimeInterval(10)
                 controller.pollPointer(at: away, now: start, pressedMouseButtons: 0)
@@ -395,6 +400,8 @@ import Foundation
         }
         if let screen = NSScreen.screens.first {
             let away = NSPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY)
+            state.robotPlacement.setExternalCorner(.topLeft)
+            try await Task.sleep(for: .milliseconds(70))
             controller.openDaily()
             controller.pollPointer(at: point(.topLeft, screen: screen), pressedMouseButtons: 1)
             _ = controller.robot.draggingEntered(textDrag)
@@ -414,11 +421,15 @@ import Foundation
 
         // Movement events must refresh the small native input region before a
         // following click, independently of the slower approach/retreat clock.
-        // A fictional housing also covers monitors that have no actual notch.
-        if let screen = NSScreen.screens.first {
+        // Controller input uses real allowed island placement. Raw renderer
+        // fixtures above retain synthetic housing coverage on every host.
+        state.robotPlacement.setHome(.cameraIsland)
+        try await Task.sleep(for: .milliseconds(70))
+        if let screen = NSScreen.screens.first(where: {
+            CornerGeometry.cameraIslandRect(on: $0) != nil
+                && state.robotPlacement.target(on: $0, preferred: .cameraIsland) == .cameraIsland
+        }), let housing = CornerGeometry.cameraIslandRect(on: screen) {
             controller.reveal(on: screen, target: .cameraIsland)
-            let housing = CGRect(x: screen.frame.midX - 72, y: screen.frame.maxY - 34,
-                                 width: 144, height: 34)
             let layout = QuietOrbitLayout(cameraIsland: housing, displayFrame: screen.frame)!
             controller.bin.setFrame(layout.panelFrame, display: true)
             controller.robot.frame = CGRect(origin: .zero, size: layout.panelFrame.size)
@@ -474,6 +485,15 @@ import Foundation
             try expect(latePointerSamples == 0 && !controller.bin.ignoresMouseEvents,
                        "A queued movement sample after shutdown cannot call a replacement observer or change native click acceptance")
             controller.onPointerSample = nil
+        } else if let screen = NSScreen.screens.first {
+            controller.reveal(on: screen, target: .cameraIsland)
+            try expect(controller.companionRevealTarget == .corner(state.robotPlacement.externalCorner)
+                       && controller.robot.orbitLayout == nil && controller.bin.isVisible,
+                       "A host without a physical island preserves the configured corner fallback")
+            print("NOT VERIFIED: native controller island input needs a connected physical camera-island display; synthetic renderer hit-region checks ran separately.")
+            controller.shutdown()
+            try expect(controller.isShutDown && !controller.bin.isVisible && !controller.board.isVisible,
+                       "The fallback-only fixture closes every owned panel")
         }
         print("PASS: \(checks) robot drop checks (private pasteboards, isolated archive, native destination callbacks and corner panels)")
     }

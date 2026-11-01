@@ -275,7 +275,9 @@ private enum SoftwareUpdateTests {
                     return (owned, response(finalURL))
                 }
             ),
-            updatesDirectory: root.appendingPathComponent("Updates"),
+            // Match production's directory URL before the cache exists. A file
+            // URL and its directory form have different Foundation identities.
+            updatesDirectory: root.appendingPathComponent("Updates", isDirectory: true),
             helperURL: root.appendingPathComponent("DaBin Update.app"),
             validateHelper: { _ in box.helperChecks += 1 },
             launchInstaller: { url, handoffURL in box.launches.append((url, handoffURL)) }
@@ -334,7 +336,16 @@ private enum SoftwareUpdateTests {
         try expect(service.canInstall && service.message.contains("0.3.0"),
                    "The settings state offers the validated newer release")
         service.downloadAndInstall()
-        try await wait("The verified helper opens") { service.phase == .installerOpened }
+        do {
+            try await wait("The verified helper opens") { service.phase == .installerOpened }
+        } catch {
+            let updates = root.appendingPathComponent("Updates")
+            let package = updates.appendingPathComponent("DaBin-0.3.0-Update.zip")
+            let context = "phase=\(service.phase); message=\(service.message); dataCalls=\(box.dataCalls); downloadCalls=\(box.downloadCalls); helperChecks=\(box.helperChecks); launches=\(box.launches.count); updates=\(updates.absoluteString), directory=\(updates.hasDirectoryPath); packageParent=\(package.deletingLastPathComponent().absoluteString), directory=\(package.deletingLastPathComponent().hasDirectoryPath); parentEqualsUpdates=\(package.deletingLastPathComponent() == updates)"
+            let failure = error as NSError
+            throw NSError(domain: failure.domain, code: failure.code,
+                userInfo: [NSLocalizedDescriptionKey: "\(failure.localizedDescription); \(context)"])
+        }
         try expect(box.downloadCalls == 1 && box.helperChecks == 1 && box.launches.count == 1,
                    "Download, bundled-helper validation and launch each run once")
         let handoff = box.launches[0].1

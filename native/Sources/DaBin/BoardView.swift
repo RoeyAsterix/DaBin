@@ -355,22 +355,17 @@ struct BoardView: View {
         let hasWeek = WeekExportDocument.hasCaptures(captures: state.store.captures, selectedDays: state.weeklyDays)
         let archiveBusy = state.isArchiveOperationRunning || state.isImporting || state.removingCaptureID != nil
         return Menu {
-            if compact {
-                if state.route == .library {
+            if compact && state.route == .library {
+                Section("Create and capture") {
                     Button("New task", systemImage: "plus") { state.openNewTask() }
                     Button("Toggle Auto Capture", systemImage: "record.circle") { state.toggleAutoCaptureFromHeader() }
-                    Divider()
                 }
-                Button("Settings", systemImage: "gearshape") { state.showSettings() }
-                Button("Expand or restore window", systemImage: "arrow.up.left.and.arrow.down.right") {
-                    state.onToggleExpandedWindow?()
-                }
-                Divider()
             }
             if state.route == .weekly {
-                Button("Search selected day", systemImage: "calendar") { state.openSearch(day: state.weeklyActionDay) }
-                Button("Search selected week", systemImage: "rectangle.stack") { state.openSearch(week: state.weeklyDays) }
-                Divider()
+                Section("Search") {
+                    Button("Search selected day", systemImage: "calendar") { state.openSearch(day: state.weeklyActionDay) }
+                    Button("Search selected week", systemImage: "rectangle.stack") { state.openSearch(week: state.weeklyDays) }
+                }
             }
             if state.route != .library {
                 Menu {
@@ -381,9 +376,21 @@ struct BoardView: View {
                 } label: { Label("Export", systemImage: "square.and.arrow.up") }
                 Divider()
             }
-            Button("Recently Deleted", systemImage: "trash") { state.showTrash() }
-            Button("Back up archive…", systemImage: "externaldrive") { state.exportArchiveBackup() }.disabled(archiveBusy)
-            Button("Restore archive backup…", systemImage: "arrow.counterclockwise") { state.restoreArchiveBackup() }.disabled(archiveBusy)
+            Section("Organize") {
+                Button("Manage projects…", systemImage: "folder") { state.presentProjectManagement() }
+                Button("Archived cards…", systemImage: "archivebox") { state.presentArchivedCards() }
+                Button("Recently Deleted", systemImage: "trash") { state.showTrash() }
+            }
+            Section("Archive backup") {
+                Button("Back up archive…", systemImage: "externaldrive") { state.exportArchiveBackup() }.disabled(archiveBusy)
+                Button("Restore archive backup…", systemImage: "arrow.counterclockwise") { state.restoreArchiveBackup() }.disabled(archiveBusy)
+            }
+            Section("App") {
+                Button("Settings", systemImage: "gearshape") { state.showSettings() }
+                Button("Expand or restore window", systemImage: "arrow.up.left.and.arrow.down.right") {
+                    state.onToggleExpandedWindow?()
+                }
+            }
         } label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).frame(width: 28, height: 32) }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(accent).buddyHelp("More app actions")
         .accessibilityLabel("More app actions").accessibilityIdentifier("board-more")

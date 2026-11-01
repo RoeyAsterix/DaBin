@@ -86,10 +86,7 @@ struct QuietOrbitRenderTests {
                 stage.addSubview(robot)
                 robot.send(.reveal(.top))
                 robot.layoutSubtreeIfNeeded()
-                if perch.isMirrored {
-                    let mirror = CATransform3DMakeScale(-1, 1, 1)
-                    robot.layer?.sublayers?.first?.transform = CATransform3DConcat(robot.layer!.sublayers!.first!.transform, mirror)
-                }
+                robot.setArtworkMirrored(perch.isMirrored)
                 let camera = CALayer()
                 camera.frame = scene.cameraIsland
                 camera.backgroundColor = NSColor.black.cgColor

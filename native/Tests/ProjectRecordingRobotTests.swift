@@ -22,6 +22,23 @@ import Combine
     func stop() { isRunning = false }
 }
 
+private final class RecordingDeferredPromise: InputFilePromise {
+    let fileNames = ["Recording-transfer.txt"]
+    private var destination: URL?
+    private var reader: ((URL, Error?) -> Void)?
+    func receive(at destination: URL, operationQueue: OperationQueue,
+                 reader: @escaping (URL, Error?) -> Void) {
+        self.destination = destination
+        self.reader = reader
+    }
+    func deliver() throws {
+        guard let destination, let reader else { throw NSError(domain: "RecordingDeferredPromise", code: 1) }
+        let file = destination.appendingPathComponent(fileNames[0])
+        try Data("Fictional recording transfer".utf8).write(to: file)
+        reader(file, nil)
+    }
+}
+
 /// A copied text drag from a private pasteboard, without moving the system cursor.
 @MainActor private final class ProjectRecordingFixtureDrag: NSObject, NSDraggingInfo {
     var draggingDestinationWindow: NSWindow?
@@ -104,6 +121,262 @@ import Combine
 
     private static func controllerIdentity(_ controller: CornerController, _ name: String) -> ObjectIdentifier? {
         controllerField(controller, name).map { ObjectIdentifier($0 as AnyObject) }
+    }
+
+    private static func recordingTransferOwnership(state: AppState, service: AutoCaptureService,
+                                                   store: CaptureStore, screen: NSScreen,
+                                                   defaults: UserDefaults, theme: ThemeSettings) async throws {
+        let transferBoard = NSPasteboard(name: .init("DaBinRecordingTransfer.\(UUID())"))
+        defer { transferBoard.releaseGlobally() }
+        guard let promiseType = NSFilePromiseReceiver.readableDraggedTypes.first else {
+            throw NSError(domain: "ProjectRecordingRobotTests", code: 3)
+        }
+        transferBoard.setString("Fictional promised file", forType: .init(promiseType))
+        let promise = RecordingDeferredPromise()
+        let input = InputService(store: store, promiseTimeout: 30, promiseReader: { _ in [promise] })
+        let controller = CornerController(state: state, input: input, placementDefaults: defaults,
+                                          theme: theme, animateRobotTransitions: false, robotReduceMotion: { true })
+        let capture = AutoCaptureRobotPresenter(dismissDelay: 60, reduceMotion: { true }, announce: { _ in })
+        let reminder = TaskTimerRobotPresenter(reduceMotion: { true })
+        defer { capture.shutdown(); reminder.shutdown(); controller.shutdown() }
+        let targetProvider: @MainActor (AutoCaptureRobotScreen) -> RobotRevealTarget = { facts in
+            state.robotPlacement.target(on: facts, preferred: controller.companionRevealTarget(on: facts))
+        }
+        capture.targetProvider = targetProvider
+        reminder.targetProvider = targetProvider
+        controller.onRobotInteractionBegan = { capture.suspendForInteraction(); reminder.suspendForInteraction() }
+        controller.onRobotInteractionEnded = { reminder.resumeAfterInteraction(); capture.resumeAfterInteraction() }
+        controller.onWillOpenBoard = { capture.suspendForBoard(); reminder.suspendForBoard() }
+        controller.onDidCloseBoard = { reminder.resumeAfterBoard(); capture.resumeAfterBoard() }
+        controller.isCaptureRobotVisible = { capture.panel.isVisible }
+        controller.isTaskTimerRobotVisible = { reminder.panel.isVisible }
+        capture.onPresentationChanged = { visible in
+            if visible { controller.captureAnimationWillAppear() } else { controller.refreshProjectRecording() }
+        }
+        reminder.onPresentationChanged = { visible in
+            if visible { capture.suspendForTaskTimer(); controller.captureAnimationWillAppear() }
+            else { capture.resumeAfterTaskTimer(); controller.refreshProjectRecording() }
+        }
+        input.onBusy?(true)
+        try expect(!controller.bin.isVisible && !capture.isSuspendedForInteraction
+                   && !reminder.isSuspendedForInteraction,
+                   "Workspace-only input cannot acquire a hidden companion's interaction ownership")
+        input.onBusy?(false)
+        state.robotPlacement.setHome(.corners)
+        state.robotPlacement.setExternalCorner(.topRight)
+        state.libraryProject = "Fictional Atlas"
+        service.settings.setClipboardEnabled(true)
+        service.setEnabled(true)
+        await settle()
+        controller.refreshProjectRecording()
+        try expect(controller.bin.isVisible && controller.robot.motionState.entrance == .right,
+                   "Passive top-right recording enters from the same edge as a manual corner reveal")
+        input.onBusy?(true)
+        controller.showBoard(immediate: true)
+        try expect(controller.board.isVisible && !controller.bin.isVisible
+                   && (controllerField(controller, "recordingInteractionActive") as? Bool) == false
+                   && !reminder.isSuspendedForInteraction && reminder.isSuspendedForBoard,
+                   "Opening the workspace during a save clears the companion latch while keeping board ownership")
+        input.onBusy?(false)
+        controller.dismiss()
+        try expect(controller.bin.isVisible && !reminder.isSuspendedForBoard,
+                   "Closing the workspace restores a recording robot that can acquire a fresh direct drag")
+        let originalFrame = controller.bin.frame
+        let drag = ProjectRecordingFixtureDrag(transferBoard)
+        drag.draggingDestinationWindow = controller.bin
+        let hit = controller.robot.interactionBounds
+        drag.draggingLocation = controller.robot.convert(CGPoint(x: hit.midX, y: hit.midY), to: nil)
+        try expect(controller.robot.draggingEntered(drag) == .copy
+                   && capture.isSuspendedForInteraction && reminder.isSuspendedForInteraction,
+                   "A direct file drag claims the passive recording robot before any hover callback")
+        let receipt = TaskTimerCompletion(taskID: UUID(), title: "Fictional deadline during drop")
+        _ = reminder.present(task: receipt)
+        _ = capture.present(confirmation: AutoCaptureSignReceipt(kind: .clipboard))
+        state.robotPlacement.setHome(.cameraIsland)
+        state.robotPlacement.setExternalCorner(.bottomLeft)
+        await settle()
+        let away = CGPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY)
+        controller.pollPointer(at: away, pressedMouseButtons: 1)
+        try expect(controller.bin.frame == originalFrame && controller.bin.isVisible
+                   && !reminder.panel.isVisible && !capture.panel.isVisible,
+                   "Changing placement during a drag keeps its native destination and queues both automatic surfaces")
+        try expect(controller.robot.performDragOperation(drag) && input.isBusy,
+                   "Accepted drop acquires InputService busy ownership before the drag-ending callback")
+        controller.robot.concludeDragOperation(drag)
+        controller.pollPointer(at: away, pressedMouseButtons: 0)
+        try expect(controller.bin.frame == originalFrame && !reminder.panel.isVisible && !capture.panel.isVisible,
+                   "Ending native dragging does not release an asynchronous promised-file save")
+        var busyEndedBeforeResult = false
+        let existingBusy = input.onBusy
+        input.onBusy = { busy in
+            existingBusy?(busy)
+            if !busy {
+                busyEndedBeforeResult = capture.isSuspendedForInteraction && reminder.isSuspendedForInteraction
+                    && controller.bin.frame == originalFrame
+            }
+        }
+        let countBefore = store.captures.count
+        try promise.deliver()
+        let deadline = Date().addingTimeInterval(5)
+        while input.isBusy && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(!input.isBusy && store.captures.count == countBefore + 1 && busyEndedBeforeResult
+                   && controller.robot.motionState.result == .success,
+                   "Busy=false before onResult cannot release ownership or discard durable success feedback")
+        controller.pollPointer(at: away, pressedMouseButtons: 0)
+        try expect(controller.bin.frame == originalFrame && controller.robot.motionState.result == .success
+                   && !reminder.panel.isVisible && !capture.panel.isVisible,
+                   "Pending placement waits through the readable result feedback instead of restarting the robot")
+        controller.pollPointer(at: away, now: Date().addingTimeInterval(2), pressedMouseButtons: 0)
+        try expect(reminder.panel.isVisible && !controller.bin.isVisible && !capture.panel.isVisible
+                   && reminder.outstandingReceipts == [receipt]
+                   && (controllerField(controller, "pendingRobotHomeChange") as? Bool) == false,
+                   "After feedback the latest placement applies once and the queued reminder owns the only robot")
+        controller.focusRobot()
+        try expect(controller.bin.isVisible && !reminder.panel.isVisible
+                   && reminder.isSuspendedForInteraction
+                   && (controllerField(controller, "keyboardHold") as? Bool) == true,
+                   "Keyboard robot access temporarily owns the surface over the outstanding reminder")
+        guard let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: controller.bin.windowNumber,
+            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) else {
+            throw NSError(domain: "ProjectRecordingRobotTests", code: 4)
+        }
+        controller.robot.keyDown(with: escape)
+        try expect(!controller.bin.isVisible && reminder.panel.isVisible
+                   && !reminder.isSuspendedForInteraction && !capture.isSuspendedForInteraction
+                   && (controllerField(controller, "keyboardHold") as? Bool) == false
+                   && (controllerField(controller, "suppressUntilExit") as? Bool) == true,
+                   "Native Escape releases companion ownership and keyboard hold so the queued reminder resumes")
+        reminder.reconcile(validTaskIDs: [], validReminderReceiptIDs: [])
+        try expect(capture.panel.isVisible && capture.state.visibleCount == 1
+                   && !reminder.panel.isVisible && !controller.bin.isVisible,
+                   "After the reminder is removed, Escape leaves the queued capture confirmation free to resume")
+    }
+
+    /// Exercise the production header action and coordinator subscriptions with
+    /// real durable reminders. Only an empty temporary screenshot folder is
+    /// monitored; the clipboard channel remains disabled throughout this test.
+    private static func headerRecordingKeepsProjectSign(screen: NSScreen) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinRecordHeader-\(UUID())")
+        let screenshots = root.appendingPathComponent("Empty Fictional Screenshots", isDirectory: true)
+        try FileManager.default.createDirectory(at: screenshots, withIntermediateDirectories: true)
+        let suite = "DaBinRecordHeader.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.set(false, forKey: PreviewService.linkPreviewPreference)
+        defaults.set(true, forKey: QuickAccessSettings.quietKey)
+        defaults.set(false, forKey: AutoCaptureSettings.clipboardEnabledKey)
+        defaults.set(true, forKey: AutoCaptureSettings.screenshotsEnabledKey)
+        defaults.set(true, forKey: AutoCaptureSettings.enabledKey)
+        defaults.set(true, forKey: AutoCaptureSettings.pausedKey)
+        let store = try CaptureStore(root: root.appendingPathComponent("Archive"))
+        let notifications = ProjectRecordingFixtureNotifications()
+        let offscreen = AutoCaptureRobotScreen(displayID: 93,
+            frame: CGRect(x: -10_000, y: -10_000, width: 1_200, height: 900),
+            visibleFrame: CGRect(x: -10_000, y: -10_000, width: 1_200, height: 875),
+            safeAreaTop: 0, isBuiltIn: false)
+        let coordinator = ApplicationCoordinator(store: store, defaults: defaults, notificationClient: notifications,
+            applicationEvents: NotificationCenter(), workspaceEvents: NotificationCenter(),
+            taskTimerPrimaryScreen: { offscreen })
+        defer {
+            coordinator.shutdown()
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let state = coordinator.state
+        let service = coordinator.autoCapture
+        let reminder = coordinator.taskTimerRobot
+        try state.workspace.createProject(name: "Fictional Atlas", colorHex: "318C9C")
+        try state.workspace.createProject(name: "Fictional Beacon", colorHex: "8759C2")
+        state.libraryProject = "Fictional Atlas"
+        state.robotPlacement.setHome(.corners)
+        try service.authorizeScreenshotFolder(screenshots)
+        let first = try store.createNote(text: "Fictional overdue reminder before pressing Record")
+        first.reminderAt = Date().addingTimeInterval(-120)
+        try store.save(captures: [first])
+        var visibleEvents = 0
+        let originalPresentation = reminder.onPresentationChanged
+        reminder.onPresentationChanged = { visible in
+            if visible { visibleEvents += 1 }
+            originalPresentation?(visible)
+        }
+        let away = CGPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY)
+        coordinator.start(installMenu: false, installStatusItem: false, pointerPosition: { away })
+        await settle()
+        try expect(service.settings.isPaused && !service.isRunning && !reminder.panel.isVisible
+                   && reminder.outstandingReceipts.map(\.taskID) == [first.id]
+                   && visibleEvents == 0 && reminder.presentationCount == 0,
+                   "A saved reminder waits intact while the actual coordinator starts with recording paused")
+
+        // This is the same action invoked by the day/week Record button.
+        state.toggleAutoCaptureFromHeader()
+        try expect(visibleEvents == 0 && reminder.presentationCount == 0 && !reminder.panel.isVisible,
+                   "Pressing Record never flashes the old alarm between pause publication and runtime startup")
+        await settle()
+        try expect(service.isRunning && service.isScreenshotsRunning && !service.isClipboardRunning
+                   && service.settings.status == .monitoring && !service.settings.isPaused
+                   && reminder.isSuspendedForProjectRecording && !reminder.panel.isVisible
+                   && coordinator.corners.bin.isVisible && coordinator.corners.robot.recordingSignIsVisible
+                   && coordinator.corners.robot.recordingProjectName == "Fictional Atlas"
+                   && visibleEvents == 0 && reminder.presentationCount == 0 && !first.isReminderAcknowledged,
+                   "Record reveals the real robot holding the selected project name while retaining the unacknowledged reminder")
+        let second = try store.createNote(text: "Fictional reminder arriving during project recording")
+        second.reminderAt = Date().addingTimeInterval(-60)
+        try store.save(captures: [second])
+        coordinator.reminderAlerts.reconcile()
+        state.libraryProject = "Fictional Beacon"
+        await settle()
+        try expect(coordinator.corners.robot.recordingSignIsVisible
+                   && coordinator.corners.robot.recordingProjectName == "Fictional Beacon"
+                   && coordinator.corners.appFrame.recordingProjectName == "Fictional Beacon"
+                   && Set(reminder.outstandingReceipts.map(\.taskID)) == Set([first.id, second.id])
+                   && !reminder.panel.isVisible && visibleEvents == 0 && reminder.presentationCount == 0,
+                   "A new reminder and project switch update the held name without ever replacing it with an alarm")
+        first.reminderAt = nil
+        try store.save(captures: [first])
+        coordinator.reminderAlerts.reconcile()
+        await settle()
+        try expect(reminder.outstandingReceipts.map(\.taskID) == [second.id]
+                   && !reminder.panel.isVisible && visibleEvents == 0 && !second.isReminderAcknowledged,
+                   "Removing a reminder during recording reconciles its receipt without acknowledging the surviving one")
+
+        state.libraryProject = nil
+        await settle()
+        try expect(!reminder.isSuspendedForProjectRecording && reminder.panel.isVisible
+                   && reminder.current?.taskID == second.id && visibleEvents == 1
+                   && reminder.presentationCount == 1 && !second.isReminderAcknowledged
+                   && !coordinator.corners.robot.recordingSignIsVisible,
+                   "Ending named-project recording releases its surviving reminder through the normal presenter")
+        state.libraryProject = "Fictional Atlas"
+        await settle()
+        try expect(reminder.isSuspendedForProjectRecording && !reminder.panel.isVisible
+                   && coordinator.corners.robot.recordingSignIsVisible
+                   && coordinator.corners.robot.recordingProjectName == "Fictional Atlas"
+                   && reminder.outstandingReceipts.map(\.taskID) == [second.id] && visibleEvents == 1,
+                   "Selecting a named project while recording replaces the alarm with the correct held sign without clearing its receipt")
+        state.toggleAutoCaptureFromHeader()
+        try expect(!reminder.panel.isVisible && visibleEvents == 1,
+                   "Header Pause cannot reveal a pending alarm while releasing project ownership")
+        await settle()
+        try expect(service.settings.isPaused && !service.isRunning
+                   && !coordinator.corners.robot.recordingSignIsVisible && !reminder.panel.isVisible
+                   && reminder.outstandingReceipts.map(\.taskID) == [second.id],
+                   "Paused capture removes the recording claim while preserving the queued reminder")
+
+        service.removeScreenshotFolderAuthorization()
+        state.toggleAutoCaptureFromHeader()
+        await settle()
+        try expect(service.settings.isEnabled && !service.settings.isPaused && !service.isRunning
+                   && !reminder.isSuspendedForProjectRecording && reminder.panel.isVisible
+                   && !coordinator.corners.robot.recordingSignIsVisible && !coordinator.corners.hasPersistentProjectRecording
+                   && reminder.current?.taskID == second.id && !second.isReminderAcknowledged,
+                   "An enabled source without folder access cannot claim a recording sign or indefinitely hold a reminder")
+        service.setEnabled(false)
+        await settle()
+        try expect(!service.settings.isEnabled && !service.isRunning && !service.isClipboardRunning
+                   && !reminder.isSuspendedForProjectRecording && reminder.panel.isVisible
+                   && !coordinator.corners.robot.recordingSignIsVisible && !second.isReminderAcknowledged
+                   && notifications.permissionRequests == 0 && store.captures.count == 2,
+                   "Disabled capture leaves reminders usable without reading the clipboard, importing files or requesting notifications")
     }
 
     private static func runChecks() async throws {
@@ -626,6 +899,9 @@ import Combine
         try expect(pointerReads == readsAfterShutdown && !unexpectedProviderRead
                    && controllerField(restored, "timer") == nil,
                    "Starting or resuming after shutdown cannot reinstall pointer work")
+        try await recordingTransferOwnership(state: state, service: service, store: store,
+                                             screen: screen, defaults: defaults, theme: theme)
+        try await headerRecordingKeepsProjectSign(screen: screen)
         print("PASS: \(checks) project recording robot checks passed")
     }
 }

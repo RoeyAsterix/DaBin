@@ -76,7 +76,13 @@ extension View {
     private final class WindowSession {
         let anchors: [Session]
         var queued = false
+        var scrollObservers: [NSObjectProtocol] = []
         init(_ anchors: [Session]) { self.anchors = anchors }
+        func stopObserving() {
+            scrollObservers.forEach(NotificationCenter.default.removeObserver)
+            scrollObservers.removeAll()
+        }
+        deinit { scrollObservers.forEach(NotificationCenter.default.removeObserver) }
     }
     private static var markers: [UUID: WeakMarker] = [:]
     private static var sessions: [Int: WindowSession] = [:]
@@ -134,6 +140,7 @@ extension View {
     }
     static func begin(in window: NSWindow, point: CGPoint?) {
         markers = markers.filter { $0.value.value != nil }
+        sessions[window.windowNumber]?.stopObserving()
         sessions[window.windowNumber] = nil
         let candidates = markers.values.compactMap(\.value).filter {
             $0.window === window && $0.workspaceScroll != nil && !$0.isHiddenOrHasHiddenAncestor
@@ -178,7 +185,26 @@ extension View {
         }
         // A nested Week interaction keeps the same date horizontally and the
         // same capture vertically. Both belong to one replaceable session.
-        if !anchors.isEmpty { sessions[window.windowNumber] = WindowSession(anchors) }
+        if !anchors.isEmpty {
+            let key = window.windowNumber
+            let session = WindowSession(anchors)
+            sessions[key] = session
+            for anchor in anchors {
+                guard let scroll = anchor.scroll else { continue }
+                session.scrollObservers.append(NotificationCenter.default.addObserver(
+                    forName: NSScrollView.willStartLiveScrollNotification, object: scroll, queue: .main
+                ) { [weak session] _ in
+                    MainActor.assumeIsolated {
+                        guard let session, sessions[key] === session else { return }
+                        // The user's next scroll wins immediately, including
+                        // during the final 120 ms layout settle after zoom.
+                        // Retire both axes so neither can replay an old anchor.
+                        session.stopObserving()
+                        sessions[key] = nil
+                    }
+                })
+            }
+        }
     }
     private static func visibleViewport(_ scroll: NSScrollView) -> CGRect {
         scroll.contentView.convert(scroll.contentView.visibleRect, to: nil)
@@ -188,7 +214,8 @@ extension View {
         guard let session = sessions[key] else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
             guard sessions[key] === session else { return }
-            session.anchors.forEach(restore); sessions[key] = nil
+            session.anchors.forEach(restore)
+            session.stopObserving(); sessions[key] = nil
         }
     }
     static func layoutChanged(in window: NSWindow?) {

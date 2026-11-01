@@ -91,6 +91,7 @@ import Foundation
     }
     @MainActor static func main() throws {
         try checkZoomAvailability()
+        try checkMasterZoomAvailability()
         let suite = "DaBin.WorkspaceZoomTests.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -153,6 +154,20 @@ import Foundation
                    "Bottom-edge pressure shifts upward only enough to fit, without snapping to the display top")
         let minimum = geometry.frame(at: 0.75, visible: visible)!
         try expect(minimum.height >= BoardResizeGeometry.minimumSize.height, "Minimum size stops the window, not the scale")
+        let compactFrame = CGRect(x: -1100, y: 480, width: 390, height: 250)
+        let compactGeometry = WorkspaceZoomGeometry(frame: compactFrame, factor: 1)!
+        let tinyGrowth = compactGeometry.frame(at: 1.001, visible: visible)!
+        try expect(abs(tinyGrowth.width - compactFrame.width) < 1
+            && abs(tinyGrowth.height - compactFrame.height) < 1,
+            "A tiny pinch grows a valid compact board continuously instead of adopting the manual minimum")
+        try expect(compactGeometry.frame(at: 1, visible: visible) == compactFrame
+            && compactGeometry.frame(at: 0.75, visible: visible) == compactFrame,
+            "Compact zoom returns exactly to its starting frame and never shrinks beneath that valid baseline")
+        for _ in 0..<20 {
+            _ = compactGeometry.frame(at: 2, visible: visible)
+            try expect(compactGeometry.frame(at: 1, visible: visible) == compactFrame,
+                "Compact clamp and reversal retain their immutable baseline")
+        }
         let verySmall = CGRect(x: 100, y: 100, width: 310, height: 270)
         try expect(geometry.frame(at: 2, visible: verySmall) == verySmall, "Small displays keep all controls on the surviving screen")
         try expect(geometry.frame(at: .nan, visible: visible) == nil
@@ -212,9 +227,17 @@ import Foundation
         try expect(nativeZoom.beginInteraction(), "A visible board accepts a dedicated workspace gesture")
         try expect(controller.board.frame == automatic, "Gesture begin does not enforce the manual minimum")
         nativeZoom.finishInteraction()
+        nativeZoom.setFactor(1.001); settle()
+        try expect(abs(controller.board.frame.width - automatic.width) < 1.1
+            && abs(controller.board.frame.height - automatic.height) < 1.1,
+            "A tiny native coupled pinch keeps the compact frame continuous after deferred layout")
+        nativeZoom.reset(); settle()
+        try expect(near(controller.board.frame, automatic),
+            "Reset after a tiny native pinch restores the exact compact frame")
         nativeZoom.setFactor(1.1); settle()
-        try expect(controller.board.frame.height >= min(BoardResizeGeometry.minimumSize.height, screen.visibleFrame.height),
-                   "First actual coupled change adopts a usable manual minimum")
+        let automaticGeometry = WorkspaceZoomGeometry(frame: automatic, factor: 1)!
+        try expect(near(controller.board.frame, automaticGeometry.frame(at: 1.1, visible: screen.visibleFrame)!),
+                   "Coupled growth follows the compact baseline without snapping to the manual minimum")
         let lockedFrame = controller.board.frame
         nativeZoom.isEnabled = false
         nativeZoom.stepIn(); nativeZoom.stepOut(); nativeZoom.reset(); settle()
@@ -230,7 +253,7 @@ import Foundation
         try expect(near(controller.board.frame, expanded), "Expanded zoom remains expanded")
         controller.toggleExpandedWindow(); settle()
         try expect(near(controller.board.frame, normal) && nativeZoom.factor == 1.5,
-                   "Restore returns the exact saved frame and retains current zoom")
+                   "Restore returns the exact saved frame and retains current zoom; expected \(normal), actual \(controller.board.frame), factor \(nativeZoom.factor)")
         nativeZoom.setFactor(1.75); settle()
         try expect(controller.board.frame.width >= normal.width, "Restored geometry becomes the new reference without a jump")
         nativeZoom.resizeWindowWithZoom = false; let uncoupled = controller.board.frame
@@ -258,5 +281,34 @@ import Foundation
         controller.showBoard(immediate: true); settle()
         try expect(nativeZoom.factor == 1.25, "Collapsing into and reopening from the robot preserves workspace zoom")
         print("Workspace zoom: \(checks) checks passed")
+    }
+
+    @MainActor private static func checkMasterZoomAvailability() throws {
+        let name = "DaBin.MasterZoom.\(UUID())"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(false, forKey: WorkspaceZoomSettings.enabledKey)
+        let zoom = WorkspaceZoomSettings(defaults: defaults)
+        try expect(zoom.isZoomEnabled && !zoom.isEnabled && !zoom.canZoomIn,
+            "Upgrading retains the workspace-only choice without disabling existing preview zoom")
+        zoom.isEnabled = true
+        zoom.setFactor(1.25)
+        zoom.isZoomEnabled = false
+        zoom.stepIn(); zoom.stepOut(); zoom.reset(); zoom.setFactor(1.75)
+        try expect(zoom.factor == 1.25 && !zoom.canZoomIn && !zoom.canZoomOut && !zoom.beginInteraction(),
+            "The master switch locks every workspace zoom command at its visible scale")
+        let restored = WorkspaceZoomSettings(defaults: defaults)
+        try expect(!restored.isZoomEnabled && restored.isEnabled && restored.factor == 1.25,
+            "Relaunch restores the master choice separately from the retained workspace choice")
+        zoom.isZoomEnabled = true
+        try expect(zoom.canZoomIn && zoom.factor == 1.25 && zoom.beginInteraction(),
+            "Reenabling all zoom preserves scale and restores workspace input")
+        zoom.update(to: 1.4)
+        zoom.isZoomEnabled = false
+        try expect(!zoom.isInteracting && zoom.factor == 1.4,
+            "Disabling all zoom ends an applied workspace gesture without changing its visible scale")
+        defaults.set("broken", forKey: WorkspaceZoomSettings.zoomEnabledKey)
+        try expect(WorkspaceZoomSettings(defaults: defaults).isZoomEnabled,
+            "A malformed master preference recovers the enabled default")
     }
 }

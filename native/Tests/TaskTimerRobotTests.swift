@@ -148,6 +148,73 @@ import QuartzCore
         let invalid = AutoCaptureRobotScreen(displayID: 2, frame: CGRect(x: 0, y: 0, width: CGFloat.nan, height: 30),
             visibleFrame: CGRect(x: 0, y: 0, width: 40, height: 30), safeAreaTop: 0, isBuiltIn: false)
         try expect(TaskTimerRobotGeometry.panelFrame(on: invalid).isEmpty, "Invalid display geometry cannot order a timer panel")
+        for screen in [display, external] {
+            for corner in ScreenCorner.allCases {
+                let frame = TaskTimerRobotGeometry.panelFrame(on: screen, target: .corner(corner))
+                try expect(screen.visibleFrame.contains(frame)
+                           && (corner.isRight ? frame.maxX == screen.visibleFrame.maxX - 12
+                                             : frame.minX == screen.visibleFrame.minX + 12)
+                           && (corner.isTop ? frame.maxY == screen.visibleFrame.maxY - 12
+                                           : frame.minY == screen.visibleFrame.minY + 12),
+                           "Reminder placement uses the selected \(corner) even when a physical island exists")
+            }
+        }
+    }
+
+    private static func placementAndBoardOwnership() throws {
+        var screen: AutoCaptureRobotScreen? = display
+        var target = RobotRevealTarget.corner(.bottomLeft)
+        let presenter = TaskTimerRobotPresenter(primaryScreen: { screen }, reduceMotion: { false })
+        defer { presenter.shutdown() }
+        presenter.targetProvider = { _ in target }
+        var visibleWhenReported = false
+        presenter.onPresentationChanged = { visible in
+            if visible { visibleWhenReported = presenter.panel.isVisible }
+        }
+        let receipt = TaskTimerCompletion(taskID: UUID(), title: "Review the fictional launch")
+        try expect(presenter.present(task: receipt) && visibleWhenReported
+                   && presenter.presentationTarget == .corner(.bottomLeft)
+                   && !presenter.content.islandPlacement,
+                   "Reminder visibility is reported only after its selected corner panel is ordered in")
+        presenter.advanceEscalation(elapsed: 16)
+        let starts = presenter.presentationCount
+        // Inspect the actual native stage. AppKit can insert backing-layer
+        // containers, so the rig's superlayer is not its NSView parent.
+        let stage = presenter.content.subviews.first?.layer
+        try expect(stage?.anchorPoint == CGPoint(x: 0, y: 0),
+                   "Bottom-left reminder growth is attached to the bottom-left stage edge; actual \(String(describing: stage?.anchorPoint))")
+        target = .corner(.topRight)
+        presenter.placementDidChange()
+        try expect(presenter.presentationCount == starts && presenter.escalationLevel == 2
+                   && presenter.outstandingReceipts == [receipt]
+                   && presenter.presentationTarget == target && presenter.content.placementTarget == target,
+                   "Moving an active reminder keeps its clock and receipt without replaying an entrance")
+        try expect(stage?.anchorPoint == CGPoint(x: 1, y: 1),
+                   "Top-right reminder growth is attached to the top-right stage edge; actual \(String(describing: stage?.anchorPoint))")
+        target = .cameraIsland
+        presenter.placementDidChange()
+        try expect(presenter.content.islandPlacement && presenter.presentationCount == starts,
+                   "Changing to the island moves the same alarm without restarting its action")
+        presenter.suspendForBoard()
+        presenter.suspendForInteraction()
+        presenter.resumeAfterInteraction()
+        try expect(presenter.isSuspendedForBoard && !presenter.panel.isVisible
+                   && presenter.outstandingReceipts == [receipt],
+                   "Ending hover or drag cannot reveal a second robot while the board owns the surface")
+        presenter.resumeAfterBoard()
+        try expect(presenter.panel.isVisible && presenter.escalationLevel == 2
+                   && presenter.outstandingReceipts == [receipt] && !presenter.content.hasActiveEntryMotion,
+                   "Closing the board resumes the outstanding reminder at its previous stage")
+        screen = nil
+        presenter.placementDidChange()
+        try expect(!presenter.panel.isVisible && presenter.outstandingReceipts == [receipt],
+                   "Disconnecting the target display hides the surface without acknowledging the alarm")
+        screen = external
+        target = .corner(.bottomRight)
+        presenter.placementDidChange()
+        try expect(presenter.panel.isVisible && presenter.presentationScreen == external
+                   && presenter.presentationTarget == target && presenter.escalationLevel == 2,
+                   "Reconnecting an external display restores the same alarm at its chosen corner")
     }
 
     private static func presenterLifecycle() async throws {
@@ -403,8 +470,9 @@ import QuartzCore
                    "Successful robot click durably acknowledges then opens that capture in Extended View")
         coordinator.extendedView.window.setFrameOrigin(CGPoint(x: -9000, y: -9000))
         coordinator.extendedView.window.performClose(nil)
-        coordinator.corners.board.orderOut(nil)
         try await until({ !robot.isReturning }, message: "Single-reminder return completes before the next fixture burst")
+        try expect(coordinator.corners.board.isVisible && robot.isSuspendedForBoard,
+                   "Acknowledged navigation leaves the workspace owning the robot until the user closes it")
 
         let second = try store.createNote(text: "Second fictional overdue reminder with full content")
         let third = try store.createTask(text: "Third fictional due task remains incomplete after opening")
@@ -412,8 +480,15 @@ import QuartzCore
         third.reminderAt = Date().addingTimeInterval(-60)
         try store.save(captures: [second, third])
         coordinator.reminderAlerts.reconcile()
+        try expect(robot.outstandingReceipts.count == 2
+                   && Set(robot.outstandingReceipts.map(\.taskID)) == Set([second.id, third.id])
+                   && !robot.panel.isVisible && robot.isSuspendedForBoard,
+                   "Both due captures queue intact while the open workspace owns the robot")
+        coordinator.corners.dismiss()
+        try await until({ !coordinator.corners.board.isVisible && !robot.isSuspendedForBoard && robot.panel.isVisible },
+                        message: "Closing the workspace releases its independent owner and reveals the queued alarm")
         try expect(robot.outstandingReceipts.count == 2 && robot.content.reminderCount == 2,
-                   "Two due captures produce a single alarm and an accurate count")
+                   "Closing the workspace presents exactly the two queued reminders as one accurate alarm")
         try expect(robot.content.accessibilityPerformPress(), "The combined alarm is acknowledged with one explicit click")
         let extended = coordinator.extendedView
         try expect(second.isReminderAcknowledged && third.isReminderAcknowledged && !third.isCompleted
@@ -779,10 +854,92 @@ import QuartzCore
         }
     }
 
+    private static func projectRecordingOwnership() throws {
+        for reduced in [false, true] {
+            var screen: AutoCaptureRobotScreen? = display
+            let presenter = TaskTimerRobotPresenter(primaryScreen: { screen }, reduceMotion: { reduced }, returnDelay: 60)
+            defer { presenter.shutdown() }
+            let first = TaskTimerCompletion(taskID: UUID(), title: "Fictional reminder before recording")
+            let second = TaskTimerCompletion(taskID: UUID(), title: "Fictional reminder during recording")
+            var acknowledgments = 0
+            var visibleEvents = 0
+            presenter.onAcknowledge = { _ in acknowledgments += 1; return true }
+            presenter.onPresentationChanged = { if $0 { visibleEvents += 1 } }
+            _ = presenter.present(task: first)
+            presenter.advanceEscalation(elapsed: 16)
+            let previousLevel = presenter.escalationLevel
+            let previousCount = presenter.presentationCount
+            presenter.setProjectRecordingActive(true)
+            try expect(presenter.isSuspendedForProjectRecording && !presenter.panel.isVisible
+                       && !presenter.content.isRinging && presenter.current == first
+                       && presenter.outstandingReceipts == [first],
+                       "Starting named-project recording hides the alarm while retaining its exact outstanding receipt")
+            _ = presenter.present(task: second)
+            presenter.setProjectRecordingActive(true)
+            presenter.acknowledge()
+            presenter.setCapturePaused(true); presenter.setCapturePaused(false)
+            presenter.suspendForInteraction(); presenter.resumeAfterInteraction()
+            presenter.suspendForBoard(); presenter.resumeAfterBoard()
+            screen = nil; presenter.displayConfigurationChanged()
+            screen = external; presenter.displayConfigurationChanged()
+            presenter.refreshMotionPreference()
+            presenter.advanceEscalation(elapsed: 24)
+            try expect(!presenter.panel.isVisible && presenter.outstandingReceipts == [first, second]
+                       && presenter.escalationLevel == previousLevel && acknowledgments == 0
+                       && presenter.presentationCount == previousCount && visibleEvents == 1,
+                       "Queued reminders, pause/resume, other owners and display changes cannot replace the recording sign or advance its hidden alarm")
+            presenter.reconcile(validTaskIDs: [second.taskID], validReminderReceiptIDs: [])
+            try expect(presenter.current == second && presenter.outstandingReceipts == [second]
+                       && !presenter.panel.isVisible && acknowledgments == 0,
+                       "Normal reminder removal still reconciles a queue held by project recording")
+            presenter.suspendForBoard(); presenter.suspendForInteraction(); presenter.setCapturePaused(true)
+            presenter.setProjectRecordingActive(false)
+            presenter.resumeAfterBoard(); presenter.setCapturePaused(false)
+            try expect(!presenter.isSuspendedForProjectRecording && !presenter.panel.isVisible
+                       && presenter.isSuspendedForInteraction && presenter.outstandingReceipts == [second],
+                       "Ending recording cannot clear an independent board, capture pause or manual-interaction owner")
+            presenter.resumeAfterInteraction()
+            try expect(presenter.panel.isVisible && presenter.current == second
+                       && presenter.content.reminderCount == 1 && presenter.escalationLevel == previousLevel
+                       && presenter.presentationCount == previousCount + 1 && visibleEvents == 2
+                       && acknowledgments == 0,
+                       "Releasing the last owner restores the surviving receipt at its previous escalation without acknowledging it")
+            presenter.setProjectRecordingActive(false)
+            try expect(presenter.presentationCount == previousCount + 1 && visibleEvents == 2,
+                       "Repeated inactive recording updates do not restart an already visible reminder")
+            presenter.setProjectRecordingActive(true)
+            presenter.reconcile(validTaskIDs: [], validReminderReceiptIDs: [])
+            presenter.setProjectRecordingActive(false)
+            try expect(presenter.outstandingReceipts.isEmpty && !presenter.panel.isVisible
+                       && presenter.escalationLevel == 0 && acknowledgments == 0,
+                       "Removing every held reminder leaves no stale alarm to reveal when recording ends")
+
+            let acknowledged = TaskTimerCompletion(taskID: UUID(), title: "Fictional acknowledged reminder")
+            let arrival = TaskTimerCompletion(taskID: UUID(), title: "Fictional arrival during reminder return")
+            _ = presenter.present(task: acknowledged)
+            presenter.acknowledge()
+            _ = presenter.present(task: arrival)
+            presenter.setProjectRecordingActive(true)
+            try expect(!presenter.isReturning && !presenter.panel.isVisible
+                       && presenter.outstandingReceipts == [arrival] && acknowledgments == 1,
+                       "Recording can interrupt an acknowledged return without restoring its old receipt or losing a new arrival")
+            presenter.setProjectRecordingActive(false)
+            try expect(presenter.panel.isVisible && presenter.current == arrival
+                       && presenter.content.reminderCount == 1 && acknowledgments == 1,
+                       "Only the unacknowledged arrival resumes after an interrupted return")
+            presenter.shutdown()
+            presenter.setProjectRecordingActive(true); presenter.setProjectRecordingActive(false)
+            try expect(!presenter.panel.isVisible && presenter.outstandingReceipts.isEmpty,
+                       "Late recording changes cannot resurrect a shut-down reminder presenter")
+        }
+    }
+
     private static func run() async throws {
         try titleAndGeometry()
+        try placementAndBoardOwnership()
         try await presenterLifecycle()
         try pausedVisibility()
+        try projectRecordingOwnership()
         try await durableExpiry()
         try independentAutoCaptureOwnership()
         let output = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)

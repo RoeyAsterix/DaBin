@@ -1,0 +1,154 @@
+DaBin 0.4.85 (141) — robot placement, interaction and local delivery QA
+27 October 2026
+
+Outcome
+The updated local app is installed and running. The complete Direct run passed
+138 of 148 suites; later focused runs bring the latest result across separate
+receipts to 144 of 148. Four acceptance gates remain. This is not a production-
+readiness claim or a claim that a new final-source full run passed 144 suites.
+The Store-channel robot regression passed all 24 selected suites.
+
+Changes
+- Settings offers Corners, Camera island and Both approach locations.
+- Built-in screens support the selected approach locations. Both permits either
+  approach; it does not intentionally create simultaneous duplicate presenters.
+- External displays use one persisted chosen corner: top left, top right,
+  bottom left or bottom right. Island mode uses that corner as its fallback
+  on a built-in screen without a physical camera island.
+- A shared placement policy now controls manual reveal, automatic capture
+  feedback, project recording and task reminders. Explicit reveal requests
+  respect the user's selected policy, including the external-display corner.
+- Presenter ownership prevents recording/reminder/capture feedback from
+  restarting or covering an active interaction. Preference changes during a
+  drag or save apply after that interaction releases ownership.
+- Robot entrance/exit, directional artwork and left-side mirroring were
+  corrected; motion, Reduce Motion and cleanup behavior received regression QA.
+- Pointer movement no longer replays completed-save reactions. New actions
+  cancel stale tracks and badges; Escape releases manual interaction ownership.
+- Settings guidance now correctly says a single click opens DaBin.
+- New placement tests cover preferences, policy, every external corner and
+  actual connected-display switching. Legacy fixtures explicitly select their
+  intended corner and use the real island screen for island-input coverage.
+
+Host and isolation
+Apple M5 Pro, 48 GiB RAM, 15 logical processors, macOS 27.0.1 (26A434), two
+connected displays including the built-in camera island and an external screen.
+Native Release ARM64 QA used SDK 27.0 / Swift 6.4, targeting macOS 14 or later.
+Tests used fictional data, isolated temporary archives/defaults, scoped
+pasteboards and injected opening/clipboard services where appropriate.
+The full-v2 runner verified its owned fixture root:
+/private/tmp/dabin-robot-20261027-direct-v2
+Native test executables do not establish distribution signing, entitlement
+sandbox enforcement, physical-input behavior, battery life or minimum-hardware
+performance. The build140 baseline used macOS 26.6.2 (25G83), a different OS.
+
+Complete Direct run and source identity
+Receipt: direct-full-v2.json. Completed 2026-10-27T10:39:01Z.
+Result: 138 passed / 10 failed / 148 registered suites attempted.
+Exact full-run QA source fingerprint:
+d2b71870964e85a9c803da33a90cbae0e0112dacda3bb5cc9cbd76fa772c9951
+This snapshot precedes final single-click guidance wording and subsequent
+fixture/diagnostic compatibility corrections. Focused passes remain separate
+source-bound receipts; they do not overwrite this complete-run result.
+
+Passed full-run robot evidence includes 734 placement checks, 286 window checks
+across two real screens, 203 motion checks, 187 drop checks, 555 task-timer checks
+and 103 project-recording checks. CrossDisplayStability, RobotWindowTransition,
+FilterResize and automatic-capture/recording renderer suites also passed.
+The full run additionally exercised registered recovery, durability/stress,
+capture, search, task, editor, selection, export and preview suites. Coverage is
+limited to each suite's recorded assertions; it does not prove absence of bugs.
+
+Retained attempts and focused corrections
+- targeted-v1: 16/20 passed; targeted-v2: 5/8 passed. Policy-incompatible legacy
+  corner/island fixtures and motion/timing failures were corrected explicitly.
+- targeted-v3: 4/4 passed; targeted-v4: 5/5 passed after directional-artwork fixes.
+- direct-full-v1 was interrupted after 31 passes, with zero recorded failures,
+  to preserve historical evidence output and fix left-side artwork before a
+  fresh complete run. full-run-restart.json retains this incomplete attempt.
+- direct-diagnostics-v1: 0/4 passed; failure messages were expanded without
+  relaxing assertions or substituting direct AppState setters.
+- direct-updater-fixture-v2: all 178 checks passed. The fixture cache URL now
+  uses isDirectory:true, matching existing production URL construction. Trust
+  and path checks were preserved. No real installer/network/Apple signing ran.
+- direct-attributed-ax-v1: 3/4 passed after reading macOS 27 attributed AX text:
+  ProjectWorkspaceCard 1012, WorkspaceWindow 853, TodayTaskCard 1027 checks.
+  LocalFileLocation progressed to a distinct native-menu name assertion.
+- direct-popup-bridge-v1: 0/2 passed. Header's NSMenu.itemTitles compile error
+  was corrected to items.map(\.title); the failed attempt remains in evidence.
+  Search then exposed an actual native keyboard-focus verification failure.
+- direct-final-robot-and-diagnostics-v1: 3/4 passed — Header 2713, RobotMotion
+  203 and RobotPlacement 734. Header presses the actual virtual AX popup,
+  observes its real NSMenu and dispatches the enabled native menu-item binding;
+  actual date-entry and Escape assertions remain. LocalFileLocation still failed.
+- direct-folder-ax-v2: all 96 checks passed. The same identified menu item exposed
+  "Saved folder" as its visible label and "Show saved folder" as its accessible
+  title. The assertion accepts the exact accessible name in either field of
+  that same item; identity, enabled/action and byte-preservation checks remain.
+- app-store-robot-regression-v1: 24/24 selected Store-channel suites passed.
+- Direct build's SearchInputTests: 923 checks passed for permanent Captions/Day/
+  Week search, rapid typing/editing, exact matches, private paste, navigation,
+  zoom/display/key-window reentry, and immediate/animated reopen.
+- Final Python tooling rerun: 90 native + 63 scripts = 153/153 passed. The initial
+  three version/build metadata failures remain recorded in tooling-results.txt.
+  Final project inventory and git diff --check both passed after delivery edits.
+
+Four unresolved acceptance gates
+1. SearchWindowTests: the real virtual project picker did not gain AX focus or
+   an actual native control first responder after the documented focus request.
+   Require real focus, Tab behavior under unchanged Keyboard Navigation settings,
+   Escape dismissal and Return-to-Done. Search typing passed separately above;
+   that does not qualify filter keyboard interaction. No focus bypass was used.
+2. PreviewZoomOwnershipTests: one queued native carrier never completed its
+   callback within 3 seconds; earlier carriers succeeded. Final queued ownership
+   qualification failed. Physical trackpad and native gesture classification
+   remain independent manual checks even after any future automated pass.
+3. NativeContentDragTests: synthetic offscreen mouse events did not start the
+   native pan/session (payload requests: 0). Require a real native session,
+   three mixed items, external copy-only transfer and preserved originals.
+   Calling the payload method directly cannot replace this event-path check.
+4. WorkspaceZoomPerformanceTests: the existing 33 ms timing gate still fails.
+   The budget was not relaxed. See the measured values below.
+
+Performance limits retained
+The 30-second, 2x, 5,000-record run used 160 input samples and 114 arrivals,
+including a 100-item durable burst, across five zoom cycles.
+- Steady zoom main-runloop p95: 43.164 ms against <=33 ms — FAIL.
+- Input-to-layout p95: 32.539 ms against <=50 ms — PASS.
+- Steady maximum: 64.641 ms; whole-run maximum: 210.894 ms; 17 burst intervals
+  exceeded 100 ms. The underlying report retains all phases.
+- RSS: 239.6 MB baseline to 254.2 MB final, stable across measured cycles;
+  includes the growing fixture archive and retained timing data.
+- Durable-save p95: 12.638 ms. One NSTableView reentrant-delegate warning appears
+  in this performance log; AppKit warns it may become a future assertion.
+Build140 also failed the unchanged 33 ms gate at 47.573 ms. The OS change prevents
+claiming a controlled improvement. This measures synthetic native layout/timer
+behavior, not display latency, a 600-second run, battery or the lowest supported Mac.
+
+Build, packaging and local installation
+Direct Release build passed. The installed app is 0.4.85 (141) at
+/Users/roeylibfeld/Applications/DaBin.app
+Build140 was backed up before replacement. Eleven bundle files matched the built
+app exactly; strict deep signature verification passed using a local ad-hoc
+signature. One installed DaBin process was confirmed running after reopen.
+The Store candidate built and passed unsigned packaging preflight with unchanged
+inputs. Receipt: native/build/store-unsigned-robot-20261027-v1/store-candidate-receipt.json.
+Both delivered Direct and unsigned Store candidates record build fingerprint:
+66210ed3b16e43029f5a63b3ee693c9e3cc4d91703af47f0c437f418457c2ae1
+QA and build fingerprints cover different input inventories and are not interchangeable.
+
+Live Buddy settings exposed all three homes and four external corners through
+actual AX/menu actions. Existing Camera island / Top right preferences were
+preserved. Native CUA window capture returned white: live pixels were NOT
+verified; native QA renders provide separate artwork evidence.
+An old screenshot-fixture app was also running on this QA Mac and was closed.
+That explains a possible duplicate-instance source here, not the cause on the
+user's separate test Mac. App replacement targeted the bundle; no whole-archive
+byte-equivalence claim is made after ordinary application relaunch.
+
+No Apple distribution signing, runtime sandbox qualification, upload, App Store
+submission, Git commit or push was performed in this delivery. Store approval,
+final full-source QA, minimum-hardware/battery/sleep qualification and the four
+gates above remain distinct from the successful local build and selected tests.
+Raw receipts and source identities are retained by evidence-index.json and the
+local robot-placement-2026-10-27 evidence directory; earlier failures are preserved.

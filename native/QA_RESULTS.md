@@ -1,8 +1,8 @@
 # DaBin QA results
 
-## Current candidate — 0.4.84 (140), final qualification pending
+## Current candidate — 0.4.89 (145), final qualification pending
 
-The [central report](../docs/qa/production-ready-2026-10-17/REPORT.txt) records final source identity, actual tests, retained failures, installed version and open gates. Current installed version and delivery results are recorded there. The following checkpoint keeps its original source/receipt scope.
+The [central report](../docs/qa/recording-sign-2026-11-01/REPORT.txt) records final source identity, actual tests, retained failures, installed version and open gates. Current installed version and delivery results are recorded there. The following checkpoint keeps its original source/receipt scope.
 
 ## Historical checkpoint — 0.4.81 (137), 16 October 2026
 

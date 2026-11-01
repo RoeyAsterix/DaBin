@@ -109,6 +109,23 @@ private struct AutoCaptureRobotPresenterTests {
         try expect(AutoCaptureRobotGeometry.panelFrame(on: tiny) == tiny.visibleFrame,
                    "An unusually small safe-area display clamps the panel fully inside its visible frame")
 
+        for screen in [external, builtInWithIsland] {
+            for corner in ScreenCorner.allCases {
+                let target = RobotRevealTarget.corner(corner)
+                let frame = AutoCaptureRobotGeometry.panelFrame(on: screen, target: target)
+                let sign = AutoCaptureRobotGeometry.signPanelFrame(on: screen, target: target)
+                try expect(screen.visibleFrame.contains(frame) && screen.visibleFrame.contains(sign),
+                           "Chosen corners keep both receipt styles within the usable display")
+                try expect(near(corner.isRight ? frame.maxX : frame.minX,
+                                corner.isRight ? screen.visibleFrame.maxX - 8 : screen.visibleFrame.minX + 8)
+                           && near(corner.isTop ? frame.maxY : frame.minY,
+                                   corner.isTop ? screen.visibleFrame.maxY - 8 : screen.visibleFrame.minY + 8),
+                           "Explicit \(corner) placement wins over a built-in camera housing")
+                try expect(AutoCaptureRobotGeometry.signPanelFrame(on: tiny, target: target) == tiny.visibleFrame,
+                           "Corner insets never clip a stage on a tiny display")
+            }
+        }
+
         var burst = AutoCaptureRobotBurstState()
         let first = burst.present(additionalCount: 1)!
         try expect(burst.isVisible && burst.visibleCount == 1,
@@ -550,6 +567,23 @@ private struct AutoCaptureRobotPresenterTests {
                    && !unavailablePresenter.panel.isVisible && unavailablePresenter.pendingCaptureCount == 1,
                    "No popup is guessed when the hardware primary display is unavailable")
         unavailablePresenter.shutdown()
+
+        var chosenTarget = RobotRevealTarget.corner(.bottomLeft)
+        let chosenPresenter = AutoCaptureRobotPresenter(dismissDelay: 60,
+            primaryScreen: { builtInWithIsland }, reduceMotion: { true })
+        defer { chosenPresenter.shutdown() }
+        chosenPresenter.targetProvider = { _ in chosenTarget }
+        try expect(chosenPresenter.present(additionalCaptureCount: 3)
+                   && chosenPresenter.currentPerformance?.entrance == .left
+                   && chosenPresenter.presentationTarget == chosenTarget,
+                   "Legacy automatic saves obey the same selected corner as the companion")
+        let chosenPerformance = chosenPresenter.currentPerformance
+        chosenTarget = .cameraIsland
+        chosenPresenter.placementDidChange()
+        try expect(chosenPresenter.state.visibleCount == 3 && chosenPresenter.performanceStartCount == 1
+                   && chosenPresenter.currentPerformance == chosenPerformance
+                   && chosenPresenter.presentationTarget == .cameraIsland,
+                   "Changing placement moves an active legacy receipt without replaying or losing the saved count")
 
         print("PASS: \(checks) automatic-capture robot presenter checks")
     }

@@ -33,19 +33,23 @@ import SwiftUI
         return object.perform(selector, with: name as NSString)?.takeUnretainedValue()
     }
     var identifier: String? { (value("accessibilityIdentifier") as? String) ?? (attribute("AXIdentifier") as? String) }
+    // Native menu titles can expose attributed text on newer macOS versions.
+    static func plainText(_ value: Any?) -> String? {
+        (value as? String) ?? (value as? NSAttributedString)?.string
+    }
     var label: String {
         [value("accessibilityLabel"), value("accessibilityTitle"), attribute("AXTitle"), attribute("AXDescription")]
-            .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
+            .compactMap { Self.plainText($0) }.first { !$0.isEmpty } ?? ""
     }
+    var title: String? { Self.plainText(value("accessibilityTitle")) ?? Self.plainText(attribute("AXTitle")) }
     var valueText: String? { (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String) }
     var diagnostic: String {
         let role = (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String) ?? "no role"
         let names = ["accessibilityLabel", "accessibilityTitle", "accessibilityDescription", "accessibilityValue"]
-            .compactMap { name -> String? in
-                guard let content = value(name) as? String else { return nil }
-                return "\(name)=\(String(reflecting: content))"
-            }.joined(separator: ", ")
-        return "\(type(of: object)) role=\(role) id=\(identifier ?? "none") resolvedLabel=\(String(reflecting: label)) press=\(object.responds(to: NSSelectorFromString("accessibilityPerformPress"))) [\(names)]"
+            .map { "\($0)=\(String(reflecting: value($0)))" }.joined(separator: ", ")
+        let attributes = ["AXTitle", "AXDescription", "AXValue"]
+            .map { "\($0)=\(String(reflecting: attribute($0)))" }.joined(separator: ", ")
+        return "\(type(of: object)) role=\(role) id=\(identifier ?? "none") resolvedLabel=\(String(reflecting: label)) press=\(object.responds(to: NSSelectorFromString("accessibilityPerformPress"))) [\(names), \(attributes)]"
     }
     func press() -> Bool {
         let selector = NSSelectorFromString("accessibilityPerformPress")
@@ -190,6 +194,11 @@ import SwiftUI
     }
 
     private static func run() async throws {
+        let fullAXTitle = "Fictional project — שלום / 日本語"
+        try expect(LocalFolderAX.plainText(fullAXTitle) == fullAXTitle
+            && LocalFolderAX.plainText(NSAttributedString(string: fullAXTitle)) == fullAXTitle
+            && LocalFolderAX.plainText(NSNull()) == nil,
+            "AX label extraction preserves complete plain and attributed titles without inventing non-text labels")
         @MainActor final class MenuTracking {
             let deadline = ProcessInfo.processInfo.systemUptime + 2
             weak var window: NSWindow?
@@ -394,9 +403,16 @@ import SwiftUI
                   LocalFolderAX(object: $0).identifier == "detail-action-folder"
                       || $0.identifier?.rawValue == "detail-action-folder"
               }) else { throw failure("Detail More must expose its real native saved-folder menu action") }
-        try expect(savedFolder.title == "Saved folder" && LocalFolderAX(object: savedFolder).label == "Show saved folder"
+        // macOS 27 exposes the visible caption as AXLabel and the explicit
+        // accessible name as AXTitle on this same native menu item.
+        let folderAX = LocalFolderAX(object: savedFolder)
+        try expect(savedFolder.title == "Saved folder"
+            && (folderAX.label == "Show saved folder" || folderAX.title == "Show saved folder")
             && savedFolder.isEnabled && !savedFolder.isHidden && savedFolder.action != nil,
-                   "Saved folder retains its readable label, stable identity and enabled native menu-item action")
+                   "Saved folder retains its readable label, stable identity and enabled native menu-item action"
+                   + "; title=\(String(reflecting: savedFolder.title)), attributedTitle=\(String(reflecting: savedFolder.attributedTitle?.string)), "
+                   + "identifier=\(String(describing: savedFolder.identifier?.rawValue)), enabled=\(savedFolder.isEnabled), hidden=\(savedFolder.isHidden), "
+                   + "action=\(String(describing: savedFolder.action)), target=\(String(describing: savedFolder.target)); AX={\(LocalFolderAX(object: savedFolder).diagnostic)}")
         // Dispatch SwiftUI's actual NSMenuItem action, rather than calling the
         // AppState method directly or invoking Finder outside the opener spy.
         menu.performActionForItem(at: menu.index(of: savedFolder))

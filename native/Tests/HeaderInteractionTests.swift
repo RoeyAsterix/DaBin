@@ -116,6 +116,34 @@ private struct HeaderAccessibilityNode {
     }
 }
 
+/// A SwiftUI menu picker may expose a virtual AXPopUpButton rather than an
+/// NSPopUpButton. Observe the real native menu created by its press action and
+/// end tracking before dispatching that menu's own selection binding.
+@MainActor
+private final class HeaderPickerMenuTracking {
+    weak var window: NSWindow?
+    private let deadline = ProcessInfo.processInfo.systemUptime + 2
+    private(set) var menus: [NSMenu] = []
+    private(set) var ended = Set<ObjectIdentifier>()
+    private(set) var timedOut = false
+
+    init(window: NSWindow) { self.window = window }
+    func began(_ menu: NSMenu) {
+        if !menus.contains(where: { $0 === menu }) { menus.append(menu) }
+    }
+    func didEnd(_ menu: NSMenu) { ended.insert(ObjectIdentifier(menu)) }
+    func cancel() {
+        menus.forEach { $0.cancelTrackingWithoutAnimation() }
+        guard ProcessInfo.processInfo.systemUptime >= deadline else { return }
+        timedOut = true
+        guard let window, let escape = NSEvent.keyEvent(with: .keyDown, location: .zero,
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+            charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) else { return }
+        NSApp.postEvent(escape, atStart: true)
+    }
+}
+
 /// Interacts only with an isolated production window, through its accessibility
 /// elements and application menu. No global pointer, clipboard or user archive.
 @main
@@ -280,27 +308,70 @@ private enum HeaderInteractionTests {
                    "\(identifier) measures the compact native switch rather than its label row for \(context): \(NSStringFromRect(frame))")
         return frame
     }
-    @MainActor private static func choose(_ title: String, in hosting: NSView, identifier: String) throws {
-        let control = try element(hosting, identifier: identifier).object
+    @MainActor private static func choose(_ title: String, in hosting: NSView, identifier: String) async throws {
+        let target = try element(hosting, identifier: identifier)
+        let control = target.object
         let popups = elements(in: hosting).compactMap { node in
             (node.object as? NSPopUpButton) ?? ((node.object as? NSCell)?.controlView as? NSPopUpButton)
         }
         let popup = (control as? NSPopUpButton) ?? ((control as? NSCell)?.controlView as? NSPopUpButton)
             ?? popups.first { $0.item(withTitle: title) != nil }
-        guard let popup, let item = popup.item(withTitle: title) else {
-            let inventory = elements(in: hosting).map { "\(type(of: $0.object)): \($0.accessibilityLabel() ?? "")" }
-            throw NSError(domain: "HeaderInteractionTests", code: 5,
-                          userInfo: [NSLocalizedDescriptionKey: "Date mode must expose its real native popup and \(title) action. Node: \(type(of: control)); popups: \(popups.map { $0.itemTitles }); nodes: \(inventory)"])
-        }
-        if let action = popup.action {
-            popup.select(item)
-            try expect(NSApplication.shared.sendAction(action, to: popup.target, from: popup),
-                       "Date mode dispatches its real native selection action")
+        if let popup, let item = popup.item(withTitle: title) {
+            if let action = popup.action {
+                popup.select(item)
+                try expect(NSApplication.shared.sendAction(action, to: popup.target, from: popup),
+                           "Date mode dispatches its real native selection action")
+            } else {
+                // Older SwiftUI native popups own their binding action on the
+                // NSMenuItem instead of the NSPopUpButton.
+                try expect(item.action != nil && popup.menu != nil, "Date mode exposes a native menu-item binding action")
+                popup.menu?.performActionForItem(at: popup.index(of: item))
+            }
+        } else if target.accessibilityRole() == "AXPopUpButton", let window = hosting.window {
+            let frame = target.accessibilityFrame()
+            try expect(target.accessibilityEnabled() && target.supportsAccessiblePress()
+                && frame.width > 0 && frame.height > 0 && window.frame.insetBy(dx: -1, dy: -1).contains(frame),
+                "The virtual date picker exposes an enabled, visible native press target in its own popover")
+            let tracking = HeaderPickerMenuTracking(window: window)
+            let center = NotificationCenter.default
+            let began = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+                guard let menu = note.object as? NSMenu else { return }
+                MainActor.assumeIsolated { tracking.began(menu) }
+            }
+            let ended = center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { note in
+                guard let menu = note.object as? NSMenu else { return }
+                MainActor.assumeIsolated { tracking.didEnd(menu) }
+            }
+            let timer = Timer(timeInterval: 0.02, repeats: true) { _ in
+                MainActor.assumeIsolated { tracking.cancel() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            RunLoop.main.add(timer, forMode: .eventTracking)
+            defer { timer.invalidate(); center.removeObserver(began); center.removeObserver(ended) }
+            try expect(target.accessibilityPerformPress(), "The virtual date picker accepts its native accessibility press")
+            for _ in 0..<60 where !tracking.menus.contains(where: {
+                $0.item(withTitle: title) != nil && tracking.ended.contains(ObjectIdentifier($0))
+            }) {
+                await Task.yield()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            guard let menu = tracking.menus.first(where: { $0.item(withTitle: title) != nil }),
+                  let item = menu.item(withTitle: title) else {
+                throw NSError(domain: "HeaderInteractionTests", code: 5,
+                    userInfo: [NSLocalizedDescriptionKey: "The virtual date picker must materialize a real native menu containing \(title); observed menus=\(tracking.menus.map { $0.items.map(\.title) })"])
+            }
+            try expect(!tracking.timedOut && tracking.ended.contains(ObjectIdentifier(menu))
+                && item.isEnabled && !item.isHidden && item.action != nil,
+                "The date picker finishes native menu tracking and exposes an enabled selection binding")
+            menu.performActionForItem(at: menu.index(of: item))
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(50))
         } else {
-            // SwiftUI's native popup owns the binding action on each NSMenuItem,
-            // not on NSPopUpButton. Dispatch that actual item, not an AppState setter.
-            try expect(item.action != nil && popup.menu != nil, "Date mode exposes a native menu-item binding action")
-            popup.menu?.performActionForItem(at: popup.index(of: item))
+            let inventory = elements(in: hosting).map {
+                "\(type(of: $0.object)): identifier=\($0.accessibilityIdentifier() ?? ""), role=\($0.accessibilityRole() ?? ""), label=\($0.accessibilityLabel() ?? ""), value=\($0.accessibilityValue() ?? ""), enabled=\($0.accessibilityEnabled()), focused=\($0.accessibilityFocused()), press=\($0.supportsAccessiblePress()), frame=\(NSStringFromRect($0.accessibilityFrame()))"
+            }
+            throw NSError(domain: "HeaderInteractionTests", code: 5,
+                userInfo: [NSLocalizedDescriptionKey: "Date mode must expose its real native popup and \(title) action. Node: \(type(of: control)); popups: \(popups.map { $0.itemTitles }); nodes: \(inventory)"])
         }
         settle()
     }
@@ -1027,9 +1098,44 @@ private enum HeaderInteractionTests {
                                        "Moved Storage action \(action) retains its native control and accessible name")
                         }
                     }
+                    if category == "access" {
+                        let zoom = try settingsSwitchFrame(in: hosting, window: window,
+                            identifier: "settings-enable-zoom", context: context)
+                        try expect(viewport.insetBy(dx: -1, dy: -1).contains(zoom),
+                                   "App-wide zoom switch is visible without scrolling for \(context)")
+                        try expect(identifiers.contains("settings-workspace-zoom")
+                            && identifiers.contains("settings-trackpad-navigation")
+                            && identifiers.contains("settings-workspace-resize"),
+                                   "Master zoom retains separate workspace, window sizing and navigation preferences")
+                    }
+                    if category == "buddy" {
+                        for id in ["settings-robot-home", "settings-external-robot-corner"] {
+                            let picker = try element(hosting, identifier: id)
+                            let frame = picker.accessibilityFrame()
+                            try expect(frame.width > 0 && frame.minX >= contentFrame.minX
+                                && frame.maxX <= contentFrame.maxX,
+                                       "Robot placement picker \(id) fits its card for \(context)")
+                        }
+                    }
                 }
             }
         }
+        try press(hosting, identifier: "settings-tab-access")
+        let zoomWasEnabled = state.workspaceZoom.isZoomEnabled
+        let previousWorkspaceChoice = state.workspaceZoom.isEnabled
+        // SwiftUI's labeled Toggle row is not the native switch's press target.
+        // Exercise the actual switch hit area and its binding through this window.
+        let disableZoomSwitch = try settingsSwitchFrame(in: hosting, window: window,
+            identifier: "settings-enable-zoom", context: "master zoom off")
+        try click(NSPoint(x: disableZoomSwitch.midX, y: disableZoomSwitch.midY), in: window)
+        try expect(state.workspaceZoom.isZoomEnabled != zoomWasEnabled
+            && state.workspaceZoom.isEnabled == previousWorkspaceChoice,
+                   "The native master switch updates the shared setting without overwriting the workspace choice")
+        let enableZoomSwitch = try settingsSwitchFrame(in: hosting, window: window,
+            identifier: "settings-enable-zoom", context: "master zoom on")
+        try click(NSPoint(x: enableZoomSwitch.midX, y: enableZoomSwitch.midY), in: window)
+        try expect(state.workspaceZoom.isZoomEnabled == zoomWasEnabled,
+                   "The native master switch can re-enable zoom")
         theme.setDarkMode(originalDarkMode)
         window.appearance = NSAppearance(named: originalDarkMode ? .darkAqua : .aqua)
         hosting.appearance = window.appearance
@@ -1196,6 +1302,18 @@ private enum HeaderInteractionTests {
         try expect(liveRecorder.isRecording && state.quickAccessSettings.isEditingShortcut
             && window.firstResponder === liveRecorder,
                    "Recording from the real Access category owns keyboard focus and suspends global shortcuts")
+        // Quick Access follows the zoom card now. Return to the category bar
+        // before asking its lazy native control to switch away from recording.
+        if let scroll = liveRecorder.enclosingScrollView {
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            settle()
+        }
+        try expect(liveRecorder.isRecording && state.quickAccessSettings.isEditingShortcut,
+                   "Scrolling to Settings navigation preserves the active shortcut recording")
+        let appearanceTab = try element(hosting, identifier: "settings-tab-appearance")
+        try expect(window.frame.insetBy(dx: -1, dy: -1).contains(appearanceTab.interactionFrame()),
+                   "The category switch is visibly reachable before leaving the active recorder")
         try press(hosting, identifier: "settings-tab-appearance")
         try expect(!liveRecorder.isRecording && !state.quickAccessSettings.isEditingShortcut,
                    "Switching away from Access dismantles its recorder and always restores global shortcuts")
@@ -1340,7 +1458,7 @@ private enum HeaderInteractionTests {
                 try expect(frame.width > 0 && frame.minX >= datesWindow.frame.minX - 1 && frame.maxX <= datesWindow.frame.maxX + 1,
                            "\(id) is accessible inside the consolidated Filters popover")
             }
-            try choose("Date range", in: content, identifier: "search-date-mode")
+            try await choose("Date range", in: content, identifier: "search-date-mode")
             try expect(state.searchScope != .all, "Choosing Date range updates the live search scope")
             for id in ["search-range-start", "search-range-end"] {
                 let frame = try element(content, identifier: id).accessibilityFrame()
@@ -1385,7 +1503,9 @@ private enum HeaderInteractionTests {
             state.selectSearchProject(nil); state.searchSource = nil; settle()
             try snapshot(content, at: evidence.appendingPathComponent("search-date-range-popover.png"))
             let modeControl = try element(content, identifier: "search-date-mode").object
-            let modeView = (modeControl as? NSView) ?? (modeControl as? NSCell)?.controlView
+            // A virtual menu picker has no NSView; the real date-entry field
+            // is also a mounted native Filters control for Escape dispatch.
+            let modeView = (modeControl as? NSView) ?? (modeControl as? NSCell)?.controlView ?? dateFields.first
             try expect(modeView != nil && datesWindow.makeFirstResponder(modeView),
                        "Escape is delivered through a focused native Filters control after date entry")
             key(application, window: datesWindow, code: 53, text: "\u{1b}")

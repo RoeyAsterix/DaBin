@@ -155,6 +155,7 @@ struct LocalContentSearchTests {
         try await searchSemantics(root.appendingPathComponent("search"))
         try await queueCancellationAndRestart(root.appendingPathComponent("queue"))
         try await removalRaces(root.appendingPathComponent("removal"))
+        try await replacementAdmission(root.appendingPathComponent("replacement"))
         try await failureAndRetry(root.appendingPathComponent("failure"))
         try await realExtraction(root.appendingPathComponent("real"))
         try privacyBoundary()
@@ -444,6 +445,41 @@ struct LocalContentSearchTests {
         let directReopen = try CaptureStore(root: root.appendingPathComponent("defensive"))
         try expect(directReopen.captures.isEmpty, "A direct-removal race stays deleted after reopen")
         directService.shutdown()
+    }
+
+    private static func replacementAdmission(_ root: URL) async throws {
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let original = try await store.importData(Data("Fictional replacement text".utf8), filename: "replacement.txt")
+        let gate = GatedContentExtractor()
+        let service = ContentIndexService(store: store) { url, kind, filename in
+            await gate.extract(url: url, kind: kind, filename: filename)
+        }
+        defer { service.shutdown() }
+        try expect(store.currentCapture(id: original.id) === original, "Prime current lookup for indexing admission")
+        let stale = Capture(snapshot: CaptureSnapshot(original))
+        service.process([stale]); service.retry(stale)
+        try expect(service.pendingCount == 0 && stale.contentIndexState == "idle",
+            "Automatic and explicit indexing reject an unowned same-UUID model")
+        service.process([original])
+        try await wait("Current model starts one gated extraction") { await gate.callCount() == 1 }
+        try store.moveToTrash(original)
+        let trash = store.trashedCaptures.first { $0.id == original.id }!
+        try store.restoreFromTrash(trash)
+        let restored = store.captures.first { $0.id == original.id }!
+        try expect(store.currentCapture(id: original.id) === restored && restored !== original,
+            "Warm lookup is refreshed to the restored identity before extraction finishes")
+        _ = await gate.releaseFirst(.ready("Retired result must not publish"))
+        try await wait("Retired extraction leaves the serial queue") { service.pendingCount == 0 }
+        try expect(restored.indexedText.isEmpty && original.indexedText.isEmpty,
+            "A late old-object result cannot publish into a new live object with the same UUID")
+        service.process([restored])
+        try await wait("Restored model independently resumes indexing") { await gate.callCount() == 2 }
+        _ = await gate.releaseFirst(.ready("Current replacement result"))
+        try await wait("Fresh replacement result commits") { restored.contentIndexState == "ready" }
+        try expect(restored.indexedText == "Current replacement result" && original.indexedText.isEmpty,
+            "Replacement indexing preserves exact ownership and current original bytes")
+        service.process([restored])
+        try expect(service.pendingCount == 0, "Ready current index is not redundantly queued by startup admission")
     }
 
     private static func failureAndRetry(_ root: URL) async throws {

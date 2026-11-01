@@ -281,6 +281,39 @@ private final class WorkspaceTestEvent: NSEvent {
             "Automatic native preview zoom remains enabled while explicit workspace zoom stays locked")
         try expect(input.key(key("0", window: window)) && preview.mode == .fit && zoom.factor == workspaceFactor,
             "Preview Reset remains independent of the disabled workspace preference")
+        preview.zoomIn()
+        let lockedPreviewScale = preview.scale
+        zoom.isZoomEnabled = false
+        try expect(!preview.isEnabled && !input.enabled(.zoomIn) && !input.enabled(.zoomOut)
+            && input.key(key("+", window: window)) && preview.scale == lockedPreviewScale,
+            "The master switch disables preview commands and consumes the shortcut before a native document can zoom")
+        try expect(input.admitPreviewGesture(WorkspaceTestEvent(.magnify, window: window,
+            point: CGPoint(x: 50, y: 50), phase: .began, magnification: 0.3)) == .consumed,
+            "Disabled preview pinch never reaches its native magnification owner")
+        _ = input.admitPreviewGesture(WorkspaceTestEvent(.magnify, window: window,
+            point: CGPoint(x: 50, y: 50), phase: .ended))
+        try expect(input.admitPreviewGesture(WorkspaceTestEvent(.scrollWheel, window: window,
+            point: CGPoint(x: 50, y: 50), flags: .command, y: 12)) == .consumed,
+            "Disabled modified preview wheel cannot bypass the master setting")
+        try expect(input.admitPreviewGesture(WorkspaceTestEvent(.scrollWheel, window: window,
+            point: CGPoint(x: 50, y: 50), y: -12)) == .preview,
+            "Ordinary preview scrolling remains admitted while all zoom is off")
+        try expect(input.key(key("0", window: window)) && preview.mode == .fit,
+            "The explicit preview reset shortcut remains available while magnification is locked")
+        zoom.isZoomEnabled = true
+        try expect(preview.isEnabled && input.enabled(.zoomIn), "Cached preview input follows reenabling immediately")
+        document.removeFromSuperview(); window.makeFirstResponder(host); input.cancel()
+        state.openLibrary(); zoom.isEnabled = true
+        let beforeQueuedMasterDisable = zoom.factor
+        try expect(input.handle(WorkspaceTestEvent(.magnify, window: window,
+            phase: .began, magnification: 0.2)), "A fresh workspace pinch queues before turning all zoom off")
+        zoom.isZoomEnabled = false
+        try expect(input.owner == nil && !zoom.isInteracting,
+            "The master switch immediately retires queued workspace input")
+        zoom.isZoomEnabled = true
+        await settle(260)
+        try expect(zoom.factor == beforeQueuedMasterDisable,
+            "Reenabling cannot replay the workspace frame queued before master disable")
     }
 
     private static func run() async throws {
@@ -415,21 +448,51 @@ private final class WorkspaceTestEvent: NSEvent {
         _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .ended))
         try expect(input.owner == nil, "Child gesture clears when ended")
         let monitoredMayBegin = WorkspaceTestEvent(.magnify, window: window, point: CGPoint(x: 50, y: 50), phase: .mayBegin)
-        try expect(input.admitPreviewGesture(monitoredMayBegin) == .consumed && input.owner == .child
+        try expect(input.admitPreviewGesture(monitoredMayBegin, in: doc) == .consumed && input.owner == .child
             && !input.handle(monitoredMayBegin), "A monitored mayBegin reserves its child once without applying zoom")
         let monitoredBegin = WorkspaceTestEvent(.magnify, window: window, point: CGPoint(x: 50, y: 50),
             phase: .began, magnification: 0.1)
-        try expect(input.admitPreviewGesture(monitoredBegin) == .preview && input.owner == .child,
+        try expect(input.admitPreviewGesture(monitoredBegin, in: doc) == .preview && input.owner == .child,
             "An early document monitor latches the existing controller's child owner")
         try expect(!input.handle(monitoredBegin) && input.owner == .child,
             "Later panel dispatch reuses the same native began instead of resetting ownership")
-        try expect(input.admitPreviewGesture(monitoredBegin) == .consumed && input.owner == .child,
+        try expect(input.admitPreviewGesture(monitoredBegin, in: doc) == .consumed && input.owner == .child,
             "The exact same native event cannot be admitted to its preview twice")
         let monitoredEnd = WorkspaceTestEvent(.magnify, window: window, phase: .ended)
-        try expect(input.admitPreviewGesture(monitoredEnd) == .preview && input.owner == nil,
+        try expect(input.ownsPreviewGesture(monitoredEnd, in: doc)
+            && !input.ownsPreviewGesture(monitoredEnd, in: host),
+            "An outside terminal event remains reserved for its exact original preview")
+        try expect(input.admitPreviewGesture(monitoredEnd, in: doc) == .preview && input.owner == nil,
             "The document's terminal decision survives releasing its child owner")
+        try expect(input.ownsPreviewGesture(monitoredEnd, in: doc),
+            "The exact terminal cache retains preview identity after live ownership clears")
         try expect(!input.handle(monitoredEnd) && input.owner == nil,
             "Duplicate terminal panel dispatch cannot start a replacement gesture")
+        let otherDocument = InputDocument(frame: NSRect(x: 130, y: 10, width: 100, height: 90))
+        host.addSubview(otherDocument)
+        let unfinishedBegin = WorkspaceTestEvent(.magnify, window: window, point: CGPoint(x: 50, y: 50),
+            phase: .began, magnification: 0.1)
+        try expect(input.admitPreviewGesture(unfinishedBegin, in: doc) == .preview,
+            "The original preview owns an unfinished native gesture")
+        let crossesIntoOther = WorkspaceTestEvent(.magnify, window: window, point: CGPoint(x: 160, y: 50),
+            phase: .changed, magnification: 0.1)
+        try expect(input.admitPreviewGesture(crossesIntoOther, in: otherDocument) == .native
+            && input.ownsPreviewGesture(crossesIntoOther, in: doc),
+            "A second preview passes a crossing event through to its original owner")
+        let replacementBegin = WorkspaceTestEvent(.magnify, window: window, point: CGPoint(x: 160, y: 50),
+            phase: .began, magnification: 0.1)
+        try expect(input.admitPreviewGesture(replacementBegin, in: otherDocument) == .preview
+            && input.ownsPreviewGesture(replacementBegin, in: otherDocument)
+            && !input.ownsPreviewGesture(replacementBegin, in: doc),
+            "A genuinely fresh began replaces an unfinished gesture with the new preview owner")
+        let outsideCancellation = WorkspaceTestEvent(.magnify, window: window,
+            phase: .cancelled, magnification: -0.5)
+        try expect(input.ownsPreviewGesture(outsideCancellation, in: otherDocument)
+            && input.admitPreviewGesture(outsideCancellation, in: otherDocument) == .consumed
+            && input.owner == nil && input.ownsPreviewGesture(outsideCancellation, in: otherDocument)
+            && input.admitPreviewGesture(outsideCancellation, in: doc) == .native,
+            "Outside cancellation clears live ownership while retaining only the original preview's terminal decision")
+        input.cancel(); otherDocument.removeFromSuperview()
         let outsideBegin = WorkspaceTestEvent(.magnify, window: window, phase: .began, magnification: 0.1)
         func outsideDiagnostic(_ stage: String, handled: Bool? = nil) {
             func surface(_ view: NSView) -> [String: Any] {
@@ -466,7 +529,7 @@ private final class WorkspaceTestEvent: NSEvent {
             "An early monitor cannot steal a workspace gesture after the pointer enters a document")
         try expect(input.handle(entersDocument), "The panel shares the monitor's consumed workspace decision")
         input.flush()
-        try expect(abs(state.workspaceZoom.factor - 1.21) < 0.001,
+        try expect(abs(state.workspaceZoom.factor - 1.2) < 0.001,
             "The native changed event updates workspace zoom once across both dispatch stages")
         input.cancel(); _ = input.perform(.resetZoom, target: .workspace)
         _ = input.handle(WorkspaceTestEvent(.scrollWheel, window: window, phase: .began, y: 12))
@@ -588,6 +651,60 @@ private final class WorkspaceTestEvent: NSEvent {
         try expect(!input.handle(WorkspaceTestEvent(.scrollWheel, window: window, phase: .changed, x: 50)), "Horizontal drift cannot reclassify existing vertical scroll")
         _ = input.handle(WorkspaceTestEvent(.scrollWheel, window: window, phase: .ended))
         input.cancel()
+
+        let noOpWrites = state.workspaceZoom.persistenceCount
+        try expect(input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .began))
+            && !state.workspaceZoom.isInteracting, "A zero pinch began does not start a layout interaction")
+        try expect(input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .ended))
+            && input.owner == nil && !state.workspaceZoom.isInteracting
+            && state.workspaceZoom.persistenceCount == noOpWrites,
+            "A stationary pinch ends without changing layout or persisting a preference")
+        let pulseWrites = state.workspaceZoom.persistenceCount
+        try expect(input.handle(WorkspaceTestEvent(.magnify, window: window, magnification: 0.1))
+            && abs(state.workspaceZoom.factor - 1.1) < 0.000_001
+            && !state.workspaceZoom.isInteracting && input.owner == nil
+            && state.workspaceZoom.persistenceCount == pulseWrites + 1,
+            "A phase-less magnification pulse applies and finishes without leaving a gesture owner")
+        state.workspaceZoom.setFactor(1.25)
+        let reversalWrites = state.workspaceZoom.persistenceCount
+        _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .began, magnification: 0.1))
+        input.flush()
+        try expect(abs(state.workspaceZoom.factor - 1.375) < 0.000_001,
+            "Pinch sensitivity follows the scale at gesture start")
+        _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .changed, magnification: -0.1))
+        input.flush()
+        _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .ended))
+        try expect(abs(state.workspaceZoom.factor - 1.25) < 0.000_001
+            && state.workspaceZoom.persistenceCount == reversalWrites + 1,
+            "Equal opposite native pinch movements return exactly to the starting scale and finish once")
+        let terminalWrites = state.workspaceZoom.persistenceCount
+        _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .began, magnification: 0.1))
+        _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .changed, magnification: 0.05))
+        let finalPinch = WorkspaceTestEvent(.magnify, window: window, phase: .ended, magnification: 0.05)
+        try expect(input.handle(finalPinch) && input.handle(finalPinch)
+            && abs(state.workspaceZoom.factor - 1.5) < 0.000_001
+            && !state.workspaceZoom.isInteracting && input.owner == nil
+            && state.workspaceZoom.persistenceCount == terminalWrites + 1,
+            "A nonzero terminal pinch delta joins pending movement exactly once before finishing")
+        state.workspaceZoom.setFactor(1.9)
+        _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .began, magnification: 0.2))
+        input.flush()
+        try expect(state.workspaceZoom.factor == 2, "A large positive pinch clamps at the upper scale")
+        _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .changed, magnification: -0.05))
+        input.flush()
+        try expect(abs(state.workspaceZoom.factor - 1.905) < 0.000_001,
+            "Reversing at the upper bound responds immediately without invisible accumulated overshoot")
+        _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .ended))
+        state.workspaceZoom.setFactor(0.8)
+        _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .began, magnification: -0.2))
+        input.flush()
+        try expect(state.workspaceZoom.factor == 0.75, "A large negative pinch clamps at the lower scale")
+        _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .changed, magnification: 0.05))
+        input.flush()
+        try expect(abs(state.workspaceZoom.factor - 0.79) < 0.000_001,
+            "Reversing at the lower bound responds immediately")
+        _ = input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .ended))
+        _ = input.perform(.resetZoom)
 
         try expect(input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .began, magnification: 0.2)), "Workspace begins pinch")
         input.flush()

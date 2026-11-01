@@ -14,6 +14,162 @@ struct RobotMotionTests {
         }
     }
 
+    @MainActor private static func layers(in layer: CALayer?) -> [CALayer] {
+        guard let layer else { return [] }
+        return [layer] + (layer.sublayers ?? []).flatMap { layers(in: $0) }
+    }
+
+    @MainActor private static func animationKeys(in robot: RobotCharacterView) -> [String] {
+        layers(in: robot.layer).flatMap { $0.animationKeys() ?? [] }
+    }
+
+    /// Real compositor tracks must belong only to the current action. These
+    /// checks also cover rapid input while a save's result remains on screen.
+    @MainActor private static func verifyInteractionAnimationOwnership() throws {
+        var reduceMotion = false
+        let robot = RobotCharacterView(frame: NSRect(x: 0, y: 0, width: 64, height: 78),
+                                       reduceMotion: { reduceMotion })
+        robot.send(.reveal(.right))
+        robot.send(.hover(true, pointer: .zero))
+        try expect(!animationKeys(in: robot).contains { $0.hasPrefix("robot.reveal") },
+                   "A pointer greeting takes ownership from entrance motion")
+        robot.send(.saving(true))
+        try expect(animationKeys(in: robot).contains { $0.hasPrefix("robot.digest") }
+                   && !animationKeys(in: robot).contains { $0.hasPrefix("robot.greeting") },
+                   "Saving cancels a greeting immediately and owns the intake animation")
+
+        for result in [RobotCaptureResult.success, .partialSuccess, .failure] {
+            robot.send(.result(result))
+            let starts = robot.feedbackAnimationStartCount
+            try expect(!animationKeys(in: robot).contains { $0.hasPrefix("robot.digest") },
+                       "The completed save removes its chewing and intake tracks before feedback")
+            for index in 0..<1_000 {
+                robot.send(.hover(true, pointer: CGPoint(x: CGFloat(index % 11) / 10, y: 0.5)))
+                robot.send(.acceptedDrag(false))
+                robot.send(.saving(false))
+            }
+            try expect(robot.feedbackAnimationStartCount == starts,
+                       "Pointer movement and drag completion never replay a \(result) reaction")
+            robot.send(.acceptedDrag(true))
+            try expect(robot.mood == .hungry && !animationKeys(in: robot).contains {
+                $0.hasPrefix("robot.delight") || $0.hasPrefix("robot.partial") || $0.hasPrefix("robot.puzzled")
+            }, "A new accepted drag immediately removes the previous result's animation")
+            robot.send(.saving(true))
+        }
+
+        robot.send(.result(.success))
+        robot.send(.feedbackExpired)
+        guard let mouth = layers(in: robot.layer).first(where: { $0.name == "quietOrbit.mouth" }),
+              let existingTrack = mouth.animation(forKey: "robot.mouth.expression"),
+              let mouthTrack = existingTrack.copy() as? CAAnimation else {
+            throw NSError(domain: "DaBinRobotMotionTests", code: 5,
+                userInfo: [NSLocalizedDescriptionKey: "The rendered mouth must retain its feedback-expiry expression track"])
+        }
+        // Core Animation returns an immutable installed track. Mark a mutable
+        // copy, then verify pointer input leaves that installed copy untouched.
+        mouthTrack.speed = 0.75
+        mouth.add(mouthTrack, forKey: "robot.mouth.expression")
+        for index in 0..<1_000 {
+            robot.send(.hover(true, pointer: CGPoint(x: CGFloat(index % 21) / 10 - 1, y: 0)))
+        }
+        try expect(mouth.animation(forKey: "robot.mouth.expression")?.speed == 0.75,
+                   "Fast pointer input changes gaze without replacing the expression timeline")
+        try expect(animationKeys(in: robot).count < 20 && !robot.hasActiveAmbientMotion,
+                   "A thousand pointer updates retain bounded compositor work and no idle timer")
+
+        reduceMotion = true
+        robot.refreshMotionPreference()
+        robot.send(.result(.success))
+        let eyes = layers(in: robot.layer).filter { $0.name == "quietOrbit.eye.left" || $0.name == "quietOrbit.eye.right" }
+        try expect(eyes.count == 2 && eyes.allSatisfy { abs($0.transform.m22 - 0.30) < 0.001 },
+                   "Success keeps its happy eye expression after the gaze transform is applied")
+        robot.send(.result(.failure))
+        guard let left = eyes.first(where: { $0.name == "quietOrbit.eye.left" }),
+              let right = eyes.first(where: { $0.name == "quietOrbit.eye.right" }) else {
+            throw NSError(domain: "DaBinRobotMotionTests", code: 6,
+                userInfo: [NSLocalizedDescriptionKey: "The rendered face must contain both canonical eye layers"])
+        }
+        try expect(abs(left.transform.m22 - 1) < 0.001 && abs(right.transform.m22 - 0.48) < 0.001,
+                   "Failure keeps the asymmetric puzzled expression with Reduce Motion")
+        try expect(animationKeys(in: robot).isEmpty,
+                   "Reduce Motion removes all action tracks while retaining meaningful expressions")
+        robot.applyCompanionPose(revealProgress: 1, pointer: .zero, entrance: .top)
+        try expect(robot.mood == .curious(pointer: .zero),
+                   "A new pointer encounter clears the preceding capture's result state")
+        robot.send(.reveal(.top))
+        try expect(robot.currentCompanionPose == nil,
+                   "An explicit reveal can replace a companion pose for a held project sign")
+        robot.stopMotion()
+    }
+
+    @MainActor private static func verifyIslandRetreatMirroring() throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        NSApplication.shared.finishLaunching()
+        guard let orbit = QuietOrbitLayout(cameraIsland: CGRect(x: 88, y: 186, width: 144, height: 34),
+            displayFrame: CGRect(x: 0, y: 0, width: 320, height: 220)) else {
+            throw NSError(domain: "DaBinRobotMotionTests", code: 8)
+        }
+        for perch in [QuietOrbitPerch.left, .right] {
+            let stage = NSView(frame: CGRect(origin: .zero, size: orbit.panelFrame.size))
+            stage.wantsLayer = true
+            let robot = RobotView(frame: stage.bounds, reduceMotion: { false })
+            stage.addSubview(robot)
+            let host = NSWindow(contentRect: CGRect(x: -10000, y: -10000,
+                width: stage.bounds.width, height: stage.bounds.height),
+                styleMask: [.borderless], backing: .buffered, defer: false)
+            host.isReleasedWhenClosed = false
+            host.contentView = stage
+            host.orderFront(nil)
+            defer {
+                robot.stopFeedback()
+                host.orderOut(nil)
+                host.contentView = nil
+                host.close()
+            }
+            robot.presentCompanion(from: .left, orbit: orbit, perch: perch)
+            guard let renderer = robot.subviews.compactMap({ $0 as? RobotCharacterView }).first,
+                  let art = layers(in: renderer.layer).first(where: { $0.name == "robot.artwork" }),
+                  let head = layers(in: renderer.layer).first(where: { $0.name == "quietOrbit.head" }) else {
+                throw NSError(domain: "DaBinRobotMotionTests", code: 9,
+                    userInfo: [NSLocalizedDescriptionKey: "The island fixture requires the actual artwork and head layers"])
+            }
+            let interactionBounds = robot.interactionBounds
+            var headCenters: [CGFloat] = []
+            for progress in [CGFloat(1), 0.3] {
+                robot.updateCompanion(.init(phase: progress == 1 ? .reaching : .retreating,
+                                            progress: progress, pointer: .zero))
+                // Assigning even the same native frame used to erase the flip.
+                let frame = renderer.frame
+                renderer.frame = frame
+                robot.needsLayout = true
+                stage.layoutSubtreeIfNeeded()
+                try expect(renderer.isArtworkMirrored == perch.isMirrored
+                           && (art.transform.m11 < 0) == perch.isMirrored,
+                           "\(perch) keeps its artwork orientation after native frame and layout updates")
+                try expect(renderer.layer?.transform.m11 == 1 && robot.interactionBounds == interactionBounds,
+                           "\(perch) reflection leaves AppKit geometry and the click target unchanged")
+                for layer in layers(in: stage.layer) { layer.removeAllAnimations() }
+                CATransaction.flush()
+                guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil,
+                    pixelsWide: Int(stage.bounds.width * 2), pixelsHigh: Int(stage.bounds.height * 2),
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
+                    throw NSError(domain: "DaBinRobotMotionTests", code: 10)
+                }
+                bitmap.size = stage.bounds.size
+                stage.cacheDisplay(in: stage.bounds, to: bitmap)
+                try expect((art.transform.m11 < 0) == perch.isMirrored,
+                           "\(perch) keeps the same reflection after native rasterization")
+                headCenters.append(head.convert(CGPoint(x: 32, y: 34), to: stage.layer).x)
+            }
+            try expect(perch == .left ? headCenters[1] > headCenters[0] : headCenters[1] < headCenters[0],
+                       "\(perch) retreats toward the camera housing, never toward the outer stage edge")
+            robot.present(from: .right)
+            try expect(!renderer.isArtworkMirrored && art.transform.m11 > 0,
+                       "Returning from \(perch) to an external corner clears the artwork reflection")
+        }
+    }
+
     /// Offscreen synthetic stages exercise the production renderer and mask.
     /// They never read the desktop, clipboard, capture archive or installed app.
     @MainActor private static func renderCompanionFixtures() throws {
@@ -331,13 +487,27 @@ struct RobotMotionTests {
                    "Robot interaction surface forwards camera-island reveal")
         target.isSaving = true
         try expect(target.mood == .digesting, "Robot interaction surface forwards busy state")
+        target.isSaving = false
         target.digest(success: true)
         try expect(target.mood == .delighted, "Robot interaction surface forwards save results")
+        guard let badge = target.subviews.compactMap({ $0 as? NSTextField }).first else {
+            throw NSError(domain: "DaBinRobotMotionTests", code: 7,
+                userInfo: [NSLocalizedDescriptionKey: "The robot interaction view must contain its feedback badge"])
+        }
+        try expect(badge.stringValue == "✓", "A completed capture shows its success badge")
+        target.isSaving = true
+        try expect(target.mood == .digesting && badge.stringValue == "…",
+                   "A new save clears the old success badge immediately")
+        target.isSaving = false
+        target.digest(success: false)
         target.hideCharacter()
+        try expect(badge.isHidden, "Hiding the robot clears pending feedback and its badge")
         try expect(!target.isPresented && target.mood == .hidden,
                    "Robot interaction surface hides and clears character work")
         target.stopFeedback()
 
+        try verifyInteractionAnimationOwnership()
+        try verifyIslandRetreatMirroring()
         try renderCompanionFixtures()
 
         print("PASS: \(checks) robot motion and personality checks")

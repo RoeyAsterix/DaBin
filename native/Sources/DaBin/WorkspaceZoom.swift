@@ -1,10 +1,19 @@
 import AppKit
 import Combine
 
-/// One local workspace preference. Document magnification and navigation
-/// snapshots deliberately have no connection to its scale. The resize policy
-/// also admits explicit preview-owner requests to the same window controller.
+/// Continuous input schedules drawing with AppKit instead of forcing a full
+/// synchronous window redraw for every magnification sample.
+@MainActor enum WorkspaceZoomWindowRendering {
+    static func apply(frame: NSRect, to window: NSWindow) {
+        window.setFrame(frame, display: false)
+    }
+}
+
+/// Local zoom preferences. The master switch covers workspace and preview
+/// input; their scales stay independent. The workspace-only choice is retained
+/// when the master switch is turned off and on.
 @MainActor final class WorkspaceZoomSettings: ObservableObject {
+    static let zoomEnabledKey = "DaBin.zoom.enabled.v1"
     static let factorKey = "DaBin.workspaceZoom.factor.v1"
     static let enabledKey = "DaBin.workspaceZoom.enabled.v1"
     static let trackpadKey = "DaBin.workspaceZoom.trackpadNavigation.v1"
@@ -14,6 +23,13 @@ import Combine
 
     @Published private(set) var factor: CGFloat
     @Published private(set) var isInteracting = false
+    @Published var isZoomEnabled: Bool {
+        didSet {
+            guard oldValue != isZoomEnabled else { return }
+            if !isZoomEnabled { finishInteraction() }
+            defaults?.set(isZoomEnabled, forKey: Self.zoomEnabledKey)
+        }
+    }
     @Published var isEnabled: Bool {
         didSet {
             guard oldValue != isEnabled else { return }
@@ -54,14 +70,16 @@ import Combine
         self.defaults = defaults
         let saved = defaults?.object(forKey: Self.factorKey) as? NSNumber
         factor = saved.map { CGFloat($0.doubleValue) }.flatMap(Self.validated) ?? 1
+        isZoomEnabled = (defaults?.object(forKey: Self.zoomEnabledKey) as? Bool) ?? true
         isEnabled = (defaults?.object(forKey: Self.enabledKey) as? Bool) ?? true
         trackpadNavigationEnabled = (defaults?.object(forKey: Self.trackpadKey) as? Bool) ?? true
         resizeWindowWithZoom = (defaults?.object(forKey: Self.couplingKey) as? Bool) ?? true
     }
 
     var percentage: Int { Int((factor * 100).rounded()) }
-    var canZoomIn: Bool { isEnabled && factor < Self.range.upperBound }
-    var canZoomOut: Bool { isEnabled && factor > Self.range.lowerBound }
+    var isWorkspaceZoomEnabled: Bool { isZoomEnabled && isEnabled }
+    var canZoomIn: Bool { isWorkspaceZoomEnabled && factor < Self.range.upperBound }
+    var canZoomOut: Bool { isWorkspaceZoomEnabled && factor > Self.range.lowerBound }
 
     static func validated(_ value: CGFloat) -> CGFloat? {
         guard value.isFinite, value > 0 else { return nil }
@@ -69,7 +87,7 @@ import Combine
     }
 
     @discardableResult func beginInteraction() -> Bool {
-        guard isEnabled else { return false }
+        guard isWorkspaceZoomEnabled else { return false }
         if isInteracting { return true }
         guard onInteractionBegan?() != false else { return false }
         changedDuringInteraction = false
@@ -80,7 +98,7 @@ import Combine
     /// Ignore nonfinite input rather than allowing a malformed event to reset
     /// the user's scale. Preferences are written only once on completion.
     func update(to proposed: CGFloat) {
-        guard isEnabled, isInteracting, let next = Self.validated(proposed), next != factor else { return }
+        guard isWorkspaceZoomEnabled, isInteracting, let next = Self.validated(proposed), next != factor else { return }
         onWillChangeFactor?(next)
         factor = next
         changedDuringInteraction = true
@@ -104,7 +122,7 @@ import Combine
     func reset() { setFactor(1) }
 
     func setFactor(_ proposed: CGFloat) {
-        guard isEnabled, let next = Self.validated(proposed), next != factor else { return }
+        guard isWorkspaceZoomEnabled, let next = Self.validated(proposed), next != factor else { return }
         finishInteraction()
         anchorInWindow = nil
         guard beginInteraction() else { return }
@@ -120,12 +138,18 @@ import Combine
     private(set) var referenceContentSize: CGSize
     private(set) var referenceFactor: CGFloat
     private(set) var referenceTopLeft: CGPoint
+    private let minimumSize: CGSize
 
     init?(frame: CGRect, factor: CGFloat) {
         guard Self.valid(frame), let factor = WorkspaceZoomSettings.validated(factor) else { return nil }
         referenceContentSize = RobotAppFrameView.contentRect(in: frame).size
         referenceFactor = factor
         referenceTopLeft = CGPoint(x: frame.minX, y: frame.maxY)
+        // Automatically fitted boards may be smaller than a manually resized
+        // board. A tiny pinch must grow from that valid starting size, without
+        // snapping immediately to the manual resize minimum.
+        minimumSize = CGSize(width: min(frame.width, BoardResizeGeometry.minimumSize.width),
+                             height: min(frame.height, BoardResizeGeometry.minimumSize.height))
     }
 
     mutating func rebase(frame: CGRect, factor: CGFloat) {
@@ -152,7 +176,7 @@ import Combine
         let desired = CGRect(x: referenceTopLeft.x, y: referenceTopLeft.y - size.height,
                              width: size.width, height: size.height)
         guard Self.valid(desired) else { return nil }
-        return BoardResizeGeometry.fitted(desired, visible: visible)
+        return BoardResizeGeometry.fitted(desired, visible: visible, minimum: minimumSize)
     }
 
     static func valid(_ frame: CGRect) -> Bool {

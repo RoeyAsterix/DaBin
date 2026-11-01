@@ -144,6 +144,7 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
         let previews = PreviewService(store: store)
         let reminders = ReminderService(store: store, client: FilterResizeNotificationClient())
         let state = AppState(store: store, previews: previews, reminders: reminders)
+        state.robotPlacement.setExternalCorner(.bottomRight)
         let controller = CornerController(state: state, input: InputService(store: store), placementDefaults: defaults, animateRobotTransitions: false)
         defer { controller.dismiss(); previews.cancelNetwork() }
         let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

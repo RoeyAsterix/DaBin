@@ -1,0 +1,64 @@
+{
+  "checkedAtUTC": "2026-11-01T05:14:24.593024+00:00",
+  "selectedSuites": 18,
+  "passedSelectedSuites": 18,
+  "coverage": "reconciled_selected_suites",
+  "productionInputCount": 177,
+  "productionInputsIdenticalAcrossRuns": true,
+  "productionInputsMatchDisk": true,
+  "latestSelectedTestsMatchDisk": true,
+  "sourceChangedDuringAnyRun": false,
+  "allRegistrySuitesRun": false,
+  "runs": [
+    {
+      "report": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/ui-organization-2026-10-29/direct-targeted-v1.json",
+      "sha256": "72ff7f587e4e183484d23b3d1018299d22af3015547fcd5231a231607f9617b5",
+      "sourceFingerprint": "261484a7f537c2ba29d6c5ace69d49b07622c9f3f8c45d0a3ce50c26f01eca50",
+      "sourceChangedDuringRun": false
+    },
+    {
+      "report": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/ui-organization-2026-10-29/direct-fixture-corrections-v2.json",
+      "sha256": "889809c4f014c936348301db1dd3e4debe58b8494ab9e6b35042c307aeeb1387",
+      "sourceFingerprint": "ddb27abb67ceca6850de214d5267cee26bf6e1a52e6b8f024d5caea58ca13fd3",
+      "sourceChangedDuringRun": false
+    },
+    {
+      "report": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/ui-organization-2026-10-29/direct-unlocked-20261101-v3.json",
+      "sha256": "21c479236be638b9c2d0324e6138be5a32c020aee99a3d311242a36b27aab5b9",
+      "sourceFingerprint": "8db958234a54b8e46ed4f163c447a586a722c1eaccd9e8ee3c8e555cfb3eff55",
+      "sourceChangedDuringRun": false
+    },
+    {
+      "report": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/ui-organization-2026-10-29/direct-settings-native-switch-20261101-v4.json",
+      "sha256": "d2cc366043a778f74b40e4d22268986d304af0451a9e0197957bfdd625fa171a",
+      "sourceFingerprint": "280ffe74249473630a90974a630989a554f1f3864ad51b4a1891fef74da97b5a",
+      "sourceChangedDuringRun": false
+    },
+    {
+      "report": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/ui-organization-2026-10-29/direct-settings-navigation-20261101-v5.json",
+      "sha256": "e14913ad164e3d33ccbcc790fcfed9c288f3edd617a2f524e9d100ddb9196cf6",
+      "sourceFingerprint": "8cc892c372943ba13d04caf65af6ad127de4c52226491018cba6652dced401cb",
+      "sourceChangedDuringRun": false
+    }
+  ],
+  "latestPassingReports": {
+    "CaptureZoomStateTests": "direct-targeted-v1.json",
+    "ProjectWorkspaceViewTests": "direct-targeted-v1.json",
+    "FilterResizeTests": "direct-targeted-v1.json",
+    "HeaderInteractionTests": "direct-settings-navigation-20261101-v5.json",
+    "WorkspaceWindowTests": "direct-fixture-corrections-v2.json",
+    "DetailPreviewInteractionTests": "direct-targeted-v1.json",
+    "CaptureExtendedInteractionTests": "direct-targeted-v1.json",
+    "PreviewZoomOwnershipTests": "direct-unlocked-20261101-v3.json",
+    "ExtendedMediaInteractionTests": "direct-unlocked-20261101-v3.json",
+    "ProjectManagementInteractionTests": "direct-targeted-v1.json",
+    "SearchInputTests": "direct-unlocked-20261101-v3.json",
+    "TodayTaskCardTests": "direct-targeted-v1.json",
+    "WeeklyLayoutTests": "direct-targeted-v1.json",
+    "DailyGridLayoutTests": "direct-targeted-v1.json",
+    "WorkspaceZoomTests": "direct-targeted-v1.json",
+    "WorkspaceZoomLayoutTests": "direct-targeted-v1.json",
+    "WorkspaceInputTests": "direct-unlocked-20261101-v3.json",
+    "CaptionSelectionInteractionTests": "direct-targeted-v1.json"
+  }
+}

@@ -217,8 +217,8 @@ struct SettingsScreen: View {
                 settingsCard { appearanceSection }
                 settingsCard { themeColorSection }
             case .access:
-                settingsCard { quickAccessSection }
                 settingsCard { navigationSection }
+                settingsCard { quickAccessSection }
                 settingsCard { notificationSection }
                 SettingsSoftwareUpdateSection(updates: updates)
                 SettingsTutorialSection(runTutorial: runTutorial).id("settings-tutorial-content")
@@ -321,25 +321,47 @@ struct SettingsScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Navigation and zoom", systemImage: "arrow.left.arrow.right")
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
-            Toggle("Workspace zoom", isOn: $workspaceZoom.isEnabled)
+            Toggle(isOn: $workspaceZoom.isZoomEnabled) {
+                Text("Enable zoom").frame(maxWidth: .infinity, alignment: .leading)
+            }
                 .toggleStyle(.switch).controlSize(.small)
+                .accessibilityLabel("Enable zoom")
+                .accessibilityIdentifier("settings-enable-zoom")
+            Text("Turn off to lock workspace and preview magnification. Fit, scrolling and page navigation remain available.")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Toggle(isOn: $workspaceZoom.isEnabled) {
+                Text("Workspace zoom").frame(maxWidth: .infinity, alignment: .leading)
+            }
+                .toggleStyle(.switch).controlSize(.small)
+                .accessibilityLabel("Workspace zoom")
+                .disabled(!workspaceZoom.isZoomEnabled)
                 .accessibilityIdentifier("settings-workspace-zoom")
-            Text("Turn off to lock the workspace scale. Images and document previews can still be zoomed.")
+            Text("Also allow the workspace cards and text to zoom.")
                 .font(.system(size: 12)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            Toggle("Trackpad Back and Forward", isOn: $workspaceZoom.trackpadNavigationEnabled)
+            Toggle(isOn: $workspaceZoom.resizeWindowWithZoom) {
+                Text("Resize window with zoom").frame(maxWidth: .infinity, alignment: .leading)
+            }
                 .toggleStyle(.switch).controlSize(.small)
-                .accessibilityIdentifier("settings-trackpad-navigation")
-            Text("Use your Mac's page-swipe gesture to revisit views.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            Toggle("Resize window with zoom", isOn: $workspaceZoom.resizeWindowWithZoom)
-                .toggleStyle(.switch).controlSize(.small)
+                .accessibilityLabel("Resize window with zoom")
+                .disabled(!workspaceZoom.isZoomEnabled)
                 .accessibilityIdentifier("settings-workspace-resize")
             Text("Make room for workspace and preview zoom. Expanded windows keep their size.")
                 .font(.system(size: 12)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Pinch or use ⌘+ and ⌘− in the workspace. Reset with ⌘0.")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Toggle(isOn: $workspaceZoom.trackpadNavigationEnabled) {
+                Text("Trackpad Back and Forward").frame(maxWidth: .infinity, alignment: .leading)
+            }
+                .toggleStyle(.switch).controlSize(.small)
+                .accessibilityLabel("Trackpad Back and Forward")
+                .accessibilityIdentifier("settings-trackpad-navigation")
+            Text("Use your Mac's page-swipe gesture to revisit views.")
                 .font(.system(size: 12)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }.font(.system(size: 14))
@@ -595,7 +617,7 @@ struct SettingsScreen: View {
 
     private var robotHomeSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Your quiet corner").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("Where DaBin appears").font(.system(size: 22, weight: .semibold, design: .rounded))
             Text("Robot home").font(.system(size: 14))
             ViewThatFits(in: .horizontal) {
                 robotHomePicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
@@ -604,7 +626,22 @@ struct SettingsScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(robotHomeDescription)
                 .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            Text("Drop onto the robot, or hover over it and press ⌃V or ⌘V. Double-click opens DaBin.")
+            Divider().padding(.vertical, 4)
+            Text("External display corner").font(.system(size: 14))
+            Picker("External display corner", selection: Binding(
+                get: { robotPlacement.externalCorner },
+                set: { robotPlacement.setExternalCorner($0) }
+            )) {
+                ForEach(ScreenCorner.allCases) { corner in Text(corner.title).tag(corner) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel("External display corner")
+            .accessibilityIdentifier("settings-external-robot-corner")
+            Text("Used on external displays for the robot, capture feedback and reminders. It is also the fallback when Camera island is selected on a Mac without one.")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Text("Drop onto the robot, or hover over it and press ⌃V or ⌘V. Click opens DaBin.")
                 .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -618,7 +655,8 @@ struct SettingsScreen: View {
         }
         .labelsHidden()
         .accessibilityLabel("Robot home")
-        .accessibilityHint("Choose whether DaBin appears from screen corners or around a built-in camera island")
+        .accessibilityIdentifier("settings-robot-home")
+        .accessibilityHint("Choose corners, the camera island, or both approach locations")
     }
 
     @ViewBuilder
@@ -797,12 +835,14 @@ struct SettingsScreen: View {
     private var robotHomeDescription: String {
         switch robotPlacement.home {
         case .corners:
-            return "Reach any screen corner to reveal DaBin."
+            return "Approach a corner on your built-in screen, or the chosen corner on an external display. Capture feedback and reminders use corners too."
         case .cameraIsland:
             if NSScreen.screens.contains(where: { CornerGeometry.cameraIslandRect(on: $0) != nil }) {
-                return "Approach the camera island to meet DaBin. He follows your approach around its edges, then quietly tucks away. Displays without an island use the top-right corner."
+                return "Approach the camera island to meet DaBin. Capture feedback and reminders use the island too; external displays use your chosen corner."
             }
-            return "No camera island is detected, so DaBin uses the top-right corner. Your choice stays ready for a compatible display."
+            return "No camera island is detected, so DaBin uses your chosen fallback corner. Your island preference is kept."
+        case .both:
+            return "Approach the camera island or a built-in screen corner. DaBin appears where you approach. External displays use your chosen corner."
         }
     }
 }

@@ -10,7 +10,10 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
 }
 
 @MainActor final class CaptureStore: ObservableObject {
-    @Published private(set) var captures: [Capture] = []
+    @Published private(set) var captures: [Capture] = [] {
+        didSet { currentCaptureLookup = nil }
+    }
+    private var currentCaptureLookup: [UUID: Capture]?
     @Published private(set) var trashedCaptures: [Capture] = []
     @Published var error: String?
     let root: URL
@@ -66,6 +69,24 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             archiveRepairIDs = Array(Self.groupedStartupArchiveRepairIDs(records).reversed())
             pendingArchiveRepairIDs = Set(archiveRepairIDs)
         }
+    }
+
+    /// Startup resolves a small queued batch repeatedly. Cache only the current
+    /// live models and discard the map whenever array membership changes, so a
+    /// removed or restored record is never resolved through a launch snapshot.
+    func currentCapture(id: UUID) -> Capture? {
+        if currentCaptureLookup == nil {
+            currentCaptureLookup = Dictionary(uniqueKeysWithValues: captures.map { ($0.id, $0) })
+        }
+        return currentCaptureLookup?[id]
+    }
+
+    /// Reuse a batch lookup when available. Ordinary one-item arrivals retain
+    /// the cheap existing scan instead of rebuilding a whole map after every
+    /// insertion. Identity, not merely UUID equality, admits service results.
+    func containsCurrentCapture(_ capture: Capture) -> Bool {
+        if let currentCaptureLookup { return currentCaptureLookup[capture.id] === capture }
+        return captures.contains { $0 === capture }
     }
 
     private struct StartupRepairScope: Hashable {
@@ -144,7 +165,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         while records.count < limit, let id = archiveRepairIDs.popLast() {
             guard pendingArchiveRepairIDs.remove(id) != nil else { continue }
             guard !pendingRemovalIDs.contains(id),
-                  let capture = captures.first(where: { $0.id == id }) ?? trashedCaptures.first(where: { $0.id == id }) else { continue }
+                  let capture = currentCapture(id: id) ?? trashedCaptures.first(where: { $0.id == id }) else { continue }
             records.append(capture)
         }
         guard !records.isEmpty else { return false }

@@ -2,17 +2,6 @@ import AppKit
 import SwiftUI
 import Combine
 
-enum ScreenCorner: String, CaseIterable {
-    case bottomLeft, bottomRight, topLeft, topRight
-    var isRight: Bool { self == .bottomRight || self == .topRight }
-    var isTop: Bool { self == .topLeft || self == .topRight }
-}
-
-enum RobotRevealTarget: Equatable {
-    case corner(ScreenCorner)
-    case cameraIsland
-}
-
 enum CornerGeometry {
     /// Reserve the labeled navigation and search header before sizing the
     /// receipt feed. Longer lists scroll inside the screen's available space.
@@ -144,14 +133,17 @@ enum CornerGeometry {
         }
     }
 
-    static func revealTarget(at point: NSPoint, on screen: NSScreen, home: RobotHome) -> RobotRevealTarget? {
-        if home == .cameraIsland {
-            if let trigger = cameraIslandTriggerFrame(on: screen) {
-                return trigger.contains(point) ? .cameraIsland : nil
-            }
-            return corner(at: point, in: screen.frame) == .topRight ? .corner(.topRight) : nil
+    static func revealTarget(at point: NSPoint, on screen: NSScreen, home: RobotHome,
+                             externalCorner: ScreenCorner = .topRight) -> RobotRevealTarget? {
+        let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        let targets = RobotPlacementPolicy(home: home, externalCorner: externalCorner).targets(
+            hasCameraIsland: cameraIslandRect(on: screen) != nil,
+            isBuiltIn: displayID.map { CGDisplayIsBuiltin($0) != 0 } ?? false)
+        if targets.contains(.cameraIsland), cameraIslandTriggerFrame(on: screen)?.contains(point) == true {
+            return .cameraIsland
         }
-        return corner(at: point, in: screen.frame).map(RobotRevealTarget.corner)
+        guard let corner = corner(at: point, in: screen.frame), targets.contains(.corner(corner)) else { return nil }
+        return .corner(corner)
     }
 
     static func robotFrame(corner: ScreenCorner, visible: NSRect) -> NSRect {
@@ -309,6 +301,11 @@ final class CornerController: NSObject {
     var onProjectRecordingChanged: ((String?, Bool) -> Void)?
     var onPointerSample: ((NSPoint) -> Void)?
     var companionRevealTarget: RobotRevealTarget { activeTarget }
+    func companionRevealTarget(on screen: AutoCaptureRobotScreen) -> RobotRevealTarget? {
+        guard let number = activeScreen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              number.uint32Value == screen.displayID else { return nil }
+        return activeTarget
+    }
     private var restoreBoardAfterDisplayLoss = false
     var isCaptureRobotVisible: () -> Bool = { false }
     var isTaskTimerRobotVisible: () -> Bool = { false }
@@ -330,6 +327,7 @@ final class CornerController: NSObject {
     private var activeTarget: RobotRevealTarget = .corner(.bottomRight)
     private var dragActive = false
     private var saving = false
+    private var pendingRobotHomeChange = false
     private var lastInteraction = Date.distantPast
     private var feedbackUntil = Date.distantPast
     private var keyboardHold = false
@@ -417,8 +415,10 @@ final class CornerController: NSObject {
         }
         if let size = placementDefaults?.array(forKey: Self.boardSizeKey) as? [Double],
            size.count == 2, size.allSatisfy({ $0.isFinite && $0 > 0 }) {
-            userBoardSize = CGSize(width: max(BoardResizeGeometry.minimumSize.width, size[0]),
-                                   height: max(BoardResizeGeometry.minimumSize.height, size[1]))
+            let minimum = placementDefaults?.bool(forKey: Self.boardZoomSizeKey) == true
+                ? CGSize.zero : BoardResizeGeometry.minimumSize
+            userBoardSize = CGSize(width: max(minimum.width, size[0]),
+                                   height: max(minimum.height, size[1]))
         }
         workspaceZoomOwnsNormalSize = userBoardSize != nil
             && (placementDefaults?.bool(forKey: Self.boardZoomSizeKey) ?? false)
@@ -482,9 +482,18 @@ final class CornerController: NSObject {
         }
         robot.onPaste = { [weak self] in self?.input.paste() }
         robot.onDaily = { [weak self] in self?.openFromRobot() }
+        robot.onDismiss = { [weak self] in
+            guard let self, !self.isShutDown else { return }
+            self.cancelIdlePeek()
+            self.dismissMessage()
+            self.suppressUntilExit = true
+            self.keyboardHold = false
+            self.hideRobot()
+        }
         robot.onDrop = { [weak self] pasteboard in self?.input.receive(pasteboard) }
         robot.onDragState = { [weak self] active in
             self?.dragActive = active
+            if active { self?.beginManualCaptureInteraction() }
             if active { self?.companionEncounter.reset(); self?.companionEncounterActive = false }
             if active, let self { self.orbitDwell.reset(to: self.robot.orbitPerch) }
             self?.lastInteraction = Date()
@@ -499,6 +508,10 @@ final class CornerController: NSObject {
         }
         input.onBusy = { [weak self] busy in
             self?.saving = busy; self?.robot.isSaving = busy
+            if busy { self?.beginManualCaptureInteraction() }
+            // InputService reports busy=false immediately before its result.
+            // Keep ownership until received() has displayed that feedback;
+            // releasing here would show an alarm over the just-saved item.
             if busy { self?.companionEncounter.reset(); self?.companionEncounterActive = false }
             if busy, let self { self.orbitDwell.reset(to: self.robot.orbitPerch) }
         }
@@ -512,7 +525,7 @@ final class CornerController: NSObject {
         layoutSubscription = state.objectWillChange.debounce(for: .milliseconds(40), scheduler: RunLoop.main).sink { [weak self] _ in
             MainActor.assumeIsolated { self?.resizeBoard() }
         }
-        placementSubscription = state.robotPlacement.$home.dropFirst().sink { [weak self] _ in
+        placementSubscription = state.robotPlacement.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
             MainActor.assumeIsolated { self?.robotHomeChanged() }
         }
         // Published values announce before the write. Read the settled project,
@@ -645,7 +658,7 @@ final class CornerController: NSObject {
         dismissMessage()
         captureHostingView.clearDropTarget()
         captureHostingView.onPaste = nil; captureHostingView.onDrop = nil; captureHostingView.onDragState = nil
-        robot.onPaste = nil; robot.onDaily = nil; robot.onDrop = nil
+        robot.onPaste = nil; robot.onDaily = nil; robot.onDismiss = nil; robot.onDrop = nil
         robot.onDragState = nil; robot.onHoverChange = nil; robot.onFocus = nil
         robot.stopFeedback()
         input.onBusy = nil; input.onResult = nil
@@ -669,7 +682,8 @@ final class CornerController: NSObject {
         if state.quickAccessSettings.quietMode { cancelIdlePeek() }
         guard !isShutDown else { return }
         defer { updatePointerTimerPause() }
-        ensureProjectRecordingRobot()
+        applyPendingRobotHomeChange(at: now)
+        ensureProjectRecordingRobot(at: now)
         let point = simulatedPoint ?? NSEvent.mouseLocation
         sampleCompanionPointer(at: point)
         // A persistent timer acknowledgement owns the island. Hover must not
@@ -685,7 +699,7 @@ final class CornerController: NSObject {
            pollCompanion(at: point, now: now) { return }
         let target = NSScreen.screens.compactMap { screen -> (NSScreen, RobotRevealTarget)? in
             guard let target = CornerGeometry.revealTarget(at: point, on: screen,
-                                                           home: state.robotPlacement.home) else { return nil }
+                home: state.robotPlacement.home, externalCorner: state.robotPlacement.externalCorner) else { return nil }
             return (screen, target)
         }.first
         if target == nil && companionApproachTarget(at: point) == nil { suppressUntilExit = false }
@@ -752,9 +766,7 @@ final class CornerController: NSObject {
 
     private func companionApproachTarget(at point: NSPoint) -> (NSScreen, RobotRevealTarget, CGFloat)? {
         for screen in NSScreen.screens where screen.frame.contains(point) {
-            let targets: [RobotRevealTarget] = state.robotPlacement.home == .cameraIsland
-                ? [CornerGeometry.cameraIslandRect(on: screen) == nil ? .corner(.topRight) : .cameraIsland]
-                : ScreenCorner.allCases.map(RobotRevealTarget.corner)
+            let targets = state.robotPlacement.targets(on: screen)
             for target in targets {
                 if let proximity = companionProximity(at: point, screen: screen, target: target) {
                     return (screen, target, proximity)
@@ -832,9 +844,10 @@ final class CornerController: NSObject {
         ensureProjectRecordingRobot()
     }
 
-    private func ensureProjectRecordingRobot() {
+    private func ensureProjectRecordingRobot(at now: Date = Date()) {
         guard !isCapturePaused, hasPersistentProjectRecording, !isShutDown, !NSApp.isHidden,
-              !board.isVisible, robotTransitionTarget == nil else { return }
+              !board.isVisible, robotTransitionTarget == nil,
+              !saving, !dragActive, now >= feedbackUntil else { return }
         if isTaskTimerRobotVisible() || isCaptureRobotVisible() {
             if bin.isVisible { hideRobot() }
             return
@@ -846,12 +859,7 @@ final class CornerController: NSObject {
                         ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == primary.displayID
                     }
                 }) ?? NSScreen.main else { return }
-        let target: RobotRevealTarget
-        if state.robotPlacement.home == .cameraIsland,
-           CornerGeometry.cameraIslandRect(on: screen) != nil { target = .cameraIsland }
-        else if state.robotPlacement.home == .corners, bin.isVisible,
-                case .corner = activeTarget { target = activeTarget }
-        else { target = .corner(.topRight) }
+        let target = state.robotPlacement.target(on: screen, preferred: bin.isVisible ? activeTarget : nil)
         let changed = activeScreen != screen || activeTarget != target
         activeScreen = screen
         activeTarget = target
@@ -873,7 +881,10 @@ final class CornerController: NSObject {
                 robot.cornerCharacterFrame = CGRect(x: (frame.width - 72) / 2,
                     y: RobotProjectSignView.preferredSize.height - 4, width: 72, height: 88)
                 robot.orbitContentOffset = .zero
-                robot.present(from: .top)
+                let entrance: RobotEntrance
+                if case .corner(let corner) = target { entrance = corner.isRight ? .right : .left }
+                else { entrance = .top }
+                robot.present(from: entrance)
             }
             bin.orderFrontRegardless()
         }
@@ -954,6 +965,14 @@ final class CornerController: NSObject {
         onRobotInteractionBegan?()
     }
 
+    private func beginManualCaptureInteraction() {
+        // The workspace has its own board owner. A save started there must not
+        // acquire a robot interaction that no visible companion can release.
+        guard bin.isVisible else { return }
+        if hasPersistentProjectRecording { beginProjectRecordingInteraction() }
+        else { onRobotInteractionBegan?() }
+    }
+
     func reveal(on screen: NSScreen, corner: ScreenCorner, focus: Bool = false) {
         reveal(on: screen, target: .corner(corner), focus: focus)
     }
@@ -961,6 +980,7 @@ final class CornerController: NSObject {
     func reveal(on screen: NSScreen, target: RobotRevealTarget, focus: Bool = false, pointer: NSPoint? = nil,
                 companion: Bool = false) {
         guard !isShutDown, robotTransitionTarget == nil else { return }
+        let target = state.robotPlacement.target(on: screen, preferred: target)
         defer { updatePointerTimerPause() }
         if !companion { companionEncounter.reset(); companionEncounterActive = false }
         let initializingCompanion = companion && !companionEncounterActive
@@ -1036,8 +1056,8 @@ final class CornerController: NSObject {
         if hasPersistentProjectRecording { beginProjectRecordingInteraction() }
         else { onRobotInteractionBegan?() }
         settleRobotTransition(open: false)
-        let target: RobotRevealTarget = state.robotPlacement.home == .cameraIsland
-            && CornerGeometry.cameraIslandRect(on: screen) != nil ? .cameraIsland : .corner(.topRight)
+        let target = state.robotPlacement.target(on: screen,
+            preferred: activeScreen == screen && bin.isVisible ? activeTarget : nil)
         reveal(on: screen, target: target, focus: true)
         lastInteraction = Date()
     }
@@ -1065,7 +1085,7 @@ final class CornerController: NSObject {
         let target: NSRect
         if let previous = frameBeforeExpansion {
             target = BoardResizeGeometry.fitted(previous, visible: screen.visibleFrame,
-                                                minimum: userBoardSize == nil ? .zero : nil)
+                                                minimum: userBoardSize == nil || workspaceZoomOwnsNormalSize ? .zero : nil)
             frameBeforeExpansion = nil
             expansionBelongsToWeek = false
             // Automatic layouts retain their compact anchor, even when the
@@ -1228,7 +1248,7 @@ final class CornerController: NSObject {
     private func restoreCapturePreviewGeometry(_ session: CapturePreviewWindowSession, on screen: NSScreen,
                                                persistPosition: Bool = false) -> NSRect {
         stopBoardAnimation()
-        let restored = BoardResizeGeometry.fitted(session.restoreFrame, visible: screen.visibleFrame)
+        let restored = BoardResizeGeometry.fitted(session.restoreFrame, visible: screen.visibleFrame, minimum: .zero)
         boardTopLeft = CGPoint(x: restored.minX, y: restored.maxY)
         if persistPosition || placementDefaults?.object(forKey: Self.boardPlacementKey) != nil {
             placementDefaults?.set([Double(restored.minX), Double(restored.maxY)], forKey: Self.boardPlacementKey)
@@ -1238,6 +1258,11 @@ final class CornerController: NSObject {
     }
 
     private func applyPreviewFrame(_ frame: NSRect, continuous: Bool) {
+        if continuous {
+            stopBoardAnimation()
+            setBoardFrame(frame, displayImmediately: false)
+            return
+        }
         let animate = !continuous && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         applyBoardFrame(frame, animation: animate ? .filter : nil)
     }
@@ -1259,7 +1284,7 @@ final class CornerController: NSObject {
             boardTopLeft = CGPoint(x: frame.minX, y: frame.maxY)
         }
         activeScreen = screen
-        setBoardFrame(frame)
+        setBoardFrame(frame, displayImmediately: false)
     }
 
     private func finishWorkspaceZoom() {
@@ -1328,12 +1353,8 @@ final class CornerController: NSObject {
            frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             workingApplication = frontmost
         }
-        if activeTarget == .cameraIsland, CornerGeometry.cameraIslandRect(on: screen) == nil {
-            activeTarget = .corner(.topRight)
-        }
-        if !wasVisible, !bin.isVisible, state.robotPlacement.home == .cameraIsland {
-            activeTarget = CornerGeometry.cameraIslandRect(on: screen) == nil ? .corner(.topRight) : .cameraIsland
-        }
+        activeTarget = state.robotPlacement.target(on: screen,
+            preferred: wasVisible || bin.isVisible ? activeTarget : nil)
         activeScreen = screen
         layoutBoard(on: screen)
         if !wasVisible { stopBoardAnimation() }
@@ -1343,6 +1364,9 @@ final class CornerController: NSObject {
             : transitionRobotBodyFrame(on: screen)
         hideRobot()
         bin.orderOut(nil)
+        // Opening the board explicitly releases the companion even when an
+        // in-flight save prevented hideRobot() from clearing its hover latch.
+        recordingInteractionActive = false
         onRobotInteractionEnded?()
         robotLifecycle.send(.openRequested)
         NSApp.activate(ignoringOtherApps: true)
@@ -1499,7 +1523,7 @@ final class CornerController: NSObject {
                state.activeCapturePreviewZoom?.mode != .fit {
                 // Store/previews can refresh while reading. Keep the temporary
                 // preview frame instead of restoring the compact route height.
-                setBoardFrame(BoardResizeGeometry.fitted(board.frame, visible: screen.visibleFrame))
+                setBoardFrame(BoardResizeGeometry.fitted(board.frame, visible: screen.visibleFrame, minimum: .zero))
                 return
             }
             capturePreviewWindowSession = nil
@@ -1532,7 +1556,8 @@ final class CornerController: NSObject {
         let origin = boardTopLeft ?? NSPoint(x: board.frame.minX, y: board.frame.maxY)
         return BoardResizeGeometry.fitted(NSRect(x: origin.x, y: origin.y - userBoardSize.height,
                                                  width: userBoardSize.width, height: userBoardSize.height),
-                                          visible: screen.visibleFrame)
+                                          visible: screen.visibleFrame,
+                                          minimum: workspaceZoomOwnsNormalSize ? .zero : nil)
     }
 
     private func compactBoardFrame(on screen: NSScreen) -> NSRect {
@@ -1618,7 +1643,7 @@ final class CornerController: NSObject {
                 let x = direction == .left ? normal.maxX - weeklyUserSize.width : normal.minX
                 frame = BoardResizeGeometry.fitted(NSRect(x: x, y: normal.maxY - weeklyUserSize.height,
                     width: weeklyUserSize.width, height: weeklyUserSize.height), visible: screen.visibleFrame,
-                    minimum: userBoardSize == nil ? .zero : nil)
+                    minimum: userBoardSize == nil || workspaceZoomOwnsNormalSize ? .zero : nil)
             } else {
                 frame = screen.visibleFrame
             }
@@ -1654,11 +1679,18 @@ final class CornerController: NSObject {
         applyBoardFrame(frame, animation: animation)
     }
 
-    private func setBoardFrame(_ frame: NSRect) {
+    private func setBoardFrame(_ frame: NSRect, displayImmediately: Bool = true) {
         lastAppliedBoardFrame = frame
         guard board.frame != frame else { return }
         applyingBoardFrame = true
-        board.setFrame(frame, display: true)
+        // Gesture geometry must be current for pointer anchoring, but drawing
+        // can wait for AppKit's next display pass. Forcing it here renders each
+        // intermediate zoom update before the content layout has settled.
+        if displayImmediately {
+            board.setFrame(frame, display: true)
+        } else {
+            WorkspaceZoomWindowRendering.apply(frame: frame, to: board)
+        }
         applyingBoardFrame = false
         boardFrameApplicationCount += 1
     }
@@ -1712,7 +1744,7 @@ final class CornerController: NSObject {
             // must still fold back to a compact board after the drag, and an
             // automatically short board must not gain the manual resize minimum.
             restored = BoardResizeGeometry.fitted(restored, visible: screen.visibleFrame,
-                                                   minimum: userBoardSize == nil ? .zero : nil)
+                                                   minimum: userBoardSize == nil || workspaceZoomOwnsNormalSize ? .zero : nil)
             frameBeforeExpansion = nil
             expansionBelongsToWeek = false
             if state.route == .weekly {
@@ -1963,9 +1995,7 @@ final class CornerController: NSObject {
         if intendedOpen, let screen = boardScreen() {
             onWillOpenBoard?()
             activeScreen = screen
-            if activeTarget == .cameraIsland, CornerGeometry.cameraIslandRect(on: screen) == nil {
-                activeTarget = .corner(.topRight)
-            }
+            activeTarget = state.robotPlacement.target(on: screen, preferred: activeTarget)
             layoutBoard(on: screen)
             rebaseWorkspaceZoom()
             robotLifecycle.send(.interrupt(toward: .fullScreen))
@@ -2000,10 +2030,22 @@ final class CornerController: NSObject {
 
     private func robotHomeChanged() {
         suppressUntilExit = false
-        guard !saving, !dragActive else { return }
+        pendingRobotHomeChange = true
+        applyPendingRobotHomeChange(at: Date())
+    }
+
+    /// A drag owns its native destination until AppKit finishes, and a save
+    /// owns its result feedback. Apply the latest preference once both finish.
+    private func applyPendingRobotHomeChange(at now: Date) {
+        guard pendingRobotHomeChange, !saving, !dragActive, now >= feedbackUntil else { return }
+        pendingRobotHomeChange = false
         hideRobot()
-        // The home publisher is willSet; the session refresh uses its new value.
-        DispatchQueue.main.async { [weak self] in self?.ensureProjectRecordingRobot() }
+        // Preference delivery is scheduled after willSet. Every presenter now
+        // resolves against the same settled home and external-corner choices.
+        if let screen = activeScreen {
+            activeTarget = state.robotPlacement.target(on: screen, preferred: activeTarget)
+        }
+        ensureProjectRecordingRobot(at: now)
     }
 
     @objc private func accessibilityDisplayOptionsChanged() {

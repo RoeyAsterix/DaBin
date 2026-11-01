@@ -2,7 +2,7 @@
 
 DaBin is a native desktop buddy for Apple Silicon Macs running macOS 14 or later. Save ideas, links, images and files, keep them with projects, and turn useful captures into tasks. Storage, document text extraction, OCR and search run locally on your Mac.
 
-**Current source candidate: 0.4.84 (140), final qualification pending.** This source updates expanded reading, card selection, project viewport restoration and long-text search. Source-bound results belong to the [current report](docs/qa/production-ready-2026-10-17/REPORT.txt) and [release notes](docs/RELEASE_NOTES_0.4.84.md). Actual installed version, material parity and release status are recorded in that report. DaBin is completely free, with no advertising or in-app purchases. The [build 137 App Store materials](docs/app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) remain frozen historical assets; binary distribution and TestFlight need their own verified receipts.
+**Current source candidate: 0.4.89 (145), final qualification pending.** Active recording into a named project keeps the regular robot holding the project-name sign. Task-alarm presentation waits while that recording owns the robot; pending reminders and focus-completion receipts remain available in Reminders. Ending named-project recording releases that ownership when the existing pause, workspace and interaction conditions allow it. Source-bound results belong to the [current report](docs/qa/recording-sign-2026-11-01/REPORT.txt) and [release notes](docs/RELEASE_NOTES_0.4.89.md). Actual installed version, material parity and release status are recorded in that report. DaBin is completely free, with no advertising or in-app purchases. The [build 137 App Store materials](docs/app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) remain frozen historical assets; binary distribution and TestFlight need their own verified receipts.
 
 ## Capture, plan and organize
 
@@ -17,7 +17,7 @@ Open a capture to view its content in a larger canvas. Native image/PDF/document
 
 ## The robot and Auto Capture
 
-Launching or reopening DaBin opens its main window. **⌘⇧V** focuses the purple robot; click it or press Return to open DaBin. The manual robot remains available while Auto Capture is paused, including manual hover/paste/drop access. Pause continues to stop automatic clipboard/screenshot monitoring, recording feedback and automatic timer-alarm presentation. Running timer state is preserved for Resume.
+Launching or reopening DaBin opens its main window. **⌘⇧V** focuses the purple robot; click it or press Return to open DaBin. The manual robot remains available while Auto Capture is paused, including manual hover/paste/drop access. Pause continues to stop automatic clipboard/screenshot monitoring, recording feedback and automatic timer-alarm presentation. Running timer state is preserved for Resume. Recording into a named project shows the regular robot holding that project name. Pending task alarms wait until recording ends and the usual presentation conditions allow them; reminders remain accessible in Reminders.
 
 Automatic **Clipboard** and **Screenshots** capture are independent opt-in choices, both off by default. Screenshots require a folder selected in the macOS picker. Choose a dedicated folder because new images there are treated as screenshots. Enabling a channel establishes a baseline rather than importing existing clipboard or folder contents. Pause/Resume controls the selected channels together. Quiet mode and macOS Reduce Motion limit decoration.
 
@@ -35,7 +35,7 @@ Settings groups appearance, robot/shortcuts, capture, local storage/search, priv
 
 ## Current QA status
 
-**Build 140 requires final source-bound qualification; App Store readiness is determined by the current report and outstanding owner/distribution gates.** The [central report](docs/qa/production-ready-2026-10-17/REPORT.txt) owns final source/version identity, actual Direct/Store and tooling results, native input, strict timing, resources, Sandbox, Xcode, installation and live checks. Failed, interrupted and rejected experiments stay distinct; an unlocked session does not waive keyboard assertions. Tests use fictional data, not the personal archive.
+**Build 145 requires final source-bound qualification; App Store readiness is determined by the current report and outstanding owner/distribution gates.** The [central report](docs/qa/recording-sign-2026-11-01/REPORT.txt) owns final source/version identity, actual Direct/Store and tooling results, native input, strict timing, resources, Sandbox, Xcode, installation and live checks. Failed, interrupted and rejected experiments stay distinct; an unlocked session does not waive keyboard assertions. Tests use fictional data, not the personal archive.
 
 Strict zoom limits remain 50 ms input-to-layout and 33 ms runloop p95 with nearest-rank aggregation and all samples retained. Long-document responsiveness, native List warnings and archive/save behavior need their own current-source evidence. Reference-Mac/macOS 14, physical display/sleep/accessibility, controlled battery, exact Apple-signed product validation, public policy parity and owner/Connect declarations remain separate gates.
 

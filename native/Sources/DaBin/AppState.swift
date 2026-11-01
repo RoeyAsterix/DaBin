@@ -261,7 +261,7 @@ final class AppState: ObservableObject {
     /// restoration reuses it; an ordinary fresh card open explicitly starts Fit.
     func captureZoomState(for capture: Capture) -> CaptureZoomState {
         if let existing = capturePreviewZooms[capture.id] { return existing }
-        let zoom = CaptureZoomState()
+        let zoom = CaptureZoomState(settings: workspaceZoom)
         let id = capture.id
         zoom.onUserZoom = { [weak self, weak zoom] change in
             guard let self, zoom != nil, self.route == .detail, self.selectedCapture?.id == id else { return }

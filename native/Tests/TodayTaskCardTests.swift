@@ -37,9 +37,13 @@ import SwiftUI
         return object.perform(selector, with: name as NSString)?.takeUnretainedValue()
     }
     var identifier: String? { (value("accessibilityIdentifier") as? String) ?? (attribute("AXIdentifier") as? String) }
+    // Native menu titles can expose attributed text on newer macOS versions.
+    static func plainText(_ value: Any?) -> String? {
+        (value as? String) ?? (value as? NSAttributedString)?.string
+    }
     var label: String {
         [value("accessibilityLabel"), value("accessibilityTitle"), attribute("AXTitle"), attribute("AXDescription")]
-            .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
+            .compactMap { Self.plainText($0) }.first { !$0.isEmpty } ?? ""
     }
     var role: String { (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String) ?? "" }
     var accessibleValue: String? { (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String) }
@@ -412,15 +416,27 @@ import SwiftUI
         let horizontal = controls.map(\.interactionFrame).sorted { $0.minX < $1.minX }
         try expect(zip(horizontal, horizontal.dropFirst()).allSatisfy { $0.0.maxX <= $0.1.minX + 1 },
                    "Project and labeled task tabs remain distinct without overlap")
-        try expect(toolbar.frame.height >= 32 && toolbar.frame.height <= 64
+        try expect(toolbar.frame.height >= 32 && toolbar.frame.height <= 42
             && controls.allSatisfy { toolbar.frame.insetBy(dx: -1, dy: -1).contains($0.frame) },
-                   "Task toolbar keeps project and named tabs on one compact row with a small count below")
+                   "Task toolbar keeps project and named tabs on one compact row")
         let projectControl = controls.first { $0.identifier == "today-project-picker" }!
         try expect(projectControl.label.contains(project), "Project filter exposes its complete selected project name")
-        let summary = try await find(fixture.hosting, id: "today-plan-summary")
+        try expect(projectControl.interactionFrame.width >= 88,
+                   "The compact project chooser reserves space for its name rather than just a folder glyph")
+        let summary = try await find(fixture.hosting, id: "caption-selection-count")
+        let selectAll = try await find(fixture.hosting, id: "caption-select-all")
+        try expect(!nodes(fixture.hosting).contains { $0.identifier == "today-plan-summary" },
+                   "Populated task views show one item count alongside selection actions")
+        try expect(summary.label == "1 item" || summary.accessibleValue == "1 item",
+                   "A single task is described as one item")
+        try expect(abs(summary.frame.midY - selectAll.interactionFrame.midY) <= 1,
+                   "Task count and Select all share one centered row")
+        let expectedLeading = fixture.window.frame.minX + max(0, (fixture.hosting.bounds.width - 860) / 2) + 14
+        try expect(abs(summary.frame.minX - expectedLeading) <= 1,
+                   "The selection toolbar follows the same centered content column as task controls and cards")
         try expect(summary.frame.width > 0 && summary.frame.height > 0 && visible.contains(summary.frame)
             && summary.frame.maxY <= controls.map(\.interactionFrame.minY).min()! + 1,
-                   "Task count stays below the shared project and tabs row without wrapping")
+                   "The selection row follows project and task view controls")
         try expect(controls.allSatisfy { control in
             let overlap = control.interactionFrame.intersection(summary.frame)
             return overlap.isNull || overlap.width <= 1 || overlap.height <= 1
@@ -446,7 +462,7 @@ import SwiftUI
         try state.store.setOrganization(finished, pinned: false, projectName: project)
         try state.store.setTaskCompleted(finished, completed: true)
         state.showReminders(); state.libraryProject = project; state.todayPlanningScope = "today"
-        for width in [CGFloat(320), 380, 760] { for dark in [false, true] {
+        for width in [CGFloat(320), 380, 760, 1200] { for dark in [false, true] {
             let screen = try await fixture(TodayPlanningScreen(state: state), size: NSSize(width: width, height: 1100), dark: dark)
             do {
                 try await assertToolbar(screen, project: project)
@@ -508,6 +524,11 @@ import SwiftUI
 
 
     private static func run() async throws {
+        let fullAXTitle = "Fictional project — שלום / 日本語"
+        try expect(TodayCardAX.plainText(fullAXTitle) == fullAXTitle
+            && TodayCardAX.plainText(NSAttributedString(string: fullAXTitle)) == fullAXTitle
+            && TodayCardAX.plainText(NSNull()) == nil,
+            "AX label extraction preserves complete plain and attributed titles without inventing non-text labels")
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinTodayCards-\(UUID())", isDirectory: true)
         let suite = "DaBinTodayCards.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         let store = try CaptureStore(root: root, repairArchiveOnOpen: false)

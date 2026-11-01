@@ -574,6 +574,29 @@ private struct AutoCaptureSignPresenterTests {
                    && defaultPresenter.panel.frame == AutoCaptureRobotGeometry.signPanelFrame(on: external)
                    && defaultPresenter.currentSignPerformance?.entrance == .right,
                    "Callers that supply no chosen target keep the existing external top-right fallback")
+
+        var chosenTarget = RobotRevealTarget.corner(.bottomLeft)
+        let chosenPresenter = AutoCaptureRobotPresenter(dismissDelay: 60,
+            primaryScreen: { builtIn }, reduceMotion: { false }, announce: { _ in })
+        defer { chosenPresenter.shutdown() }
+        chosenPresenter.confirmationTarget = { .cameraIsland }
+        chosenPresenter.targetProvider = { _ in chosenTarget }
+        try expect(chosenPresenter.present(confirmation: AutoCaptureSignReceipt(kind: .clipboard, count: 4)),
+                   "Shared placement provider starts a confirmation on the built-in display")
+        guard let chosenSign = chosenPresenter.panel.contentView as? AutoCaptureSignView else {
+            throw NSError(domain: "DaBinAutoCaptureSignPresenterTests", code: 49)
+        }
+        try expect(!chosenSign.usesIsland && chosenPresenter.currentSignPerformance?.entrance == .left
+                   && chosenPresenter.presentationTarget == chosenTarget,
+                   "Shared corner preference takes precedence over the legacy island confirmation target")
+        let performance = chosenPresenter.currentSignPerformance
+        let receipt = chosenPresenter.currentSignReceipt
+        chosenTarget = .cameraIsland
+        chosenPresenter.placementDidChange()
+        try expect(chosenPresenter.currentSignPerformance == performance
+                   && chosenPresenter.currentSignReceipt == receipt && chosenPresenter.performanceStartCount == 1
+                   && chosenPresenter.pendingConfirmationCount == 0 && chosenSign.usesIsland,
+                   "A live placement change preserves the confirmation clock, receipt and exact count")
     }
 
     private static func enablementAndReducedMotionChecks() async throws {

@@ -2,7 +2,16 @@ import AppKit
 import SwiftUI
 
 private final class CaptureExtendedNativeWindow: NSWindow {
+    weak var zoom: CaptureZoomState?
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if zoom?.isEnabled == false,
+           let command = WorkspaceInputPolicy.command(characters: event.charactersIgnoringModifiers ?? "",
+                                                       modifiers: event.modifierFlags),
+           command == .zoomIn || command == .zoomOut { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 /// One reusable window. The originating detail view stays mounted, including
@@ -18,13 +27,14 @@ final class CaptureExtendedWindowController: NSObject, NSWindowDelegate {
     private var zoomStates: [UUID: CaptureZoomState] = [:]
     private var recentCaptureIDs: [UUID] = []
     private(set) var captureID: UUID?
-    private(set) var zoom = CaptureZoomState()
+    private(set) var zoom: CaptureZoomState
     private var alertReceipts: [TaskTimerCompletion] = []
     var onReturn: (() -> Void)?
 
     init(state: AppState, theme: ThemeSettings) {
         self.state = state
         self.theme = theme
+        zoom = CaptureZoomState(settings: state.workspaceZoom)
         window = CaptureExtendedNativeWindow(contentRect: CGRect(x: 0, y: 0, width: 980, height: 720),
             styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         super.init()
@@ -36,17 +46,19 @@ final class CaptureExtendedWindowController: NSObject, NSWindowDelegate {
         window.backgroundColor = .windowBackgroundColor
         window.level = .floating // Match the compact board so it cannot obscure this view.
         window.identifier = NSUserInterfaceItemIdentifier("dabin-extended-capture")
+        (window as? CaptureExtendedNativeWindow)?.zoom = zoom
     }
 
     func show(capture: Capture, draft: CaptureDraft) {
         guard !shutDown, state.store.captures.contains(where: { $0 === capture }) else { return }
         if captureID != capture.id {
-            zoom = zoomStates[capture.id] ?? CaptureZoomState()
+            zoom = zoomStates[capture.id] ?? CaptureZoomState(settings: state.workspaceZoom)
             zoomStates[capture.id] = zoom
             recentCaptureIDs.removeAll { $0 == capture.id }
             recentCaptureIDs.append(capture.id)
             while recentCaptureIDs.count > 16 { zoomStates.removeValue(forKey: recentCaptureIDs.removeFirst()) }
         }
+        (window as? CaptureExtendedNativeWindow)?.zoom = zoom
         captureID = capture.id
         let hasList = !alertReceipts.isEmpty
         let content = CaptureExtendedScreen(state: state, capture: capture, draft: draft,

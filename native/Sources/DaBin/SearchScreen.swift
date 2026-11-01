@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Only the visible date page owns list and preview views.
@@ -203,6 +204,87 @@ private struct SearchDateColumn: View {
     }
 }
 
+
+/// A real AppKit popup keeps the Search project filter in the native responder
+/// chain on macOS versions that render SwiftUI menu pickers as virtual AX nodes.
+/// Its ordinary keyboard behavior follows the user's Keyboard Navigation setting.
+@MainActor
+private struct SearchProjectMenu: NSViewRepresentable {
+    let projects: [String]
+    @Binding var selection: String
+
+    fileprivate struct Choice: Equatable {
+        let value: String
+        let title: String
+        let symbol: String
+    }
+    private var choices: [Choice] {
+        [Choice(value: "all", title: "All projects", symbol: "folder"),
+         Choice(value: "unfiled", title: "Unfiled", symbol: "tray")]
+            + projects.map { Choice(value: "project:" + $0, title: $0, symbol: "folder") }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: false)
+        button.controlSize = .regular
+        button.font = .systemFont(ofSize: 12)
+        button.cell?.lineBreakMode = .byTruncatingTail
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        button.setAccessibilityLabel("Project")
+        button.setAccessibilityIdentifier("search-project-picker")
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.choose(_:))
+        return button
+    }
+
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.parent = self
+        let next = choices
+        if context.coordinator.choices != next {
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            for choice in next {
+                let item = NSMenuItem(title: choice.title, action: nil, keyEquivalent: "")
+                item.representedObject = choice.value
+                item.image = NSImage(systemSymbolName: choice.symbol, accessibilityDescription: nil)
+                menu.addItem(item)
+            }
+            button.menu = menu
+            context.coordinator.choices = next
+        }
+        // Values, not titles, distinguish a project named "All projects" or
+        // "Unfiled" from the corresponding built-in scope.
+        if let index = next.firstIndex(where: { $0.value == selection }) {
+            if button.indexOfSelectedItem != index { button.selectItem(at: index) }
+        } else {
+            button.select(nil)
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
+        let intrinsic = nsView.intrinsicContentSize
+        return CGSize(width: min(proposal.width ?? intrinsic.width, intrinsic.width), height: intrinsic.height)
+    }
+
+    static func dismantleNSView(_ button: NSPopUpButton, coordinator: Coordinator) {
+        button.target = nil
+        button.action = nil
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        var parent: SearchProjectMenu
+        fileprivate var choices: [Choice] = []
+        init(parent: SearchProjectMenu) { self.parent = parent }
+        @objc func choose(_ sender: NSPopUpButton) {
+            guard let value = sender.selectedItem?.representedObject as? String,
+                  choices.contains(where: { $0.value == value }) else { return }
+            parent.selection = value
+        }
+    }
+}
+
 /// Deliberate refinements live in one popover, with named chips on the board.
 @MainActor
 struct SearchFiltersControl: View {
@@ -229,16 +311,15 @@ struct SearchFiltersControl: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 11) {
             Text("Filter saved items").font(.system(size: 15, weight: .semibold, design: .rounded)).accessibilityAddTraits(.isHeader)
-            Picker("Project", selection: Binding(get: {
-                state.searchUnfiledOnly ? "unfiled" : state.searchProject.map { "project:" + $0 } ?? "all"
-            }, set: { value in
-                if value == "unfiled" { state.searchUnfiledProject() }
-                else { state.selectSearchProject(value.hasPrefix("project:") ? String(value.dropFirst(8)) : nil) }
-            })) {
-                Label("All projects", systemImage: "folder").tag("all")
-                Label("Unfiled", systemImage: "tray").tag("unfiled")
-                ForEach(projects, id: \.self) { Label($0, systemImage: "folder").tag("project:" + $0) }
-            }.accessibilityIdentifier("search-project-picker")
+            HStack(spacing: 8) {
+                Text("Project").fixedSize()
+                SearchProjectMenu(projects: projects, selection: Binding(get: {
+                    state.searchUnfiledOnly ? "unfiled" : state.searchProject.map { "project:" + $0 } ?? "all"
+                }, set: { value in
+                    if value == "unfiled" { state.searchUnfiledProject() }
+                    else { state.selectSearchProject(value.hasPrefix("project:") ? String(value.dropFirst(8)) : nil) }
+                }))
+            }
             HStack(spacing: 8) {
                 Text("Type")
                 CaptureFilterStrip(selection: $state.filter, spacing: 2)

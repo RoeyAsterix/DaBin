@@ -1,0 +1,29 @@
+{
+  "verifiedAtUTC": "2026-11-01T05:15:40.262191+00:00",
+  "version": "0.4.87",
+  "build": "143",
+  "installedPath": "/Users/roeylibfeld/Applications/DaBin.app",
+  "backupPath": "/Users/roeylibfeld/Applications/.DaBinBackups/20261101-071531-2bf87f8e.app",
+  "backupVersion": "0.4.86",
+  "backupBuild": "142",
+  "bundleFilesCompared": 11,
+  "allInstalledBytesMatchBuiltBundle": true,
+  "strictInstalledSignatureVerified": true,
+  "currentInputsMatchBuildReceipt": true,
+  "sourceFingerprint": "6a08ed8dee71b57df3d44a4d7608a9a29a7b6cae9cb5f03e6efd2f94bcd726f6",
+  "executableSHA256": "4878e6668bb02485b46c0c0d26cacfb5ccd667aecadf9fd91dbc196610e4bc63",
+  "updaterExecutableSHA256": "71478c76b784b7ff36f1825fb1cfa10ea4b95f0f481cbbbd59921966f477d1af",
+  "freshSearchInputGate": {
+    "completionVerified": true,
+    "configuration": "Release",
+    "finishedAtUTC": "2026-11-01T05:13:12.732631+00:00",
+    "reportSHA256": "033be2b128295292f3b5d20ac0b33570211b501710c33cc953448af43e04a1fb",
+    "sourceFingerprint": "7f4bebdbf58f382f5847a952dd8a4560a4623de9390d2f883c6010b357c1f088",
+    "startedAtUTC": "2026-11-01T05:12:16.476022+00:00",
+    "status": "passed",
+    "suite": "SearchInputTests"
+  },
+  "archiveModifiedByInstaller": false,
+  "appStoreApproved": false,
+  "distributionValidated": false
+}

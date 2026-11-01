@@ -9,6 +9,7 @@ final class RobotView: NSView {
     }
     var onPaste: (() -> Void)?
     var onDaily: (() -> Void)?
+    var onDismiss: (() -> Void)?
     var onDrop: ((NSPasteboard) -> Void)?
     var onDragState: ((Bool) -> Void)?
     var onFocus: (() -> Void)?
@@ -69,6 +70,7 @@ final class RobotView: NSView {
     var hasActiveAmbientMotion: Bool { character.hasActiveAmbientMotion }
     var isSaving = false {
         didSet {
+            if isSaving && !oldValue { clearFeedback() }
             updateIndicator()
             if isSaving { companionEntrance = nil; companionProgress = 0; settleOrbitForCapture() }
             if isSaving != oldValue { character.send(.saving(isSaving)) }
@@ -256,7 +258,10 @@ final class RobotView: NSView {
     override func keyDown(with event: NSEvent) {
         if handlePasteShortcut(event) { return }
         if event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == " " { onDaily?() }
-        else if event.keyCode == 53 { window?.orderOut(nil) }
+        else if event.keyCode == 53 {
+            if let onDismiss { onDismiss() }
+            else { window?.orderOut(nil) }
+        }
         else { super.keyDown(with: event) }
     }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -342,7 +347,10 @@ final class RobotView: NSView {
     private func setDropActive(_ active: Bool) {
         guard isOverDrop != active else { return }
         isOverDrop = active
-        if active { companionEntrance = nil; companionProgress = 0; settleOrbitForCapture() }
+        if active {
+            clearFeedback()
+            companionEntrance = nil; companionProgress = 0; settleOrbitForCapture()
+        }
         character.send(.acceptedDrag(active))
         onDragState?(active)
     }
@@ -351,7 +359,7 @@ final class RobotView: NSView {
         companionEntrance = nil
         cancelOrbitTransition()
         orbitLayout = nil
-        character.layer?.setAffineTransform(.identity)
+        character.setArtworkMirrored(false)
         configureIslandStage(false)
         isPresented = true
         character.send(.reveal(entrance))
@@ -359,6 +367,7 @@ final class RobotView: NSView {
     }
 
     func hideCharacter() {
+        clearFeedback()
         companionEntrance = nil
         companionProgress = 0
         cancelOrbitTransition()
@@ -449,8 +458,8 @@ final class RobotView: NSView {
     func stopFeedback() {
         companionEntrance = nil
         cancelOrbitTransition()
-        feedbackTask?.cancel(); feedbackTask = nil
-        feedback = nil; isSaving = false; isOverDrop = false
+        clearFeedback()
+        isSaving = false; isOverDrop = false
         isPresented = false
         character.stopMotion()
         recordingSign.isHidden = true
@@ -459,7 +468,7 @@ final class RobotView: NSView {
 
     func digest(success: Bool, partial: Bool = false) {
         companionEntrance = nil; companionProgress = 0
-        feedbackTask?.cancel()
+        clearFeedback()
         feedback = success ? (partial ? "!" : "✓") : "!"
         updateIndicator()
         character.send(.result(success ? (partial ? .partialSuccess : .success) : .failure))
@@ -469,11 +478,19 @@ final class RobotView: NSView {
         ])
         feedbackTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.3))
-            guard !Task.isCancelled else { return }
-            self?.feedback = nil
-            self?.character.send(.feedbackExpired)
-            self?.updateIndicator()
+            guard let self, !Task.isCancelled else { return }
+            self.feedbackTask = nil
+            self.feedback = nil
+            self.character.send(.feedbackExpired)
+            self.updateIndicator()
         }
+    }
+
+    private func clearFeedback() {
+        feedbackTask?.cancel()
+        feedbackTask = nil
+        feedback = nil
+        updateIndicator()
     }
 
     /// Only the small usable target accepts input; measured hardware is excluded.
@@ -494,7 +511,7 @@ final class RobotView: NSView {
         isIslandStage = true
         character.configureIslandStage(false)
         character.configureQuietOrbit(true)
-        character.layer?.setAffineTransform(CGAffineTransform(scaleX: perch.isMirrored ? -1 : 1, y: 1))
+        character.setArtworkMirrored(perch.isMirrored)
         needsLayout = true
         layoutSubtreeIfNeeded()
         updateTrackingAreas()
@@ -527,7 +544,7 @@ final class RobotView: NSView {
             guard let self, !Task.isCancelled, self.orbitGeneration == generation else { return }
             self.orbitTask = nil
             self.orbitPerch = perch
-            self.character.layer?.setAffineTransform(CGAffineTransform(scaleX: perch.isMirrored ? -1 : 1, y: 1))
+            self.character.setArtworkMirrored(perch.isMirrored)
             self.character.frame = self.offsetOrbitFrame(layout.robotFrame(for: perch, hidden: !reduced, local: true))
             self.updateRecordingSignAttachment()
             self.animateOrbit(to: self.offsetOrbitFrame(layout.robotFrame(for: perch, local: true)), alpha: 1,

@@ -176,6 +176,29 @@ import SwiftUI
             .transaction { $0.animation = nil; $0.disablesAnimations = true })
         try await settle(host)
     }
+    private static func checkSelectionLayout(in host: NSView, selected: Bool) async throws {
+        guard let window = host.window else { throw NSError(domain: "CaptionSelectionInteractionTests", code: -4) }
+        let boundary = window.convertToScreen(host.bounds).insetBy(dx: -1, dy: -1)
+        let count = try await find("caption-selection-count", in: host)
+        let selectAll = try await find("caption-select-all", in: host)
+        try expect(abs(count.frame.midY - selectAll.interactionFrame.midY) <= 1,
+            "The selection count is vertically centered beside Select all at \(Int(host.bounds.width)) points")
+        let ids = ["caption-selection-count", "caption-select-all"] + (selected
+            ? ["caption-copy-selected", "caption-export-selected", "caption-archive-selected", "caption-delete-selected", "caption-clear-selection"] : [])
+        var frames: [NSRect] = []
+        for id in ids {
+            let action = try await find(id, in: host)
+            let frame = action.interactionFrame
+            try expect(frame.width > 0 && frame.height > 0 && boundary.contains(frame),
+                "Selection control \(id) remains visible at \(Int(host.bounds.width)) points")
+            for other in frames {
+                let overlap = frame.intersection(other)
+                try expect(overlap.isNull || overlap.width <= 1 || overlap.height <= 1,
+                    "Wrapping selection actions retain distinct hit targets")
+            }
+            frames.append(frame)
+        }
+    }
     private static func readZip(_ url: URL, under root: URL) throws -> URL {
         let unpacked = root.appendingPathComponent("Unpacked-" + UUID().uuidString)
         let reader = Process(); reader.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
@@ -250,7 +273,7 @@ import SwiftUI
             "Select all deduplicates identities and preserves visible order")
         selector.toggle([text, file]); try expect(selector.selectedIDs == [task.id, link.id], "Group toggle deselects exact records")
         selector.clear()
-        for width: CGFloat in [380, 760] {
+        for width: CGFloat in [320, 380, 760] {
             window.setContentSize(NSSize(width: width, height: 900))
             let destination = root.appendingPathComponent("Selected-\(Int(width)).zip")
             var requestedIDs: [UUID] = []
@@ -266,8 +289,10 @@ import SwiftUI
                 }.padding(12)
             }.id(width), in: host)
             _ = try await find("caption-select-all", in: host)
+            try await checkSelectionLayout(in: host, selected: false)
             try expect(!nodes(host).contains { $0.identifier == "caption-copy-selected" }, "No hidden selected operation can run before selection")
             try await press("caption-select-" + text.id.uuidString, in: host)
+            try await checkSelectionLayout(in: host, selected: true)
             for id in ["caption-select-all", "caption-copy-selected", "caption-export-selected", "caption-archive-selected", "caption-delete-selected"] {
                 let action = try await find(id, in: host)
                 print("GEOMETRY \(id) type=\(type(of: action.object)) role=\(action.role) frame=\(action.frame) hit=\(action.interactionFrame) duplicates=\(nodes(host).filter { $0.identifier == id }.map { String(describing: type(of: $0.object)) + ":" + String(describing: $0.interactionFrame) })")

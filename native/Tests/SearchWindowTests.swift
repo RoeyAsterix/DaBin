@@ -58,6 +58,23 @@ private struct SearchWindowAXNode {
         (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String) ?? ""
     }
 
+    var focused: Bool {
+        let selector = NSSelectorFromString("isAccessibilityFocused")
+        guard object.responds(to: selector) else { return attribute("AXFocused") as? Bool ?? false }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
+    }
+
+    /// Requests the actual control's native keyboard focus through AppKit's
+    /// documented accessibility setter. A request alone is never a pass.
+    func requestFocus() -> Bool {
+        let selector = NSSelectorFromString("setAccessibilityFocused:")
+        guard object.responds(to: selector) else { return false }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(object.method(for: selector), to: Setter.self)(object, selector, true)
+        return true
+    }
+
     var frame: NSRect {
         let selector = NSSelectorFromString("accessibilityFrame")
         if object.responds(to: selector) {
@@ -134,6 +151,7 @@ private struct SearchWindowFixture {
 @main
 private enum SearchWindowTests {
     @MainActor private static var checks = 0
+    @MainActor private static var projectPickerScreenshots: [[String: Any]] = []
     @MainActor private static var keyboardNavigationVerification = "incomplete"
     private static let boardHeight: CGFloat = 720
     private static let commonQuery = "saffron atlas"
@@ -891,17 +909,40 @@ private enum SearchWindowTests {
                    "Editing a Search note leaves capture and composer destinations unchanged")
     }
 
+    /// macOS may render a SwiftUI menu picker as a virtual AXPopUpButton
+    /// backed by a native focus proxy. Verify both AX focus and the resulting
+    /// own-window first responder instead of requiring one implementation class.
+    @MainActor private static func focusProjectFilter(in popover: (NSWindow, NSView)) async throws -> NSView {
+        if let popup = popupButton(in: popover.1, containing: "All projects") {
+            try expect(popover.0.makeFirstResponder(popup), "Keyboard focus enters the native Project filter")
+            return popup
+        }
+        let target = try node(in: popover.1, id: "search-project-picker")
+        try expect(target.role == "AXPopUpButton" && target.frame.width > 0 && target.frame.height > 0
+            && popover.0.frame.insetBy(dx: -1, dy: -1).contains(target.frame),
+            "The virtual Project picker is a visible native popup inside Search filters")
+        try expect(target.requestFocus(), "The virtual Project picker exposes AppKit's keyboard-focus request")
+        for _ in 0..<20 {
+            try await waitForNativeUI(20)
+            if try node(in: popover.1, id: "search-project-picker").focused,
+               (popover.0.firstResponder as? NSView)?.window === popover.0 { break }
+        }
+        let focused = try node(in: popover.1, id: "search-project-picker")
+        guard focused.focused, let responder = popover.0.firstResponder as? NSView,
+              responder.window === popover.0 else {
+            throw NSError(domain: "SearchWindowTests", code: 16,
+                userInfo: [NSLocalizedDescriptionKey: "Project popup must obtain actual AX focus and a native first responder in its own popover; AXFocused=\(focused.focused), responder=\(responderDescription(popover.0.firstResponder)), role=\(focused.role)"])
+        }
+        return responder
+    }
+
     @MainActor private static func checkFilterKeyboard(_ filterPopover: (NSWindow, NSView),
                                                         hosting: NSView,
                                                         application: NSApplication) async throws {
         application.activate(ignoringOtherApps: true)
         filterPopover.0.makeKey()
-        guard let firstFilter = popupButton(in: filterPopover.1, containing: "All projects") else {
-            throw NSError(domain: "SearchWindowTests", code: 16,
-                          userInfo: [NSLocalizedDescriptionKey: "Search filters expose no native Project popup for keyboard focus"])
-        }
-        try expect(filterPopover.0.makeFirstResponder(firstFilter),
-                   "Keyboard focus enters the native Project filter")
+        let usesVirtualPicker = popupButton(in: filterPopover.1, containing: "All projects") == nil
+        let firstFilter = try await focusProjectFilter(in: filterPopover)
         try await waitForNativeUI()
         let chosenWindow = "\(String(describing: type(of: filterPopover.0)))#\(filterPopover.0.windowNumber)"
         let keyBeforeTab = application.keyWindow.map { "\(String(describing: type(of: $0)))#\($0.windowNumber)" } ?? "nil"
@@ -934,7 +975,13 @@ private enum SearchWindowTests {
             // AppKit excludes popup/button controls from the Tab loop when the
             // user's Keyboard Navigation preference is off. Verify that native
             // behavior without changing the preference or fabricating a loop.
-            try expect(!firstFilter.canBecomeKeyView && nextValidKeyView == nil
+            let nativeFocusRetained: Bool
+            if usesVirtualPicker {
+                nativeFocusRetained = try node(in: filterPopover.1, id: "search-project-picker").focused
+            } else {
+                nativeFocusRetained = !firstFilter.canBecomeKeyView && nextValidKeyView == nil
+            }
+            try expect(nativeFocusRetained
                        && afterTab === beforeTab && (afterTab as? NSView)?.window === filterPopover.0
                        && popover(containing: "search-filters-popover")?.0 === filterPopover.0,
                        "Tab respects disabled Keyboard Navigation and retains Search filter focus. \(tabDiagnostics)")
@@ -980,14 +1027,12 @@ private enum SearchWindowTests {
 
         try press(hosting, id: "search-filters")
         try await waitForNativeUI(100)
-        guard let returnPopover = popover(containing: "search-filters-popover"),
-              let returnFilter = popupButton(in: returnPopover.1, containing: "All projects") else {
+        guard let returnPopover = popover(containing: "search-filters-popover") else {
             throw NSError(domain: "SearchWindowTests", code: 17,
                           userInfo: [NSLocalizedDescriptionKey: "Search filters did not reopen for the native Return action"])
         }
         returnPopover.0.makeKey()
-        try expect(returnPopover.0.makeFirstResponder(returnFilter),
-                   "Keyboard focus reenters the native Project filter before Return")
+        _ = try await focusProjectFilter(in: returnPopover)
         try await waitForNativeUI()
         try expect(application.isActive && (returnPopover.0.firstResponder as? NSView)?.window === returnPopover.0,
                    "Return starts with active native focus inside Search filters")
@@ -1017,6 +1062,182 @@ private enum SearchWindowTests {
         try expect(stillPresented == nil, "The native Done action closes Search filters")
     }
 
+    /// Native control-action coverage supplements, and never replaces, the
+    /// unchanged focus/Tab/Escape/Return checks above. Explicit state changes
+    /// below are solely the external-update cases, not user-selection evidence.
+    @MainActor private static func checkNativeProjectMenu(_ fixture: SearchWindowFixture,
+                                                           hosting: NSView, window: NSWindow,
+                                                           application: NSApplication) async throws {
+        let state = fixture.state
+        let originalWorkspace = state.workspace.snapshot
+        let originalDarkMode = fixture.theme.darkModeEnabled
+        let query = state.query
+        let libraryProject = state.libraryProject
+        let noteProject = state.newNoteProject
+        let taskDestination = state.newTaskDraft.destination
+        let longName = "Fictional " + String(repeating: "very long project name ", count: 6) + "end"
+        let insertedName = "Aardvark mounted insertion"
+        for name in ["All projects", "Unfiled", longName, insertedName] {
+            try expect(!state.allProjectNames.contains(name), "Project menu edge-case fixture starts without \(name)")
+        }
+        for name in ["All projects", "Unfiled", longName] {
+            try state.workspace.createProject(name: name, colorHex: "7568D8")
+        }
+        try await waitForNativeUI()
+
+        func openFilters() async throws -> (NSWindow, NSView) {
+            try press(hosting, id: "search-filters")
+            for _ in 0..<8 {
+                try await waitForNativeUI(80)
+                if let result = popover(containing: "search-filters-popover") { return result }
+            }
+            throw NSError(domain: "SearchWindowTests", code: 18,
+                userInfo: [NSLocalizedDescriptionKey: "Project control-action fixture requires the actual Search filter popover"])
+        }
+        func nativePopup(_ presented: (NSWindow, NSView)) throws -> NSPopUpButton {
+            guard let popup = popupButton(in: presented.1, containing: "All projects") else {
+                throw NSError(domain: "SearchWindowTests", code: 19,
+                    userInfo: [NSLocalizedDescriptionKey: "Project filter must expose its actual NSPopUpButton for control-action checks"])
+            }
+            try expect(popup.window === presented.0 && popup.isDescendant(of: presented.1)
+                       && !popup.isHiddenOrHasHiddenAncestor && popup.isEnabled,
+                       "Project action targets the enabled native control in its own visible popover")
+            return popup
+        }
+        func assertChoices(_ popup: NSPopUpButton) throws {
+            try expect(popup.itemArray.map(\.title) == ["All projects", "Unfiled"] + state.allProjectNames,
+                       "Project menu retains both built-in scopes and every project in the existing order")
+            let values = popup.itemArray.compactMap { $0.representedObject as? String }
+            try expect(values == ["all", "unfiled"] + state.allProjectNames.map { "project:" + $0 }
+                       && Set(values).count == values.count,
+                       "Project menu identities distinguish same-titled built-in scopes and projects")
+            try expect(popup.itemArray.allSatisfy { $0.isEnabled && $0.image != nil },
+                       "Every project scope retains its enabled native menu item and folder/tray symbol")
+        }
+        func choose(_ value: String, popup: NSPopUpButton, expectedProject: String?,
+                    unfiled: Bool) async throws {
+            guard let item = popup.itemArray.first(where: { ($0.representedObject as? String) == value }),
+                  let action = popup.action, popup.target != nil else {
+                throw NSError(domain: "SearchWindowTests", code: 20,
+                    userInfo: [NSLocalizedDescriptionKey: "Missing real Project control action for \(value)"])
+            }
+            // Exercise the real control's selected item and target/action;
+            // no test calls the coordinator or Search selection setter here.
+            popup.select(item)
+            try expect(application.sendAction(action, to: popup.target, from: popup),
+                       "Native Project control dispatches its own action for \(value)")
+            try await waitForNativeUI()
+            try expect(state.searchProject == expectedProject && state.searchUnfiledOnly == unfiled
+                       && (popup.selectedItem?.representedObject as? String) == value,
+                       "Native Project action applies the exact \(value) scope")
+            try expect(state.query == query && state.libraryProject == libraryProject
+                       && state.newNoteProject == noteProject && state.newTaskDraft.destination == taskDestination,
+                       "Native Project action keeps Search words and unrelated filing destinations")
+        }
+
+        let presented = try await openFilters()
+        let popup = try nativePopup(presented)
+        try assertChoices(popup)
+        try expect(popup.itemArray.filter { $0.title == "All projects" }.count == 2
+                   && popup.itemArray.filter { $0.title == "Unfiled" }.count == 2,
+                   "The native menu actually contains both pairs of colliding display titles")
+        try await choose("project:Beta Studio", popup: popup, expectedProject: "Beta Studio", unfiled: false)
+        let betaMatches = state.searchDateGroups.flatMap(\.captureEntries)
+        try expect(!betaMatches.isEmpty && betaMatches.allSatisfy { $0.capture.projectName == "Beta Studio" },
+                   "The native project action changes actual Search results to the selected project")
+        try await choose("unfiled", popup: popup, expectedProject: nil, unfiled: true)
+        try await choose("all", popup: popup, expectedProject: nil, unfiled: false)
+        try await choose("project:All projects", popup: popup, expectedProject: "All projects", unfiled: false)
+        try await choose("all", popup: popup, expectedProject: nil, unfiled: false)
+        try await choose("project:Unfiled", popup: popup, expectedProject: "Unfiled", unfiled: false)
+        try await choose("unfiled", popup: popup, expectedProject: nil, unfiled: true)
+
+        let unchangedMenu = popup.menu
+        // The native control must also follow selection changes made elsewhere.
+        state.selectSearchProject("Beta Studio")
+        let externalRevision = state.searchPositionRevision
+        try await waitForNativeUI()
+        try expect(try nativePopup(presented) === popup && popup.menu === unchangedMenu
+                   && (popup.selectedItem?.representedObject as? String) == "project:Beta Studio"
+                   && state.searchPositionRevision == externalRevision && !state.searchUnfiledOnly,
+                   "External selection updates the same native control without rebuilding choices or emitting a second action")
+        let oldIndex = popup.indexOfSelectedItem
+        try state.workspace.createProject(name: insertedName, colorHex: "7568D8")
+        try await waitForNativeUI()
+        try assertChoices(popup)
+        try expect(try nativePopup(presented) === popup && popup.indexOfSelectedItem != oldIndex
+                   && (popup.selectedItem?.representedObject as? String) == "project:Beta Studio"
+                   && state.searchProject == "Beta Studio" && state.searchPositionRevision == externalRevision,
+                   "A live sorted insertion changes indices while preserving selected project identity and the mounted control")
+
+        var removed = state.workspace.snapshot
+        for name in [insertedName, "All projects"] {
+            removed.scratchpads.removeValue(forKey: WorkspaceSnapshot.projectKey(name))
+            removed.projectColors?.removeValue(forKey: name)
+        }
+        try state.workspace.save(removed)
+        try await waitForNativeUI()
+        try assertChoices(popup)
+        try expect(try nativePopup(presented) === popup
+                   && (popup.selectedItem?.representedObject as? String) == "project:Beta Studio"
+                   && popup.itemArray.allSatisfy { ($0.representedObject as? String) != "project:All projects" },
+                   "Mounted removal discards stale project choices without losing the selected project or its native control")
+
+        try await choose("project:Unfiled", popup: popup, expectedProject: "Unfiled", unfiled: false)
+        removed = state.workspace.snapshot
+        removed.scratchpads.removeValue(forKey: WorkspaceSnapshot.projectKey("Unfiled"))
+        removed.projectColors?.removeValue(forKey: "Unfiled")
+        try state.workspace.save(removed)
+        try await waitForNativeUI()
+        try assertChoices(popup)
+        try expect(popup.selectedItem == nil && state.searchProject == "Unfiled" && !state.searchUnfiledOnly,
+                   "External removal of the selected item does not fabricate an All projects or Unfiled action")
+        try await choose("all", popup: popup, expectedProject: nil, unfiled: false)
+        try await closeFilterUsingDone(presented)
+
+        let renderDirectory = evidenceRoot().appendingPathComponent("renders", isDirectory: true)
+        try FileManager.default.createDirectory(at: renderDirectory, withIntermediateDirectories: true)
+        for dark in [false, true] {
+            fixture.theme.setDarkMode(dark)
+            for width in [320, 380] {
+                resize(window, hosting: hosting, width: CGFloat(width))
+                try await waitForNativeUI()
+                let compact = try await openFilters()
+                let compactPopup = try nativePopup(compact)
+                try await choose("project:" + longName, popup: compactPopup, expectedProject: longName, unfiled: false)
+                let frame = compactPopup.convert(compactPopup.bounds, to: compact.1)
+                let screenFrame = compact.0.convertToScreen(compactPopup.convert(compactPopup.bounds, to: nil))
+                let label = nodes(in: compact.1).first { $0.role == "AXStaticText" && $0.label == "Project" }
+                try expect(frame.width >= 80 && frame.height >= 16
+                           && compact.1.bounds.insetBy(dx: -1, dy: -1).contains(frame)
+                           && compact.0.frame.insetBy(dx: -1, dy: -1).contains(screenFrame),
+                           "The long-name native Project control remains usable and inside the \(width)-point board's filter popover")
+                try expect(label != nil && label!.frame.maxX <= screenFrame.minX + 1
+                           && abs(label!.frame.midY - screenFrame.midY) <= 4,
+                           "The Project label remains beside and vertically aligned with the long-name control")
+                try expect(compactPopup.selectedItem?.title == longName
+                           && compactPopup.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == (dark ? .darkAqua : .aqua),
+                           "The native menu retains the entire long title and follows the app's chosen appearance")
+                var record = try snapshot(compact.1, to: renderDirectory.appendingPathComponent(
+                    "search-project-picker-long-\(dark ? "dark" : "light")-\(width)@2x.png"))
+                record["appearance"] = dark ? "dark" : "light"
+                record["boardWidth"] = width
+                record["selectedFullTitle"] = longName
+                record["nativeControlFrame"] = NSStringFromRect(frame)
+                record["surface"] = "native Search Project menu with long title"
+                projectPickerScreenshots.append(record)
+                try await closeFilterUsingDone(compact)
+            }
+        }
+        state.selectSearchProject(nil)
+        try state.workspace.save(originalWorkspace)
+        fixture.theme.setDarkMode(originalDarkMode)
+        resize(window, hosting: hosting, width: 736)
+        try await waitForNativeUI()
+        try expect(state.query == query && state.searchProject == nil && !state.searchUnfiledOnly,
+                   "Project menu fixtures restore the unfiltered Search context for the original acceptance checks")
+    }
+
     @MainActor private static func checkFilters(_ fixture: SearchWindowFixture, hosting: NSView,
                                                  window: NSWindow, application: NSApplication) async throws {
         let state = fixture.state
@@ -1040,6 +1261,7 @@ private enum SearchWindowTests {
         }
         if skipsKeyboardVerification { try await closeFilterUsingDone(filterPopover) }
         else { try await checkFilterKeyboard(filterPopover, hosting: hosting, application: application) }
+        try await checkNativeProjectMenu(fixture, hosting: hosting, window: window, application: application)
 
         state.selectSearchProject("Alpha Project")
         state.filter = .tasks
@@ -1416,6 +1638,7 @@ private enum SearchWindowTests {
             "stressResultCount": 2_000,
             "keyboardVerification": keyboardVerificationReceipt,
             "screenshots": screenshots,
+            "projectPickerScreenshots": projectPickerScreenshots,
             "timings": timings
         ]
         try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])

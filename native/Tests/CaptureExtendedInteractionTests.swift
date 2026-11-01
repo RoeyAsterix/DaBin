@@ -403,6 +403,17 @@ import SwiftUI
         await settle(extended.window.contentView!)
         try expect(extended.zoom.scale == scale && extended.window.frame.size == rememberedFrame.size,
                    "Reopening the same capture retains its zoom and chosen window size")
+        state.workspaceZoom.isZoomEnabled = false
+        try expect(!extended.zoom.isEnabled && !extended.zoom.canZoomIn,
+            "The standalone Extended View follows the same persisted master zoom setting")
+        if let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: extended.window.windowNumber,
+            context: nil, characters: "+", charactersIgnoringModifiers: "+", isARepeat: false, keyCode: 24) {
+            try expect(extended.window.performKeyEquivalent(with: key) && extended.zoom.scale == scale,
+                "The disabled standalone window consumes native zoom shortcuts before document responders")
+        } else { throw NSError(domain: "ExtendedQA", code: 10) }
+        state.workspaceZoom.isZoomEnabled = true
+        try expect(extended.zoom.isEnabled, "Reenabling updates the existing standalone preview")
         extended.window.performClose(nil)
         try render(detail, name: "capture-detail")
         let other = try store.createNote(text: "A second reminder")

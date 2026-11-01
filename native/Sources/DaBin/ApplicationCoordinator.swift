@@ -26,6 +26,8 @@ final class ApplicationCoordinator {
     let shortcuts: GlobalShortcutService
     private var quietSubscription: AnyCancellable?
     private var confirmationSubscription: AnyCancellable?
+    private var recordingPresentationSubscription: AnyCancellable?
+    private var placementSubscription: AnyCancellable?
     private var captureToolObservers: [NSObjectProtocol] = []
     private var startupDerivativeTask: Task<Void, Never>?
     private(set) var pendingStartupDerivativeCount = 0
@@ -96,9 +98,11 @@ final class ApplicationCoordinator {
         self.robotPlacement = robotPlacement
         self.corners = corners
         autoCaptureRobot.onOpen = { [weak corners] in corners?.showBoard(immediate: true) }
-        autoCaptureRobot.confirmationTarget = { [weak corners, weak robotPlacement] in
-            robotPlacement?.home == .corners ? (corners?.companionRevealTarget ?? .corner(.topRight)) : .cameraIsland
+        let targetProvider: @MainActor (AutoCaptureRobotScreen) -> RobotRevealTarget = { [weak corners, weak robotPlacement] screen in
+            robotPlacement?.target(on: screen, preferred: corners?.companionRevealTarget(on: screen)) ?? .corner(.topRight)
         }
+        autoCaptureRobot.targetProvider = targetProvider
+        taskTimerRobot.targetProvider = targetProvider
         corners.onPointerSample = { [weak autoCaptureRobot] point in autoCaptureRobot?.updatePointerAcceptance(at: point) }
         autoCaptureRobot.setProjectRecordingActive(false)
         corners.onProjectRecordingChanged = { [weak taskTimerRobot, weak autoCaptureRobot] project, paused in
@@ -152,8 +156,14 @@ final class ApplicationCoordinator {
         }
         state.onToggleExpandedWindow = { [weak corners] in corners?.toggleExpandedWindow() }
         lifecycle = ReminderLifecycle { await reminders.reconcile() }
-        corners.onWillOpenBoard = { [weak autoCaptureRobot] in autoCaptureRobot?.suspendForBoard() }
-        corners.onDidCloseBoard = { [weak autoCaptureRobot] in autoCaptureRobot?.resumeAfterBoard() }
+        corners.onWillOpenBoard = { [weak autoCaptureRobot, weak taskTimerRobot] in
+            autoCaptureRobot?.suspendForBoard()
+            taskTimerRobot?.suspendForBoard()
+        }
+        corners.onDidCloseBoard = { [weak autoCaptureRobot, weak taskTimerRobot] in
+            taskTimerRobot?.resumeAfterBoard()
+            autoCaptureRobot?.resumeAfterBoard()
+        }
         autoCaptureRobot.onPresentationChanged = { [weak corners] visible in
             if visible { corners?.captureAnimationWillAppear() }
             else { corners?.refreshProjectRecording() }
@@ -232,8 +242,19 @@ final class ApplicationCoordinator {
             .sink { [weak corners, weak autoCaptureRobot, weak taskTimerRobot] enabled, paused, running, _ in
                 corners?.setCapturePaused(paused)
                 autoCaptureRobot?.setCapturePaused(paused)
-                taskTimerRobot?.setCapturePaused(paused)
+                // Resume publishes before the capture runtime starts. Hold
+                // reminders until settled state can give the project sign
+                // ownership, so an old alarm cannot flash over Record.
+                if paused || (enabled && !running) { taskTimerRobot?.setCapturePaused(true) }
                 autoCaptureRobot?.setConfirmationEnabled(enabled && running && !paused)
+            }
+        recordingPresentationSubscription = state.objectWillChange.receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshRecordingPresentation() }
+        placementSubscription = robotPlacement.objectWillChange.receive(on: RunLoop.main)
+            .sink { [weak autoCaptureRobot, weak taskTimerRobot] _ in
+                // Apply both stored preferences after @Published's willSet.
+                autoCaptureRobot?.placementDidChange()
+                taskTimerRobot?.placementDidChange()
             }
     }
 
@@ -248,12 +269,20 @@ final class ApplicationCoordinator {
         if installStatusItem { statusBar.install() }
         corners.start(pointerPosition: pointerPosition)
         autoCapture.start()
+        refreshRecordingPresentation()
         installCaptureToolObservers()
         lifecycle.start(applicationEvents: applicationEvents, workspaceEvents: workspaceEvents)
         reminderAlerts.start(applicationEvents: applicationEvents, workspaceEvents: workspaceEvents)
         if showDaily { corners.openDaily() }
         prepareStartupDerivatives()
         store.startArchiveRepair()
+    }
+
+    private func refreshRecordingPresentation() {
+        guard !isStopped else { return }
+        corners.refreshProjectRecording()
+        taskTimerRobot.setProjectRecordingActive(corners.hasPersistentProjectRecording)
+        taskTimerRobot.setCapturePaused(autoCapture.settings.isPaused)
     }
 
     /// Showing saved metadata does not wait for thousands of derivative checks.
@@ -269,8 +298,7 @@ final class ApplicationCoordinator {
                 catch { return }
                 guard !Task.isCancelled, let self, self.isStarted, !self.isStopped else { return }
                 let end = min(ids.count, offset + 8)
-                let batchIDs = Set(ids[offset..<end])
-                let current = self.store.captures.filter { batchIDs.contains($0.id) }
+                let current = ids[offset..<end].compactMap { self.store.currentCapture(id: $0) }
                 self.previews.process(current)
                 self.contentIndex.process(current)
                 offset = end
@@ -299,6 +327,8 @@ final class ApplicationCoordinator {
         shortcuts.stop()
         quietSubscription?.cancel(); quietSubscription = nil
         confirmationSubscription?.cancel(); confirmationSubscription = nil
+        recordingPresentationSubscription?.cancel(); recordingPresentationSubscription = nil
+        placementSubscription?.cancel(); placementSubscription = nil
         for observer in captureToolObservers { workspaceEvents.removeObserver(observer) }
         captureToolObservers.removeAll()
         state.onTaskTimerExpired = nil

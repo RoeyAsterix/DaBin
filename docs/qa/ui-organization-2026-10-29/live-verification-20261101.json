@@ -1,0 +1,23 @@
+{
+  "verifiedAtUTC": "2026-11-01T05:17:22.954186+00:00",
+  "method": "CUA native accessibility and actual switch interaction",
+  "versionObserved": "0.4.87 (143)",
+  "normalQuitBeforeInstall": true,
+  "installedAppLaunched": true,
+  "settingsAccessReachable": true,
+  "masterZoomInitiallyOn": true,
+  "masterZoomOffObserved": true,
+  "workspaceAndResizeControlsDisabledWhenOff": true,
+  "workspaceAndResizePreferencesRetained": true,
+  "offRetainedAcrossCategoryNavigation": true,
+  "masterZoomRestoredOn": true,
+  "dependentControlsReenabled": true,
+  "robotHomePreserved": "Camera island",
+  "externalCornerPreserved": "Top right",
+  "autoCaptureRemainedPaused": true,
+  "personalCaptureMutationsIssued": false,
+  "personalContentIncludedInReceipt": false,
+  "liveScreenshotAccepted": false,
+  "liveScreenshotLimitation": "CUA screenshot returned blank white pixels twice despite responsive native accessibility and real switch changes. Visual acceptance uses isolated production-view renders, not installed-app screenshot pixels.",
+  "finalView": "Settings > Access"
+}

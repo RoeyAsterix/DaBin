@@ -296,7 +296,9 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
                    "Head and feet have reserved space outside content")
         try expect(controller.board.sharingType == .none && controller.bin.sharingType == .none,
                    "Native panels request capture exclusion")
-        controller.pollPointer(at: NSPoint(x: screen.frame.maxX - 3, y: screen.frame.minY + 3))
+        // Probe the selected top-right target while content is open so this
+        // remains a real duplicate-reveal check on external displays too.
+        controller.pollPointer(at: NSPoint(x: screen.frame.maxX - 3, y: screen.frame.maxY - 3))
         try expect(controller.board.isVisible && !controller.bin.isVisible, "Gaze does not reveal a second robot")
         try expect(!controller.appFrame.isHidden && controller.appFrame.isFrameVisible,
                    "The settled native frame is actually visible after staging cleanup")

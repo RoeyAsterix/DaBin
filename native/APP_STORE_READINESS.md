@@ -1,6 +1,6 @@
 # DaBin — Mac App Store readiness
 
-The current candidate is **0.4.84 (140), final source-bound qualification required**. The [central report](../docs/qa/production-ready-2026-10-17/REPORT.txt) owns current tests, delivery and unresolved gates; actual installed version and material status are recorded there. [Release notes](../docs/RELEASE_NOTES_0.4.84.md) · [Debugging guide](DEBUGGING.md). Owner/legal/support/review fields, policy parity, hardware/battery/physical acceptance and exact Apple-signed product validation remain separate. No current upload or Apple approval is established. The build 137 evidence and materials below remain historical.
+The current candidate is **0.4.89 (145), final source-bound qualification required**. The [central report](../docs/qa/recording-sign-2026-11-01/REPORT.txt) owns current tests, delivery and unresolved gates; actual installed version and material status are recorded there. [Release notes](../docs/RELEASE_NOTES_0.4.89.md) · [Debugging guide](DEBUGGING.md). Owner/legal/support/review fields, policy parity, hardware/battery/physical acceptance and exact Apple-signed product validation remain separate. No current upload or Apple approval is established. The build 137 evidence and materials below remain historical.
 
 ## Historical prepared Store checkpoint — 0.4.81 (137), 16 October 2026
 
@@ -137,7 +137,7 @@ python3 -m unittest discover -s Tests -p test_app_store_metadata.py
 python3 scripts/test_app_store_preflight.py
 ```
 
-Submission completeness, owner decisions and external acceptance are separate from native QA; filling metadata fields does not establish Apple approval. Use the [current build 139 campaign](../docs/qa/full-app-qa-2026-10-17/REPORT.txt) for current scope. The [build 137 QA report](../docs/qa/app-store-readiness-2026-10-16/REPORT.txt), [build 130 local QA report](../docs/qa/full-local-qa-2026-10-15/REPORT.txt), [build 98 validation summary](../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/validation-summary.json) and [2 October evidence README](../docs/qa/app-store-2026-10-02/README.md) preserve their historical commands, artifacts and limitations.
+Submission completeness, owner decisions and external acceptance are separate from native QA; filling metadata fields does not establish Apple approval. Use the [current candidate campaign](../docs/qa/recording-sign-2026-11-01/REPORT.txt) for current scope. The [build 137 QA report](../docs/qa/app-store-readiness-2026-10-16/REPORT.txt), [build 130 local QA report](../docs/qa/full-local-qa-2026-10-15/REPORT.txt), [build 98 validation summary](../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/validation-summary.json) and [2 October evidence README](../docs/qa/app-store-2026-10-02/README.md) preserve their historical commands, artifacts and limitations.
 
 ## Apple references retained from the historical audit
 

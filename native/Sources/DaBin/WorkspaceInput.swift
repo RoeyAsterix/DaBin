@@ -15,13 +15,21 @@ import SwiftUI
     static func resolve(_ event: NSEvent, in view: NSView) -> Self {
         guard let window = view.window, event.window === window,
               window.isVisible, !view.isHiddenOrHasHiddenAncestor else { return .native }
-        if let panel = window as? DailyCapturePanel, let admission = panel.admitPreviewGesture(event) { return admission }
+        if let panel = window as? DailyCapturePanel, let admission = panel.admitPreviewGesture(event, in: view) { return admission }
         // Standalone extended canvases have no workspace dispatcher to consult.
         // Keep their native behavior without bypassing system zoom or a modal.
         if event.modifierFlags.contains(.control) { return .native }
         if window.attachedSheet != nil || NSApp.modalWindow != nil { return .consumed }
         if event.phase.contains(.mayBegin) || event.phase.contains(.cancelled) { return .consumed }
         return .preview
+    }
+
+    /// Only the exact preview that accepted the gesture may continue outside
+    /// its bounds. Another preview under the pointer must leave that event for
+    /// its original owner, including the final event after ownership clears.
+    static func ownsGesture(_ event: NSEvent, in view: NSView) -> Bool {
+        guard let panel = view.window as? DailyCapturePanel else { return false }
+        return panel.ownsPreviewGesture(event, in: view)
     }
 }
 
@@ -72,6 +80,8 @@ enum WorkspaceInputPolicy {
     private weak var host: NSView?
     private(set) var owner: Owner?
     private var pendingFactor: CGFloat?
+    private var pinchStartFactor: CGFloat?
+    private var pinchStartPoint: CGPoint?
     private var displayTimer: Timer?
     private var wheelTimer: Timer?
     private var gestureGeneration = 0
@@ -82,12 +92,15 @@ enum WorkspaceInputPolicy {
     private var routedGestureConsumed = false
     private var routedGestureBelongsToDocument = false
     private weak var admittedPreviewEvent: NSEvent?
+    private weak var previewGestureView: NSView?
+    private weak var routedPreviewGestureView: NSView?
     private var checkingFirstResponder = false
     private var lastCommandEvent: EventIdentity?
     private var handledAuxiliaryButtons = Set<Int>()
     private var cancelledAuxiliaryButtons = Set<Int>()
     private var observers: [NSObjectProtocol] = []
     private var zoomAvailabilitySubscription: AnyCancellable?
+    private var previewAvailabilitySubscription: AnyCancellable?
     var swipePreference: () -> Bool = { NSEvent.isSwipeTrackingFromScrollEventsEnabled }
     /// The real recognizer owns completion/cancellation and semantic direction.
     /// Injection lets native fixtures verify callbacks without global gestures.
@@ -111,7 +124,9 @@ enum WorkspaceInputPolicy {
     }
     init(state: AppState, host: NSView) {
         self.state = state; self.host = host
-        zoomAvailabilitySubscription = state.workspaceZoom.$isEnabled.dropFirst().sink { [weak self] enabled in
+        zoomAvailabilitySubscription = state.workspaceZoom.$isEnabled
+            .combineLatest(state.workspaceZoom.$isZoomEnabled)
+            .map { $0 && $1 }.removeDuplicates().dropFirst().sink { [weak self] enabled in
             guard !enabled, let self else { return }
             // @Published emits before the new value is stored. Discard the
             // queued frame before ending its owner so disabling cannot apply
@@ -120,8 +135,12 @@ enum WorkspaceInputPolicy {
             self.displayTimer?.invalidate(); self.displayTimer = nil
             self.wheelTimer?.invalidate(); self.wheelTimer = nil
             self.consumesZoomMomentum = false
-            if self.owner == .zoom { self.cancel() }
+            if self.owner == .zoom || self.pinchStartFactor != nil { self.cancel() }
             self.state?.workspaceZoom.anchorInWindow = nil
+        }
+        previewAvailabilitySubscription = state.workspaceZoom.$isZoomEnabled.dropFirst().sink { [weak self] enabled in
+            guard !enabled, let self, self.owner == .child else { return }
+            self.cancel()
         }
     }
     func attach(to window: NSWindow?) {
@@ -167,7 +186,7 @@ enum WorkspaceInputPolicy {
         case .forward: return !state.workspaceZoom.isInteracting && state.canGoForward
         case .zoomIn: return state.route != .settings && state.workspaceZoom.canZoomIn
         case .zoomOut: return state.route != .settings && state.workspaceZoom.canZoomOut
-        case .resetZoom: return state.route != .settings && state.workspaceZoom.isEnabled && state.workspaceZoom.factor != 1
+        case .resetZoom: return state.route != .settings && state.workspaceZoom.isWorkspaceZoomEnabled && state.workspaceZoom.factor != 1
         }
     }
     @discardableResult func perform(_ command: WorkspaceCommand, event: NSEvent? = nil,
@@ -209,6 +228,7 @@ enum WorkspaceInputPolicy {
             if isDocument(responder) {
                 if state?.activeCapturePreviewZoom != nil,
                    command == .zoomIn || command == .zoomOut || command == .resetZoom {
+                    if state?.workspaceZoom.isZoomEnabled == false, command != .resetZoom { return true }
                     return perform(command, event: event)
                 }
                 return false
@@ -229,21 +249,58 @@ enum WorkspaceInputPolicy {
         guard [.scrollWheel, .magnify, .swipe].contains(event.type) else { return handleUncached(event) }
         if routedGestureEvent === event { return routedGestureConsumed }
         let wasDocument = owner == .child
+        let previousPreview = previewGestureView
         let consumed = handleUncached(event)
         routedGestureEvent = event
         routedGestureConsumed = consumed
         routedGestureBelongsToDocument = owner == .child
             || (wasDocument && (event.phase.contains(.ended) || event.phase.contains(.cancelled)))
+        routedPreviewGestureView = owner == .child ? previewGestureView
+            : routedGestureBelongsToDocument ? previousPreview : nil
         // A wheel/pinch without a phase is one discrete pulse, not an owner
         // that may reserve every future event until a nonexistent end arrives.
         if owner == .child && event.phase.isEmpty && event.momentumPhase.isEmpty { clearOwner() }
         return consumed
     }
-    func admitPreviewGesture(_ event: NSEvent) -> CapturePreviewGestureAdmission {
+    func ownsPreviewGesture(_ event: NSEvent, in view: NSView) -> Bool {
+        guard event.window === window, view.window === window else { return false }
+        if routedGestureEvent === event {
+            return routedGestureBelongsToDocument && routedPreviewGestureView === view
+        }
+        return owner == .child && previewGestureView === view
+    }
+
+    func admitPreviewGesture(_ event: NSEvent, in view: NSView? = nil) -> CapturePreviewGestureAdmission {
+        if let view {
+            let existing = routedGestureEvent === event ? routedPreviewGestureView : previewGestureView
+            // A fresh began can replace an unfinished old gesture. A moved
+            // pointer between mayBegin and began still belongs to its original
+            // surface, and replaying the same event never resets ownership.
+            let beginsReplacement = routedGestureEvent !== event && event.phase.contains(.began) && receivedBegan
+            if let existing, existing !== view, !beginsReplacement { return .native }
+        }
         let consumed = handle(event)
         if event.modifierFlags.contains(.control) { return .native }
+        // Turning off all zoom also covers native document responders. Keep
+        // plain wheel scrolling available instead of swallowing it as zoom.
+        if state?.workspaceZoom.isZoomEnabled == false {
+            if event.type == .magnify { return .consumed }
+            if event.type == .scrollWheel,
+               !event.modifierFlags.intersection([.command, .option]).isEmpty { return .consumed }
+        }
         guard let window, event.window === window, window.isKeyWindow, window.isVisible, !blocked else { return .consumed }
         guard !consumed, routedGestureEvent === event, routedGestureBelongsToDocument else { return .consumed }
+        if let view {
+            guard view.window === window, !view.isHiddenOrHasHiddenAncestor else { return .native }
+            if let existing = routedPreviewGestureView, existing !== view { return .native }
+            if routedPreviewGestureView == nil {
+                guard view.visibleRect.intersection(view.bounds).contains(view.convert(event.locationInWindow, from: nil)) else {
+                    return .native
+                }
+                routedPreviewGestureView = view
+                if owner == .child { previewGestureView = view }
+            }
+        }
         // The preface reserves ownership but is not a zoom action; cancelled
         // terminal deltas must not alter the last visible preview either.
         if event.phase.contains(.mayBegin) || event.phase.contains(.cancelled) { return .consumed }
@@ -279,7 +336,7 @@ enum WorkspaceInputPolicy {
         // A second recognizer cannot reset ownership before the native fluid
         // swipe completes, or turn one physical gesture into two history steps.
         if owner == .swipe && (event.type == .swipe || event.type == .magnify) { return true }
-        if owner == .zoom && event.type == .swipe { return true }
+        if (owner == .zoom || pinchStartFactor != nil) && event.type == .swipe { return true }
         if owner == .child && event.type == .swipe { return false }
         if event.type == .scrollWheel, !event.momentumPhase.isEmpty, consumesZoomMomentum {
             if event.momentumPhase.contains(.ended) { consumesZoomMomentum = false }
@@ -316,28 +373,58 @@ enum WorkspaceInputPolicy {
         // Capture previews retain their independent zoom owner above. Only
         // workspace magnification is locked; scrolling, history and Control's
         // system accessibility path keep their existing behavior.
-        if !state.workspaceZoom.isEnabled,
+        if !state.workspaceZoom.isWorkspaceZoomEnabled,
            event.type == .magnify || (event.type == .scrollWheel && WorkspaceInputPolicy.qualifiesForWheelZoom(
                modifiers: event.modifierFlags, momentum: event.momentumPhase)) {
             if owner == .zoom { cancel() }
             else if owner == .undecided { clearOwner() }
             return true
         }
-        // An ended/cancelled zero event only finishes its existing owner. It
-        // never starts magnification or commits page navigation by itself.
+        if event.type == .magnify {
+            guard owner == .undecided || owner == .zoom, state.route != .settings else { return false }
+            if event.phase.contains(.mayBegin) { return true }
+            if event.phase.contains(.cancelled) {
+                let consumed = owner == .zoom || pinchStartFactor != nil
+                if owner == .zoom { finish() } else { clearOwner() }
+                return consumed
+            }
+            // A zero began reserves its surface without resizing the window,
+            // freezing the grid, or persisting a preference. The first real
+            // movement still uses the point where the pinch began.
+            if pinchStartFactor == nil {
+                guard !ended else { clearOwner(); return false }
+                pinchStartFactor = pendingFactor ?? state.workspaceZoom.factor
+                pinchStartPoint = event.locationInWindow
+            }
+            let delta = event.magnification
+            if delta.isFinite, delta != 0, let startFactor = pinchStartFactor {
+                let current = pendingFactor ?? state.workspaceZoom.factor
+                // AppKit supplies incremental gesture deltas. Apply them
+                // against one starting scale rather than compounding every
+                // event, so reversing the same movement returns to its start.
+                // Clamp each visible step; never retain invisible overshoot.
+                let proposed = current + startFactor * delta
+                let next = proposed.isFinite ? min(WorkspaceZoomSettings.range.upperBound,
+                    max(WorkspaceZoomSettings.range.lowerBound, proposed)) : current
+                if next != current {
+                    if owner == .undecided,
+                       !beginZoom(at: pinchStartPoint ?? event.locationInWindow) { cancel(); return false }
+                    queueFactor(next)
+                }
+            }
+            if ended || (event.phase.isEmpty && event.momentumPhase.isEmpty) {
+                if owner == .zoom { finish() } else { clearOwner() }
+            }
+            return true
+        }
+        // A terminal wheel event finishes its existing owner. Its momentum
+        // remains consumed without becoming native scrolling.
         if ended && owner != .swipe && event.type != .swipe {
             let consumed = owner == .zoom
             if consumed, event.type == .scrollWheel, !event.phase.contains(.cancelled) {
                 scheduleWheelFinish()
             } else if consumed { finish() } else { clearOwner() }
             return consumed
-        }
-        if event.type == .magnify {
-            guard owner == .undecided || owner == .zoom else { return false }
-            if owner == .undecided, !beginZoom(at: event.locationInWindow) { cancel(); return false }
-            queueFactor((pendingFactor ?? state.workspaceZoom.factor) * (1 + event.magnification))
-            if ended { finish() }
-            return true
         }
         if event.type == .swipe {
             defer { clearOwner() }
@@ -430,10 +517,15 @@ enum WorkspaceInputPolicy {
         flush(); wheelTimer?.invalidate(); wheelTimer = nil
         state?.workspaceZoom.finishInteraction(); clearOwner()
     }
-    private func clearOwner() { owner = nil; receivedBegan = false; beganOverHorizontalScroller = false }
+    private func clearOwner() {
+        owner = nil; receivedBegan = false; beganOverHorizontalScroller = false
+        pinchStartFactor = nil; pinchStartPoint = nil
+        previewGestureView = nil
+    }
     func cancel() {
         gestureGeneration &+= 1
         routedGestureEvent = nil; routedGestureBelongsToDocument = false
+        routedPreviewGestureView = nil
         admittedPreviewEvent = nil
         finish()
     }

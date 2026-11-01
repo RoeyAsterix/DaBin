@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 
 @MainActor
@@ -364,10 +365,133 @@ private final class ApplicationLifecycleTests: NSObject, NSApplicationDelegate {
         coordinator = nil
         try await wait("Application and panel owner are released after shutdown") { weakCoordinator.value == nil && weakCorners.value == nil }
         try await wait("Presentation state is released after native view teardown") { weakState.value == nil }
+        try currentCaptureLookup(root: root.appendingPathComponent("CurrentCaptureLookup"))
         try await startupDerivatives(root: root.appendingPathComponent("StartupDerivatives"), defaults: defaults)
+        try await startupQueueMembership(root: root.appendingPathComponent("StartupQueueMembership"), defaults: defaults)
         try expect(!activatedFixture && !acquiredKeyWindow && !NSApp.isActive && NSApp.keyWindow == nil,
                    "Native lifecycle QA never activates itself or takes keyboard focus")
         print("PASS: \(checks) application lifecycle checks; isolated preferences, events, pointer samples and fake notifications, no focus or personal data.")
+    }
+
+    @MainActor private func currentCaptureLookup(root: URL) throws {
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let original = try store.capture(text: "Fictional lookup original")[0]
+        var observedIDs: Set<UUID> = [original.id]
+        var publicationCount = 0
+        var reentrantLookupFailures: [String] = []
+        // @Published emits before assigning its array. A subscriber may build
+        // the lookup from that then-current array; didSet must retire it after
+        // assignment, including intermediate append/sort and trash updates.
+        let subscription = store.objectWillChange.sink {
+            publicationCount += 1
+            let thenCurrent = Dictionary(uniqueKeysWithValues: store.captures.map { ($0.id, $0) })
+            observedIDs.formUnion(thenCurrent.keys)
+            for id in observedIDs {
+                if store.currentCapture(id: id) !== thenCurrent[id] {
+                    reentrantLookupFailures.append("Publication \(publicationCount) disagrees for \(id)")
+                }
+            }
+        }
+        defer { subscription.cancel() }
+        let impostor = Capture(snapshot: CaptureSnapshot(original))
+        try expect(store.currentCapture(id: original.id) === original
+            && store.containsCurrentCapture(original) && !store.containsCurrentCapture(impostor),
+            "Lookup retains the actual live object and rejects a different object with the same UUID")
+        try store.update(original, comment: "Fresh live edit", reminderAt: nil, reminderTimeZoneID: nil)
+        try expect(store.currentCapture(id: original.id)?.comment == "Fresh live edit",
+            "Lookup reads live fields rather than a copied startup snapshot")
+        store.failureInjector = { checkpoint in
+            if checkpoint == .beforeMetadataSave { throw CaptureStoreError.injectedInterruption }
+        }
+        var rejected = false
+        do { try store.moveToTrash(original) } catch { rejected = true }
+        store.failureInjector = nil
+        try expect(rejected && store.currentCapture(id: original.id) === original && original.deletedAt == nil,
+            "Failed removal retains the canonical lookup object after rollback")
+        let beforeAppend = publicationCount
+        let appended = try store.createTask(text: "Fictional lookup appended task")
+        try expect(publicationCount > beforeAppend && reentrantLookupFailures.isEmpty,
+            "Reentrant subscribers observe exactly the then-current array throughout append and sort")
+        try expect(store.currentCapture(id: appended.id) === appended
+            && store.currentCapture(id: original.id) === original,
+            "Append and sort invalidate membership while preserving existing model identity")
+        let beforeTrash = publicationCount
+        try store.moveToTrash(original)
+        try expect(publicationCount > beforeTrash && reentrantLookupFailures.isEmpty,
+            "Reentrant subscribers can rebuild lookup during live removal and trash publication")
+        try expect(store.currentCapture(id: original.id) == nil && !store.containsCurrentCapture(original),
+            "Trash immediately removes the old object from live lookup and service admission")
+        let trash = store.trashedCaptures.first { $0.id == original.id }!
+        let beforeRestore = publicationCount
+        try store.restoreFromTrash(trash)
+        try expect(publicationCount > beforeRestore && reentrantLookupFailures.isEmpty,
+            "Reentrant restore publications never confuse the retired and replacement identities")
+        let restored = store.captures.first { $0.id == original.id }!
+        try expect(restored !== original && restored !== trash && store.currentCapture(id: original.id) === restored
+            && store.containsCurrentCapture(restored) && !store.containsCurrentCapture(original),
+            "Restore resolves the replacement live object, never the prior live or trash instance")
+        let beforeRemove = publicationCount
+        _ = try store.remove(restored)
+        try expect(publicationCount > beforeRemove && reentrantLookupFailures.isEmpty,
+            "Reentrant permanent-removal publications match live membership")
+        try expect(store.currentCapture(id: restored.id) == nil && !store.containsCurrentCapture(restored),
+            "Permanent removal cannot survive in an already-built lookup")
+        let beforeRefresh = publicationCount
+        try store.refresh()
+        try expect(publicationCount > beforeRefresh && reentrantLookupFailures.isEmpty,
+            "Reentrant refresh publications compare lookup against their then-current arrays")
+        try expect(store.currentCapture(id: appended.id) === appended && store.currentCapture(id: UUID()) == nil,
+            "Refresh retains canonical survivors and returns no value for an unknown identity")
+    }
+
+    @MainActor private func startupQueueMembership(root: URL, defaults: UserDefaults) async throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let records = (0..<32).map { index in
+            Capture(capturedAt: Date(timeIntervalSince1970: 1_700_000_000 - Double(index / 2)),
+                kind: .text, originalText: "Fictional queued original \(index)", title: "Queued \(index)")
+        }
+        try CaptureRepository(root: root).save(records)
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let launchIDs = store.captures.map(\.id)
+        try expect(store.captures[24].capturedAt == store.captures[25].capturedAt
+            && store.captures[24].id.uuidString < store.captures[25].id.uuidString,
+            "Queue fixture includes equal-time receipts ordered by their UUID tie-breaker")
+        let replaced = store.captures[24], removed = store.captures[25]
+        try expect(store.currentCapture(id: replaced.id) === replaced, "Prime lookup before queued membership changes")
+        let coordinator = ApplicationCoordinator(store: store, defaults: defaults,
+            notificationClient: SessionReminderClient(), applicationEvents: NotificationCenter(), workspaceEvents: NotificationCenter())
+        defer { coordinator.shutdown() }
+        coordinator.start(installMenu: false, installStatusItem: false,
+                          pointerPosition: { NSPoint(x: -100_000, y: -100_000) })
+        // No suspension until all changes commit: they precede the first paced
+        // startup slice and deliberately invalidate its previously built map.
+        try store.moveToTrash(replaced)
+        let trash = store.trashedCaptures.first { $0.id == replaced.id }!
+        try store.restoreFromTrash(trash)
+        let restored = store.captures.first { $0.id == replaced.id }!
+        _ = try store.remove(removed)
+        let arrival = Capture(kind: .text, originalText: "Fictional arrival after launch queue", title: "New arrival")
+        try CaptureRepository(root: root).save([arrival])
+        try store.refresh()
+        try expect(coordinator.pendingStartupDerivativeCount == 32 && restored !== replaced,
+            "Membership changes leave the original paced startup queue intact")
+        for offset in stride(from: 0, to: launchIDs.count, by: 8) {
+            let batch = launchIDs[offset..<min(offset + 8, launchIDs.count)]
+            let requested = Set(batch)
+            let baselineOrder = store.captures.filter { requested.contains($0.id) }.map(\.id)
+            let lookupOrder = batch.compactMap { store.currentCapture(id: $0)?.id }
+            try expect(lookupOrder == baselineOrder,
+                "Each eight-item startup slice preserves current capture order after insert, remove, restore and refresh")
+        }
+        try await wait("Startup queue drains after removal and replacement") { coordinator.pendingStartupDerivativeCount == 0 }
+        try expect(store.currentCapture(id: replaced.id) === restored && restored.previewState == "ready"
+            && replaced.previewState == "idle", "Queued work resolves the fresh restored instance without publishing to the retired one")
+        try expect(store.currentCapture(id: removed.id) == nil && removed.previewState == "idle",
+            "A removed queued identity is skipped without recreating its preview or metadata")
+        try expect(store.currentCapture(id: arrival.id)?.previewState == "idle",
+            "A new arrival does not silently join the frozen startup queue")
+        try expect(store.captures.filter { $0.id != arrival.id }.allSatisfy { $0.previewState == "ready" },
+            "Every surviving launch item receives its normal preview processing")
     }
 
     @MainActor private func startupDerivatives(root: URL, defaults: UserDefaults) async throws {

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.89 (145) — 2026-11-01, recording-sign candidate
+
+- Keeps the regular robot holding the project-name sign during active named-project recording.
+- Defers task-alarm presentation while recording owns the robot, preserving unacknowledged reminders, due tasks and focus-completion receipts.
+- Releases recording ownership when recording ends and the existing pause, workspace and interaction conditions permit presentation.
+- Source-bound testing and local delivery are pending in the [central report](docs/qa/recording-sign-2026-11-01/REPORT.txt). [Release notes](docs/RELEASE_NOTES_0.4.89.md). Earlier optimization results and unresolved gates retain their original build 144 scope.
+
+## 0.4.88 (144) — 2026-11-01, final qualification candidate
+
+- Restores native keyboard focus in the Search project filter on macOS 27, preserving project scopes and adding direct menu-action and compact-layout coverage.
+- Uses scoped contiguous UTF-8 comparisons for preview text while retaining exact source bytes, native reader ownership, selection and the original noncontiguous-storage fallback.
+- Reuses a current-capture lookup for startup preview/index preparation and deferred archive repair, reducing repeated full-list scans.
+- Invalidates cached membership after capture-array changes and retains exact-object admission for asynchronous preview/index results.
+- Skips unnecessary ready text/task preview and ineligible/already-indexed admission work while preserving file-validation, cancellation, recovery and queue bounds.
+- Retains zoom settings, permanent search, card selection and bulk actions, task/project/note workflows and robot placement options.
+- Measurements, final tests and local delivery remain pending in the [central report](docs/qa/optimization-2026-11-01/REPORT.txt). [Release notes](docs/RELEASE_NOTES_0.4.88.md).
+
 ## 0.4.84 (140) — 2026-10-17, final qualification candidate
 
 - Expanded-reader changes preserve full text, native selection, zoom and reading anchors.

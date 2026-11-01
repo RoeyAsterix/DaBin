@@ -357,8 +357,35 @@ private struct ZoomCardContentRegion {
         let expectedOrigin = table.rect(ofRow: targetRow).minY + initialLogicalOffset * 1.5 - pointerOffset
         try expect(abs(scroll.contentView.bounds.minY - expectedOrigin) < 3,
                    "Native list keeps stable row and logical offset under the pointer: \(scroll.contentView.bounds.minY), expected \(expectedOrigin)")
-        WorkspaceZoomViewport.end(in: window); await settle()
+        WorkspaceZoomViewport.end(in: window)
+        table.rowHeight = 160
+        table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<40))
+        coordinator.update(groups: groups, factor: 1.6, history: remembered, onHistory: { remembered = $0 })
+        await settle()
+        let finalOrigin = table.rect(ofRow: targetRow).minY + initialLogicalOffset * 1.6 - pointerOffset
+        try expect(abs(scroll.contentView.bounds.minY - finalOrigin) < 3,
+                   "Without user scrolling, the final native row layout still settles onto the zoom anchor")
         try expect(!WorkspaceZoomViewport.isZooming(in: window), "End clears transient anchoring ownership")
+
+        // This coordinator deliberately has no historyContext. Scrolling must
+        // cancel its zoom settle just as it does on a project-history screen.
+        let nextPoint = scroll.contentView.convert(CGPoint(x: 250, y: scroll.contentView.bounds.minY + 150), to: nil)
+        WorkspaceZoomViewport.begin(in: window, anchorInWindow: nextPoint)
+        table.rowHeight = 200
+        table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<40))
+        coordinator.update(groups: groups, factor: 2, history: remembered, onHistory: { remembered = $0 })
+        WorkspaceZoomViewport.end(in: window)
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        let userY: CGFloat = 650
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: userY)); scroll.reflectScrolledClipView(scroll.contentView)
+        await settle()
+        try expect(abs(scroll.contentView.bounds.minY - userY) < 0.5,
+                   "A native user scroll immediately after zoom cancels queued and delayed table anchoring without a history context")
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        NotificationCenter.default.post(name: NSView.frameDidChangeNotification, object: table)
+        await settle()
+        try expect(abs(scroll.contentView.bounds.minY - userY) < 0.5,
+                   "Ending the native scroll and delivering another layout notification cannot restore the cancelled table anchor")
         withExtendedLifetime(source) {}
     }
     /// Real native bounds and observer delivery: the original Project fixture
@@ -511,6 +538,35 @@ private struct ZoomCardContentRegion {
                    "Nested two-axis zoom returns to its original date and capture offset")
         WorkspaceZoomScrollAnchors.end(in: fixture.window); await settle()
 
+        // Final grid reflow remains anchored when the user has not started a
+        // new scroll. The final-layout grace period is useful, not a lock.
+        WorkspaceZoomScrollAnchors.begin(in: fixture.window, point: pointer)
+        WorkspaceZoomScrollAnchors.end(in: fixture.window)
+        fixture.apply(1.5); await settle()
+        try expect(abs(fixture.horizontal.contentView.bounds.minX - 570) < 2
+            && abs(fixture.columns[2].contentView.bounds.minY - 965) < 2,
+                   "Without a user scroll, delayed nested grid layout still preserves the date and capture anchors")
+
+        for (label, scroll) in [("horizontal", fixture.horizontal), ("vertical", fixture.columns[2])] {
+            fixture.apply(1); await settle(); fixture.position(); await settle()
+            WorkspaceZoomScrollAnchors.begin(in: fixture.window, point: pointer)
+            fixture.apply(1.5)
+            WorkspaceZoomScrollAnchors.end(in: fixture.window)
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            fixture.position(x: 450, y: 900)
+            await settle()
+            try expect(abs(fixture.horizontal.contentView.bounds.minX - 450) < 2
+                && abs(fixture.columns[2].contentView.bounds.minY - 900) < 2,
+                       "A native \(label) scroll after zoom retires both queued and delayed nested anchors")
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+            WorkspaceZoomScrollAnchors.layoutChanged(in: fixture.window)
+            await settle()
+            try expect(abs(fixture.horizontal.contentView.bounds.minX - 450) < 2
+                && abs(fixture.columns[2].contentView.bounds.minY - 900) < 2,
+                       "Ending the \(label) scroll and a late layout cannot replay the cancelled nested anchors")
+        }
+
+        fixture.apply(1); await settle()
         fixture.position(); await settle()
         try expect(fixture.window.makeFirstResponder(fixture.focus), "Nested fixture accepts a real focused content view")
         let focusedBefore = fixture.focusCenter()

@@ -1,0 +1,200 @@
+DaBin 0.4.88 (144) — local optimization and qualification report
+2026-11-01; completed campaign results, with open release gates retained.
+
+Status: NOT production-qualified. The Search Project filter fix passed strict
+native testing, while workspace zoom still exceeds its existing timing budget.
+Native drag coverage, valid resource qualification and product/hardware release
+checks remain incomplete. Local ad-hoc installation is verified below; distribution
+signing, upload and App Store acceptance remain unqualified. Earlier failures and invalid samples are retained.
+
+Changes retained in the local update
+- Lazy live-capture ID lookup removes repeated startup/archive list scans while
+  retaining live-object identity checks, bounded membership, cancellation, startup
+  slices of 8, archive repair cap 4, durable writes and recovery behavior. This is
+  a structural reduction in scans; a measured startup speedup is not claimed.
+- Exact preview text comparison uses available contiguous UTF-8 storage without
+  keeping an additional copy; Unicode and fallback behavior are preserved.
+- Search's Project filter uses a native popup with stable values and an explicit
+  @MainActor coordinator. Existing search, selection, preview, task, project,
+  notes, robot placement and zoom-disable functionality remains preserved.
+
+Distinct test cohorts — do not combine them into one full-revision pass
+1. Pre-popup build144 full Release/direct run: 145/148 suites passed; 3 failed.
+   Completed 13:48:17 UTC, frozen inputs unchanged. Failures: SearchWindow native
+   Project focus (Code 16), NativeContentDrag payload initiation (Code 25), and
+   WorkspaceZoomPerformance steady p95 45.51695834379643 ms >33. That workspace
+   run lasted 30.009426624979824 s; input p95 31.56658331863582 ms <=50.
+   The same full run's preview suite passed 170 checks: input p95
+   26.837541605345905 ms <=50 and steady p95 29.628499993123114 ms <=33.
+   Full failure remains retained; exact emitted fixture cleanup was separately
+   verified with no matching processes before the next stage.
+2. Later Search popup v2 focused run: 201 strict native checks passed at 14:09:08
+   UTC, source unchanged, including actual native focus, disabled-Keyboard-
+   Navigation Tab policy, Escape dismissal and Return activation. Four long-name
+   compact light/dark renders were owner-checked: aligned, truncated, no overflow.
+   First actor-isolation compile failure is retained; @MainActor corrected it.
+   The mistaken artifact path was corrected: new evidence saved externally, 20
+   clean historical files restored to HEAD/verified, 4 new renders moved. Historical
+   verification is not current evidence.
+3. Current popup revision 600-second workspace soak: FAILED. Actual duration
+   600.0042562916642 s; 399 durable arrivals, 5399 end records, 5 cycles/160 inputs.
+   Input p95 49.85687497537583 ms <=50 passed narrowly; steady p95
+   50.377874984405935 ms >33 failed. Earlier functional checkpoints passed:
+   retained receipts, selection/project/anchor, bounded native rows and no lingering
+   zoom owner. The four final renders and success sentinel DID NOT EXECUTE because
+   the steady assertion threw. completionVerified=false; inputs/binding unchanged;
+   owned cleanup confirmed without signals. The whole-run p95 of 19.809125107713044
+   ms does not replace the failed active-zoom p95. 81 intervals exceeded 100 ms,
+   maximum 247.42625001817942 ms; delivery-phase labels cannot establish cause.
+   Highest checkpoint RSS 267337728 bytes is not continuous peak/footprint/leakproof.
+4. Later selected Header/Drag run completed 14:57:03 UTC with source unchanged:
+   Header passed 2774 strict native focus/accessibility/interaction checks; Drag
+   again failed Code 25 (threshold payload requests 0), completionVerified=false.
+   This is a selected 1/2 result and does not replace any full-revision receipt.
+
+Frozen current cohort
+final144-popup/frozen-inputs.json, frozen 14:11:24.982516 UTC;
+binding SHA256 8d803b70492b9398ed15b51505b359795997fc120d8ddfc3f9c2ecadc2b744ee;
+core direct-e821ab4a668774be42b4f711f8a80cfdb794c232300ffb059999ca685e09fcb2.
+Its deterministic project, whitespace, static packaging and metadata checks passed.
+The manifest's 148 suites are inventory; a full 148-suite run on this popup revision has
+not been established. Earlier tooling passed 90 native-tooling and 63 script tests.
+Earlier focused startup regression suites passed 838 checks; the exact-text cohort
+passed 6/7, retaining its failed workspace timing suite. See detailed draft/evidence.
+
+Completed resource and long-text diagnostics — acceptance remains open
+resource144-v1 completed at 14:46:44.764339 UTC. Independent review verified all
+22 exact native completion receipts, prelaunch clones, event identities and hashes;
+inputs unchanged, current sources/core/probe/resources matched. Both logical seed
+corpora and original/preview payloads match baseline; raw SQLite layouts differ.
+All 24 arithmetic comparisons are within maxima, but BOTH fixtures are INVALID:
+5k had 562 fair thermal samples; 10k had 367 fair and 344 nominal. Canonical result
+FAIL, zero qualified gate passes. Later nominal samples do not repair invalidity.
+These rounded observations are diagnostic only; exact values remain in raw JSON.
+
+Metric | 5,000 records | 10,000 records | Maximum
+--- | ---: | ---: | ---:
+QA launch p95 (ms) | 1380.162 | 1138.314 | 2000
+Cold model-search p95 (ms) | 30.499 | 61.883 | 100
+Cached-read mean p95 (ms) | 0.002845 | 0.002848 | 5
+Idle CPU (% one core) | 0.471 | 0.277 | 1
+Settled footprint (MiB) | 121.845 | 145.189 | 256
+Peak RSS (MiB) | 230.531 | 314.078 | 512
+Peak sampled footprint (MiB) | 159.110 | 203.267 | 512
+Fixed-archive growth (MiB) | 28.906 | 17.797 | 32
+Private clipboard idle CPU (%) | 0.342 | 0.293 | 1
+Private clipboard settled (MiB) | 163.079 | 175.829 | 256
+Private clipboard peak RSS (MiB) | 230.531 | 379.719 | 512
+Private clipboard peak footprint (MiB) | 163.142 | 175.892 | 512
+
+QA launch measures process composition/offscreen layout, not shipped-app launch.
+Cached search p95 is based on each query's mean of 100 reads, not individual tails.
+First cohort000 queries were 112.502 ms (5k) and 221.617 ms (10k), separate from the
+60-query p95 above. Full enabled Auto Capture and battery remain unmeasured; the
+private clipboard component is separate. Sampled footprint can miss transient peaks.
+
+Ready-to-first-idle observations were 150.851 s wall/61.189 s process CPU (5k) and
+306.860 s/146.264 s (10k), including board closure, polling and 20-second cooldown.
+Thermal/desktop conditions and SQLite representation differ from baseline; these
+are not isolated algorithm timings or evidence of a measured startup speedup.
+The baseline itself retained an invalid 10k result and an overall FAIL.
+
+Current long-text probe completed 14:47:10.271578 UTC, inputs unchanged, same exact
+corpus as baseline: 256 models / 26,569,156 UTF-8 bytes; all 18 UUID result sets verified.
+First query 584.4511250033975 ms (baseline 576.2580833397806 ms); later queries
+0.9796250378713012–3.7808333290740848 ms. First settled footprint growth 3,948,544
+bytes; repeated-search growth 262,144 bytes. Initial normalization cost remains
+open. This model-only probe excludes archive/UI/typing/presentation and does not
+establish a leak or lowest-Mac qualification.
+
+Large-media diagnostics — FAILED; PDF visual gate remains open
+large-media144-v1 completed all 17 cases: 15 passed; 119/123 assertions passed.
+Inputs/core unchanged; all case receipts/fixture hashes independently reviewed. The two
+PDF cases (380x430 and 1200x900 points) each failed Fit corner-color and equal-marker-
+area pixel assertions; all four counted corners were zero. Each also passed six
+structural checks: Fit mode, vector text, page-two navigation, native scale increase,
+durable scale agreement and valid memory counters. Those checks do not establish
+pixel fidelity; these were completed assertion failures, not crashes or timeouts.
+
+All six image-decode and six image-view cases passed their bounded assertions.
+PNG canvas zoom sampled own-process footprint peaks were 407.032/443.548/495.892 MiB
+at 380/760/1200 points; JPEG peaks 124.532/145.673/215.767 MiB. PNG transient peaks
+remain a resource concern. The case labeled 8192 requested output is actually capped
+at 3200x2400; there is NO full-resolution 10000x7500 decode baseline or measured
+saving against full decode. DOCX/RTF cases passed URL/resize/memory checks, which
+do not establish readable document pixels. 20-ms sampling can miss peaks and excludes
+GPU, WindowServer and Quick Look helpers; synthetic events are not physical latency.
+
+Visible PDF 380 retry retained the same two pixel failures after native key-window
+presentation and visible holds; inputs unchanged, all owned cleanup confirmed.
+CUA timed out after 255.602 seconds with no observed PDF screen pixels. Native
+visible/key state and cacheDisplay images cannot replace actual-screen evidence.
+Original failures and visual gate remain open; no product patch or visual pass.
+Receipts: visible-pdf-144-380/{execution,cua-observation}.json.
+Visible-PDF CUA later started a separate Launch Services process after the original
+fixture ended. Exact-path PID 53125 was terminated at 14:56:42 UTC and confirmed gone;
+the original supervisor cleanup only covered its original process.
+
+A later plain-style manual drag attempt supplied no screen pixels or drag result.
+The native session failed/incomplete with PermissionError; its supervised command
+hit the unchanged 240-second outer bound. CUA returned timeout only after 6277.2447
+seconds. A late exact-path Launch Services PID 60014 was terminated at 16:43:31 UTC
+and confirmed gone. The top-level cleanup flag aggregates six preparation steps;
+the manual step has no cleanup receipt. Separate final read-only inspection found
+original PID 53492, supervisor 53488 and late PID 60014 absent. This establishes
+current absence, not successful manual completion or how the original exited.
+No drag pass or verified physical defect is inferred; both failures remain retained.
+
+Outstanding release gates
+- Workspace steady zoom <=33 ms and completed final rendering; the NSTableView
+  reentrant delegate warning remains. Profile evidence points to native coupled
+  resize/focus/layout. Read-only review found no safe narrow further shortcut;
+  disabling focus, selection or timely geometry would change required behavior.
+- Native drag synthetic initiation remains failed. Earlier bordered-style fixture
+  native-drag-manual-144-v3 text drop succeeded once, no preview open; link incomplete. This
+  does not establish physical trackpad, cross-app, file/mixed drag coverage.
+  Current Header passed; Drag still fails; installed live behavior is unverified.
+- Valid current resource acceptance remains open despite completed measurements;
+  minimum reference M1 MacBook Air
+  8 GiB / macOS 14; physical multi-display move, sleep/wake, interrupted save; full
+  enabled Auto Capture idle/energy; actual signed installation/upgrade and runtime.
+- Actual signed product: 20 warm launches p95 <=2 s; 5 separate reboot/cold samples
+  max <=3 s. Resource limits retained: idle <=1% of one core, settled footprint <=256 MiB,
+  peak <=512 MiB, fixed-archive growth <=32 MiB; no timeout/sample/budget relaxation.
+- Battery procedure remains unperformed: 3 controlled alternating 1-hour off/on pairs,
+ 10-second samples; upper 95% incremental <=0.5 W and <=2 percentage points/hour, confidence
+  half-width <=0.25 W and <=1 point/hour; 50% brightness / 60 Hz / SOC 20–80%, temperature
+  drift <=3 C and baseline drift <=0.5 W. Idle CPU alone cannot establish battery use.
+- Owner approval remains required before App Store submission. Offline metadata
+  validation does not establish public URLs, declarations, signing or acceptance.
+
+Local delivery completed: Release 0.4.88 (144) built 16:46:23 UTC and installed at
+/Users/roeylibfeld/Applications/DaBin.app; all 11 installed files exactly match the
+built bundle. Installer strict signature verification passed for local ad-hoc
+signing only. Mandatory SearchInputTests passed 913 checks at 16:44:31.932770 UTC;
+its source-bound receipt matches. Backup:
+/Users/roeylibfeld/Applications/.DaBinBackups/20261101-184647-0ce6c13d.app
+The installed app was not launched for acceptance; no live installed UI/idle claim.
+At 16:48:36 UTC, no matching installed process was running. Native inspection timed
+out twice; its optional launch API was unavailable. See local-runtime-verification.json.
+Release compilation retained a non-Sendable WindowSession capture warning at
+WorkspaceZoomScrollAnchor.swift:198; this remains a code-quality follow-up.
+
+Evidence root: /Users/roeylibfeld/Documents/ChatGPT/DaBin/optimization-2026-11-01
+Evidence paths below are relative to that root except where the source checkout is specified.
+- Full: final144/full-20261101T131745389363Z-449317f8/{report,execution}.json
+- Popup: search-popup-focused-v2-report.json; search-popup-focused-v2-artifacts/
+- Soak: final144-popup/soak-20261101T141200965972Z-b27d86d0/{report,execution}.json
+  and artifacts/zoom_performance_qa_output/performance.json
+- Baselines: resource143-v1/report.json; long-text143-v1/report.json
+- Resources: resource144-v1/report.json; resource144-review.json/.txt (completed,
+  thermal-invalid, not accepted); long-text144-v1/report.json (model-only).
+- Large media: large-media144-v1/report.json; large-media144-review.txt;
+  visible-pdf-144-380/{execution,cua-observation}.json (pixel failures retained).
+- Build Search gate: native/build/qa/runs/20261101T164334796089Z-direct/report.json
+  in the source checkout.
+- Selected retest: header-drag144-final-report.json; manual/CUA cleanup receipts
+  in native-drag-plain-manual-144/ and visible-pdf-144-380/.
+- Delivery: local-build-receipt.json; local-install-verification.json; local-build.log.
+- Full detail, historical failures and hashes: report-draft.txt and
+  report-draft-evidence.json. Historical reports retain their original scope; this report does not supersede their failures.

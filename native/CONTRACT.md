@@ -1,10 +1,12 @@
 # Internal implementation contract
 
-## Current candidate — 0.4.84 (140), final qualification pending
+## Current candidate — 0.4.89 (145), final qualification pending
 
-This contract states intended behavior; the [central report](../docs/qa/production-ready-2026-10-17/REPORT.txt) owns actual source-bound verification and open release gates. Reader, selector, project-context and search changes require source-bound qualification; current results stay in the central report.
+This contract states intended behavior; the [central report](../docs/qa/recording-sign-2026-11-01/REPORT.txt) owns actual source-bound verification and open release gates. Recording-sign ownership, alarm deferral and retained reminder state require source-bound qualification; current results stay in the central report.
 
 Search must remain visible in Captions/Inbox, Day and Week. Card selection remains at the upper left, with native focus, single/range selection and bulk Copy/Export/Archive/Delete preserved. Expanded reading must retain complete text, native selection and reading anchors. Filtering a project must leave its actual result visible and operable.
+
+While active named-project recording owns the robot, the regular robot holds the project-name sign and task-alarm presentation is deferred. Deferral must preserve pending reminder receipts, due tasks and focus-completion state without acknowledging them. Reminders stays available. Ending named-project recording releases this presentation ownership only when the existing pause, workspace and interaction conditions also permit it.
 
 ## Historical verification — 0.4.81 (137), 16 October 2026
 

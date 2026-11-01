@@ -68,6 +68,56 @@ struct DeferredArchiveRepairTests {
                    "The internal diagnostic argument cannot exceed the four-record production bound")
     }
 
+    @MainActor private static func refreshedMembershipSlices(_ root: URL) throws {
+        _ = try seed(root, count: 12)
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let queued = store.captures
+        let retired = queued[4], removed = queued[5], absent = queued[6]
+        let removedFolder = store.archiveURL(for: removed)!
+        let absentFolder = store.archiveURL(for: absent)!
+        try expect(store.currentCapture(id: retired.id) === retired,
+                   "Warm the live lookup before the first archive slice")
+        try expect(store.repairNextArchiveBatch() && store.pendingArchiveRepairCount == 8,
+                   "The first maintenance slice still repairs four records with a warm lookup")
+
+        // Model explicit metadata refresh between slices. A removed/reintroduced
+        // ID must resolve its current object, never a cached launch-time model.
+        let repository = try CaptureRepository(root: root)
+        let replacement = Capture(snapshot: CaptureSnapshot(retired))
+        replacement.comment = "Replacement comment after metadata refresh"
+        try repository.remove(ids: [retired.id, absent.id])
+        try store.refresh()
+        try expect(store.currentCapture(id: retired.id) == nil && store.currentCapture(id: absent.id) == nil,
+                   "Refresh removes both absent queued IDs from a previously built live lookup")
+        let arrival = Capture(kind: .text, originalText: "Post-launch metadata arrival", title: "New arrival")
+        try repository.save([replacement, arrival])
+        try store.refresh()
+        let current = store.currentCapture(id: retired.id)
+        try expect(current != nil && current !== retired && current?.comment == replacement.comment,
+                   "A reintroduced queued ID resolves the replacement loaded by the latest refresh")
+        _ = try store.remove(removed)
+        try expect(store.currentCapture(id: removed.id) == nil && store.pendingArchiveRepairCount == 8,
+                   "Ordinary deletion invalidates the lookup while its queue entry waits to be safely skipped")
+
+        try expect(store.repairNextArchiveBatch(maximumRecords: 100),
+                   "Maintenance skips absent queue entries and repairs the next surviving records")
+        let secondSliceIDs = Set([queued[4].id, queued[7].id, queued[8].id, queued[9].id])
+        try expect(receiptIDs(store) == Set(queued.prefix(4).map(\.id)).union(secondSliceIDs)
+                   && store.pendingArchiveRepairCount == 2,
+                   "Refresh, removal and skipped IDs never expand the four-record slice bound")
+        let currentMarkdown = try String(contentsOf: store.archiveURL(for: current!)!.appendingPathComponent("Capture.md"), encoding: .utf8)
+        try expect(currentMarkdown.contains(replacement.comment) && retired.comment != replacement.comment,
+                   "The queued receipt contains replacement metadata instead of stale launch-time content")
+        try expect(store.repairNextArchiveBatch() && !store.repairNextArchiveBatch()
+                   && store.pendingArchiveRepairCount == 0 && store.error == nil,
+                   "The remaining two queued records drain without extra work or warnings")
+        let survivorIDs = Set(queued.map(\.id)).subtracting([removed.id, absent.id])
+        try expect(receiptIDs(store) == survivorIDs && store.currentCapture(id: arrival.id) != nil,
+                   "Every surviving launch ID is repaired while the post-launch arrival remains outside this queue")
+        try expect(!files.fileExists(atPath: removedFolder.path) && !files.fileExists(atPath: absentFolder.path),
+                   "Neither ordinary deletion nor metadata refresh removal can recreate a retired receipt")
+    }
+
     @MainActor private static func pendingAdmission(_ root: URL) throws {
         _ = try seed(root, count: 6)
         let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
@@ -408,6 +458,7 @@ struct DeferredArchiveRepairTests {
         try groupedFamilyFailureAndReopen(root.appendingPathComponent("Grouped families"))
         try selectiveFormerChildScopeFailure(root.appendingPathComponent("Selective child scope"))
         try boundedSlices(root.appendingPathComponent("Bounded slices"))
+        try refreshedMembershipSlices(root.appendingPathComponent("Refreshed membership slices"))
         try pendingAdmission(root.appendingPathComponent("Pending admission"))
         try scopeFailureAndReopen(root.appendingPathComponent("Shared scopes"))
         print("PASS: \(checks) deferred archive readiness, cancellation, recovery, edit, and deletion checks.")

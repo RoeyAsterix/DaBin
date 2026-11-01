@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 struct CapturePreviewZoomChange {
@@ -33,6 +34,8 @@ final class CaptureZoomState: ObservableObject {
     @Published private(set) var pdfPageCount = 0
     @Published private(set) var textFontSize: CGFloat
     @Published private(set) var isTextContent = false
+    @Published private(set) var isEnabled = true
+    private var availabilitySubscription: AnyCancellable?
     var quickLookDisplayState: Any?
     var onUserZoom: ((CapturePreviewZoomChange) -> Void)?
     private(set) var relativeWindowScale: CGFloat = 1
@@ -100,18 +103,24 @@ final class CaptureZoomState: ObservableObject {
                                              isContinuous: isContinuous))
     }
 
-    init(mode: CaptureZoomMode = .fit, textFontSize: CGFloat = 16) {
+    init(mode: CaptureZoomMode = .fit, textFontSize: CGFloat = 16, settings: WorkspaceZoomSettings? = nil) {
         self.mode = mode
         self.scale = 1
         self.textFontSize = Self.clampTextFont(textFontSize)
+        if let settings {
+            isEnabled = settings.isZoomEnabled
+            availabilitySubscription = settings.$isZoomEnabled.dropFirst().sink { [weak self] enabled in
+                self?.isEnabled = enabled
+            }
+        }
     }
 
     var zoomPercent: Int { Int((scale * 100).rounded()) }
     private var maximumContentScale: CGFloat { isTextContent ? Self.maximumTextFontSize / textFontSize : Self.maximumScale }
     private var minimumContentScale: CGFloat { isTextContent ? Self.minimumTextFontSize / textFontSize : min(Self.minimumScale, fittedScale) }
     private var hasContentGeometry: Bool { contentSize.width > 0 && contentSize.height > 0 }
-    var canZoomIn: Bool { hasContentGeometry && scale < maximumContentScale }
-    var canZoomOut: Bool { hasContentGeometry && scale > minimumContentScale }
+    var canZoomIn: Bool { isEnabled && hasContentGeometry && scale < maximumContentScale }
+    var canZoomOut: Bool { isEnabled && hasContentGeometry && scale > minimumContentScale }
     var canPan: Bool {
         scaledContentSize.width > viewportSize.width + 0.5 ||
             scaledContentSize.height > viewportSize.height + 0.5
@@ -163,6 +172,7 @@ final class CaptureZoomState: ObservableObject {
     }
 
     func showNative100() {
+        guard isEnabled else { return }
         let previousScale = scale, previousRelativeScale = relativeWindowScale
         prepareTextFontChange(scale: 1)
         mode = .native100
@@ -181,6 +191,7 @@ final class CaptureZoomState: ObservableObject {
     }
 
     func toggleFitAnd100() {
+        guard isEnabled else { return }
         if mode == .fit { showNative100() }
         else { fitToScreen() }
     }
@@ -192,18 +203,16 @@ final class CaptureZoomState: ObservableObject {
     /// input events after their coordinate conversion. The content under that
     /// point stays under the pointer while zoom changes.
     func zoom(by factor: CGFloat, anchor: CGPoint? = nil, isContinuous: Bool = false) {
-        guard factor.isFinite, factor > 0 else { return }
+        guard isEnabled, factor.isFinite, factor > 0 else { return }
         let oldScale = max(CGFloat.leastNormalMagnitude, scale)
         let previousRelativeScale = relativeWindowScale
         let minimum = isTextContent ? minimumContentScale : min(Self.minimumScale, fittedScale, oldScale)
         let nextScale = min(maximumContentScale, Self.clampScale(oldScale * factor, minimum: minimum))
+        // Gesture boundaries often carry zero movement. They must not turn a
+        // fitted reader into a custom view or discard its centered position.
+        guard nextScale != oldScale else { return }
         prepareTextFontChange(scale: nextScale)
         mode = .custom
-        guard nextScale != oldScale else {
-            scale = nextScale
-            pan = clampedPan(pan)
-            return
-        }
         let preservedViewportBeforeCallback = retainsViewportOrigin
         var anchoredPan: CGSize?
         if let anchor, viewportSize.width > 0, viewportSize.height > 0 {
@@ -237,7 +246,7 @@ final class CaptureZoomState: ObservableObject {
     /// Keeps native PDFKit magnification in the same durable state as toolbar
     /// and image-canvas zoom without replacing the user's current page.
     func adoptNativeScale(_ value: CGFloat) {
-        guard value.isFinite, value > 0 else { return }
+        guard isEnabled, value.isFinite, value > 0 else { return }
         let next = Self.clampScale(value, minimum: min(Self.minimumScale, fittedScale, scale))
         guard abs(next - scale) > 0.0001 || mode != .custom else { return }
         let previousScale = scale, previousRelativeScale = relativeWindowScale
@@ -336,6 +345,29 @@ enum CaptureZoomWheelIntent: Equatable {
     case pan(CGSize)
 }
 
+/// Native magnification values are signed changes, not independent scale
+/// multipliers. Use one sensitivity for the whole pinch, including its final
+/// delta. Reading the actual scale each time makes reversal immediate at bounds.
+/// A fitted 10,000-pixel image then responds like a small one, without adding a
+/// raw 0.1 to a source-pixel scale that may start below 0.05.
+struct CapturePinchInput {
+    private var referenceScale: CGFloat?
+
+    mutating func reset() { referenceScale = nil }
+
+    mutating func factor(magnification: CGFloat, phase: NSEvent.Phase, scale: CGFloat) -> CGFloat? {
+        if phase.contains(.cancelled) { reset(); return nil }
+        if phase.contains(.mayBegin) { return nil }
+        guard scale.isFinite, scale > 0 else { reset(); return nil }
+        if phase.contains(.began) || referenceScale == nil { referenceScale = scale }
+        defer { if phase.contains(.ended) || phase.isEmpty { reset() } }
+        guard magnification.isFinite, magnification != 0, let referenceScale else { return nil }
+        let target = scale + referenceScale * magnification
+        guard target.isFinite else { return nil }
+        return max(CGFloat.leastNormalMagnitude, target) / scale
+    }
+}
+
 /// Pure mapping kept separate from NSEvent so both pointer behavior and bounds
 /// can be covered without synthesizing global input.
 struct CaptureZoomNativeInput {
@@ -377,6 +409,7 @@ struct CaptureZoomControls: View {
                     .accessibilityIdentifier("capture-zoom-fit")
                 Menu {
                     Button("100%") { zoom.showNative100() }
+                        .disabled(!zoom.isEnabled)
                         .accessibilityIdentifier("capture-zoom-100")
                     Button("Reset View") { zoom.reset() }
                         .accessibilityIdentifier("capture-zoom-reset")

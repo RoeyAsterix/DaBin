@@ -29,7 +29,8 @@ struct TaskTimerCompletion: Equatable, Identifiable, Sendable {
 }
 
 enum TaskTimerRobotGeometry {
-    @MainActor static func panelFrame(on screen: AutoCaptureRobotScreen, reduceMotion: Bool = false) -> CGRect {
+    @MainActor static func panelFrame(on screen: AutoCaptureRobotScreen, reduceMotion: Bool = false,
+                                     target: RobotRevealTarget? = nil) -> CGRect {
         guard screen.frame.width.isFinite, screen.frame.height.isFinite,
               screen.visibleFrame.width.isFinite, screen.visibleFrame.height.isFinite,
               screen.frame.origin.x.isFinite, screen.frame.origin.y.isFinite,
@@ -45,7 +46,7 @@ enum TaskTimerRobotGeometry {
         let placement = AutoCaptureRobotScreen(displayID: screen.displayID, frame: screen.frame,
             visibleFrame: screen.visibleFrame, safeAreaTop: screen.safeAreaTop,
             isBuiltIn: screen.isBuiltIn, cameraIslandRect: screen.isBuiltIn ? screen.cameraIslandRect : nil)
-        return AutoCaptureRobotGeometry.panelFrame(on: placement, size: size, inset: 12)
+        return AutoCaptureRobotGeometry.panelFrame(on: placement, size: size, inset: 12, target: target)
     }
 }
 
@@ -63,16 +64,22 @@ private final class TaskTimerRobotPanel: NSPanel {
 /// represented by its count. Only a successful durable acknowledgement clears them.
 @MainActor final class TaskTimerRobotPresenter {
     typealias PrimaryScreenProvider = @MainActor () -> AutoCaptureRobotScreen?
+    typealias TargetProvider = @MainActor (AutoCaptureRobotScreen) -> RobotRevealTarget
     let panel: NSPanel
     let content: TaskTimerRobotView
     private(set) var current: TaskTimerCompletion?
     private(set) var pending: [TaskTimerCompletion] = []
     private(set) var isReturning = false
     private(set) var isSuspendedForInteraction = false
+    private(set) var isSuspendedForBoard = false
+    private(set) var isSuspendedForProjectRecording = false
     private(set) var isCapturePaused = false
     private(set) var isShutDown = false
     private(set) var presentationCount = 0
     private(set) var escalationLevel = 0
+    var targetProvider: TargetProvider?
+    private(set) var presentationTarget: RobotRevealTarget?
+    private(set) var presentationScreen: AutoCaptureRobotScreen?
     var onPresentationChanged: ((Bool) -> Void)?
     /// Called before receipts are removed. Return false if persistence failed.
     var onAcknowledge: (([TaskTimerCompletion]) -> Bool)?
@@ -162,7 +169,8 @@ private final class TaskTimerRobotPanel: NSPanel {
             }
             if panel.isVisible, let current {
                 content.show(taskTitle: current.taskWords, reduceMotion: reduceMotion(), count: outstandingReceipts.count,
-                             fullTitle: current.title, island: content.islandPlacement, level: escalationLevel, animateEntrance: false)
+                             fullTitle: current.title, island: content.islandPlacement, level: escalationLevel,
+                             animateEntrance: false, target: targetProvider == nil ? nil : presentationTarget)
                 content.showAcknowledgementFailure()
                 resumeEscalation()
             }
@@ -229,6 +237,19 @@ private final class TaskTimerRobotPanel: NSPanel {
         isSuspendedForInteraction = false
         showNextIfPossible()
     }
+
+    func suspendForBoard() {
+        guard !isShutDown, !isSuspendedForBoard else { return }
+        isSuspendedForBoard = true
+        interruptReturnIfNeeded()
+        hideSurface()
+    }
+
+    func resumeAfterBoard() {
+        guard !isShutDown, isSuspendedForBoard else { return }
+        isSuspendedForBoard = false
+        showNextIfPossible()
+    }
     /// Hide presentation without acknowledging reminders or cancelling focus
     /// timers. Every outstanding occurrence is still available after Resume.
     func setCapturePaused(_ paused: Bool) {
@@ -239,12 +260,46 @@ private final class TaskTimerRobotPanel: NSPanel {
             hideSurface()
         } else { showNextIfPossible() }
     }
+
+    /// Recording owns the companion's project sign. Keep reminder receipts and
+    /// elapsed escalation intact until that presentation owner releases it.
+    func setProjectRecordingActive(_ active: Bool) {
+        guard !isShutDown, active != isSuspendedForProjectRecording else { return }
+        isSuspendedForProjectRecording = active
+        if active {
+            interruptReturnIfNeeded()
+            hideSurface()
+        } else { showNextIfPossible() }
+    }
     func displayConfigurationChanged() {
+        placementDidChange()
+    }
+
+    /// Relocation preserves the alarm's elapsed time, receipts and current
+    /// animation. A disconnected screen hides only its presentation surface.
+    func placementDidChange() {
         guard !isShutDown else { return }
-        interruptReturnIfNeeded()
-        hideSurface(report: false)
-        showNextIfPossible()
-        if !panel.isVisible { reportVisibility(false) }
+        guard let screen = primaryScreen() else {
+            interruptReturnIfNeeded()
+            hideSurface()
+            return
+        }
+        let target = resolvedTarget(on: screen)
+        let frame = TaskTimerRobotGeometry.panelFrame(on: screen, reduceMotion: reduceMotion(),
+                                                       target: targetProvider == nil ? nil : target)
+        guard !frame.isEmpty else {
+            interruptReturnIfNeeded()
+            hideSurface()
+            return
+        }
+        guard panel.isVisible else { showNextIfPossible(); return }
+        guard presentationScreen != screen || presentationTarget != target || panel.frame != frame else { return }
+        (panel as? TaskTimerRobotPanel)?.stageDisplayFrame = screen.frame
+        panel.setFrame(frame, display: false)
+        content.updatePlacement(target: target, usesLegacyEntrance: targetProvider == nil)
+        presentationScreen = screen
+        presentationTarget = target
+        updatePointerAcceptance(at: NSEvent.mouseLocation)
     }
     func refreshMotionPreference() {
         guard !isShutDown, panel.isVisible else { return }
@@ -298,28 +353,43 @@ private final class TaskTimerRobotPanel: NSPanel {
     }
 
     private func showNextIfPossible() {
-        guard !isShutDown, !isCapturePaused, !isSuspendedForInteraction, !isReturning, !panel.isVisible,
+        guard !isShutDown, !isCapturePaused, !isSuspendedForProjectRecording,
+              !isSuspendedForInteraction, !isSuspendedForBoard,
+              !isReturning, !panel.isVisible,
               let screen = primaryScreen() else { return }
         let reduced = reduceMotion()
-        let frame = TaskTimerRobotGeometry.panelFrame(on: screen, reduceMotion: reduced)
+        let target = resolvedTarget(on: screen)
+        let frame = TaskTimerRobotGeometry.panelFrame(on: screen, reduceMotion: reduced,
+                                                       target: targetProvider == nil ? nil : target)
         guard !frame.isEmpty else { return }
         if current == nil, !pending.isEmpty { current = pending.removeFirst() }
         guard let current else { return }
         (panel as? TaskTimerRobotPanel)?.stageDisplayFrame = screen.frame
         panel.setFrame(frame, display: false)
+        presentationScreen = screen
+        presentationTarget = target
         escalationLevel = TaskTimerAlarmMotion.level(after: elapsedBeforePause, reduceMotion: reduced)
-        let island = screen.isBuiltIn && AutoCaptureRobotGeometry.cameraIsland(on: screen) != nil
+        let island = target == .cameraIsland && screen.isBuiltIn && AutoCaptureRobotGeometry.cameraIsland(on: screen) != nil
         content.show(taskTitle: current.taskWords, reduceMotion: reduced, count: outstandingReceipts.count,
                      fullTitle: current.title, island: island, level: escalationLevel,
-                     animateEntrance: elapsedBeforePause == 0)
+                     animateEntrance: elapsedBeforePause == 0, target: targetProvider == nil ? nil : target)
         panel.alphaValue = 1
-        reportVisibility(true)
-        guard !isShutDown, !isCapturePaused, !isSuspendedForInteraction, self.current != nil else { return }
+        // Visibility observers arbitrate ownership of the companion. Publish
+        // only after the actual panel is visible so they can suppress it.
         panel.orderFrontRegardless()
+        reportVisibility(true)
+        guard !isShutDown, !isCapturePaused, !isSuspendedForProjectRecording,
+              !isSuspendedForInteraction, !isSuspendedForBoard, self.current != nil,
+              panel.isVisible else { return }
         presentationCount += 1
         resumeEscalation()
         startPointerRouting()
         AccessibilityAnnouncement.post("\(outstandingReceipts.count) reminder\(outstandingReceipts.count == 1 ? "" : "s"): \(current.title). Press the robot to open.")
+    }
+
+    private func resolvedTarget(on screen: AutoCaptureRobotScreen) -> RobotRevealTarget {
+        targetProvider?(screen) ?? (screen.isBuiltIn && AutoCaptureRobotGeometry.cameraIsland(on: screen) != nil
+            ? .cameraIsland : .corner(.topRight))
     }
 
     private func refreshCount() {
@@ -328,7 +398,8 @@ private final class TaskTimerRobotPanel: NSPanel {
     }
     private func resumeEscalation() {
         escalationTask?.cancel(); escalationTask = nil
-        guard !reduceMotion(), !isCapturePaused, panel.isVisible, !isReturning, !isSuspendedForInteraction else { return }
+        guard !reduceMotion(), !isCapturePaused, !isSuspendedForProjectRecording, panel.isVisible, !isReturning,
+              !isSuspendedForInteraction, !isSuspendedForBoard else { return }
         activeSince = ProcessInfo.processInfo.systemUptime
         let elapsed = elapsedBeforePause
         escalationTask = Task { @MainActor [weak self] in
@@ -377,6 +448,8 @@ private final class TaskTimerRobotPanel: NSPanel {
         panel.ignoresMouseEvents = true
         panel.alphaValue = 0
         panel.orderOut(nil)
+        presentationScreen = nil
+        presentationTarget = nil
         content.reset()
         if report { reportVisibility(false) }
     }

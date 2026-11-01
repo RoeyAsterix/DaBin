@@ -104,20 +104,28 @@ struct CaptionSelectionScope<Content: View>: View {
     let captures: [Capture]
     let contextID: String
     let archivedItems: Bool
+    let selectionToolbarMaxWidth: CGFloat?
     let content: Content
     @StateObject private var selection: CaptionSelection
     @StateObject private var transfer: CaptionSelectionTransfer
 
     init(state: AppState, captures: [Capture], contextID: String, archivedItems: Bool = false,
+         selectionToolbarMaxWidth: CGFloat? = nil,
          transfer: CaptionSelectionTransfer? = nil, @ViewBuilder content: () -> Content) {
         self.state = state; self.captures = captures; self.contextID = contextID
         self.archivedItems = archivedItems
+        self.selectionToolbarMaxWidth = selectionToolbarMaxWidth
         _selection = StateObject(wrappedValue: CaptionSelection(isArchivedContext: archivedItems))
         _transfer = StateObject(wrappedValue: transfer ?? CaptionSelectionTransfer())
         self.content = content()
     }
 
     private var selected: [Capture] { selection.selectedCaptures(in: captures) }
+    private var selectionSummary: String {
+        if !selected.isEmpty { return "\(selected.count) selected" }
+        let count = CaptionSelection.orderedCaptures(captures).count
+        return "\(count) \(count == 1 ? "item" : "items")"
+    }
     private var unavailable: Bool {
         transfer.isExporting || state.isImporting || state.removingCaptureID != nil || state.isArchiveOperationRunning
             || state.cardSelectionIsBlocked(insideArchivedCards: archivedItems)
@@ -127,7 +135,7 @@ struct CaptionSelectionScope<Content: View>: View {
         VStack(spacing: 0) {
             if !captures.isEmpty {
                 BuddyActionFlow(spacing: 8) {
-                    Text(selected.isEmpty ? "\(CaptionSelection.orderedCaptures(captures).count) items" : "\(selected.count) selected")
+                    Text(selectionSummary)
                         .font(.system(size: 12, weight: .medium))
                         .accessibilityIdentifier("caption-selection-count")
                     Button { selection.selectAll(in: captures) } label: {
@@ -158,7 +166,8 @@ struct CaptionSelectionScope<Content: View>: View {
                 }
                 .disabled(unavailable)
                 .padding(.horizontal, 14).padding(.vertical, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: selectionToolbarMaxWidth ?? .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
                 .background(Palette.soft)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("caption-selection-actions")

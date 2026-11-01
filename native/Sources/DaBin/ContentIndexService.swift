@@ -72,8 +72,8 @@ final class ContentIndexService: ObservableObject {
         guard !hasShutDown else { return }
         for capture in captures {
             guard !cancelling.contains(capture.id), tokens[capture.id] == nil,
-                  store.captures.contains(where: { $0 === capture }), Self.isEligible(capture.kind),
-                  force || needsIndex(capture) else { continue }
+                  Self.isEligible(capture.kind), force || needsIndex(capture),
+                  store.containsCurrentCapture(capture) else { continue }
             let token = UUID()
             tokens[capture.id] = token
             targets[capture.id] = capture
@@ -86,7 +86,7 @@ final class ContentIndexService: ObservableObject {
 
     func retry(_ capture: Capture) {
         guard !hasShutDown, tokens[capture.id] == nil,
-              store.captures.contains(where: { $0 === capture }),
+              store.containsCurrentCapture(capture),
               capture.contentIndexState != ContentIndexExtraction.Status.unavailable.rawValue
                 || capture.contentIndexCanRetry else { return }
         enqueue([capture], force: true)
@@ -162,7 +162,7 @@ final class ContentIndexService: ObservableObject {
     /// prior searchable text intact until their replacement begins.
     private func begin(_ job: IndexJob) -> Bool {
         guard tokens[job.id] == job.token, let capture = targets[job.id],
-              store.captures.contains(where: { $0 === capture }), capture.kind == job.kind else {
+              store.containsCurrentCapture(capture), capture.kind == job.kind else {
             discard(job)
             return false
         }
@@ -206,7 +206,7 @@ final class ContentIndexService: ObservableObject {
         }
         guard !hasShutDown, !Task.isCancelled, tokens[job.id] == job.token,
               let capture = targets[job.id],
-              store.captures.contains(where: { $0 === capture }), capture.id == job.id,
+              store.containsCurrentCapture(capture), capture.id == job.id,
               capture.kind == job.kind else { return }
         let previous = (capture.indexedText, capture.contentIndexState,
                         capture.contentIndexError, capture.contentIndexVersion,

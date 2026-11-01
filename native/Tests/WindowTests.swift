@@ -345,6 +345,10 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         for (screenIndex, screen) in screens.enumerated() {
             let away = NSPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY)
             for corner in ScreenCorner.allCases {
+                // External displays expose only the user's selected corner.
+                // Exercise each choice rather than bypassing that preference.
+                robotPlacement.setExternalCorner(corner)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
                 controller.pollPointer(at: away, now: clock)
                 let point = cornerPoint(corner, frame: screen.frame)
                 clock = clock.addingTimeInterval(3)
@@ -435,6 +439,7 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         if let islandScreen = screens.first(where: { CornerGeometry.cameraIslandRect(on: $0) != nil }),
            let trigger = CornerGeometry.cameraIslandTriggerFrame(on: islandScreen) {
             robotPlacement.setHome(.cameraIsland)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
             let islandAway = NSPoint(x: islandScreen.visibleFrame.minX + 40,
                                      y: islandScreen.visibleFrame.midY)
             controller.pollPointer(at: islandAway, now: clock.addingTimeInterval(1))
@@ -465,6 +470,8 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         }
         if let external = screens.first(where: { CornerGeometry.cameraIslandRect(on: $0) == nil }) {
             robotPlacement.setHome(.cameraIsland)
+            robotPlacement.setExternalCorner(.topRight)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
             let externalCorner = cornerPoint(.topRight, frame: external.frame)
             controller.pollPointer(at: NSPoint(x: external.visibleFrame.midX, y: external.visibleFrame.midY),
                                    now: clock.addingTimeInterval(4))
@@ -476,6 +483,8 @@ private final class WindowNotificationClient: ReminderNotificationClient {
                        "External-display fallback uses normal corner geometry")
         }
         robotPlacement.setHome(.corners)
+        robotPlacement.setExternalCorner(.bottomRight)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
 
         let screen = screens[0]
         let corner = ScreenCorner.bottomRight

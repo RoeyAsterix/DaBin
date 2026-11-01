@@ -1,0 +1,120 @@
+DaBin 0.4.86 (142) — zoom interaction QA
+27 October 2026
+
+Status
+Final Direct Release selected-suite rerun: 18 passed / 1 failed / 19 requested.
+All 18 functional suites passed; the unchanged performance gate remains open.
+Local DaBin 0.4.86 (142) is installed and running. No Store upload, submission
+or Git push. The prior local app was preserved as a backup.
+
+Changes
+- Workspace and image/document pinch apply signed movement against the scale
+  at gesture start. Equal opposite movement returns to the initial scale;
+  reversing at a bound responds immediately without invisible overshoot.
+- A nonzero final pinch delta applies once before completion. Cancelled deltas
+  are discarded; zero-motion events retain Fit and avoid window changes.
+- The exact original preview view retains the gesture across its bounds.
+  Terminal-event caching preserves exactly-once dispatch, including PDF wheels.
+- Compact windows use their starting size as the zoom minimum when it is below
+  the manual-resize minimum. Restore, dragging and saved sizing retain it.
+- Continuous frame geometry remains synchronous for pointer anchoring, while
+  drawing uses AppKit's next display pass. This alone did not close timing.
+- Quick Look keeps its fitted logical extent stable during custom zoom, so
+  enlarging the surrounding window does not multiply document growth twice.
+- Native scrolling immediately retires delayed post-zoom table/lazy-grid
+  corrections, while final layout settling remains available when not scrolling.
+
+Evidence retained
+Direct targeted-v1: 17/19 selected suites passed. WorkspaceZoomTests exposed
+one missed Expand/Restore minimum clamp, now corrected with the same saved-size
+policy in drag and weekly restoration. The strict performance gate failed.
+Direct profile-v1: diagnostic run under a 12-second, 1-ms sampled stack profile;
+its timings include sampling overhead and are not acceptance results.
+Both failed attempts are preserved alongside the final rerun.
+
+Initial strict performance result
+Unprofiled targeted-v1: 5,000 records, 30 seconds, 160 inputs, five cycles,
+114 arrivals including a 100-item durable burst. Input-to-layout p95 32.224 ms
+passes 50 ms; steady main-runloop p95 44.698 ms fails 33 ms. No workloads,
+percentile definitions, sample inclusion or budgets were relaxed.
+Coupled native resize p95 26.744 ms; update excluding resize 0.0575 ms.
+RSS 237.2 MB baseline to 250.6 MB final; measured cycles plateaued near 250.6 MB.
+All phases remain in the JSON, including the 209.9 ms burst maximum.
+
+Profile finding
+1,011 of 1,018 sampled zoom-update stacks were under native layout; 471 entered
+SwiftUI focus preference/key-loop rebuilding. Drawing and WindowServer waits
+were not the dominant path. Suppressing focus or moving resize beyond the
+measurement boundary was not used. The 33 ms gate remains unresolved until
+an unprofiled source-bound run passes it.
+
+Verification scope
+Native Release ARM64 on this M5 Pro / 48 GiB, macOS 27.0.1, two attached displays.
+Fixtures use fictional data and isolated archives/defaults. Timing uses native
+layout and runloop intervals, not physical trackpad-to-display latency or GPU
+presentation timestamps. Minimum supported M1 Air 8 GiB/macOS 14, physical pinch
+feel, battery, Apple distribution signing and Store acceptance are unverified.
+
+153 Python tooling tests passed (90 native tooling + 63 build/release controls).
+Offline listing validation passed as a draft; submissionReady remains false.
+Owner non-trader and content-rights confirmations remain preserved locally.
+Build 137 marketing screenshots remain historical, with no candidate 142 parity
+claim. No public page, email service or Apple field was changed.
+
+Native render inspection
+Inspected fictional compact/full preview renders at 200% workspace zoom,
+plus a panned native-resolution image and native PDF page 2. Controls remained
+available and media remained contained. These are test-harness renders, not
+physical trackpad testing or new App Store screenshots.
+
+Final source-bound selected result
+Receipt: direct-final-v2.json, finished 2026-10-27T14:51:26Z.
+Source unchanged during run; production compile passed with warnings as errors.
+QA fingerprint: 01a83166cd0053473aea59941342ac6312702af5cfd17b35a0534dbcdaba59ef
+This fingerprint covers production/resources plus these selected test inputs;
+it differs from the production build fingerprint by design.
+
+Passed suites: CaptureZoomState, CapturePreviewPerformance, WindowResizeInteraction,
+Window, WeeklyWindow, FilterResize, DetailPreviewInteraction, CaptureDetailNavigation,
+PreviewZoomOwnership, PreviewReadingPerformance, ExtendedMediaInteraction,
+SearchInput, WorkspaceZoom, WorkspaceZoomLayout, WorkspaceInput,
+ViewportLifecycle, NavigationGesture and CrossDisplayStability.
+New/affected checks include WorkspaceZoom 140, WorkspaceInput 198,
+WorkspaceZoomLayout 1323, PreviewZoomOwnership 287, ExtendedMediaInteraction 153,
+CaptureZoomState 69, and permanent native Search typing 923.
+The previous queued PDF carrier timeout is resolved in both fresh native runs;
+its three-second and exactly-once assertions remain unchanged.
+
+Final unprofiled timing: input-to-layout p95 34.595 ms / 50 ms PASS;
+steady main-runloop p95 47.516 ms / 33 ms FAIL. Workload retains 5,000 initial
+records, 160 inputs, 114 arrivals including the 100-item burst, five cycles and
+30 seconds. Whole-run max 205.522 ms, 12 intervals above 100 ms. RSS 239.4 MB
+baseline to 253.7 MB final, after cycle-one warm-up near 253.7 MB. This is not
+a heap-leak diagnosis or a proven timing improvement over the previous release.
+The native performance log retains the pre-existing NSTableView reentrant
+operation warning. Profiling establishes the expensive focus/layout path but
+does not establish the origin of every warning. Full qualification stays open.
+
+Other prior gates
+SearchWindow filter keyboard focus and NativeContentDrag native session gates
+from build 141 remain outside this selected zoom campaign. The previous full
+148-suite receipt is historical; no clean full 148-suite pass is asserted.
+See ../robot-placement-2026-10-27/REPORT.txt for original scope and receipts.
+
+Local delivery
+Direct Release build passed with a fresh 923-check native Search gate.
+Production build fingerprint: 6bcbc5e335e6b3347711c6af46676e4c6e6218d8c0efff9a248f6d2177d5db46
+Installed: /Users/roeylibfeld/Applications/DaBin.app
+All 11 installed bundle files match the build, and deep/strict signature
+verification passed. Local ad-hoc signing; no Apple signing keys used.
+Previous bundle: /Users/roeylibfeld/Applications/.DaBinBackups/20261027-165647-ac71cce1.app
+Native About displayed DaBin Version 0.4.86 (142); Settings responded and the
+previous Buddy page was restored, with saved placement preferences unchanged.
+No private capture content, counts or archive hashes are published here.
+The installer changes only the app bundle; no whole-archive-after-launch
+byte equality is asserted. Physical trackpad feel remains unverified.
+The initial install attempt was safely refused because UI observation had
+reopened the old app after Quit; normal Quit followed by the installer process
+guard succeeded. That failed install attempt is preserved in install.log.
+
+Final housekeeping: generated project inventory and git diff --check passed.

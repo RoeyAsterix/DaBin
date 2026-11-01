@@ -94,11 +94,13 @@ NONFOCUS += ["NativeBackingScaleTests", "WindowDraftDurabilityTests"]
 WINDOW.append("CrossDisplayStabilityTests")
 WINDOW.append("RichNoteEditorTests")
 WINDOW.append("ProjectSelectionKeyboardTests")
+WINDOW.append("RobotPlacementTests")
 
 
 # These native event loops can return before an async test finishes. A zero
 # exit status is accepted only with their post-fixture, post-cleanup marker.
 NATIVE_COMPLETION_MARKERS = {
+    "RobotPlacementTests": "COMPLETE: RobotPlacementTests finished every fixture and cleanup",
     "ProjectSelectionKeyboardTests": "COMPLETE: ProjectSelectionKeyboardTests finished every fixture and cleanup",
     "RichNoteEditorTests": "COMPLETE: RichNoteEditorTests finished every fixture and cleanup",
     "CaptionSelectionInteractionTests": "COMPLETE: CaptionSelectionInteractionTests finished every fixture and cleanup",

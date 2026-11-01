@@ -364,8 +364,12 @@ final class DailyCapturePanel: DaBinPanel {
         super.sendEvent(event)
     }
 
-    func admitPreviewGesture(_ event: NSEvent) -> CapturePreviewGestureAdmission? {
-        captureView?.workspaceInput.admitPreviewGesture(event)
+    func admitPreviewGesture(_ event: NSEvent, in view: NSView? = nil) -> CapturePreviewGestureAdmission? {
+        captureView?.workspaceInput.admitPreviewGesture(event, in: view)
+    }
+
+    func ownsPreviewGesture(_ event: NSEvent, in view: NSView) -> Bool {
+        captureView?.workspaceInput.ownsPreviewGesture(event, in: view) ?? false
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

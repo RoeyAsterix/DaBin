@@ -65,7 +65,43 @@ private final class RequestProbe: @unchecked Sendable {
         try await shutdownChecks()
         try await convertedTaskTitleChecks()
         try receiptConsentChecks()
+        try currentMembershipChecks()
         print("PASS: \(checks) preview cancellation/shutdown checks; isolated callbacks, preferences and archive only")
+    }
+
+    private static func currentMembershipChecks() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("DaBinPreviewMembership-" + UUID().uuidString)
+        let suite = "DaBinPreviewMembership." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { try? files.removeItem(at: root); defaults.removePersistentDomain(forName: suite) }
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let original = try store.capture(text: "Fictional ready textual preview")[0]
+        let service = PreviewService(store: store, defaults: defaults)
+        defer { service.shutdown() }
+        try expect(store.currentCapture(id: original.id) === original, "Prime current lookup for preview admission")
+        let stale = Capture(snapshot: CaptureSnapshot(original))
+        stale.previewState = "idle"
+        service.process([stale])
+        try expect(stale.previewState == "idle" && original.previewState == "ready",
+            "Preview admission rejects a same-UUID object that is not the current model")
+        original.previewError = "Fictional prior preview error"
+        service.process([original])
+        try expect(original.previewState == "ready" && original.previewError == nil,
+            "Ready textual fast path still repairs a prior preview error")
+        try store.moveToTrash(original)
+        original.previewState = "idle"
+        service.process([original])
+        try expect(original.previewState == "idle" && store.currentCapture(id: original.id) == nil,
+            "Preview admission cannot mutate a removed model through a previously warm lookup")
+        let trash = store.trashedCaptures.first { $0.id == original.id }!
+        try store.restoreFromTrash(trash)
+        let restored = store.captures.first { $0.id == original.id }!
+        restored.previewState = "idle"
+        try expect(store.currentCapture(id: original.id) === restored, "Rebuilt preview lookup owns the restored model")
+        service.process([original, stale, restored])
+        try expect(restored.previewState == "ready" && original.previewState == "idle" && stale.previewState == "idle",
+            "Only the restored current object receives preview state; retired references stay unchanged")
     }
 
     private static func receiptConsentChecks() throws {

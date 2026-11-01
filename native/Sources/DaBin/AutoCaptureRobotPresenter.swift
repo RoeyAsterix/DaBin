@@ -30,7 +30,11 @@ enum AutoCaptureRobotGeometry {
 
     /// Confirmation text needs a little more room than the legacy eating token.
     /// Its artwork remains beneath the housing/menu bar; the window is passive.
-    static func signPanelFrame(on screen: AutoCaptureRobotScreen) -> CGRect {
+    static func signPanelFrame(on screen: AutoCaptureRobotScreen,
+                               target: RobotRevealTarget? = nil) -> CGRect {
+        if case .corner? = target {
+            return panelFrame(on: screen, size: CGSize(width: 220, height: 154), inset: 3, target: target)
+        }
         let display = screen.frame.standardized
         let visible = screen.visibleFrame.standardized.intersection(display)
         guard !visible.isEmpty, !visible.isNull else { return .zero }
@@ -59,11 +63,30 @@ enum AutoCaptureRobotGeometry {
     /// unobtrusive top-right fallback.
     static func panelFrame(on screen: AutoCaptureRobotScreen,
                            size requestedSize: CGSize? = nil,
-                           inset requestedInset: CGFloat = edgeInset) -> CGRect {
+                           inset requestedInset: CGFloat = edgeInset,
+                           target: RobotRevealTarget? = nil) -> CGRect {
+        guard [screen.frame.minX, screen.frame.minY, screen.frame.width, screen.frame.height,
+               screen.visibleFrame.minX, screen.visibleFrame.minY,
+               screen.visibleFrame.width, screen.visibleFrame.height,
+               screen.safeAreaTop, requestedInset].allSatisfy(\.isFinite) else { return .zero }
         let display = screen.frame.standardized
         let visible = screen.visibleFrame.standardized.intersection(display)
         guard !visible.isNull, !visible.isEmpty else { return .zero }
 
+        // An explicit corner wins even on a notched Mac. Size is clamped before
+        // positioning so a tiny display never loses part of the artwork.
+        if case .corner(let corner)? = target {
+            let preferredSize = requestedSize ?? panelSize
+            guard preferredSize.width.isFinite, preferredSize.height.isFinite else { return .zero }
+            let size = CGSize(width: min(max(0, preferredSize.width), visible.width),
+                              height: min(max(0, preferredSize.height), visible.height))
+            let inset = max(0, requestedInset)
+            let x = corner.isRight ? visible.maxX - size.width - inset : visible.minX + inset
+            let y = corner.isTop ? visible.maxY - size.height - inset : visible.minY + inset
+            return CGRect(x: min(max(x, visible.minX), visible.maxX - size.width),
+                          y: min(max(y, visible.minY), visible.maxY - size.height),
+                          width: size.width, height: size.height)
+        }
         let validIsland = cameraIsland(on: screen)
         if requestedSize == nil, let validIsland,
            let layout = QuietOrbitLayout(cameraIsland: validIsland, displayFrame: display) {
@@ -349,7 +372,7 @@ private final class AutoCaptureRobotContentView: NSView {
         self.islandWidth = nil
         character.configureQuietOrbit(true)
         character.configureIslandStage(false)
-        character.layer?.setAffineTransform(CGAffineTransform(scaleX: orbitLayout != nil && orbitPerch.isMirrored ? -1 : 1, y: 1))
+        character.setArtworkMirrored(orbitLayout != nil && orbitPerch.isMirrored)
         needsLayout = true
         layoutSubtreeIfNeeded()
         // The measured housing is subtracted from the transparent stage.
@@ -360,6 +383,15 @@ private final class AutoCaptureRobotContentView: NSView {
         updateProjectSign(projectName: projectName, color: projectColor,
                           waveRepetitions: projectSignWaveCount,
                           reduceMotion: performance.reduceMotion)
+    }
+
+    /// Move the current receipt without replaying its celebration or sign wave.
+    func updatePlacement(orbitLayout: QuietOrbitLayout?) {
+        self.orbitLayout = orbitLayout
+        character.setArtworkMirrored(orbitLayout != nil && orbitPerch.isMirrored)
+        receiptBadge.isHidden = orbitLayout == nil
+        needsLayout = true
+        layoutSubtreeIfNeeded()
     }
 
     func updateCount(_ count: Int) {
@@ -490,6 +522,7 @@ private struct AutoCaptureRobotPendingBurst {
 @MainActor
 final class AutoCaptureRobotPresenter {
     typealias PrimaryScreenProvider = @MainActor () -> AutoCaptureRobotScreen?
+    typealias TargetProvider = @MainActor (AutoCaptureRobotScreen) -> RobotRevealTarget
     typealias ReduceMotionProvider = () -> Bool
 
     private(set) var state = AutoCaptureRobotBurstState()
@@ -533,6 +566,10 @@ final class AutoCaptureRobotPresenter {
         }
     }
     var confirmationTarget: () -> RobotRevealTarget = { .cameraIsland }
+    /// Shared placement preference, authoritative for both legacy and sign receipts.
+    var targetProvider: TargetProvider?
+    private(set) var presentationTarget: RobotRevealTarget?
+    var presentationScreen: AutoCaptureRobotScreen? { performanceScreen }
 
     /// Reuses the application's existing pointer clock; the transparent stage
     /// and physical camera remain available to the application underneath.
@@ -813,11 +850,61 @@ final class AutoCaptureRobotPresenter {
         stopActivePresentation(clearPending: false, closePanel: false)
     }
 
+    /// Preferences may change while a receipt is visible. Relocate its existing
+    /// layers and deadline instead of replaying an already completed action.
+    func placementDidChange() {
+        guard !isShutDown else { return }
+        guard let screen = validPrimaryScreen() else {
+            preserveAndSuspendPresentation()
+            return
+        }
+        guard state.isVisible else {
+            if !isSuspended { _ = startPendingPerformanceIfPossible(on: screen) }
+            return
+        }
+        let target = resolvedTarget(on: screen, confirmation: currentSignReceipt != nil)
+        let frame = currentSignReceipt == nil
+            ? AutoCaptureRobotGeometry.panelFrame(on: screen, target: target)
+            : AutoCaptureRobotGeometry.signPanelFrame(on: screen, target: target)
+        guard !frame.isEmpty else {
+            preserveAndSuspendPresentation()
+            return
+        }
+        guard performanceScreen != screen || presentationTarget != target || panel.frame != frame else { return }
+        let island = target == .cameraIsland ? AutoCaptureRobotGeometry.cameraIsland(on: screen) : nil
+        (panel as? AutoCaptureRobotPanel)?.cameraStageDisplayFrame = island == nil ? nil : screen.frame
+        panel.setFrame(frame, display: false)
+        if currentSignReceipt != nil {
+            signContent.frame = CGRect(origin: .zero, size: frame.size)
+            signContent.updatePlacement(islandRect: island.map {
+                $0.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            })
+        } else {
+            content.frame = CGRect(origin: .zero, size: frame.size)
+            content.updatePlacement(orbitLayout: island.flatMap {
+                QuietOrbitLayout(cameraIsland: $0, displayFrame: screen.frame)
+            })
+        }
+        performanceScreen = screen
+        presentationTarget = target
+        updatePointerAcceptance(at: NSEvent.mouseLocation)
+    }
+
+    private func resolvedTarget(on screen: AutoCaptureRobotScreen, confirmation: Bool) -> RobotRevealTarget {
+        if let targetProvider { return targetProvider(screen) }
+        if confirmation { return confirmationTarget() }
+        return AutoCaptureRobotGeometry.cameraIsland(on: screen) == nil ? .corner(.topRight) : .cameraIsland
+    }
+
     /// Called by the screen-parameter observer and exposed for deterministic
     /// coordination tests. A disappearing display never leaves an off-screen
     /// panel ordered in; an available replacement is used immediately.
     func displayConfigurationChanged() {
         guard !isShutDown else { return }
+        if targetProvider != nil {
+            placementDidChange()
+            return
+        }
         guard let screen = validPrimaryScreen() else {
             if state.isVisible, !activeCaptureWasConsumed {
                 prependPending(AutoCaptureRobotPendingBurst(
@@ -877,7 +964,8 @@ final class AutoCaptureRobotPresenter {
                                   on screen: AutoCaptureRobotScreen) -> Bool {
         guard !isCapturePaused, pending.count > 0 else { return false }
         if let confirmation = pending.confirmation { return beginSignPerformance(confirmation, on: screen) }
-        let frame = AutoCaptureRobotGeometry.panelFrame(on: screen)
+        let target = resolvedTarget(on: screen, confirmation: false)
+        let frame = AutoCaptureRobotGeometry.panelFrame(on: screen, target: targetProvider == nil ? nil : target)
         guard !frame.isEmpty, state.present(additionalCount: pending.count) != nil else {
             prependPending(pending)
             return false
@@ -891,14 +979,17 @@ final class AutoCaptureRobotPresenter {
         lifecycle = RobotLifecycle()
         _ = lifecycle.send(.captureSaved(count: pending.count))
 
-        let island = AutoCaptureRobotGeometry.cameraIsland(on: screen)
+        let island = target == .cameraIsland ? AutoCaptureRobotGeometry.cameraIsland(on: screen) : nil
         let orbit = island.flatMap { QuietOrbitLayout(cameraIsland: $0, displayFrame: screen.frame) }
-        let entrance: RobotEntrance = island == nil ? .right : .top
+        let entrance: RobotEntrance
+        if case .corner(let corner) = target { entrance = corner.isRight ? .right : .left }
+        else { entrance = island == nil ? .right : .top }
         let performance = reactionDeck.nextPerformance(entrance: entrance,
                                                        reduceMotion: reduceMotionProvider(),
                                                        captureCount: pending.count)
         currentPerformance = performance
         performanceScreen = screen
+        presentationTarget = target
         activeDestination = pending.destination
         performanceStartCount += 1
         let delay = dismissDelayOverride ?? performance.totalDuration
@@ -938,15 +1029,8 @@ final class AutoCaptureRobotPresenter {
     private func beginSignPerformance(_ receipt: AutoCaptureSignReceipt,
                                       on screen: AutoCaptureRobotScreen) -> Bool {
         guard !isCapturePaused, confirmationEnabled else { return false }
-        let target = confirmationTarget()
-        let frame: CGRect
-        if case .corner(let corner) = target {
-            let visible = screen.visibleFrame.standardized
-            let size = CGSize(width: min(220, visible.width), height: min(154, visible.height))
-            frame = CGRect(x: corner.isRight ? visible.maxX - size.width - 3 : visible.minX + 3,
-                           y: corner.isTop ? visible.maxY - size.height - 3 : visible.minY + 3,
-                           width: size.width, height: size.height).intersection(visible)
-        } else { frame = AutoCaptureRobotGeometry.signPanelFrame(on: screen) }
+        let target = resolvedTarget(on: screen, confirmation: true)
+        let frame = AutoCaptureRobotGeometry.signPanelFrame(on: screen, target: target)
         guard !frame.isEmpty, state.present(additionalCount: receipt.count) != nil else { return false }
         hideTask?.cancel(); hideTask = nil
         performanceTask?.cancel(); lifecycleTask?.cancel(); announcementTask?.cancel()
@@ -962,6 +1046,7 @@ final class AutoCaptureRobotPresenter {
         currentSignPerformance = performance
         currentSignReceipt = receipt
         performanceScreen = screen
+        presentationTarget = target
         activeDestination = AutoCaptureRobotDestination(projectName: nil, projectColor: nil)
         performanceStartCount += 1
         lifecycle = RobotLifecycle()
@@ -1042,6 +1127,7 @@ final class AutoCaptureRobotPresenter {
         currentSignPerformance = nil
         currentSignReceipt = nil
         performanceScreen = nil
+        presentationTarget = nil
         activeDestination = nil
         updateDeadline = nil
         consumptionDeadline = nil
@@ -1075,6 +1161,7 @@ final class AutoCaptureRobotPresenter {
         currentSignPerformance = nil
         currentSignReceipt = nil
         performanceScreen = nil
+        presentationTarget = nil
         activeDestination = nil
         updateDeadline = nil
         consumptionDeadline = nil

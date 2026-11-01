@@ -18,6 +18,7 @@ struct CaptureZoomStateTests {
     }
 
     static func main() throws {
+        try checkZoomDisabled()
         let state = CaptureZoomState()
         try expect(state.mode == .fit && close(state.scale, 1), "Zoom state begins fitted")
 
@@ -181,8 +182,110 @@ struct CaptureZoomStateTests {
                    "Non-finite geometry is safely normalized")
 
         try checkFirstCoupledLetterboxAnchor()
+        try checkNaturalPinch()
         print("PASS: \(checks) capture extended-canvas zoom, fit, pan, resize, PDF, text and native-input checks")
     }
+
+    private static func checkZoomDisabled() throws {
+        let settings = WorkspaceZoomSettings(defaults: nil)
+        let state = CaptureZoomState(settings: settings)
+        state.updateGeometry(viewport: CGSize(width: 200, height: 150), content: CGSize(width: 800, height: 600))
+        state.showNative100()
+        state.setPDFPageCount(3)
+        var changes = 0
+        state.onUserZoom = { _ in changes += 1 }
+        settings.isZoomEnabled = false
+        try expect(!state.isEnabled && !state.canZoomIn && !state.canZoomOut && state.scale == 1,
+            "A mounted preview immediately locks magnification without resetting its scale")
+        state.zoomIn(); state.zoomOut(); state.zoom(by: 2); state.showNative100()
+        state.toggleFitAnd100(); state.adoptNativeScale(2)
+        try expect(state.scale == 1 && state.mode == .native100 && changes == 0,
+            "Disabled toolbar, pinch, double click and native PDF scale cannot request zoom or window expansion")
+        state.pan(by: CGSize(width: 20, height: 20)); state.nextPDFPage(); state.increaseTextSize()
+        try expect(state.pan != .zero && state.pdfPage == 1 && state.textFontSize == 17,
+            "Disabling magnification preserves panning, PDF pagination and explicit text reading controls")
+        state.fitToScreen()
+        try expect(state.mode == .fit && close(state.scale, 0.25) && state.pdfPage == 1 && changes == 1,
+            "Fit remains an explicit recovery action while zoom is disabled")
+        state.reset()
+        try expect(state.pdfPage == 0 && state.textFontSize == 16 && state.mode == .fit,
+            "Reset remains available to restore the complete readable view")
+        let openedWhileDisabled = CaptureZoomState(settings: settings)
+        try expect(!openedWhileDisabled.isEnabled, "New previews inherit the disabled setting immediately")
+        settings.isZoomEnabled = true
+        try expect(state.isEnabled && openedWhileDisabled.isEnabled && state.canZoomIn,
+            "Reenabling all zoom updates both cached and newly opened preview states")
+        state.zoomIn()
+        try expect(state.scale > 0.25, "A reenabled preview accepts a fresh zoom without stale gesture state")
+    }
+
+    private static func checkNaturalPinch() throws {
+        let zoom = CaptureZoomState()
+        zoom.updateGeometry(viewport: CGSize(width: 400, height: 300),
+                            content: CGSize(width: 800, height: 600))
+        var input = CapturePinchInput()
+        var callbacks = 0
+        zoom.onUserZoom = { _ in callbacks += 1 }
+        func apply(_ delta: CGFloat, _ phase: NSEvent.Phase) {
+            if let factor = input.factor(magnification: delta, phase: phase, scale: zoom.scale) {
+                zoom.zoom(by: factor, anchor: CGPoint(x: 200, y: 150))
+            }
+        }
+        zoom.zoom(by: 1, anchor: CGPoint(x: 300, y: 200))
+        apply(0, .began)
+        apply(0, .ended)
+        try expect(zoom.mode == .fit && close(zoom.scale, 0.5) && callbacks == 0,
+                   "No-op factors and a zero-only native pinch retain Fit without resize callbacks")
+
+        apply(0.1, .began)
+        apply(0.2, .changed)
+        try expect(close(zoom.scale, 0.65), "A pinch adds each delta using one starting sensitivity")
+        apply(-0.3, .changed)
+        try expect(close(zoom.scale, 0.5), "Equal opposite pinch movement returns exactly to its starting scale")
+        apply(0.05, .ended)
+        try expect(close(zoom.scale, 0.525), "The final pinch delta is applied before releasing its reference")
+        apply(0.1, .began)
+        try expect(close(zoom.scale, 0.5775), "A new pinch uses the current reading scale as its reference")
+        let beforeCancel = zoom.scale
+        apply(-0.9, .cancelled)
+        try expect(close(zoom.scale, beforeCancel), "Cancellation retains the visible scale and ignores terminal movement")
+        apply(0.1, .changed)
+        try expect(close(zoom.scale, beforeCancel * 1.1), "A fresh sequence after cancellation cannot reuse the previous reference")
+        apply(0, .ended)
+
+        zoom.showNative100()
+        apply(100, .began)
+        try expect(close(zoom.scale, CaptureZoomState.maximumScale), "Pinch movement remains bounded at maximum scale")
+        apply(-0.01, .changed)
+        try expect(close(zoom.scale, 15.99), "Reversal responds immediately after maximum zoom instead of repaying hidden overshoot")
+        apply(0, .ended)
+        zoom.showNative100()
+        apply(-100, .began)
+        try expect(close(zoom.scale, CaptureZoomState.minimumScale), "Pinch movement remains bounded at minimum scale")
+        apply(0.01, .changed)
+        try expect(close(zoom.scale, 0.06), "Reversal responds immediately after minimum zoom")
+        apply(0, .ended)
+
+        zoom.updateGeometry(viewport: CGSize(width: 380, height: 430),
+                            content: CGSize(width: 10_000, height: 7_500))
+        zoom.fitToScreen()
+        let tinyFit = zoom.scale
+        apply(0.1, .began)
+        try expect(close(zoom.scale, tinyFit * 1.1), "A large original advances gently from a sub-five-percent fitted scale")
+        apply(-0.1, .ended)
+        try expect(close(zoom.scale, tinyFit), "A large original reverses without cumulative pinch drift")
+        let beforeInvalid = zoom.scale
+        apply(.nan, .began)
+        apply(.infinity, .changed)
+        apply(0.5, .mayBegin)
+        apply(0, .ended)
+        try expect(close(zoom.scale, beforeInvalid), "Invalid and may-begin deltas do not change the visible preview")
+        apply(0.1, [])
+        let firstPulse = zoom.scale
+        apply(0.1, [])
+        try expect(close(zoom.scale, firstPulse * 1.1), "Phaseless pulses do not leave a stale gesture reference")
+    }
+
     @MainActor private static func checkFirstCoupledLetterboxAnchor() throws {
         @MainActor func source(_ zoom: CaptureZoomState, at point: CGPoint) -> CGPoint {
             CGPoint(x: (point.x - zoom.viewportSize.width / 2 - zoom.pan.width) / zoom.scale + zoom.contentSize.width / 2,

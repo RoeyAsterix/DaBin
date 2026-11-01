@@ -540,7 +540,8 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
     }
 
     private static func checkImage(store: CaptureStore, capture: Capture) async throws {
-        let zoom = CaptureZoomState()
+        let settings = WorkspaceZoomSettings(defaults: nil)
+        let zoom = CaptureZoomState(settings: settings)
         try await withCanvas(store: store, capture: capture, zoom: zoom) { hosting, window in
             let imageLoaded = await waitUntil(hosting) {
                 close(zoom.contentSize.width, 800, tolerance: 0.5) &&
@@ -569,6 +570,18 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
                               userInfo: [NSLocalizedDescriptionKey: "Missing image interaction surface"])
             }
             let center = centerInWindow(interaction)
+            sendMagnify(window: window, location: center, magnification: 0) {
+                interaction.magnify(with: $0)
+            }
+            try expect(zoom.mode == .fit && close(zoom.scale, expectedFit),
+                       "The mounted image handler keeps Fit through a zero-only pinch")
+            let reversiblePinch: [(NSEvent.Phase, CGFloat)] = [(.began, 0.1), (.changed, 0.2), (.ended, -0.3)]
+            for (phase, delta) in reversiblePinch {
+                interaction.magnify(with: SyntheticCanvasEvent(type: .magnify, window: window,
+                    location: center, magnification: delta, phase: phase))
+            }
+            try expect(close(zoom.scale, expectedFit), "The mounted image handler reverses a complete pinch without scale drift")
+            zoom.fitToScreen()
             let wheel = SyntheticCanvasEvent(type: .scrollWheel, window: window, location: center,
                                              scrollY: 2, precise: false)
             let beforeWheel = zoom.scale
@@ -598,11 +611,42 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
             try expect(abs(zoom.pan.width) > 1 || abs(zoom.pan.height) > 1,
                        "A native mouse drag pans the 100 percent image")
             _ = try render(hosting, name: "image-native-100-panned")
+            settings.isZoomEnabled = false
+            let lockedScale = zoom.scale, lockedMode = zoom.mode
+            var disabledCallbacks = 0
+            zoom.onUserZoom = { _ in disabledCallbacks += 1 }
+            sendMagnify(window: window, location: center, magnification: 0.3) { interaction.magnify(with: $0) }
+            interaction.scrollWheel(with: SyntheticCanvasEvent(type: .scrollWheel, window: window,
+                location: center, scrollY: 4, flags: .command))
+            interaction.mouseDown(with: SyntheticCanvasEvent(type: .leftMouseDown, window: window,
+                location: center, clickCount: 2))
+            try expect(zoom.scale == lockedScale && zoom.mode == lockedMode && disabledCallbacks == 0,
+                "Disabled image pinch, modified wheel and double click preserve scale without resize callbacks")
+            // The preceding drag may already reach the negative pan boundary.
+            // Start centrally so the wheel has real room to move in its direction.
+            zoom.setPan(.zero)
+            try expect(zoom.scaledContentSize.height > zoom.viewportSize.height + 1,
+                "The disabled-wheel fixture has actual vertical scrolling room")
+            let previousPan = zoom.pan
+            interaction.scrollWheel(with: SyntheticCanvasEvent(type: .scrollWheel, window: window,
+                location: center, scrollY: -12, precise: false))
+            try expect(zoom.pan != previousPan && zoom.pan.height < 0 && zoom.scale == lockedScale,
+                "An ordinary mouse wheel pans the locked image instead of being swallowed as zoom")
+            guard let fitControl = await node("capture-zoom-fit", in: hosting) else {
+                throw NSError(domain: "ExtendedMediaInteractionTests", code: 141)
+            }
+            try expect(fitControl.press() && zoom.mode == .fit,
+                "The native Fit control remains usable with image zoom disabled")
+            zoom.onUserZoom = nil
+            settings.isZoomEnabled = true
+            sendMagnify(window: window, location: center, magnification: 0.2) { interaction.magnify(with: $0) }
+            try expect(zoom.mode == .custom, "Reenabled image magnification accepts a fresh gesture")
         }
     }
 
     private static func checkPDF(store: CaptureStore, capture: Capture) async throws {
-        let zoom = CaptureZoomState()
+        let settings = WorkspaceZoomSettings(defaults: nil)
+        let zoom = CaptureZoomState(settings: settings)
         try await withCanvas(store: store, capture: capture, zoom: zoom,
                              resizesWithWindow: true, requiresNativeKey: true) { hosting, window in
             let pdfLoaded = await waitUntil(hosting) {
@@ -621,6 +665,11 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
                        close(first.bounds(for: .mediaBox).height, 900, tolerance: 1),
                        "The first complete PDF page keeps its authored extent")
             try expect(pdf.autoScales && zoom.mode == .fit, "PDF starts in native Fit mode")
+            sendMagnify(window: window, location: centerInWindow(pdf), magnification: 0) {
+                pdf.magnify(with: $0)
+            }
+            try expect(pdf.autoScales && zoom.mode == .fit,
+                       "Zero-only native PDF magnification leaves automatic fitting enabled")
             _ = try render(hosting, name: "pdf-page-1-media-box-fit")
 
             zoom.nextPDFPage()
@@ -750,6 +799,34 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
             try expect(fitCallbacks == 1 && zoom.mode == .fit && pdf.autoScales
                 && close(zoom.scale, pdf.scaleFactor, tolerance: 0.03) && zoom.pdfPage == 1,
                 "Native fitted-scale observation keeps Fit and the current page without an extra user callback")
+            zoom.showNative100(); await settle(hosting)
+            settings.isZoomEnabled = false
+            let lockedScale = pdf.scaleFactor
+            var lockedCallbacks = 0
+            zoom.onUserZoom = { _ in lockedCallbacks += 1 }
+            pdf.zoomIn(nil); pdf.zoomOut(nil)
+            sendMagnify(window: window, location: centerInWindow(pdf), magnification: 0.3) { pdf.magnify(with: $0) }
+            try sendPassivePolicy(SyntheticCanvasEvent(type: .scrollWheel, window: window,
+                location: centerInWindow(pdf), scrollY: 3, flags: .command), in: hosting)
+            // Simulate PDFKit's internal responder changing scale without the
+            // public zoom actions; its real notification must restore the lock.
+            pdf.scaleFactor = lockedScale * 1.2
+            await settle(hosting)
+            try expect(close(pdf.scaleFactor, lockedScale) && close(zoom.scale, lockedScale)
+                && !pdf.canZoomIn && !pdf.canZoomOut && lockedCallbacks == 0,
+                "Disabled native PDF commands, gesture and internal scale notifications cannot magnify or expand the window")
+            let ordinaryWheel = SyntheticCanvasEvent(type: .scrollWheel, window: window,
+                location: centerInWindow(pdf), scrollY: -3, precise: false)
+            try expect((pdf as? ExtendedNativePDFView)?.handleZoomWheel(ordinaryWheel) == false,
+                "Disabled PDF zoom leaves ordinary mouse-wheel scrolling to PDFKit")
+            zoom.previousPDFPage(); zoom.fitToScreen(); await settle(hosting)
+            try expect(zoom.pdfPage == 0 && pdf.currentPage === first && pdf.autoScales && zoom.mode == .fit,
+                "PDF pages and Fit remain available while magnification is disabled")
+            zoom.onUserZoom = nil
+            settings.isZoomEnabled = true
+            pdf.zoomIn(nil); await settle(hosting)
+            try expect(zoom.mode == .custom && !pdf.autoScales,
+                "Native PDF zoom works again after reenabling the master setting")
             print("UNVERIFIED MANUAL GATE: physical off-center PDF trackpad pinch, with window coupling off/on, must retain the page point and one native owner; public-command and wheel checks do not satisfy this gate")
         }
     }
@@ -941,6 +1018,89 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         }
     }
 
+
+    private static func checkExactTextSourceComparisons() throws {
+        let large = String(repeating: "Fictional exact-byte comparison — אבג 😀\n", count: 2_000)
+        let shared = large
+        let separate = String(decoding: Array(large.utf8), as: UTF8.self)
+        func sharesStorage(_ left: String, _ right: String) -> Bool? {
+            left.utf8.withContiguousStorageIfAvailable { leftBytes in
+                right.utf8.withContiguousStorageIfAvailable { rightBytes in
+                    leftBytes.baseAddress == rightBytes.baseAddress
+                }
+            } ?? nil
+        }
+        try expect(sharesStorage(large, shared) == true,
+                   "The unchanged large-string fixture really shares contiguous storage")
+        try expect(sharesStorage(large, separate) == false,
+                   "The independently decoded large-string fixture has distinct contiguous storage")
+        let composed = "Caf\u{00E9}", decomposed = "Cafe\u{0301}"
+        let reorderedA = "a\u{0301}\u{0323}", reorderedB = "a\u{0323}\u{0301}"
+        try expect(composed == decomposed && reorderedA == reorderedB
+            && reorderedA.utf8.count == reorderedB.utf8.count,
+                   "Canonical-equality fixtures include distinct bytes of equal UTF-8 length")
+        let cases: [(String, String, String, Bool)] = [
+            ("empty", "", "", true),
+            ("one empty", "", "x", false),
+            ("shared large source", large, shared, true),
+            ("distinct equal large source", large, separate, true),
+            ("same-size tail replacement", large + "A", large + "B", false),
+            ("equal prefix with different length", large, large + "A", false),
+            ("embedded NUL equality", "before\0after", "before\0after", true),
+            ("embedded NUL suffix change", "before\0afterA", "before\0afterB", false),
+            ("Unicode source", "שלום café 👩🏽‍💻 مرحبا", "שלום café 👩🏽‍💻 مرحبا", true),
+            ("Unicode source replacement", "שלום café 👩🏽‍💻 مرحبا", "שלום café 👨🏽‍💻 مرحبا", false),
+            ("NFC and NFD", composed, decomposed, false),
+            ("same-size reordered combining marks", reorderedA, reorderedB, false)
+        ]
+        for (label, left, right, expected) in cases {
+            try expect(CaptureTextSource.hasSameBytes(left, right) == expected
+                && CaptureTextSource.hasSameBytes(right, left) == expected,
+                       "Exact byte helper preserves \(label) in both directions")
+            try expect((CaptureTextSource(left) == CaptureTextSource(right)) == expected
+                && (CaptureTextSource(right) == CaptureTextSource(left)) == expected,
+                       "SwiftUI source equality preserves \(label) in both directions")
+        }
+
+        // NSString bridging is not proof of unavailable storage: ask the
+        // actual String view before claiming coverage of either fallback arm.
+        let cocoaText = String(repeating: "FICTIONAL UTF-16 — \u{1F642} אבג Cafe\u{0301}\u{0323}\0 tail\n", count: 80)
+        let cocoaReordered = String(repeating: "FICTIONAL UTF-16 — \u{1F642} אבג Cafe\u{0323}\u{0301}\0 tail\n", count: 80)
+        try expect(cocoaText == cocoaReordered && cocoaText.utf8.count == cocoaReordered.utf8.count,
+                   "Cocoa fallback fixtures include canonical equivalence with distinct equal-length bytes")
+        let utf16 = Array(cocoaText.utf16)
+        let fromCharacters = utf16.withUnsafeBufferPointer {
+            NSString(characters: $0.baseAddress!, length: $0.count)
+        }
+        let fromData = NSString(data: cocoaText.data(using: .utf16LittleEndian)!,
+                                encoding: String.Encoding.utf16LittleEndian.rawValue)!
+        let cocoaStrings: [NSString] = [fromCharacters, fromData, NSMutableString(string: cocoaText)]
+        var unavailableCount = 0
+        for (index, cocoa) in cocoaStrings.enumerated() {
+            let bridged = cocoa as String
+            let available = bridged.utf8.withContiguousStorageIfAvailable { _ in true } ?? false
+            if !available { unavailableCount += 1 }
+            try expect(CaptureTextSource.hasSameBytes(bridged, cocoaText)
+                && CaptureTextSource.hasSameBytes(cocoaText, bridged)
+                && CaptureTextSource.hasSameBytes(bridged, bridged),
+                       "Cocoa source \(index) retains equal exact bytes in both directions")
+            try expect(!CaptureTextSource.hasSameBytes(bridged, cocoaText + "changed")
+                && !CaptureTextSource.hasSameBytes(cocoaText + "changed", bridged)
+                && !CaptureTextSource.hasSameBytes(bridged, "")
+                && !CaptureTextSource.hasSameBytes("", bridged),
+                       "Cocoa source \(index) rejects changed suffixes and empty sources")
+            try expect(!CaptureTextSource.hasSameBytes(bridged, cocoaReordered)
+                && !CaptureTextSource.hasSameBytes(cocoaReordered, bridged)
+                && CaptureTextSource(bridged) != CaptureTextSource(cocoaReordered),
+                       "Cocoa source \(index) keeps canonically equal, same-length original bytes distinct")
+            try expect(CaptureTextSource(bridged) == CaptureTextSource(cocoaText)
+                && CaptureTextSource(bridged) != CaptureTextSource(cocoaText + "changed"),
+                       "Cocoa source \(index) uses the same exact semantics at the SwiftUI boundary")
+        }
+        try expect(unavailableCount > 0,
+                   "At least one Cocoa fixture actually lacks contiguous UTF-8 storage; fallback coverage is never inferred from bridging alone")
+        print("Exact text comparison: \(unavailableCount) verified noncontiguous Cocoa fixtures; both comparison directions covered")
+    }
 
     private static func checkExactTextSourceIdentity(store: CaptureStore) async throws {
         let forms = ["Cafe\u{0301} — FICTIONAL EXACT SOURCE TAIL",
@@ -1244,8 +1404,9 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
     }
 
     private static func checkQuickLook(store: CaptureStore, capture: Capture) async throws {
-        let zoom = CaptureZoomState()
-        try await withCanvas(store: store, capture: capture, zoom: zoom) { hosting, _ in
+        let settings = WorkspaceZoomSettings(defaults: nil)
+        let zoom = CaptureZoomState(settings: settings)
+        try await withCanvas(store: store, capture: capture, zoom: zoom, resizesWithWindow: true) { hosting, window in
             let quickLookLoaded = await waitUntil(hosting) {
                 !descendants(of: QLPreviewView.self, in: hosting).isEmpty
             }
@@ -1277,6 +1438,36 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
                 && close(zoom.pan.width, (local.x - zoom.viewportSize.width / 2) * (1 - ratio), tolerance: 1)
                 && close(zoom.pan.height, (local.y - zoom.viewportSize.height / 2) * (1 - ratio), tolerance: 1),
                 "The mounted document monitor pinch policy uses top-left coordinates and retains the pointed content")
+
+            let reference = zoom.contentSize
+            let scaledSurface = preview.frame.size
+            let customScale = zoom.scale
+            var larger = window.frame
+            larger.size.width += 100
+            larger.size.height += 80
+            window.setFrame(larger, display: true)
+            await settle(hosting)
+            try expect(zoom.viewportSize.width > reference.width && zoom.viewportSize.height > reference.height,
+                       "The document fixture actually resizes its mounted viewport during custom zoom")
+            try expect(zoom.contentSize == reference && close(zoom.scale, customScale)
+                && close(preview.frame.width, scaledSurface.width, tolerance: 1)
+                && close(preview.frame.height, scaledSurface.height, tolerance: 1),
+                       "Window growth retains Quick Look's source extent instead of magnifying it a second time")
+            zoom.fitToScreen(); await settle(hosting)
+            try expect(zoom.mode == .fit && close(zoom.scale, 1)
+                && zoom.contentSize == zoom.viewportSize
+                && close(preview.frame.width, zoom.viewportSize.width, tolerance: 1),
+                       "Fit adopts the resized Quick Look viewport as its new centered reference")
+            settings.isZoomEnabled = false
+            let lockedScale = zoom.scale, lockedFrame = preview.frame
+            try sendMagnify(window: window, location: centerInWindow(passive), magnification: 0.3) {
+                try sendPassivePolicy($0, in: hosting)
+            }
+            try sendPassivePolicy(SyntheticCanvasEvent(type: .scrollWheel, window: window,
+                location: centerInWindow(passive), scrollY: 3, flags: .command), in: hosting)
+            await settle(hosting)
+            try expect(zoom.scale == lockedScale && preview.frame == lockedFrame && zoom.mode == .fit,
+                "Disabled document pinch and modified wheel leave the mounted Quick Look surface fitted")
         }
     }
 
@@ -1295,6 +1486,8 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         let rtf = try fixture(store: store, kind: .document, filename: "local-preview.rtf",
                               data: rtfData(), contentType: "application/rtf")
 
+        fputs("Extended media QA: exact text comparison\n", stderr)
+        try checkExactTextSourceComparisons()
         fputs("Extended media QA: image\n", stderr)
         try await checkImage(store: store, capture: image)
         fputs("Extended media QA: exact native source identity\n", stderr)

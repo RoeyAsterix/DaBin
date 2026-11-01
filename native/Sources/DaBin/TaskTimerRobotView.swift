@@ -38,6 +38,8 @@ final class TaskTimerRobotView: NSView {
     private(set) var reminderCount = 0
     private(set) var escalationLevel = 0
     private(set) var islandPlacement = true
+    private(set) var placementTarget: RobotRevealTarget = .cameraIsland
+    private var entersFromTop = true
     private(set) var displayedScale: CGFloat = 1
     private var reducedMotion = false
     private(set) var recordingProjectName: String?
@@ -107,10 +109,14 @@ final class TaskTimerRobotView: NSView {
             availableSize: bounds.size, baseSize: Self.stageSize)
         withoutActions {
             stageView.frame = CGRect(origin: .zero, size: Self.stageSize)
-            // Top alignment puts the emergence at the island (or the external
-            // display corner) at every scale instead of growing around a center.
-            stageView.layer?.anchorPoint = CGPoint(x: islandPlacement ? 0.5 : 1, y: 1)
-            stageView.layer?.position = CGPoint(x: islandPlacement ? bounds.midX : bounds.maxX, y: bounds.maxY)
+            // Keep growth attached to the selected physical edge. Mirroring
+            // the stage would also mirror the task text, so use the anchor.
+            let anchor: CGPoint
+            if case .corner(let corner) = placementTarget {
+                anchor = CGPoint(x: corner.isRight ? 1 : 0, y: corner.isTop ? 1 : 0)
+            } else { anchor = CGPoint(x: 0.5, y: 1) }
+            stageView.layer?.anchorPoint = anchor
+            stageView.layer?.position = CGPoint(x: bounds.width * anchor.x, y: bounds.height * anchor.y)
             stageView.layer?.setAffineTransform(CGAffineTransform(scaleX: displayedScale, y: displayedScale))
         }
     }
@@ -126,10 +132,13 @@ final class TaskTimerRobotView: NSView {
     }
 
     func show(taskTitle: String, reduceMotion: Bool, count: Int = 1, fullTitle: String? = nil,
-              island: Bool = true, level: Int = 0, animateEntrance: Bool = true) {
+              island: Bool = true, level: Int = 0, animateEntrance: Bool = true,
+              target: RobotRevealTarget? = nil) {
         reset()
         reducedMotion = reduceMotion || reduceMotionProvider()
         islandPlacement = island
+        placementTarget = target ?? (island ? .cameraIsland : .corner(.topRight))
+        entersFromTop = target == nil || island
         escalationLevel = reducedMotion ? 0 : min(max(level, 0), 3)
         updateReminder(taskTitle: taskTitle, fullTitle: fullTitle ?? taskTitle, count: count)
         characterView.configureQuietOrbit(true)
@@ -162,6 +171,14 @@ final class TaskTimerRobotView: NSView {
         }
         startClockMotion()
         if escalationLevel == 3 { addPatientBalance() }
+    }
+
+    func updatePlacement(target: RobotRevealTarget, usesLegacyEntrance: Bool = false) {
+        placementTarget = target
+        islandPlacement = target == .cameraIsland
+        entersFromTop = usesLegacyEntrance || islandPlacement
+        needsLayout = true
+        layoutSubtreeIfNeeded()
     }
 
     func updateReminder(taskTitle: String, fullTitle: String, count: Int) {
@@ -316,7 +333,8 @@ final class TaskTimerRobotView: NSView {
         }
         let flight = CAKeyframeAnimation(keyPath: "transform")
         let gather = CATransform3DScale(CATransform3DTranslate(current, 0, -5, 0), 0.955, 0.955, 1)
-        flight.values = [current, gather, transform(scale: 0.66, y: max(65, current.m42 + 18)),
+        let distance = entersFromTop ? current.m42 : abs(current.m41)
+        flight.values = [current, gather, transform(scale: 0.66, y: max(65, distance + 18)),
                          destination].map { NSValue(caTransform3D: $0) }
         flight.keyTimes = [0, 0.17, 0.57, 1]
         flight.duration = Self.returnDuration
@@ -624,7 +642,11 @@ final class TaskTimerRobotView: NSView {
     }
 
     private func transform(scale: CGFloat, y: CGFloat) -> CATransform3D {
-        CATransform3DTranslate(CATransform3DMakeScale(scale, scale, 1), 0, y / scale, 0)
+        if !entersFromTop, case .corner(let corner) = placementTarget {
+            return CATransform3DTranslate(CATransform3DMakeScale(scale, scale, 1),
+                                          (corner.isRight ? y : -y) / scale, 0, 0)
+        }
+        return CATransform3DTranslate(CATransform3DMakeScale(scale, scale, 1), 0, y / scale, 0)
     }
 
     private func withoutActions(_ body: () -> Void) {

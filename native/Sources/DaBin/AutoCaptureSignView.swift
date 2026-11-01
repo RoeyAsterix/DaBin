@@ -57,6 +57,7 @@ final class AutoCaptureSignView: NSView {
     private var neutralSignFrame = CGRect.zero
     private var characterLayoutGeneration: UInt = 0
     private var characterLayoutQueued = false
+    private var performanceBeginTime: CFTimeInterval?
 
     private(set) var performance: AutoCaptureSignPerformance?
     private(set) var receipt: AutoCaptureSignReceipt?
@@ -219,8 +220,21 @@ final class AutoCaptureSignView: NSView {
         layoutCharacterArtwork()
         let frames = sampledFrames(performance)
         let begin = CACurrentMediaTime()
+        performanceBeginTime = begin
         applyFrame(frames.last!, performance: performance)
         animate(frames, performance: performance, beginTime: begin)
+    }
+
+    /// Rebuild geometry-dependent limb paths on the same compositor clock.
+    /// Moving between a corner and camera housing never restarts the receipt.
+    func updatePlacement(islandRect: CGRect?) {
+        self.islandRect = islandRect
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        guard let performance, let performanceBeginTime else { return }
+        let frames = sampledFrames(performance)
+        applyFrame(frames.last!, performance: performance)
+        animate(frames, performance: performance, beginTime: performanceBeginTime)
     }
 
     /// Changes only the fixed message/icon/count, leaving the current clock and
@@ -241,6 +255,7 @@ final class AutoCaptureSignView: NSView {
     }
 
     func stop() {
+        performanceBeginTime = nil
         characterLayoutGeneration &+= 1
         characterLayoutQueued = false
         removeAnimationsRecursively(layer)

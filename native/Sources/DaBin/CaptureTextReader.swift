@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 
 /// Exact source identity must survive SwiftUI value comparison before a native
@@ -8,7 +9,29 @@ struct CaptureTextSource: Equatable {
     let value: String
     init(_ value: String) { self.value = value }
     static func == (left: Self, right: Self) -> Bool {
-        left.value.utf8.elementsEqual(right.value.utf8)
+        hasSameBytes(left.value, right.value)
+    }
+
+    /// Keep exact source bytes while avoiding an element-by-element walk for
+    /// the unchanged strings repeatedly compared by SwiftUI and native layout.
+    /// Both pointers remain inside the storage-borrow closures. This helper
+    /// allocates no explicit extra buffer and retains no text representation;
+    /// a bridged String is never assumed to provide contiguous UTF-8 storage.
+    static func hasSameBytes(_ left: String, _ right: String) -> Bool {
+        let comparison = left.utf8.withContiguousStorageIfAvailable { leftBytes in
+            right.utf8.withContiguousStorageIfAvailable { rightBytes in
+                guard leftBytes.count == rightBytes.count else { return false }
+                guard !leftBytes.isEmpty else { return true }
+                guard let leftAddress = leftBytes.baseAddress,
+                      let rightAddress = rightBytes.baseAddress else { return false }
+                if leftAddress == rightAddress { return true }
+                return memcmp(leftAddress, rightAddress, leftBytes.count) == 0
+            }
+        }
+        if let buffered = comparison, let equal = buffered { return equal }
+        // Contiguous UTF-8 storage is optional. Preserve the original exact
+        // comparison for any String representation that cannot provide it.
+        return left.utf8.elementsEqual(right.utf8)
     }
 }
 
@@ -100,7 +123,7 @@ struct CaptureSelectableTextReader: NSViewRepresentable {
         /// must retain the actual source bytes for native display and copying.
         private static func matchesSourceText(_ previous: String?, _ current: String) -> Bool {
             guard let previous else { return false }
-            return previous.utf8.elementsEqual(current.utf8)
+            return CaptureTextSource.hasSameBytes(previous, current)
         }
 
         func update(_ scroll: CaptureTextScrollView, text: String, link: URL?, viewport: CGSize, zoom: CaptureZoomState) {

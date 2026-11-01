@@ -1,0 +1,74 @@
+DaBin 0.4.87 (143) — zoom availability and UI organization
+Implemented 29 October 2026; unlocked-desktop acceptance and local delivery completed 1 November 2026.
+
+STATUS: Installed and running locally. All 18 selected UI/zoom suites pass across reconciled runs on unchanged production inputs. This is targeted acceptance, not a fresh pass of every registered suite or App Store readiness.
+No production source changed across the five selected-suite runs or during any run. All 177 non-Test QA inputs match across those runs and current disk. Latest selected test inputs also match disk.
+No commit, Git push, TestFlight upload or App Store submission was performed in this continuation.
+
+Changes
+- Settings > Access > Enable zoom is the persistent app-wide magnification switch, visible before Quick Access. The existing workspace-only switch is retained.
+- Off holds the current scale and gates image, PDF, Quick Look, workspace and extended-window zoom input. Preview Fit/Reset View, text reading, ordinary scrolling/panning and PDF page controls remain available. Workspace reset follows its existing locked-scale behavior.
+- Native PDF scale repair preserves Fit; smart magnification and native shortcut bypass paths respect the master switch.
+- Task project/view controls precede selection actions. A single count is centered beside Select all. Task controls, selection actions and cards share a centered width on large windows.
+- Mixed-height wrapping actions are vertically centered. Card selection stays upper left; copy/export/archive/delete actions remain present.
+- More has labeled Organize, Archive backup and App groups, with stable Settings/Expand entries and direct project/archive management access. Existing commands are retained.
+- Robot home and external-corner labels sit consistently above their controls.
+
+Native QA and retained failures
+1. Oct 29 v1: 12/18 selected Direct Release suites passed. Production module compiled using warnings-as-errors; sourceChangedDuringRun=false. The locked desktop prevented real active/key-window checks. Two fixture errors were also found.
+2. Oct 29 v2: WorkspaceWindowTests passed 850 checks. Its fixture now verifies the single count in the selection toolbar and absence of the removed duplicate. ExtendedMedia's disabled-image wheel fixture now starts centered with asserted vertical scroll room; corrected image checks passed, then PDF failed the desktop-eligibility gate.
+3. Nov 1 v3, unlocked: PreviewZoomOwnership, ExtendedMedia, SearchInput and WorkspaceInput passed. Header failed because its new fixture tried accessibilityPerformPress on a SwiftUI toggle container rather than the real native switch.
+4. Nov 1 v4: The test used the measured NSSwitch frame and existing native mouse-event helper, retaining actual setting assertions. Master off/on passed. A later shortcut-recording case failed because Quick Access now sits below the zoom card and the category tabs had scrolled out of the lazy view.
+5. Nov 1 v5: The test scrolls back to the actual category controls, verifies recording is still active and the target is visible, then performs the original category switch and cleanup checks. HeaderInteractionTests passed 2,774 checks.
+Only these three test files changed across the reconciled runs. No binding/model setter replaced a user interaction; no eligibility or production assertions were waived. Every original failure receipt is retained. This was not one clean 18-suite invocation.
+
+Passing selected suites (latest relevant receipt, unchanged production)
+- CaptureZoomStateTests: 77 checks
+- ProjectWorkspaceViewTests: 970 checks; synthetic 1,000-text-capture archive, image and editable note, native mixed selection
+- FilterResizeTests: 112 checks
+- WorkspaceWindowTests: 850 checks
+- DetailPreviewInteractionTests: 110 checks
+- CaptureExtendedInteractionTests: 34 checks
+- ProjectManagementInteractionTests: 181 checks
+- TodayTaskCardTests: 1,105 checks
+- WeeklyLayoutTests: 2,504 checks
+- DailyGridLayoutTests: 1,013 checks
+- WorkspaceZoomTests: 146 checks
+- WorkspaceZoomLayoutTests: 1,323 checks
+- CaptionSelectionInteractionTests: 222 checks
+- PreviewZoomOwnershipTests: 287 checks
+- ExtendedMediaInteractionTests: 173 checks; completed image/PDF/document/media fixtures
+- SearchInputTests: 913 checks; native Captions/Day/Week typing, exact results, editing, Back and reentry
+- WorkspaceInputTests: 207 checks
+- HeaderInteractionTests: 2,774 checks
+Search explicitly reports the cross-display case NOT VERIFIED because only one display is attached. This scope does not inherit earlier two-display evidence.
+
+Other verification
+- 90 native Python tooling tests plus 63 script tooling tests passed earlier in this campaign.
+- Generated Xcode project check and git diff --check passed again on Nov 1.
+- Offline App Store metadata draft validation passed; submissionReady remains false.
+- Isolated actual-production-view renders inspected: project narrow/selected/wide; Tasks 320/380/1200pt light/dark; Access and Buddy 320/380/760pt light/dark. Controls fit, counts/buttons align, wide gutters match, category Back and original card actions remain available. These are fictional fixtures, not App Store screenshots or proof of every possible layout.
+
+Local delivery
+- Canonical optimized ARM64 Release build completed successfully on Nov 1. Its mandatory fresh exact-input SearchInputTests gate passed 913 checks with completion verified and unchanged inputs.
+- One preexisting Swift5 concurrency-annotation warning remains at WorkspaceZoomScrollAnchor.swift:198 for a non-Sendable WindowSession capture. The same warning and identical file hash are present in build142. NotificationCenter delivery uses queue .main, and session access is inside MainActor.assumeIsolated. No new concrete runtime defect was identified. Do not describe this as a warning-free build.
+- DaBin quit normally through its native app menu. The guarded canonical installer backed up build142 and installed 0.4.87 (143) at /Users/roeylibfeld/Applications/DaBin.app.
+- Strict installed signature verification passed; all 11 installed bundle files exactly match the built bundle. App/helper hashes, source fingerprint and current build-input inventory match the build receipt.
+- Previous app backup: /Users/roeylibfeld/Applications/.DaBinBackups/20261101-071531-2bf87f8e.app
+- Installed source fingerprint: 6a08ed8dee71b57df3d44a4d7608a9a29a7b6cae9cb5f03e6efd2f94bcd726f6
+- Native live interaction confirms version 0.4.87 (143), Access navigation, master zoom off, dependent controls disabled while retaining their on preferences, off state retained across category navigation, then master restored on and dependent controls reenabled. Robot location preferences remain Camera island / Top right; Auto Capture remains paused.
+- CUA returned blank white screenshot pixels twice despite responsive native controls. No installed-app screenshot is accepted as visual evidence; layout acceptance comes from the production-view renders above.
+- No personal capture save/edit/delete/export or note edit was issued. Tests use isolated temporary archives and private pasteboards. The installer does not alter the archive; ordinary app launch/UI may update journals or view state, so no whole-archive byte-equality claim is made. No private Apple signing keys were used.
+
+Remaining broader limits
+Physical trackpad feel, off/on between samples of one gesture, minimum Mac/macOS and controlled battery qualification remain manual. Current cross-display testing requires a second attached display. The existing build142 strict workspace timing gate (47.516ms p95 against 33ms) is not rerun or closed by this UI work. Prior App Store signing, policy/support and distribution gates remain open. No universal production-ready or crash-free claim.
+
+Evidence
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/ui-organization-2026-10-29
+Initial run: native/build/qa/runs/20261029T090733228421Z-direct
+Fixture-correction run: native/build/qa/runs/20261029T091632340476Z-direct
+Unlocked five-suite run: native/build/qa/runs/20261101T050514440273Z-direct
+Native-switch fixture run: native/build/qa/runs/20261101T050804598960Z-direct
+Final Header run: native/build/qa/runs/20261101T050955165005Z-direct
+Fresh build Search gate: native/build/qa/runs/20261101T051216476022Z-direct
+See evidence-index.json for immutable report hashes and local delivery receipts.

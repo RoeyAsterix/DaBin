@@ -57,16 +57,20 @@ private final class PreviewOwnershipEvent: NSEvent {
     private var nextCarrier = 0
     private struct QueuedGesture {
         let event: NSEvent
-        let dispatch: @MainActor (NSEvent) -> Void
+        let dispatch: @MainActor (NSEvent, Int) -> Void
     }
     private var queuedGestures: [Int: QueuedGesture] = [:]
     private var deliveryCounts: [Int: Int] = [:]
     private var attemptedDeliveries: [Int: Int] = [:]
-    private var traceBudget = 180
+    private var deliveryLabels: [Int: String] = [:]
+    private var deliveryStages: [Int: String] = [:]
+    private var enqueuedAt: [Int: TimeInterval] = [:]
+    private var nativeEventWaits: [String] = []
+    private var traceBudget = 240
 
-    private func trace(_ stage: String, event: NSEvent? = nil, detail: String = "") {
-        guard traceBudget > 0 else { return }
-        traceBudget -= 1
+    private func trace(_ stage: String, event: NSEvent? = nil, detail: String = "", force: Bool = false) {
+        guard force || traceBudget > 0 else { return }
+        if traceBudget > 0 { traceBudget -= 1 }
         let mode = RunLoop.current.currentMode?.rawValue ?? "none"
         let eventInfo: String
         if let event {
@@ -79,8 +83,11 @@ private final class PreviewOwnershipEvent: NSEvent {
 
     override func nextEvent(matching mask: NSEvent.EventTypeMask, until expiration: Date?,
                             inMode mode: RunLoop.Mode, dequeue flag: Bool) -> NSEvent? {
+        let request = "mask=\(mask.rawValue) requestedMode=\(mode.rawValue) dequeue=\(flag)"
+        nativeEventWaits.append(request)
+        defer { nativeEventWaits.removeLast() }
         if !queuedGestures.isEmpty {
-            trace("NEXT-enter", detail: "mask=\(mask.rawValue) requestedMode=\(mode.rawValue) dequeue=\(flag)")
+            trace("NEXT-enter", detail: request)
         }
         let event = super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: flag)
         if !queuedGestures.isEmpty || event?.type == .applicationDefined {
@@ -90,13 +97,34 @@ private final class PreviewOwnershipEvent: NSEvent {
         return event
     }
 
-    func tracePending(_ tokens: [Int], stage: String) {
-        trace(stage, detail: tokens.map {
-            "token=\($0) attempts=\(attemptedDeliveries[$0] ?? 0) completions=\(deliveryCounts[$0] ?? 0) stored=\(queuedGestures[$0] != nil)"
-        }.joined(separator: "; "))
+    func beginScenario(_ label: String) {
+        // Keep diagnostics bounded, but do not let earlier text/image fixtures
+        // consume all evidence before the PDF boundary-crossing cases run.
+        traceBudget = 240
+        trace("SCENARIO", detail: label)
     }
 
-    func enqueueGesture(_ gesture: NSEvent, dispatch: @escaping @MainActor (NSEvent) -> Void) throws -> Int {
+    func carrierDiagnostic(_ tokens: [Int]) -> String {
+        let now = ProcessInfo.processInfo.systemUptime
+        return tokens.map { token in
+            let age = enqueuedAt[token].map { Int((now - $0) * 1_000) } ?? -1
+            return "token=\(token) label=\(deliveryLabels[token] ?? "unknown") stage=\(deliveryStages[token] ?? "unknown")"
+                + " attempts=\(attemptedDeliveries[token] ?? 0) completions=\(deliveryCounts[token] ?? 0)"
+                + " stored=\(queuedGestures[token] != nil) ageMs=\(age)"
+        }.joined(separator: "; ") + " nativeEventWaits=\(nativeEventWaits)"
+    }
+
+    func tracePending(_ tokens: [Int], stage: String, force: Bool = false) {
+        trace(stage, detail: carrierDiagnostic(tokens), force: force)
+    }
+
+    func markPolicyStage(_ stage: String, token: Int) {
+        deliveryStages[token] = stage
+        trace("POLICY-stage", detail: "token=\(token) label=\(deliveryLabels[token] ?? "unknown") stage=\(stage)")
+    }
+
+    func enqueueGesture(_ gesture: NSEvent, label: String,
+                        dispatch: @escaping @MainActor (NSEvent, Int) -> Void) throws -> Int {
         nextCarrier += 1
         let token = nextCarrier
         guard let carrier = NSEvent.otherEvent(with: .applicationDefined,
@@ -107,8 +135,12 @@ private final class PreviewOwnershipEvent: NSEvent {
                 userInfo: [NSLocalizedDescriptionKey: "Unable to create a native queued gesture carrier"])
         }
         queuedGestures[token] = QueuedGesture(event: gesture, dispatch: dispatch)
+        deliveryLabels[token] = label
+        deliveryStages[token] = "queued"
+        enqueuedAt[token] = ProcessInfo.processInfo.systemUptime
         trace("ENQUEUE-before", event: carrier,
-              detail: "token=\(token) payloadType=\(gesture.type.rawValue) payloadWindow=\(gesture.windowNumber)")
+              detail: "token=\(token) label=\(label) payloadType=\(gesture.type.rawValue) payloadWindow=\(gesture.windowNumber)"
+                + " phase=\(gesture.phase.rawValue) point=\(gesture.locationInWindow)")
         postEvent(carrier, atStart: false)
         trace("ENQUEUE-after", event: carrier, detail: "token=\(token)")
         return token
@@ -133,9 +165,11 @@ private final class PreviewOwnershipEvent: NSEvent {
         // The only synthetic dispatch is the scoped production monitor/panel
         // chain. NSApplication's private gesture classifier is not exercised.
         attemptedDeliveries[token, default: 0] += 1
+        deliveryStages[token] = "dispatch-entered"
         trace("POLICY-before", detail: "token=\(token) payloadType=\(gesture.type.rawValue) payloadWindow=\(gesture.windowNumber)")
-        queued.dispatch(gesture)
+        queued.dispatch(gesture, token)
         deliveryCounts[token, default: 0] += 1
+        deliveryStages[token] = "dispatch-completed"
         trace("POLICY-after", detail: "token=\(token) completions=\(deliveryCounts[token] ?? 0)")
     }
 
@@ -144,11 +178,13 @@ private final class PreviewOwnershipEvent: NSEvent {
         tracePending(tokens, stage: "FINISH")
         for token in tokens {
             queuedGestures[token] = nil; deliveryCounts[token] = nil; attemptedDeliveries[token] = nil
+            deliveryLabels[token] = nil; deliveryStages[token] = nil; enqueuedAt[token] = nil
         }
     }
     func cancelQueuedGestures() {
         tracePending(Array(queuedGestures.keys).sorted(), stage: "CANCEL")
         queuedGestures.removeAll(); deliveryCounts.removeAll(); attemptedDeliveries.removeAll()
+        deliveryLabels.removeAll(); deliveryStages.removeAll(); enqueuedAt.removeAll()
     }
 }
 
@@ -784,10 +820,11 @@ private actor PreviewOwnershipLoader {
         }
         defer { lifecycleTokens.forEach(NotificationCenter.default.removeObserver) }
         print("UNVERIFIED MANUAL GATE: full NSApplication gesture classification and physical trackpad pinch. Automated coverage starts at the exact production monitor callbacks and real panel after native carrier dequeue. Public native targeting remains a separate strict --probe-native-event-targeting diagnostic.")
-        func deliver(_ gesture: NSEvent, copies: Int = 1) async throws {
+        func deliver(_ gesture: NSEvent, stage: String, copies: Int = 1) async throws {
+            let label = "\(state.selectedCapture?.kind.rawValue ?? "none").\(stage)"
             // Eligibility is a live precondition, never inferred from an earlier
             // activation or substituted with a direct ownership/model call.
-            try requireNativeEligibility(controller.board, stage: "before enqueue")
+            try requireNativeEligibility(controller.board, stage: "before enqueue \(label)")
             // Resolve the actual mounted monitor instances; do not construct
             // an alternate admission function or change any production guard.
             let passive = nativeView(named: "CaptureZoomPassiveInputView", in: controller.captureHostingView)
@@ -801,26 +838,33 @@ private actor PreviewOwnershipLoader {
                 "Queued policy input uses the actual mounted monitor and owned target panel")
             var monitorCalls = 0, panelCalls = 0
             var dispatchEligibilityFailure: String?
-            let dispatch: @MainActor (NSEvent) -> Void = { event in
+            let dispatch: @MainActor (NSEvent, Int) -> Void = { event, token in
                 // The queue boundary can be later than setup. Refuse the event
                 // if real AppKit activation/key ownership changed in between.
                 guard eligibleForNativeInput(controller.board) else {
+                    application.markPolicyStage("eligibility-lost", token: token)
                     dispatchEligibilityFailure = eligibilityDiagnostic(controller.board)
                     fputs("ELIGIBILITY LOST AT CARRIER: \(dispatchEligibilityFailure!)\n", stderr)
                     return
                 }
                 var forwarded: NSEvent? = event
                 if let passive {
+                    application.markPolicyStage("passive-monitor-entered", token: token)
                     monitorCalls += 1
                     forwarded = passive.handle(event) // Exact callback used by addLocalMonitorForEvents.
+                    application.markPolicyStage(forwarded == nil ? "passive-monitor-consumed" : "passive-monitor-forwarded", token: token)
                 }
                 if let pdfView, let remaining = forwarded {
+                    application.markPolicyStage("pdf-monitor-entered", token: token)
                     monitorCalls += 1
                     forwarded = pdfView.handleZoomWheel(remaining) ? nil : remaining
+                    application.markPolicyStage(forwarded == nil ? "pdf-monitor-consumed" : "pdf-monitor-forwarded", token: token)
                 }
                 if let forwarded {
+                    application.markPolicyStage("panel-entered", token: token)
                     panelCalls += 1
                     controller.board.sendEvent(forwarded) // Real panel; no input/model/child shortcut.
+                    application.markPolicyStage("panel-returned", token: token)
                 }
             }
             // Separate native carriers keep the same synthetic event identity
@@ -828,28 +872,32 @@ private actor PreviewOwnershipLoader {
             var tokens: [Int] = []
             defer { application.finishCarriers(tokens) }
             for _ in 0..<copies {
-                tokens.append(try application.enqueueGesture(gesture, dispatch: dispatch))
+                tokens.append(try application.enqueueGesture(gesture, label: label, dispatch: dispatch))
             }
             let deadline = ContinuousClock.now + .seconds(3)
             while tokens.contains(where: { application.deliveryCount(for: $0) == 0 })
                     && ContinuousClock.now < deadline {
                 await settle(20)
             }
-            application.tracePending(tokens, stage: "WAIT-finished")
+            let deliveredExactlyOnce = tokens.allSatisfy { application.deliveryCount(for: $0) == 1 }
+            application.tracePending(tokens, stage: "WAIT-finished \(label)", force: !deliveredExactlyOnce)
             if let failure = dispatchEligibilityFailure {
                 throw NSError(domain: "PreviewOwnershipFixtureEligibility", code: 2,
                     userInfo: [NSLocalizedDescriptionKey: "Native fixture lost actual own-process key eligibility at carrier dispatch; policy assertions were not qualified: \(failure)"])
             }
-            try expect(tokens.allSatisfy { application.deliveryCount(for: $0) == 1 },
-                "Each real native carrier executes its production monitor/window policy chain exactly once: \(tokens.map { application.deliveryCount(for: $0) })")
+            try expect(deliveredExactlyOnce,
+                "Each real native carrier executes its production monitor/window policy chain exactly once within 3 seconds: "
+                    + application.carrierDiagnostic(tokens) + " owner=\(String(describing: input.owner))"
+                    + " eligibility=\(eligibilityDiagnostic(controller.board))")
             let expectedMonitorCalls = ((passive == nil ? 0 : 1) + (pdfView == nil ? 0 : 1)) * copies
             try expect(monitorCalls == expectedMonitorCalls && panelCalls <= copies,
                 "Each queued policy dispatch invokes its real monitor once and forwards to the panel at most once")
-            fputs("QUEUED-POLICY copies=\(copies) monitorCalls=\(monitorCalls) panelCalls=\(panelCalls)\n", stderr)
+            fputs("QUEUED-POLICY label=\(label) copies=\(copies) monitorCalls=\(monitorCalls) panelCalls=\(panelCalls)\n", stderr)
             await settle(80)
             controller.board.contentView?.layoutSubtreeIfNeeded()
         }
         for capture in [text, image, pdf] {
+            application.beginScenario(capture.kind.rawValue)
             input.cancel(); state.workspaceZoom.setFactor(1)
             state.openCapture(capture.id); controller.showBoard(immediate: true)
             let viewName = capture.kind == .text ? "CaptureZoomPassiveInputView"
@@ -897,12 +945,12 @@ private actor PreviewOwnershipLoader {
                let scroll = nativeView(named: "CaptureTextScrollView", in: controller.captureHostingView) as? NSScrollView {
                 let beforeScroll = scroll.contentView.bounds.origin, beforeScrollZoom = zoom.scale, beforeScrollCallbacks = callbacks
                 try await deliver(PreviewOwnershipEvent(window: controller.board, point: inside(), phase: .began,
-                    type: .scrollWheel, scrollDelta: -40))
+                    type: .scrollWheel, scrollDelta: -40), stage: "native-scroll-began")
                 try expect(scroll.contentView.bounds.origin != beforeScroll && zoom.scale == beforeScrollZoom
                     && callbacks == beforeScrollCallbacks && input.owner == .child && state.workspaceZoom.factor == 1,
                     "Queued precise text scrolling reaches its native scroll view without becoming zoom")
                 try await deliver(PreviewOwnershipEvent(window: controller.board, point: inside(), phase: .ended,
-                    type: .scrollWheel))
+                    type: .scrollWheel), stage: "native-scroll-ended")
                 try expect(input.owner == nil, "The native text scroll releases its existing document owner")
             }
             // Workspace layout can recompute an image/PDF's Fit scale without
@@ -912,17 +960,20 @@ private actor PreviewOwnershipLoader {
             try expect(zoom.mode == .native100 && zoom.scale == 1,
                 "The outside-crossing ownership fixture starts with a stable 100% preview")
             let originalPreview = zoom.scale, beforeOutside = callbacks
-            try await deliver(event(.began, point: outside()))
+            let workspaceBeforeGesture = state.workspaceZoom.factor
+            try await deliver(event(.began, point: outside()), stage: "workspace-began-outside")
             let workspaceAfterBegin = state.workspaceZoom.factor
             try expect(input.owner == .zoom && workspaceAfterBegin > 1 && zoom.scale == originalPreview,
                 "\(capture.kind.rawValue): a gesture beginning outside the preview belongs to workspace zoom")
             let crossing = event(.changed, point: inside())
-            try await deliver(crossing, copies: 2)
-            let workspaceStep: CGFloat = kind == .magnify ? 1.1 : exp(0.006)
-            try expect(input.owner == .zoom && abs(state.workspaceZoom.factor - workspaceAfterBegin * workspaceStep) < 0.001
+            try await deliver(crossing, stage: "workspace-crossed-inside", copies: 2)
+            let expectedWorkspace = kind == .magnify
+                ? workspaceAfterBegin + workspaceBeforeGesture * 0.1
+                : workspaceAfterBegin * exp(0.006)
+            try expect(input.owner == .zoom && abs(state.workspaceZoom.factor - expectedWorkspace) < 0.001
                 && zoom.scale == originalPreview && callbacks == beforeOutside,
                 "\(capture.kind.rawValue): entering a preview and duplicate delivery retain one workspace owner")
-            try await deliver(event(.ended, point: inside(), delta: 0))
+            try await deliver(event(.ended, point: inside(), delta: 0), stage: "workspace-ended-inside")
             if kind == .scrollWheel {
                 // Wait for the existing production200ms wheel-release timer.
                 for _ in 0..<30 {
@@ -935,37 +986,37 @@ private actor PreviewOwnershipLoader {
 
             input.cancel(); state.workspaceZoom.setFactor(1); zoom.fitToScreen(); await settle()
             let beforeInside = callbacks, previewStart = zoom.scale
-            try await deliver(event(.mayBegin, point: inside(), delta: 0))
+            try await deliver(event(.mayBegin, point: inside(), delta: 0), stage: "preview-may-begin")
             try expect(input.owner == .child && callbacks == beforeInside && zoom.mode == .fit,
                 "\(capture.kind.rawValue): mayBegin latches a document without leaving Fit or applying zoom")
             let previewBegin = event(.began, point: inside())
-            try await deliver(previewBegin, copies: 2)
+            try await deliver(previewBegin, stage: "preview-began-inside", copies: 2)
             let previewAfterBegin = zoom.scale
             try expect(input.owner == .child && previewAfterBegin > previewStart && callbacks == beforeInside + 1
                 && state.workspaceZoom.factor == 1 && !state.workspaceZoom.isInteracting,
                 "\(capture.kind.rawValue): queued preview input and its duplicate have one document owner")
-            try await deliver(event(.changed, point: outside()))
+            try await deliver(event(.changed, point: outside()), stage: "preview-crossed-outside")
             try expect(input.owner == .child && state.workspaceZoom.factor == 1 && !state.workspaceZoom.isInteracting,
                 "\(capture.kind.rawValue): leaving a preview cannot turn the same gesture into workspace zoom")
-            try await deliver(event(.ended, point: outside(), delta: 0))
+            try await deliver(event(.ended, point: outside(), delta: 0), stage: "preview-ended-outside")
             try expect(input.owner == nil && state.workspaceZoom.factor == 1,
                 "\(capture.kind.rawValue): the crossed document gesture releases its child owner")
 
             let blockedScale = zoom.scale, blockedCallbacks = callbacks
             state.navigationValidationBlocked = true
-            try await deliver(event(.began, point: inside()))
+            try await deliver(event(.began, point: inside()), stage: "blocked-preview-began")
             try expect(zoom.scale == blockedScale && callbacks == blockedCallbacks && state.workspaceZoom.factor == 1
                 && input.owner == nil, "\(capture.kind.rawValue): blocked queued input changes neither preview nor workspace")
             state.navigationValidationBlocked = false
             input.cancel()
-            try await deliver(event(.began, point: inside(), modifiers: [.control, .command]))
+            try await deliver(event(.began, point: inside(), modifiers: [.control, .command]), stage: "system-control-zoom")
             try expect(zoom.scale == blockedScale && callbacks == blockedCallbacks && state.workspaceZoom.factor == 1
                 && input.owner == nil, "\(capture.kind.rawValue): Control/system zoom never becomes an app zoom owner")
             input.cancel()
             let beforePulse = zoom.scale, pulseCallbacks = callbacks
             let pulse = PreviewOwnershipEvent(window: controller.board, point: inside(), phase: [],
                 type: .scrollWheel, scrollDelta: 1, flags: .command)
-            try await deliver(pulse, copies: 2)
+            try await deliver(pulse, stage: "preview-wheel-pulse", copies: 2)
             try expect(zoom.scale > beforePulse && callbacks == pulseCallbacks + 1 && input.owner == nil
                 && state.workspaceZoom.factor == 1 && !state.workspaceZoom.isInteracting,
                 "\(capture.kind.rawValue): a duplicate phase-less wheel pulse has one preview callback and no stale child owner")

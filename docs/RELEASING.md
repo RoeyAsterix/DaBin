@@ -1,8 +1,8 @@
 # Releasing DaBin
 
-## Current candidate — 0.4.84 (140)
+## Current candidate — 0.4.89 (145)
 
-The [central report](qa/production-ready-2026-10-17/REPORT.txt) owns final-source qualification and actual local delivery status. Record actual installed version, current materials and remaining gates there; do not copy changing results into guarded README or metadata. DaBin is completely free, with no ads or in-app purchases. The [build 137 materials pack](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) is historical and needs final signed-product parity.
+The [central report](qa/recording-sign-2026-11-01/REPORT.txt) owns final-source qualification and actual local delivery status. Record actual installed version, current materials and remaining gates there; do not copy changing results into guarded README or metadata. DaBin is completely free, with no ads or in-app purchases. The [build 137 materials pack](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) is historical and needs final signed-product parity.
 
 1. Freeze adopted source, version, project, metadata and guarded documentation before final Direct/Store QA. Preserve every failed/interrupted receipt; update only the central report and new evidence extracts after qualification.
 2. Complete current-source native input, strict timing/resources, Sandbox, unsigned packaging and actual Xcode runtime checks. Complete supported hardware/OS, physical workflows and battery acceptance separately. A successful compile alone is insufficient.

@@ -212,7 +212,7 @@ import Foundation
         zoom.onFactorChanged = { factor in
             if zoom.resizeWindowWithZoom, let target = reference.frame(at: factor, visible: available) {
                 let before = ProcessInfo.processInfo.systemUptime
-                window.setFrame(target, display: true)
+                WorkspaceZoomWindowRendering.apply(frame: target, to: window)
                 lastCoupledResizeMilliseconds = (ProcessInfo.processInfo.systemUptime - before) * 1000
             }
         }

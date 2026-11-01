@@ -102,7 +102,7 @@ Day and Week export documents are built directly from the complete store by immu
 
 Panel geometry is expressed in macOS points. Daily/Week transitions respect the selected screen and keep the compact header anchored. Image/document previews fit their bounds; PDF pages use the native PDFKit view. Visual QA records logical size and actual backing pixels, including real 2× Retina rendering; it does not upscale a 1× screenshot and call it Retina.
 
-Camera-island detection is geometric and local. `CornerGeometry` combines `NSScreen.safeAreaInsets` with `auxiliaryTopLeftArea` and `auxiliaryTopRightArea`; a valid top inset and the gap between the two auxiliary regions identify the camera island. The robot is centered below that gap and enters from the top. If a screen does not expose that geometry, the same preference resolves to the top-right corner trigger on that screen.
+Camera-island detection is geometric and local. `CornerGeometry` combines `NSScreen.safeAreaInsets` with `auxiliaryTopLeftArea` and `auxiliaryTopRightArea`; a valid top inset and the gap between the two auxiliary regions identify the camera island. The robot is centered below that gap and enters from the top. If a screen does not expose that geometry, the Island preference resolves to the selected external-display corner, which defaults to top right.
 
 The transient robot is a native AppKit/Core Animation character, separate from capture storage and window ownership. `RobotMotionState` reduces reveal, hover, accepted-drag, saving and result events with a fixed priority. `RobotCharacterView` applies independent transforms to the body, face, eyes, lid, arms, intake and shadow, and cancels ambient animation when hidden. When macOS Reduce Motion is enabled, expressions update without positional, scaling, rotating, repeated or keyframed movement.
 
@@ -112,6 +112,10 @@ These source boundaries are qualified through the [central report](../docs/qa/pr
 
 `CaptureTextSource` compares exact UTF-8 so canonically equivalent but differently spelled text still reaches the existing native view. TextKit 2 owns document geometry: each new source resolves its initial full native extent, while later zoom uses native viewport layout and preserves the visible character. This does not promise a globally exact scrollbar at every intermediate zoom. Complete text, native selection and reading anchors must survive resize, fit, zoom and return navigation.
 
+`WorkspaceZoomSettings.isZoomEnabled` is the persistent app-wide input switch; `isEnabled` keeps the separate workspace preference. Preview states subscribe to the shared master through `AppState.captureZoomState(for:)`. Disabling holds the current scale, gates magnification at model and native input boundaries, and keeps Fit, reset and ordinary reading available. Settings exposes this control first in Access. `BuddyActionFlow` measures each wrapping row and centers controls vertically within it, so short metadata and full-height buttons share the same center line.
+
+Pinch input adds signed movement against the scale at gesture start, using the current bounded scale on each event so reversing at a limit responds immediately. Zero-motion events preserve Fit and final movement applies before ownership ends. `WorkspaceInputController` retains the exact admitted preview view across boundary crossings and caches the terminal event for exactly-once delivery. `WorkspaceZoomWindowRendering` changes window geometry synchronously but lets AppKit draw on its next display pass; the performance fixture uses that same production path. Quick Look retains a stable logical surface size through custom zoom, rebasing it on Fit. A user's next native scroll cancels pending post-zoom anchor corrections in both table and lazy-grid viewports.
+
 `ProjectWorkspaceCard` retains visible native controls and FocusState ownership. The selector handles admitted Space key-down once; project actions resolve modifiers from the actual current input event. `WorkspaceZoomViewport` owns identity/neighbor history and bounded post-layout restoration. Typed project/type/date navigation changes invalidate old callbacks and re-arm the existing clamped history path; zoom column reflow keeps its live focal anchor until settling completes. `SearchTextIndex` remains responsible for exact normalized text and original snippets; any bounded previous-line acceleration must retain the canonical Set and complete oversized lines.
 
 ## Build and release
@@ -120,7 +124,7 @@ The local build emits an ARM64 `.app` with all runtime resources inside `Content
 
 The shared inventory feeds build, tests and the generated Xcode project. QA retains source/configuration fingerprints, per-suite logs, partial checkpoints and explicit failure/timeout results. An opt-in private fixture-root adapter modifies only copied wrapper temporary-directory expressions, records wrapper/adapter hashes, verifies the actual root, and isolates its executable caches. It does not change production temporary-file behavior or qualify default-temp resource performance. Strict zoom statistics use nearest-rank p95 with unchanged workloads and limits. See `QA_RESULTS.md` for the exact tested revision and environment and `APP_STORE_READINESS.md` for distribution gates.
 
-Minimum deployment target is macOS14. Runtime coverage on older supported macOS releases, App Store signing, full Xcode archive validation and Apple review must be completed separately; the local machine runs macOS26.6.2. There is no claim of Intel support.
+Minimum deployment target is macOS14. Runtime coverage on older supported macOS releases, App Store signing, full Xcode archive validation and Apple review must be completed separately. Build 140 was tested on macOS26.6.2; the build-141 robot campaign runs on macOS27.0.1. There is no claim of Intel support.
 
 
 ## Robot lifecycle and application frame
@@ -177,3 +181,29 @@ plain text alternative. `RichNoteEditorSession.load` distinguishes an exact
 autosave echo from a document replacement: only the latter clears stale native
 Undo ranges. Extended task reading reuses the existing primary attachment and
 live task-text policies instead of defining another version of that behavior.
+
+## Robot placement and action ownership in build 141
+
+`RobotPlacementPolicy` resolves allowed targets from the stored home, external
+corner, and display facts. It is independent of AppKit so synthetic built-in,
+external, and absent-island cases are covered without specific hardware.
+`RobotPlacementSettings` adapts live `NSScreen` or presenter screen values to this
+policy. Existing stored home values remain valid; Both is an additional choice.
+
+`ApplicationCoordinator` injects one target provider into capture and reminder
+presenters. `CornerController` uses the same settings for hover, keyboard,
+recording and display changes. Presenters relocate active layers and preserve
+receipt counts and clocks when placement changes. Board suspension and pointer
+interaction suspension are separate ownership conditions, so ending an
+interaction cannot display another robot over the open workspace.
+
+`RobotCharacterView` updates semantic motion state before selecting layer work.
+Incidental pointer changes update gaze without replaying result animations.
+A new action cancels prior tracks from their displayed pose; expression and gaze
+compose into one eye transform. `RobotView` owns the feedback badge lifetime and
+cancels its stale timer on a new save, drag or hide. Neither change adds a timer.
+
+Island mirroring belongs to the renderer's artwork layer, composed with its
+layout scale. AppKit owns the NSView backing-layer geometry and can reset a
+transform placed there during frame/layout changes. Keeping the mirror inside
+the artwork preserves the left-side approach and retreat direction.

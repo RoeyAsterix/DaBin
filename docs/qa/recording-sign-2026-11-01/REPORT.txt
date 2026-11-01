@@ -1,0 +1,136 @@
+DaBin 0.4.89 (145) — recording project-name sign correction
+2026-11-01; targeted native QA passed; 0.4.89 (145) built, installed and launched locally.
+
+Result and behavior
+Active named-project recording keeps the regular robot holding the project-name
+sign. Task-alarm presentation waits while that recording owns the companion.
+Pending reminder receipts, due tasks and focus-completion state remain intact
+and unacknowledged; they remain accessible through Reminders. Ending named-project
+recording releases this ownership when the existing pause, workspace and manual
+interaction conditions also permit presentation.
+
+ApplicationCoordinator reads settled project/runtime state after publication,
+acquires recording ownership before releasing capture pause, and cancels its
+subscription on shutdown. This prevents an old pending alarm from flashing over
+the project sign when Record resumes monitoring. TaskTimerRobotPresenter treats
+recording as an independent presentation suspension. Hiding the alarm preserves
+its receipts and elapsed escalation; no acknowledgement is manufactured.
+
+Narrow source scope
+Compared with the retained build 144 snapshot, exactly two production Swift
+files changed for this correction: ApplicationCoordinator.swift and
+TaskTimerRobotPresenter.swift. Two regression suites changed:
+ProjectRecordingRobotTests.swift and TaskTimerRobotTests.swift. Info.plist is
+0.4.89 (145); current documentation and local draft pointers were updated. Older
+uncommitted work is retained and is not attributed to this correction.
+
+Targeted native verification — PASSED, 6/6 suites, 1,583 reported checks
+- ApplicationLifecycleTests: 105 checks, passed.
+- AutoCaptureServiceTests: 112 checks, passed.
+- RobotProjectSignRenderTests: 63 checks, passed.
+- TaskTimerRobotTests: 575 checks, passed.
+- ProjectRecordingRobotTests: 114 checks, passed.
+- RobotPlacementTests: 614 checks, passed.
+
+Run: 20261101T165939879936Z-direct
+Started: 2026-11-01T16:59:39.879936+00:00
+Finished: 2026-11-01T17:02:36.250781+00:00
+Configuration: Release/direct, DABIN_DIRECT_UPDATES; arm64-apple-macosx14.0.
+Runtime: macOS 27.0.1 (26A434), SDK 27.0, Swift 6.4.
+Source fingerprint: ae7611646f80888a7efb4c26121bdd48dbf7921d013492e23ca7c0830f757fd3
+Production module compiled successfully in 109.337 seconds; no cached module.
+The runner reports sourceChangedDuringRun=false. All 183 recorded source,
+resource, requested-test and runner input hashes still match after the run.
+Fixtures used unmodified Foundation temporary-directory behavior; all selected
+fixture adapters were disabled. Native window-focus requirements were retained.
+This is selected native executable QA, not a full-suite or signed-product pass.
+
+Regression scope includes existing pending alarms when recording starts, arrivals
+while recording, retained receipt identities and escalation, reconciliation of
+removed reminders, independent pause/board/manual-interaction ownership, repeated
+state updates, display changes, acknowledged-return interruption and shutdown.
+Both normal and reduced-motion presenter branches are covered. Lifecycle and
+Auto Capture regressions use isolated preferences and fictional data.
+
+Visual fixture evidence
+RobotProjectSignRenderTests produced native renders in:
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/recording-sign-2026-11-01/sign-renders
+The root task inspected corner-recording@2x.png and orbit-right@2x.png and found
+the robot's arms holding the project-name sign. These are current native fixture
+renders, not screenshots or acceptance of the installed personal desktop app.
+corner-recording@2x.png SHA-256: c705bd29e7fd1bd9b014fd444f38c8211a8d5c21ee54d4f927da76ca1e53d4a8
+orbit-right@2x.png SHA-256: 93aff8b370cd23fbc0942df39e6ec50ae4510e456c272e47125a86ec808a247c
+
+Static checks and code review
+Generated-project --check, git diff --check and local draft metadata validation
+passed before the native run. Metadata remains submissionReady=false and matches
+Info.plist 0.4.89 (145). A read-only review found no concrete defect in the new
+subscription lifecycle or retained-reminder presentation handling.
+The pre-existing WorkspaceZoomScrollAnchor.swift:198 non-Sendable WindowSession
+capture warning remains in the production-module log. Successful compilation
+does not establish a warning-free build or close that separate issue.
+
+Build, installation and launch — PASSED
+Fresh Release ARM64 build completed at 2026-11-01T17:05:30.803901+00:00.
+Its mandatory native SearchInputTests gate passed 913 checks, including permanent
+Captions/Day/Week search, rapid typing, exact matches, editing, native paste,
+calendar/detail Back, display/key-window reentry and immediate/animated reopen.
+Search run: 20261101T170247579721Z-direct; sourceChangedDuringRun=false,
+completionVerified=true. Its canonical report hash matches the build receipt.
+This is a separate one-suite cohort; combined reported checks are 1,583 + 913 =
+2,496 across seven suites, not a claim that the full app suite ran again.
+
+Built and installed: 0.4.89 (145), /Users/roeylibfeld/Applications/DaBin.app.
+All 11 installed files exactly match the freshly built bundle. Main app
+and embedded updater hashes match the build receipt. The installed app passes
+codesign --verify --deep --strict using local ad-hoc signing. All recorded build,
+targeted-test and Search-test input hashes match current source after installation.
+Build source fingerprint: ce535159244ee6384427aacb92b447631fae0573d57a3049dd63be04fc522ad0
+Executable SHA-256: 2639f6f71ae1a60ed9fb57bbc145f497381a0874be41fcc0e8051903557dde2d
+Updater SHA-256: 2bcce29c5cb8fdd89115d52f141a525594b8dc456c314a274a21a2c92a146ec3
+Build-receipt SHA-256: 302f2a0f4e69348ea2b50261a0ef33541ec049c7e2b92ac60b572cdc761a32be
+Fresh Search report SHA-256: 58f581e9757d963f19b9a8e0bdcfa287d40aae13972e5a31f5dcf2a258be9fce
+
+Installer preserved the previous app at:
+/Users/roeylibfeld/Applications/.DaBinBackups/20261101-190554-47010dae.app
+It did not modify the personal archive. Launch via macOS open succeeded, and the
+exact installed executable was present at 2026-11-01T17:06:42.894573+00:00:
+63014       00:09 /Users/roeylibfeld/Applications/DaBin.app/Contents/MacOS/DaBin
+This establishes installation and process launch, not a manual acceptance pass
+on the user's desktop. The UI automation route had previously stalled; no fresh
+live screenshot or installed Record interaction is claimed. The actual production
+Record handler was exercised by the isolated coordinator regression above.
+
+Build/install logs and receipts:
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/recording-sign-2026-11-01/local-build.log
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/recording-sign-2026-11-01/local-install.log
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/recording-sign-2026-11-01/build-receipt.json
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/recording-sign-2026-11-01/search-input-report.json
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/recording-sign-2026-11-01/installation-verification.json
+
+Retained optimization and release limits
+Build 144 evidence remains in:
+../optimization-2026-11-01/REPORT.txt
+Its separate cohorts and failures are not merged into this 6/6 result. Open
+workspace-zoom timing, native drag coverage, PDF visual checks, large-image memory
+and invalid thermal resource qualification remain open. The fixed 33 ms steady
+zoom and 50 ms input/layout budgets are unchanged. This correction makes no new
+resource, minimum-Mac, controlled battery, physical multi-display/sleep-wake or
+full-workflow qualification claim. Historical build 137 Store materials remain
+unchanged and source-scoped. Apple-signed product validation, upload, submission
+and App Store approval are not established; this task does not publish to Git.
+
+Evidence
+Copied native report: /Users/roeylibfeld/Documents/ChatGPT/DaBin/recording-sign-2026-11-01/targeted-report.json
+Report SHA-256: b0b0ba266921bccd531587d2c607898aec702b21702ff9fb8b0b69e19a25da61
+Console log: /Users/roeylibfeld/Documents/ChatGPT/DaBin/recording-sign-2026-11-01/targeted.log
+Canonical native report:
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/runs/20261101T165939879936Z-direct/report.json
+Retained build 144 relevant-input receipt: /Users/roeylibfeld/Documents/ChatGPT/DaBin/recording-sign-2026-11-01/baseline144-inputs.json
+Current changed production hashes:
+- ApplicationCoordinator.swift: 9b8db9f9d9eb104734ecf794a66cdb9416004276012e23d21d57b5bfc56d7e91
+- TaskTimerRobotPresenter.swift: ad1722168731bec6e2358569929e5820f754ad4b57f562b7a3716ee95d5c0a2d
+Current changed regression hashes:
+- ProjectRecordingRobotTests.swift: 67e7cbbc6978ee3f14916c6a01f8c1e14574ca9b31f6224f02f157040aeb2c25
+- TaskTimerRobotTests.swift: 3987d410396ec9dd47409d9aed57237e34766214dc2edc47ff194206839037b9
+Info.plist SHA-256: 4cfed9d6d7497db7c723429c71fbd69497e165a600ca2c28a69104a06c421de4
