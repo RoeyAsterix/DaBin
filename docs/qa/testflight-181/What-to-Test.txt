@@ -1,0 +1,9 @@
+Classic is the default for a fresh install. In Settings → Appearance, switch Workspace style to Bubble and try the same flows in both styles.
+
+• In Tasks, choose a project and open Manage projects. Press Escape while the project search field has focus. Open it again and repeat. One press should take you back to the same project and task view each time.
+
+• In Captions, attach an image or file to a task. Archive the task or its project and check that the task disappears from “Attach to task.” Restore it and check that the attachment opens.
+
+• Search from Projects, Tasks and Captions, including Day and Week. Check that the prompt fits a narrow window. Open a saved caption, pin it to the shelf, then unpin it. The original should still open in Captions.
+
+• Zoom in and out of a project with many cards. Check that the visible card stays in place and that text and previews fit after resizing. Sustained zoom can still stutter in large archives. If you see this, include your Mac model, macOS version, display setup and approximate project size in TestFlight feedback.

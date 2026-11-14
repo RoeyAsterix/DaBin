@@ -1,0 +1,2407 @@
+{
+  "configuration": "Release",
+  "distribution": "direct",
+  "defaultWorkspaceStyle": "bubble",
+  "appVersion": "0.4.108",
+  "build": "180",
+  "sourceFingerprint": "76ad63a3d429a087677b09e31ae5f2f7835e5932af4d2980183a7379b4e91d9f",
+  "registered": 167,
+  "passed": 166,
+  "failed": [
+    "WorkspaceZoomPerformanceTests"
+  ],
+  "unverified": [],
+  "latestProductionFileCount": 218,
+  "suites": {
+    "ApplicationLifecycleTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 2.444,
+      "summary": "PASS: 105 application lifecycle checks; isolated preferences, events, pointer samples and fake notifications, no focus or personal data.",
+      "requiredWindow": false,
+      "testSHA256": "4b9884b69b6b27e75264d6deee5c713b5e96b162d48a7ee226fbe86b43ac71bb"
+    },
+    "ArchiveBackupTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 1.127,
+      "summary": "PASS: 58 workspace backup, conflict, rollback, restart, and legacy checks.",
+      "requiredWindow": false,
+      "testSHA256": "254d08cc16c6f5399bee2b62b4cfbb9e7d864223c3f130ce2fd9d72e058053b4"
+    },
+    "ArchiveLayoutTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.384,
+      "summary": "PASS: 73 archive layout, provenance, exact-content, edit preservation, and path safety checks",
+      "requiredWindow": false,
+      "testSHA256": "df6db6d98b720fe317b5135eea8bb873bcb8d0a4b968617dbeb2a6c2733d33c8"
+    },
+    "ArchiveRecoveryTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 1.012,
+      "summary": "PASS: 65 recoverable-trash and archive backup/restore assertions",
+      "requiredWindow": false,
+      "testSHA256": "4fc370c0bb3007647a4edc97d1dad3907680f4bf73a47376bc4c03d2b4275459"
+    },
+    "ArchiveStoreTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.85,
+      "summary": "PASS: 130 archive-store integration assertions; dated originals, readable records, updates, migration, legacy/current recovery, retryable mirror failure, and single-publication incremental inserts.",
+      "requiredWindow": false,
+      "testSHA256": "8a73774004c51f870d5b7fb81203ff7ebc300c48c6be8a14dc52b9970de6df49"
+    },
+    "AutoCaptureExplorerResponsivenessTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 20.52,
+      "summary": "PASS: 169 Explorer responsiveness checks; production DailyCaptureHostingView and RobotAppFrameView, actual BoardView, 128 automatic captures, late local previews, 16 insertion bursts, selected-middle-image scrolling, mixed paste trails/tasks, exact narrow/wide breakpoint resizing, visible tooltip overlay, native close/reopen and interrupted reversal. Native table had at most 20 simultaneously available row views. Background 8-second run-loop watchdog remained healthy.",
+      "requiredWindow": true,
+      "testSHA256": "6cf709cb2c236ca92549d6783c8c320d603b8d34c9d279d67586d042c8721cd8"
+    },
+    "AutoCaptureRobotCelebrationTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 1.608,
+      "summary": "PASS: 1397 auto-capture celebration rotation and performance checks",
+      "requiredWindow": false,
+      "testSHA256": "b1da7c80c24f2aae521fc982571541c215f4e938e13f65a7fa05ae34376de7b8"
+    },
+    "AutoCaptureRobotPresenterTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 1.566,
+      "summary": "PASS: 122 automatic-capture robot presenter checks",
+      "requiredWindow": false,
+      "testSHA256": "5d6a89b1946eb42f504821df2621aa653ffc5f23362f5edbeabe7109666a1630"
+    },
+    "AutoCaptureServiceTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 4.652,
+      "summary": "PASS: 135 auto-capture service checks",
+      "requiredWindow": false,
+      "testSHA256": "0178d93f9d8016e61748f7b25469c88d1df0d9bba263fa020f7bb3250b95eec0"
+    },
+    "AutoCaptureSignMotionTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.258,
+      "summary": "Auto capture sign motion checks passed: 5201",
+      "requiredWindow": false,
+      "testSHA256": "8f63b1d9c11931df6fd84c9ccb919d1c79d0fc994a08b5f2bfd2782195201b76"
+    },
+    "AutoCaptureSignPresenterTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 9.948,
+      "summary": "PASS: 112 typed Auto Capture sign presenter, queue, interruption, privacy and service receipt checks",
+      "requiredWindow": false,
+      "testSHA256": "72293c69327b260eeb08b6daa178f895db4a53f3ecea992aa837318442f1a2f5"
+    },
+    "AutoCaptureSignRenderTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 0.842,
+      "summary": "PASS: 413 native confirmation-sign checks; renders: [fixture]/source/docs/qa/auto-capture-sign-2026-10-03/renders",
+      "requiredWindow": false,
+      "testSHA256": "bed99026af846e3a7d133e991dbae97beefb3eace2c2e2cceeb56a3f80444a89"
+    },
+    "AutoRecordIndicatorTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 5.891,
+      "summary": "PASS: 170 Auto Record state, native geometry, compositor motion, reduced-motion and lifecycle checks",
+      "requiredWindow": true,
+      "testSHA256": "c365694cebbd16d0265e669bbd2e7275fc7f063a7ede242109ae4586549f0fb3"
+    },
+    "BackupRestoreRecoveryTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 8.229,
+      "summary": "PASS: 369 parent checks; fresh child assertions cover additive restore SIGKILL recovery, two retries, notes-only, exact sentinel/source preservation, changed-evidence refusal and version 1 compatibility.",
+      "requiredWindow": false,
+      "testSHA256": "7c9a7179b7ea28b5e7b63528e8fdd71c40ed75ee8801acea885ae864cb5d521e"
+    },
+    "BoredRobotArtworkTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 1.571,
+      "summary": "PASS: 12 canonical empty-state robot hosting, static rendering and cleanup checks",
+      "requiredWindow": false,
+      "testSHA256": "7584e08ca842fa83bd6ad33a84e4a17d504652833c8cf631892975591e7c74b8"
+    },
+    "BoundedTextSearchTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 2.45,
+      "summary": "PASS: 161272 bounded search, canonical matching, eviction, private spill and invalidation checks",
+      "requiredWindow": false,
+      "testSHA256": "033382d663d930230fae2de4cb0b757f4e1026b5d98077271746719045ada063"
+    },
+    "CaptionDragTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 9.404,
+      "summary": "PASS: 240 production caption drag checks; full capture/collection payloads, native text reading, independent controls and editors.",
+      "requiredWindow": true,
+      "testSHA256": "7f5d75f52b11068cf2b3fe7c4720f2651b39b970e6d932c6cde9ee731b758d9f"
+    },
+    "CaptionSelectionInteractionTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 11.398,
+      "summary": "PASS: 255 permanent caption selection checks; actual Day, Search, Clipboard and Explorer selectors; original-preserving bulk Copy/ZIP plus scoped archive/delete at narrow and wide sizes; synthetic archive and private pasteboard only",
+      "requiredWindow": true,
+      "testSHA256": "87fe8a1ac00e010ffbeb8318fa39146227e4638c3db946750f07907d14ff099e"
+    },
+    "CaptureActionTests": {
+      "status": "passed",
+      "report": "keys-1.json",
+      "seconds": 0.403,
+      "summary": "PASS: 31 capture action checks; confirmation, minimize, search, draft cleanup and delayed reminder deletion in an isolated archive.",
+      "requiredWindow": false,
+      "testSHA256": "ee3c90174253ec05eaccec3f5dab28977ce4f03925b940b52849b5c59013b37f"
+    },
+    "CaptureAnnotationTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 1.324,
+      "summary": "PASS: 105 annotation checks; legacy threads, edits, exact comment deletion/additive Undo, search/export, restart/backup, exact reminder/focus acknowledgments and atomic rollback.",
+      "requiredWindow": false,
+      "testSHA256": "ddc5cd20b014868b8a7996048214550f70d56c51b7c2e25ef72a36a70381aa64"
+    },
+    "CaptureCardPreviewTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.769,
+      "summary": "PASS: 89 preview-first card policy and real bounded loader checks",
+      "requiredWindow": false,
+      "testSHA256": "411e65653f199bbe73c5e946057ef46b5c587715b3fbee802b2c57eb2732be47"
+    },
+    "CaptureClipboardTests": {
+      "status": "passed",
+      "report": "keys-1.json",
+      "seconds": 0.403,
+      "summary": "PASS: 43 capture clipboard checks; text, links, tasks, files, batches, native types and failures.",
+      "requiredWindow": false,
+      "testSHA256": "000b30174a2bd73c069706606bc3092363d1749e860b1d29a1ebac4d91ff730e"
+    },
+    "CaptureDetailNavigationTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 78.572,
+      "summary": "PASS: 1274 capture-detail navigation, fixed-control, draft-resumption and action checks; renders: [fixture]/native/build/usability/20261114T154718Z/final-validation/navigation",
+      "requiredWindow": true,
+      "testSHA256": "183a13e2139fdafe5c39acc0bff3b6632e8945e735dfa7e7fb7a0d76a314bbf4"
+    },
+    "CaptureDetailReadabilityTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 49.945,
+      "summary": "PASS: 621 capture-detail readability and labeled-action checks; 28 native panel fixtures. Renders: [fixture]/native/build/usability/20261114T154718Z/final-validation/readability",
+      "requiredWindow": true,
+      "testSHA256": "c77123d9bea5a546c01f1fd53ffc106e293e8d15f3e9bddbad3347b508169902"
+    },
+    "CaptureExtendedInteractionTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 8.093,
+      "summary": "Capture Extended View QA passed (41 checks)",
+      "requiredWindow": true,
+      "testSHA256": "2487d91ec83ded2f64a18dce75a370f9bfae0e8b55bd77503a0e68eb7e3962a4"
+    },
+    "CaptureOriginalFolderTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.378,
+      "summary": "PASS: 9 original-folder action checks",
+      "requiredWindow": false,
+      "testSHA256": "962fcdb01c9745faa21358bd24032cfed244e6f3d171a158294940cd275a07e8"
+    },
+    "CapturePreviewPerformanceTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 1.198,
+      "summary": "PASS: 88 bounded background preview/cache checks; no main-thread decode",
+      "requiredWindow": false,
+      "testSHA256": "49cc7c0005fa883b2806bd30c0272a339097d5413a4cadd09522cad60d0cc5a6"
+    },
+    "CaptureProvenanceTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.674,
+      "summary": "PASS: 66 provenance checks; legacy records, truthful origins, bounded manual ledger, compact grouping, rollback, conversion, recurrence, restart, backup, day/week exports and readable sidecars.",
+      "requiredWindow": false,
+      "testSHA256": "e866e082018ecdd2be34459730f50b7779733df05682b9121f66eead70b09064"
+    },
+    "CaptureReceiptLabelCacheTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.318,
+      "summary": "PASS: 652 receipt-label cache exact-format, locale/calendar/timezone, immutable receipt, byte/count bounds, invalidation, reentrancy and concurrency checks",
+      "requiredWindow": false,
+      "testSHA256": "4b7a997aa071a59cdd6f25df3efe026ca866f7e37c8fbf36320ef16d99bbee63"
+    },
+    "CaptureRemovalTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.783,
+      "summary": "PASS: 76 capture removal/minimize checks",
+      "requiredWindow": false,
+      "testSHA256": "ac4818520099f4f05fccda8dba3cb25f504515200729c9a3728d2fa39ea4a7e6"
+    },
+    "CaptureTaskConversionTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 2.051,
+      "summary": "PASS: 183 capture-to-task checks; originals, legacy data, persistence, atomic failure, drafts, routes, filters, carryover, reminders and receipt exports.",
+      "requiredWindow": false,
+      "testSHA256": "cb70a52285ce782d51e9d3f6195314e6df491ad30859952bb5a5ab29ec2de8dc"
+    },
+    "CaptureTimestampPresentationTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 18.484,
+      "summary": "Capture timestamp presentation QA passed: 376 checks; original receipt formatting, narrow/high-zoom collection and search actions, compact date-before-category cards, enlarged detail date navigation. Evidence: [fixture]/build/qa/capture-timestamp-density",
+      "requiredWindow": true,
+      "testSHA256": "30e84ed26c4fb6bc6b7d152a8f3912942026c8bd8d38838db9ce01879f2f9a82"
+    },
+    "CaptureZoomStateTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.251,
+      "summary": "PASS: 77 capture extended-canvas zoom, fit, pan, resize, PDF, text and native-input checks",
+      "requiredWindow": false,
+      "testSHA256": "ee3677be6884f9d1a2c003574975b68b335a31d48f4bf05f2becb73e2f3f62cc"
+    },
+    "CardDeletionInteractionTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 27.608,
+      "summary": "Card deletion interaction QA passed 206 checks.",
+      "requiredWindow": true,
+      "testSHA256": "4b4cb0e10893739074e85a665c5043d7789eee4387baa811f9a51d771e2d8f97"
+    },
+    "CardManagementTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 1.406,
+      "summary": "PASS: 79 mixed-card archive/trash/restore, family inheritance, note validation, rollback and original preservation checks; synthetic archives only.",
+      "requiredWindow": false,
+      "testSHA256": "5ed942823f8fa654cb4a774465673aabfe5863e33e7b562afb87f9d60c023ac6"
+    },
+    "ClipboardRetentionTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 6.501,
+      "summary": "PASS: 59 clipboard retention, recovery, protected-work, and note-capture checks.",
+      "requiredWindow": false,
+      "testSHA256": "a2459581c0be15e963a7bde3ce8f6a54a3d183a3300d78920a1055b5015dc5d3"
+    },
+    "CollectionCardPresentationTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 110.394,
+      "summary": "PASS: 1520 collection selection, layout, native preview, theme, AX expansion and data preservation checks. [fixture]/build/qa/collection-card-presentation/4B9CAFBF-8393-414F-B7C2-1AD1DAA1D8FC",
+      "requiredWindow": true,
+      "testSHA256": "d98276c88eb8e934a4a821262a72ba031eaee9cd391fa3f0d5ef9cf8ce34fc63"
+    },
+    "CommentDraftArchiveTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.563,
+      "summary": "PASS: 61 draft recovery checks; legacy compatibility, oversized project-note recovery, malformed-key preservation, composer/edit identity, posting/failure and unrelated task-draft preservation.",
+      "requiredWindow": false,
+      "testSHA256": "2172e1e5dc728075b419da6e6c8717bde27ca92872c12a7917e657dbcc35bbf2"
+    },
+    "ConnectedWorkflowTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.956,
+      "summary": "PASS: 19 connected capture, client collection, clipboard reuse, task planning, restart and backup scenarios",
+      "requiredWindow": false,
+      "testSHA256": "358367ebd4de07ceeaada297c0d4404fa57ecd143214574c3cb8a16cf576db65"
+    },
+    "CrossDisplayStabilityTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 1.341,
+      "summary": "COMPLETE: CrossDisplayStabilityTests checks=445, nativeDrags=0, mixedScaleVerified=false; every selected fixture and cleanup finished",
+      "requiredWindow": true,
+      "testSHA256": "95b1beed412ba612b0656786bafc9dc7ba66f05c96d0f49b272c72fd8d8a9b16"
+    },
+    "DaBinMenuInteractionTests": {
+      "status": "passed",
+      "report": "keys-6.json",
+      "seconds": 3.448,
+      "summary": "PASS: 19 native themed menu checks, real tracking, keys, nested commands and artwork",
+      "requiredWindow": true,
+      "testSHA256": "26a49a1ff8314ec62ce8dd460b00bc94e6a216578536bd8734a0c773c0d9bf05"
+    },
+    "DailyCaptureTests": {
+      "status": "passed",
+      "report": "keys-2.json",
+      "seconds": 5.274,
+      "summary": "PASS: 351 Daily capture checks (private pasteboards, local archive, native drop callbacks, shortcut/editor routing and controller integration)",
+      "requiredWindow": true,
+      "testSHA256": "ff4ce6c0d1913ccb5f422a69caaf5504091a0d6461edcf2b18b5396ef83cda06"
+    },
+    "DailyGridLayoutTests": {
+      "status": "passed",
+      "report": "keys-5.json",
+      "seconds": 12.407,
+      "summary": "PASS: 1075 native Daily grid, bounds, resizing, filter, history and data-preservation checks. [fixture]/build/qa/day-grid",
+      "requiredWindow": true,
+      "testSHA256": "fe2a60b74cd406812a18dda4c0fa7136edbd7f3db30fa7caeb6eea3bbe98c052"
+    },
+    "DayExportTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.719,
+      "summary": "PASS: 126 day/week export checks; deterministic content, exact selected date scopes, cutoff, grouping and UTF-8 identity.",
+      "requiredWindow": false,
+      "testSHA256": "b1c1125745280b19eaea2561b831c023611d131f8cc20ce351cda31d49a579f7"
+    },
+    "DayExportUITests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 1.646,
+      "summary": "PASS: 36 export UI checks; day/week copy and download, ordered header actions, popover presentation, feedback, cancellation, failure and exact bytes.",
+      "requiredWindow": false,
+      "testSHA256": "6beeec31e09b68071effeaa5476524df011676279ee17eb5e179796d45c03fd3"
+    },
+    "DeferredArchiveRepairTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 3.921,
+      "summary": "PASS: 111 deferred archive readiness, cancellation, recovery, edit, and deletion checks.",
+      "requiredWindow": false,
+      "testSHA256": "7b643e4d2baf3dc02ccc860fc4fb596e04b2986fa40e58586cdfd959ad35d6d4"
+    },
+    "DetailPreviewInteractionTests": {
+      "status": "passed",
+      "report": "keys-3.json",
+      "seconds": 27.436,
+      "summary": "PASS: 188 detail-preview native open-action checks; no external app launched",
+      "requiredWindow": true,
+      "testSHA256": "b5134a054344e2a8fffce120a55e49280c3816a43ee3c8e0bd7c15023cd6f94d"
+    },
+    "DomainTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 1.001,
+      "summary": "PASS: 225 assertions; 10 search fixtures; managed-copy reopen, immutable dates, import compensation and interruption recovery.",
+      "requiredWindow": false,
+      "testSHA256": "cbf45049b42993c4ac00d21dc8dc2a510170252c69ae4694e851d959bc3b8bd3"
+    },
+    "DurabilityStressTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 46.037,
+      "summary": "PASS: 8586 durability checks; 1000 seeded records, 320 mixed operations, 25 restart comparisons, backup/restore and 4 real SIGKILL boundaries.",
+      "requiredWindow": false,
+      "testSHA256": "f5c6eb3a5aa225bf37d154bc093c433a9fdf2a6d0fe0946f8b0ce46cecfe1a73"
+    },
+    "ExplorerCaptureCardPresentationTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 37.598,
+      "summary": "PASS: 1042 Explorer native preview, complete-image corners, metadata, actions, selection and capture preservation checks. [fixture]/build/qa/explorer-capture-cards/8FC93D63-2316-475E-B114-936376144AA0",
+      "requiredWindow": true,
+      "testSHA256": "5ae4a5b4fbb5251a9fb482f89786010bd8e7dbbac212dcafce814a6c21270356"
+    },
+    "ExplorerKeyboardTests": {
+      "status": "passed",
+      "report": "keys-4.json",
+      "seconds": 8.401,
+      "summary": "PASS: 82 native Explorer keyboard checks; ordinary content open/Back, Command-click selection, 45 Up/Down transitions, recycled rows, project restoration, incoming capture, viewport-guard cancellation, and Return. Available rows: 5.",
+      "requiredWindow": true,
+      "testSHA256": "36edb05d6c7d0813eb5ef490f41c5ac6bb3aea076c0d847f3b24dc2b243ca364"
+    },
+    "ExplorerQueryTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.271,
+      "summary": "PASS: 24 Explorer filtering, grouping and persistence checks",
+      "requiredWindow": false,
+      "testSHA256": "f1a2fa9c4625a703e649b9b1568dca59331b06cf371ebe7f4d649863de360a54"
+    },
+    "ExplorerTransferTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 2.195,
+      "summary": "PASS: 130 Explorer transfer checks; native representations, projects, preservation, Undo, asynchronous destinations and failures.",
+      "requiredWindow": false,
+      "testSHA256": "959e09ba9db1f1d25ab9a7917e3f4e63cb0771e5fc68f0f766e93c467c2a7afa"
+    },
+    "ExtendedMediaInteractionTests": {
+      "status": "passed",
+      "report": "keys-3.json",
+      "seconds": 20.106,
+      "summary": "Extended media interaction QA passed (245 checks); renders: /private/tmp/dabin-extended-media-qa",
+      "requiredWindow": true,
+      "testSHA256": "6a55fd1558735fc498a88c133386370263f5c9771e220bef1c3fd632040ae19e"
+    },
+    "ExternalTransferProcessTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.4,
+      "summary": "PASS: 46 external transfer process checks; 6 mixed production items, exact Unicode text/URL, PNG/JPEG promised bytes and file hashes. Cross-process data availability only; physical drops, sandboxed destinations and browsers are not exercised.",
+      "requiredWindow": false,
+      "testSHA256": "e0bf983499a631539f4f5b810b1b36795ae52f0e5b5b5b0125a1ff6e78b744ca"
+    },
+    "FilterResizeTests": {
+      "status": "passed",
+      "report": "keys-2.json",
+      "seconds": 15.495,
+      "summary": "Filter resize checks: 112, failures: 0",
+      "requiredWindow": true,
+      "testSHA256": "27efbf94198db235068e81b367b0229f79eefd1c705b76e7aa91ba7c3c75f3b0"
+    },
+    "FlowActionStressTests": {
+      "status": "passed",
+      "report": "keys-1.json",
+      "seconds": 14.284,
+      "summary": "PASS: 11674 flow/action stress checks; all12 routes, bounded branch/history churn, pending draft ownership, atomic failed-save retries, comments/checklists, timing/lifecycle, private copying, Inbox/organization, removal/restore and repeated local restart. Semantic handlers only; native activation, system dialogs, rendering and animation are separate coverage.",
+      "requiredWindow": false,
+      "testSHA256": "2265e101454cb89193cdb502188ce97f4e33a5862d8e3918663d9538ef6b4e8d"
+    },
+    "HeaderInteractionTests": {
+      "status": "passed",
+      "report": "keys-3.json",
+      "seconds": 134.555,
+      "summary": "PASS: 5271 native labeled-header accessibility and interaction checks",
+      "requiredWindow": true,
+      "testSHA256": "85489a2c877ace991ae102979a40a146f0ee54befcb151873024c790c61f06dd"
+    },
+    "HourlyGroupingTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.255,
+      "summary": "PASS: 31 hourly grouping checks; action identity, fourth-action threshold, filters, fixed local hours, stable IDs and accessible collapse.",
+      "requiredWindow": false,
+      "testSHA256": "0165842096033ab0873c07ce093db11c8307a8534ddd6f81805e684d846a5196"
+    },
+    "IndexedTextSnippetSelectionTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.259,
+      "summary": "PASS: 236 exact legacy snippet selection, Unicode, ties, bounds and live replacement checks",
+      "requiredWindow": false,
+      "testSHA256": "82f7468012df8c2b0a373201fac96db4730e8440a1383f1986a322de209759f2"
+    },
+    "InputTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 1.571,
+      "summary": "PASS: 148 input lifecycle checks (private named pasteboards; general clipboard untouched)",
+      "requiredWindow": false,
+      "testSHA256": "89e2eb9f6c2bc639a8af4cd8c08fe3a918f7df6d4bfb27261309537a256985ec"
+    },
+    "IslandRobotChoreographyTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.302,
+      "summary": "PASS: 28695 island choreography contact, timing, and envelope checks",
+      "requiredWindow": false,
+      "testSHA256": "233ba14d16b25099d2c6c870f5ca35cdebc980d77d909f8b88589da562cbc23a"
+    },
+    "LocalContentSearchTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 1.563,
+      "summary": "PASS: 116 local content-search checks; schema compatibility, persistence, OCR snippets, filters, scopes, task conversion, queueing, cancellation, shutdown, removal, retry, native Vision/PDF/text extraction and privacy boundaries.",
+      "requiredWindow": false,
+      "testSHA256": "190ebb081ca22a2c51d02ff3e911a63a15136fc67c243677bde652359a74b669"
+    },
+    "LocalDOCXTextExtractorTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.93,
+      "summary": "PASS: 138 local DOCX checks; paragraphs/tables/Unicode, strict OOXML, stored/deflated ZIP, descriptors, CRC/size/path guards, bounded inflation/XML, entity rejection, cancellation and no remote/converter loading.",
+      "requiredWindow": false,
+      "testSHA256": "dc3f9fc575047364f5e0fe0f1db9334796aaa669cf8cf19fbf81d2f93f1d0976"
+    },
+    "LocalFileLocationTests": {
+      "status": "passed",
+      "report": "keys-5.json",
+      "seconds": 8.204,
+      "summary": "PASS: 91 local-folder resolution, project scope, native button, read-only byte preservation, and failure-feedback checks",
+      "requiredWindow": true,
+      "testSHA256": "77ccbef3467a989c50ff64a92915bc80bfa519ea67a0c6d4325fea2826597c72"
+    },
+    "ManagementRecoveryTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 2.205,
+      "summary": "PASS: 120 checks across 16 owned SIGKILL interruptions, complete old/new recovery, note/original preservation, idempotence and changed-evidence fail-closed behavior.",
+      "requiredWindow": false,
+      "testSHA256": "6370a7dfd59b4a042e9cf4de4b3b50e6fd7fa08b6b4e9ef77a8a499edf0ec5f5"
+    },
+    "ManualCaptureLifecycleTests": {
+      "status": "passed",
+      "report": "keys-1.json",
+      "seconds": 1.646,
+      "summary": "PASS: 53 manual capture lifecycle checks (private named pasteboards)",
+      "requiredWindow": false,
+      "testSHA256": "acb0d6821c3cb50e11a81b3600a09f0f1dc8ec351ef57f7f8c32a7c658bb7b37"
+    },
+    "MediaIntegrationTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 1.871,
+      "summary": "39/39 media integration checks passed; 0 failed",
+      "requiredWindow": false,
+      "testSHA256": "b55b25d088ceefd4ae4c14ce26c88b605cdaf0a108c41607d56cd78a880cf8d4"
+    },
+    "NativeBackingScaleTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 1.486,
+      "summary": "PASS: 153 native backing-scale ownership checks across three isolated renderers",
+      "requiredWindow": false,
+      "testSHA256": "21d00fbe3c76b1f3728423547763c320a72e4a182edd96a81738aed3316d0ec2"
+    },
+    "NativeContentDragTests": {
+      "status": "passed",
+      "report": "keys-5.json",
+      "seconds": 8.307,
+      "summary": "PASS: 81 native content drag checks; clicks, mixed native items, copy-only external transfers and source preservation.",
+      "requiredWindow": true,
+      "testSHA256": "4a237cfd2a4f3a79ad8d16263e814827685a8a5ff9a7c3e52b19689d45df51c1"
+    },
+    "NativeTooltipPreferenceTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 0.394,
+      "summary": "PASS: 31 native tooltip preference, persistence, accessibility, drag interaction, and lifecycle checks",
+      "requiredWindow": true,
+      "testSHA256": "c960259eda28f58cb53b43b832e049f2586efbc15ec76acea0d02e5967006623"
+    },
+    "NavigationGestureTests": {
+      "status": "passed",
+      "report": "keys-6.json",
+      "seconds": 8.341,
+      "summary": "PASS NavigationGestureTests 72 checks; real panel dispatch, 12 routes, header/body/footer, both swipe directions, mouse pairing and task draft/focus restoration",
+      "requiredWindow": true,
+      "testSHA256": "d11d5151cc5e1b0fd0f94def4fba5526a0b71dec19aeb8114fbe03649535496f"
+    },
+    "NavigationHistoryTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.676,
+      "summary": "PASS: 123 bounded history, branch, project, draft, search, deletion and navigation safety checks",
+      "requiredWindow": false,
+      "testSHA256": "df6c261f6fef387db5679ffdd42a253448dcc0b802ad762bdada1ccde9ab6ba3"
+    },
+    "NormalizedBodySearchTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.3,
+      "summary": "PASS: 89850 bounded body-search equivalence and integration checks",
+      "requiredWindow": false,
+      "testSHA256": "81cd702532f61b433dd4e78eeaea02aea2e6946f760921fa324b3e1e43626c0d"
+    },
+    "NotificationPresentationTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 9.298,
+      "summary": "PASS: 64 notification presentation checks; exact monotonic expiry, identical restarts, stale cancellation, native Board/Detail/Settings, persistent diagnostics and unchanged captures. Evidence: [fixture]/build/qa/notification-presentation/91B78F1D-0274-4146-A51E-3DC0D233E402",
+      "requiredWindow": true,
+      "testSHA256": "8eb2319d9384e9612b7d27b1feda5e8ff989fd0d1dae717b16c7c31abd1cdd13"
+    },
+    "OutgoingFileBatchTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.51,
+      "summary": "PASS: 134 outgoing native file batch checks; nine actual NSURL reads and exact receiving copies, bounded/case-equivalent filenames, source filing/trash/removal, no-overwrite and publication lifetime. Own-process native URL delivery only.",
+      "requiredWindow": false,
+      "testSHA256": "50e98d72df7dec91b6e05a9b9153a6e05e1b3f5910d14e4d011ce6b2dec4f4b6"
+    },
+    "OutgoingFileSnapshotTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.291,
+      "summary": "PASS: 109 outgoing snapshot immutability, filename and metadata override, publisher lifetime, unsafe-source rejection, failed-publication, retention, active-lease, and conservative-cleanup checks",
+      "requiredWindow": false,
+      "testSHA256": "12e9a59067a7e65c3e87ccbb6afebf0a654896523a96dae090bfaec982579050"
+    },
+    "PreviewLifecycleTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 1.332,
+      "summary": "PASS: 170 preview cancellation/shutdown checks; isolated callbacks, preferences and archive only",
+      "requiredWindow": false,
+      "testSHA256": "139966756e3be50799594711bcd6f2f272c99a87c11d2de80886290ae10428c5"
+    },
+    "PreviewReadingPerformanceTests": {
+      "status": "passed",
+      "report": "visual-performance.json",
+      "seconds": 32.075,
+      "summary": "Preview reading profile: 225 checks, 30 inputs, 15 private-board arrivals; input p95 43.81679161451757 ms, zoom runloop p95 29.93579162284732 ms; report: [fixture]/build/qa/preview-reading-performance",
+      "requiredWindow": true,
+      "testSHA256": "1c2d2075bf9c89fb95799f84e72abb3e0d807576cf3ab237769562a511bec625"
+    },
+    "PreviewZoomOwnershipTests": {
+      "status": "passed",
+      "report": "keys-3.json",
+      "seconds": 60.009,
+      "summary": "PASS: 354 preview zoom ownership, native frame, independent history, manual resize, coupling and retry checks",
+      "requiredWindow": true,
+      "testSHA256": "4afa69aeda4bb704d8677b630ead27dd52b9a62275a0f73fc8e06b3e9228f020"
+    },
+    "PrivacyInformationTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.251,
+      "summary": "PASS: 45 privacy information checks",
+      "requiredWindow": false,
+      "testSHA256": "a80e8d4a66698176e62d157a105d0fbcfa1ab35bb261e0265e174f744290a317"
+    },
+    "ProductFoundationTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.55,
+      "summary": "PASS: 97 connected product foundation checks",
+      "requiredWindow": false,
+      "testSHA256": "7f9cb231e94317b6d9e0eeb0b85d01190c4ee884450c50d6c52eb33cea6fce9c"
+    },
+    "ProjectBrowsingNavigationTests": {
+      "status": "passed",
+      "report": "keys-6.json",
+      "seconds": 16.178,
+      "summary": "PASS: 106 native project browsing checks; real Board All/Unfiled/named history, native cross-project Notes/retry, late-blocked selection/creation, custom project colors and metadata-filing isolation",
+      "requiredWindow": true,
+      "testSHA256": "c60688512258260267c6d24091011c1f04e93809c215f37f5b2df64a294324a0"
+    },
+    "ProjectFileArchiveTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 1.007,
+      "summary": "PASS: 88 project file layout, daily records, move recovery, file ownership, trash, and backup checks",
+      "requiredWindow": false,
+      "testSHA256": "7e7b956d7049485b74353558dc61e0f31c5025b872ed94d26080d12ce12491a2"
+    },
+    "ProjectManagementInteractionTests": {
+      "status": "passed",
+      "report": "keys-4.json",
+      "seconds": 32.171,
+      "summary": "PASS: 329 owned-window project management checks; shared entries, draft-preserving archive/restore and reopen, keyboard rename, relocation/duplicate guards, move/remove/delete confirmation, exact originals and recoverable notes",
+      "requiredWindow": true,
+      "testSHA256": "7bc432aace046da0f7894677b144c369f78860a1a09c647e8d1777cc6f78f7b8"
+    },
+    "ProjectManagementTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 3.232,
+      "summary": "PASS: 257 project lifecycle, pending-note preservation/recovery/conflict protection, exact-family/original/note preservation, recoverable deletion, reopen and journal failure checks; synthetic archives only.",
+      "requiredWindow": false,
+      "testSHA256": "8ff03e8287cb436a1197be0ca241bc4af783a9ce07d0ed29f6725b6dd6fdd851"
+    },
+    "ProjectPickerTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.321,
+      "summary": "PASS: 36 shared project picker and scope checks",
+      "requiredWindow": false,
+      "testSHA256": "681d0a798b4b421fd0cc100e7d18f1d03a628830eaa4ca3a31bfa15f0d08a309"
+    },
+    "ProjectRecordingRobotTests": {
+      "status": "passed",
+      "report": "keys-4.json",
+      "seconds": 10.122,
+      "summary": "PASS: 126 project recording robot checks passed",
+      "requiredWindow": true,
+      "testSHA256": "2e807cb27247c9972fa23329e39641d4fb78b55814a0045ed2f76bd0a962ca60"
+    },
+    "ProjectSelectionKeyboardTests": {
+      "status": "passed",
+      "report": "keys-6.json",
+      "seconds": 5.518,
+      "summary": "PASS: 62 project selector keyboard checks passed",
+      "requiredWindow": true,
+      "testSHA256": "5a27f66fabb55085f7c890a2fc97134997c81e173d3ff8a0e094cd3b9283d639"
+    },
+    "ProjectWorkspaceCardTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 17.923,
+      "summary": "PASS: 1079 project card checks; Task/Note/Capture semantics, real live task updates, rich note previews, light/dark/grid/320-point compact fixtures, original previews and independent selection; no personal archive, clipboard, network, or external opening.",
+      "requiredWindow": false,
+      "testSHA256": "b14a4f7dd0becff1d933a664cc85240dfa71e3986e68c0832eefb8b54c071bc0"
+    },
+    "ProjectWorkspaceExportTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.614,
+      "summary": "PASS: 71 project ZIP, ordering, metadata, notes, scope, safe publication, missing-original, and private clipboard checks",
+      "requiredWindow": false,
+      "testSHA256": "dc9e4b0e3ffc66845c4b1b4d2650389bacbcc02f50bd5f8ba8821965cb57a911"
+    },
+    "ProjectWorkspaceStateTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.562,
+      "summary": "PASS: 304 project-workspace checks; stable ordering, scoped selection, calendar day/week filters, complete project counts, backup-compatible persistence, atomic task conversion, inherited ownership and guarded undo.",
+      "requiredWindow": false,
+      "testSHA256": "6bfd6f61692b46aac2af76e1ef79d1ac8522e94b73cd55300e2b72c67fcf1afb"
+    },
+    "ProjectWorkspaceViewTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 64.739,
+      "summary": "PASS: 1208 project workspace UI checks; 1,000 synthetic text captures plus image and editable project note; retained-host live zoom, observable edits and replacement identities; native mixed-selection drag payloads on a private pasteboard; no personal archive, network, general clipboard or external opening. At most 29 simultaneously materialized native rows.",
+      "requiredWindow": false,
+      "testSHA256": "d435a71637861d02297231379d20a76207365ee4862068cce748a9869bb0c4b4"
+    },
+    "QALifecycleTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.662,
+      "summary": "PASS: 22 lifecycle/cache checks; isolated event centers, store and fake notifications, no network.",
+      "requiredWindow": false,
+      "testSHA256": "3390ee15acbd3fcfe700c4dd2623aa335f85d93d5ec9bf1bb2dc02c6d1910290"
+    },
+    "QAStorageScopedSaveTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 11.872,
+      "summary": "PASS: 31 scoped-storage assertions; touched-record saves, no-op previews, transaction rollback, reminder retry, retained archive warnings, and 1,000-record benchmark.",
+      "requiredWindow": false,
+      "testSHA256": "e41fbf714204ad9c08e0ce5cee3de50fa89e81bc2412b7bd8480ce68a33596af"
+    },
+    "QuickAccessTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.667,
+      "summary": "PASS: 116 quick access checks",
+      "requiredWindow": false,
+      "testSHA256": "e0d1a270a3edb762c41140b5ed2dc5822745f01004779b310b12621698a4d811"
+    },
+    "QuietOrbitRenderTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 1.661,
+      "summary": "PASS: 91 Quiet Orbit artwork, idle, reaction, burst-count, cleanup, and Reduce Motion checks passed. [fixture]/build/qa/quiet-orbit",
+      "requiredWindow": false,
+      "testSHA256": "7fa789df8497bb80a2579c23df722f7d3d6f821406d00312c1fb568290e0168b"
+    },
+    "ReMarkableLibraryTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.298,
+      "summary": "PASS ReMarkableLibraryTests 34 checks",
+      "requiredWindow": false,
+      "testSHA256": "f92de70b0da46709ea9fb17cc25689347ef8590e6a4fa98d47e3f1d71b78f4a8"
+    },
+    "ReMarkableProjectMappingTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.453,
+      "summary": "PASS: 14 reMarkable project-remapping, persistence, rollback and import-admission checks",
+      "requiredWindow": false,
+      "testSHA256": "6e071881ee22dcfd24e0de04205bf037997ed315875fee180cfdd31f432e1a73"
+    },
+    "ReMarkableSafetyTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.293,
+      "summary": "PASS: 22 reMarkable path, bounds, mutable-source and read-only checks",
+      "requiredWindow": false,
+      "testSHA256": "7c25fdc7cff354740b191f107e900fef4d0a82a88395d8e121f45475e8369068"
+    },
+    "ReMarkableSettingsTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 2.617,
+      "summary": "PASS: 26 reMarkable settings, refresh, layout and disconnect checks",
+      "requiredWindow": true,
+      "testSHA256": "8e2a08d90cf59174bcaa0f85a2228f1330dc98020e46ea168ee92c3e908a16c5"
+    },
+    "ReMarkableSyncTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 1.001,
+      "summary": "PASS: 75 reMarkable one-way sync, removal, restart, replacement recovery and backup checks",
+      "requiredWindow": false,
+      "testSHA256": "d02ebe4e87a7d0d8e664a781ef6f874113ed07452fb33827dff07ea8c8459633"
+    },
+    "RedesignInteractionTests": {
+      "status": "passed",
+      "report": "keys-2.json",
+      "seconds": 31.168,
+      "summary": "PASS: 245 native redesign interaction checks",
+      "requiredWindow": true,
+      "testSHA256": "4aa45f82beb56b60bedf797dec8a56dc272e7bbdcc8cb5e224ee250f436c08f6"
+    },
+    "ReminderAlertCoordinatorTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.835,
+      "summary": "PASS: 26 reminder alert coordinator checks; scheduled delivery, wake/clock refresh, occurrence identity, filtering, restart and durable focus receipts.",
+      "requiredWindow": false,
+      "testSHA256": "69acf2dfe61dab9e84f9730db00635ba8ea351a21c5837b73815a2e6555a1221"
+    },
+    "RepositoryBatchTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.374,
+      "summary": "PASS: 10 repository batching, duplicate, mixed-update, rollback, and restart checks.",
+      "requiredWindow": false,
+      "testSHA256": "d4b518b16947bf229197c2d22ab2de75b531e2bf0c9714ffe787bf85348d007b"
+    },
+    "RichNoteEditorTests": {
+      "status": "passed",
+      "report": "keys-6.json",
+      "seconds": 8.003,
+      "summary": "PASS: 85 native rich-note typing, formatting, undo, image/file input, drawing, persistence, PDF and compact-layout checks",
+      "requiredWindow": true,
+      "testSHA256": "d39a4e693e6f1217d212bebe21c6bc31e1bc544bfdcc28e3d8d19276a606512b"
+    },
+    "RichNoteStorageTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.944,
+      "summary": "PASS: 90 rich-note model, stage/flush, restart, formatting-only recovery, project management, backup, native copy and ZIP checks",
+      "requiredWindow": false,
+      "testSHA256": "2e13f35a67eb037816a065530df4f78d696c56bb9cd338606599c4722bb8712e"
+    },
+    "RobotAppFrameTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 1.888,
+      "summary": "PASS: 122 robot application frame geometry, gaze and lifecycle checks",
+      "requiredWindow": false,
+      "testSHA256": "e86e801ff861ce19cffe37b6935c333b2659cccb6d8667ce779fd57621744bf7"
+    },
+    "RobotCloseVisualTests": {
+      "status": "passed",
+      "report": "visual-performance.json",
+      "seconds": 35.138,
+      "summary": "PASS: 1737 actual robot opening/closing motion, presentation, reversal, cleanup and encoded video checks. [fixture]/build/qa/robot-close-visual/FAEA761A-3A7C-4535-A96A-1AA24599EC05",
+      "requiredWindow": true,
+      "testSHA256": "104c00f9170854456b19fbcd0c0c0890b15bb4a677062f3d1240f339040f4bf3"
+    },
+    "RobotDropTests": {
+      "status": "passed",
+      "report": "keys-2.json",
+      "seconds": 2.505,
+      "summary": "PASS: 266 robot drop checks (private pasteboards, isolated archive, native destination callbacks and corner panels)",
+      "requiredWindow": true,
+      "testSHA256": "0b46642bbc029bc5b34a39909f9aef70dd9c1b070addb7521c469d68bf0c373e"
+    },
+    "RobotLifecycleTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.251,
+      "summary": "PASS: 38 robot lifecycle checks",
+      "requiredWindow": false,
+      "testSHA256": "612fa7341e67b1f3683cc90002e573a033bfc800d07f1cf8eebcfa2c4b0646a6"
+    },
+    "RobotMotionTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 0.314,
+      "summary": "PASS: 270 robot motion and personality checks",
+      "requiredWindow": false,
+      "testSHA256": "12bb06769f33f28151c26ab6f73d9b20a37dccbd90417d73c2959b0299d4b2f0"
+    },
+    "RobotPlacementTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 2.094,
+      "summary": "PASS: 614 robot placement checks",
+      "requiredWindow": true,
+      "testSHA256": "30f8ae1f10fd867338e49e0729660d50c5d23e376496f2ddea3fad6c5241f9bb"
+    },
+    "RobotProjectSignRenderTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 1.751,
+      "summary": "PASS: 63 native recording-board checks; renders: [fixture]/source/docs/qa/project-recording-sign-compact-2026-10-03/renders",
+      "requiredWindow": false,
+      "testSHA256": "579e432071e5e0878ac77ead9bd3011156ede1c04f09463fd8d8e936c9c5d457"
+    },
+    "RobotVisualConsistencyTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 7.404,
+      "summary": "PASS: 106 robot visual consistency, native frame layout, click-through, and Reduce Motion checks. [fixture]/build/qa/robot-visual-consistency",
+      "requiredWindow": true,
+      "testSHA256": "23f9331bfa9cede0cfb399e90d475c79f4b135aef9f4c128d17407b0e460d4ba"
+    },
+    "RobotWindowTransitionTests": {
+      "status": "passed",
+      "report": "keys-3.json",
+      "seconds": 10.766,
+      "summary": "PASS 137 robot window transition checks",
+      "requiredWindow": true,
+      "testSHA256": "b61978008e1d055ad9e170f087d8e62a3859f1e46138e48395c8bac0036ce2d1"
+    },
+    "SearchDateBoardTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.239,
+      "summary": "PASS: 44 date search grouping, chronology, note semantics, context counts and bounded paging checks",
+      "requiredWindow": false,
+      "testSHA256": "f9b3930e959efb6889a31c96e0a769f32392de308905566331a51da6a38f689c"
+    },
+    "SearchInputTests": {
+      "status": "passed",
+      "report": "keys-5.json",
+      "seconds": 79.374,
+      "summary": "PASS: 1575 production Search permanent Projects/Tasks/Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste, scoped project Command-A/Space and immediate/animated reopen checks",
+      "requiredWindow": true,
+      "testSHA256": "7a7318214dc2cfa58eab634802af03de9553f02970a65ca92a5098a0eafc891d"
+    },
+    "SearchResultExcerptTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.291,
+      "summary": "PASS: 21 search result excerpt bounds, matching evidence, labels and Unicode checks",
+      "requiredWindow": false,
+      "testSHA256": "b87eddf21a02649d10bc1a90078c2649d161706e43fd82a8c42d1d1c7e3286d5"
+    },
+    "SearchScopeStateTests": {
+      "status": "passed",
+      "report": "keys-1.json",
+      "seconds": 1.155,
+      "summary": "PASS: 157 scoped-search checks; project/type/source intersection, live attachment inheritance, capture-day ranges, scratchpads, DST and Back restoration",
+      "requiredWindow": false,
+      "testSHA256": "3bfb3cbf6e69ba31852bdae0f29ecef1954f39eee293265334d98e6779ef525e"
+    },
+    "SearchWindowTests": {
+      "status": "passed",
+      "report": "keys-4.json",
+      "seconds": 40.685,
+      "summary": "PASS: 179 native global Search checks; keyboard verification passed: native focus, Down and Return select a project and Escape dismisses its own menu, Escape dismissal and Return activates Done.",
+      "requiredWindow": true,
+      "testSHA256": "0817392c9465b9749dc3112e0bf346125976902cdd253c49f7058d24881b7da8"
+    },
+    "ServiceTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 1.008,
+      "summary": "PASS: 61 service checks (isolated store, fake notifications, no network).",
+      "requiredWindow": false,
+      "testSHA256": "c31613fec1051c50bf58d77d72eda3a45be7153400553b2457025b46f2201cf9"
+    },
+    "SnippetNamingInteractionTests": {
+      "status": "passed",
+      "report": "keys-6.json",
+      "seconds": 6.637,
+      "summary": "PASS: 55 native Projects Clipboard/Shelf naming checks; real More dispatch, native text entry, retained failed drafts, visible retry, exactly-once save, restart, cancellation, and immutable capture; no general clipboard or external access",
+      "requiredWindow": true,
+      "testSHA256": "f8bdecabceded5080c7584e4f22e1d404e90a44dd47e4e38057165a3b9abf9e2"
+    },
+    "SoftwareUpdateTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 3.684,
+      "summary": "PASS: 178 software update checks; no external network, installed app or user archive used.",
+      "requiredWindow": false,
+      "testSHA256": "33e9589cbceb388d8c706db2aba08541d9dd19376979ae82ae74971279a08d3d"
+    },
+    "TaskAttachmentDropTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 1.767,
+      "summary": "PASS: 70 task attachment native-drop checks (private pasteboards and synthetic promised files; no general clipboard, devices or physical drag qualification)",
+      "requiredWindow": false,
+      "testSHA256": "56d91fb5a595cfe4698b7e2defaf54fd172789500f3158ade2c8dfe1a169f2d2"
+    },
+    "TaskCommentsPresentationTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 13.428,
+      "summary": "PASS: 106 task comment presentation, save, edit, draft and failure-retention checks; renders: [fixture]/native/build/usability/20261114T154718Z/final-validation/comments",
+      "requiredWindow": true,
+      "testSHA256": "e40d90bd243f678b5f34e18a00c7f8ae76724409a67a977dc88453c3e6201c16"
+    },
+    "TaskExternalAccessibilityTests": {
+      "status": "passed",
+      "report": "keys-3.json",
+      "seconds": 9.085,
+      "summary": "PASS: 1789 task accessibility checks; MainActor own-process AX API by default, optional separate client, image/PDF reminder cards, native open/disclosure actions, Captions preview labels, immutable source/reminder preservation and explicit follow-up completion",
+      "requiredWindow": true,
+      "testSHA256": "68e72a2db97413bb1ea4a26d0b39315779c4048d775a2cd7f66342e290fb2520"
+    },
+    "TaskFocusTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.785,
+      "summary": "PASS: 82 task focus, local schedule, lifecycle, recovery and draft checks; synthetic archive only.",
+      "requiredWindow": false,
+      "testSHA256": "29204a75196c9f34634dbc67a40932cc9ad3495b3af2ef88c15514d68e3e94a2"
+    },
+    "TaskPagePolicyTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.256,
+      "summary": "PASS: 21 task-view membership, count, disclosure and pending-step checks.",
+      "requiredWindow": false,
+      "testSHA256": "403183aae09e61284601e0d2b94c0befab92bee10dc14baadee8bf7e6f7aa6d5"
+    },
+    "TaskPlanInteractionTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 32.572,
+      "summary": "PASS: 430 native task-plan/checklist/reminder binding, focus, persistence, validation and responsive checks; renders: [fixture]/source/docs/qa/task-plan-redesign-2026-10-05/native",
+      "requiredWindow": true,
+      "testSHA256": "9cb91562d38187d7e2d52f6e4c562fdb0a484aab53a7d8ef84a8f68ffea2b088"
+    },
+    "TaskPlanningTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 1.037,
+      "summary": "PASS: 51 task planning checks; synthetic local archive only.",
+      "requiredWindow": false,
+      "testSHA256": "f5d2693b4bcf53a54ea8f3e52132ba48296a3f41156e751447ae938935b9f999"
+    },
+    "TaskPriorityTagTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 10.394,
+      "summary": "PASS: 482 task priority tag checks; real choices/save/persistence, adjacent project/priority geometry and green–amber–red cards at 380/760 in light/dark; fictional local archive only. PNG evidence: [fixture]/build/qa/task-priority-tags",
+      "requiredWindow": true,
+      "testSHA256": "6f79512fbfdb065df122a59b2a78fdd11c0607ee4cb74e37576ddd4df54450d3"
+    },
+    "TaskStateTests": {
+      "status": "passed",
+      "report": "keys-1.json",
+      "seconds": 2.308,
+      "summary": "PASS: 154 task workflow checks; isolated store and fake notifications.",
+      "requiredWindow": false,
+      "testSHA256": "e96f309016f1fa6bef138dbc4f3ec8334c76229da2b26b9d231990032b95dae5"
+    },
+    "TaskTimerRobotTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 29.159,
+      "summary": "PASS: 628 task timer title, geometry, presenter, durable expiry, integration, native 2x artwork and acknowledgment checks. [fixture]/build/qa/task-timer-robot/E4980D07-7AD5-4509-ADC6-066414BC5E11",
+      "requiredWindow": true,
+      "testSHA256": "824d45dfb4d5642036020cf6f7bb2e86f9814818a2f5682235c4b0ca8246172d"
+    },
+    "ThemeSettingsTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.046,
+      "summary": "PASS: 629 theme settings checks",
+      "requiredWindow": false,
+      "testSHA256": "8c79b0446bbdc4f846e9807a804d261d8783a109be7f8d1f1b65f90ef391db2e"
+    },
+    "TimelineCalendarTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 5.013,
+      "summary": "PASS: Timeline calendar 44 checks passed",
+      "requiredWindow": true,
+      "testSHA256": "5076f2f2a871c0ffb4ccb7f8d884058b6611ec22824604898e4b5ce8aef181ad"
+    },
+    "TodayTaskCardTests": {
+      "status": "passed",
+      "report": "keys-5.json",
+      "seconds": 38.871,
+      "summary": "PASS: 1208 modern task card and toolbar checks; 320/380/760,75/100/200%,light/dark,compact hierarchy,focus/minimization,title/checklist,native More dispatch,receipt and reorder persistence,single-line task toolbar,native task scopes/project menu/plus. Evidence: [fixture]/native/build/usability/20261114T154718Z/final-validation/task-cards",
+      "requiredWindow": true,
+      "testSHA256": "5b8eabf48a87b8b865efa75936ecf8fe61d1ad10a5cb456e496e6c77f2313ed2"
+    },
+    "TooltipBehaviorTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 1.154,
+      "summary": "PASS: 158 tooltip delay, cancellation, preference, suppression, active-only anchors and clamped-layout checks",
+      "requiredWindow": false,
+      "testSHA256": "52b9a0309125bf3a58754714caaa68aebc4548f25743dc7609f378769f041def"
+    },
+    "TooltipPresentationTests": {
+      "status": "passed",
+      "report": "keys-4.json",
+      "seconds": 31.118,
+      "summary": "PASS: 203 native tooltip visibility, actual anchors, preference, focus and click-through checks. [fixture]/build/qa/tooltips",
+      "requiredWindow": true,
+      "testSHA256": "5b824f8cec68541ffe0b9e71e14be7cd4f2dc8f4ede6911ab8ed85c8bb69155e"
+    },
+    "UpdateArchiveSecurityTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.352,
+      "summary": "PASS: 93 local ZIP inventory, path, mode, expansion, checksum, streamed-descriptor and ditto interoperability checks",
+      "requiredWindow": false,
+      "testSHA256": "84a4bf183547da38766741c8814f2a686007642ff9f7e8384abb88b497dfe577"
+    },
+    "UpdateConfigurationTests": {
+      "status": "passed",
+      "report": "keys-1.json",
+      "seconds": 0.558,
+      "summary": "PASS: 42 update-channel configuration checks",
+      "requiredWindow": false,
+      "testSHA256": "554de1b684290f7b1dedd69f4e46051dfa20aec5f700c99513f2cb165759f531"
+    },
+    "VideoPlaybackIntegrationTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 14.241,
+      "summary": "PASS: 113 native video playback checks;2 production components ×2 actual MOV captures, clock and decoded-frame advancement, pause/seek/end/replay, fitted resize, capture replacement, native close and deallocation; no external effects. seconds=13.938",
+      "requiredWindow": true,
+      "testSHA256": "064fc7e21155752b819ea7209db254ebe5f5cf4188178bc95e1406f2d847baed"
+    },
+    "ViewportLifecycleTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 3.855,
+      "summary": "PASS: 16 viewport lifecycle checks; delayed insertion settle, bounded expiry, context cancellation, generation-safe history, keyboard selection scroll ownership",
+      "requiredWindow": true,
+      "testSHA256": "d9e871e2fd9fbaf4ba66519a8877ef561df19869f35af885aa152b821982f730"
+    },
+    "VisualAnimationStressTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 19.308,
+      "summary": "PASS: 144850 seeded native graphics, animation interruption, visible-control and disposal checks; [fixture]/source/docs/qa/stability-stress-2026-10-05/graphics",
+      "requiredWindow": true,
+      "testSHA256": "cdef051d85392f8967981bb8cd7137cae01996cd635a2429cf9fc8965cbc4920"
+    },
+    "VoiceAudioRecorderTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.469,
+      "summary": "PASS: 43 voice audio lifecycle, PCM alignment, mix, bounded-storage and recovery assertions (synthetic input only)",
+      "requiredWindow": false,
+      "testSHA256": "8601221f8601ab564d573a8b20383f0ffc0c43dab48dc26851e7b311405e2ecc"
+    },
+    "VoiceCaptionPlaybackTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 2.06,
+      "summary": "PASS: 28 voice playback lazy allocation, actual silent local M4A, seek, pause, observer cleanup, replacement, missing-file and retry checks; no microphone, GUI or user archive used",
+      "requiredWindow": true,
+      "testSHA256": "856f69c7bf19d56467ff63695d3699f0b41c8f5b5cb36dd174b4404020dfbccd"
+    },
+    "VoiceCaptionStorageTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.614,
+      "summary": "PASS: 35 voice storage, task, backup, rollback, schema and recovery checks",
+      "requiredWindow": false,
+      "testSHA256": "3291ece395df7347ad9a6fec827bf73434b99ad6ae43ae0c6cda2bfb4f30936a"
+    },
+    "VoiceQuitCoordinatorTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.337,
+      "summary": "PASS: 25 voice quit deadline, shared operation, retry, late completion and waiter cancellation checks; simulated suspended operations only",
+      "requiredWindow": false,
+      "testSHA256": "bbdeef1c51f07ad9a366fb8d27b30525b4a727ec1fb62b8bbff0c6b4aed69214"
+    },
+    "VoiceRecordingCoordinatorTests": {
+      "status": "passed",
+      "report": "data-c.json",
+      "seconds": 0.718,
+      "summary": "PASS: 53 voice coordinator recovery, subscriber race, retry, deduplication and project/task transaction assertions",
+      "requiredWindow": false,
+      "testSHA256": "5e23a21730067f6de7228aa5de6e85f36281a3cc6657034f3c210e666cd34871"
+    },
+    "VoiceRecordingRobotTests": {
+      "status": "passed",
+      "report": "view-b.json",
+      "seconds": 1.973,
+      "summary": "PASS: 38 voice recorder artwork, compositor motion, visibility, pause, Reduce Motion, input and camera geometry checks; [fixture]/voice_recording_robot_qa_output",
+      "requiredWindow": true,
+      "testSHA256": "d90571ed5829377aa0e18564e2cd0d38edbbcf2e48b9abd5a136ff6caa45a4ed"
+    },
+    "VoiceTranscriptionLifecycleTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 18.163,
+      "summary": "PASS: 53 voice shutdown, exact-child cancellation, cleanup, durable interrupted-state and partial-model checks",
+      "requiredWindow": false,
+      "testSHA256": "ae0fceb68fac4d97a3fb4244fce7098bf75e9cf49ced307073132a7e8961749a"
+    },
+    "VoiceUIInteractionTests": {
+      "status": "passed",
+      "report": "keys-4.json",
+      "seconds": 7.582,
+      "summary": "PASS: 52 400-point voice menu, setup, saved transcript, selection and task-preservation interactions; [fixture]/voice_ui_qa_output",
+      "requiredWindow": true,
+      "testSHA256": "35c9c9b0b175dc902984355d08f5a69155ca6ab61263c84a1b221ec2bfdc023f"
+    },
+    "WalkthroughRobotPlaybackTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 0.316,
+      "summary": "PASS: seven Blender performances, action and result tracks, target facing, Reduced Motion and dismissal",
+      "requiredWindow": false,
+      "testSHA256": "2719cd50e847284d69be9565081cf71295596dec7a2db1547bf418558deff442"
+    },
+    "WeeklyLayoutTests": {
+      "status": "passed",
+      "report": "view-a.json",
+      "seconds": 41.706,
+      "summary": "PASS: 3571 native weekly layout, bounds, expanded collection and data preservation checks. [fixture]/build/qa/week-layout",
+      "requiredWindow": true,
+      "testSHA256": "16cce92996fbb2a2951d4f91b2988f3b272bf99576acc940fbecfd332d39eba7"
+    },
+    "WeeklyStateTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 1.216,
+      "summary": "PASS: 289 weekly state checks; isolated store, local calendar, fake notifications.",
+      "requiredWindow": false,
+      "testSHA256": "f98665bf672322a4c2823b25bd027086871286d460ac9eb42188dbfd10606112"
+    },
+    "WeeklyWindowTests": {
+      "status": "passed",
+      "report": "keys-2.json",
+      "seconds": 31.563,
+      "summary": "Weekly window checks: 101, failures: 0",
+      "requiredWindow": true,
+      "testSHA256": "e8b2e63de605bb3c485b62a312e0cab961517ba42c36427ac59dc92a3224b930"
+    },
+    "WindowChromePresentationTests": {
+      "status": "passed",
+      "report": "keys-4.json",
+      "seconds": 13.533,
+      "summary": "PASS: 50959 window chrome checks; visible/physical resize grips, direct native drags, smooth shared corner masks and 1x/2x appearance. Evidence: [fixture]/build/qa/window-chrome/BA64F001-2419-498C-9547-49B8FDF33B6C",
+      "requiredWindow": true,
+      "testSHA256": "952c7bd3af13cf4fec715a05411337edf8ea34de70b8ab23b08a70291943caf8"
+    },
+    "WindowDraftDurabilityTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 3.359,
+      "summary": "PASS: 35 parent checks; 7 owned UI-process SIGKILL boundaries, fresh recovery twice, exact originals/sentinels, failed-write retry and unchanged-interaction no-write checks",
+      "requiredWindow": false,
+      "testSHA256": "4321022bb984fae8a2ce5937abb3e562b8aa2ffe1c7c9c6df844f801291fa4f6"
+    },
+    "WindowResizeInteractionTests": {
+      "status": "passed",
+      "report": "keys-2.json",
+      "seconds": 1.972,
+      "summary": "PASS: 148 native window resize and movement interaction checks; 1 attached displays",
+      "requiredWindow": true,
+      "testSHA256": "dd10d30a4f36ea52a81100f83e8a5676a08e96540dad1937d7f02ac9117085f4"
+    },
+    "WindowTests": {
+      "status": "passed",
+      "report": "keys-2.json",
+      "seconds": 7.121,
+      "summary": "PASS: 202 window checks across 1 real screen(s); no cursor synthesis, clipboard access, network or notification permission.",
+      "requiredWindow": true,
+      "testSHA256": "69cdd75b8aa7875224b001ffdc3a60671720238e9b563e412e41a41d8422228c"
+    },
+    "WorkInboxTests": {
+      "status": "passed",
+      "report": "data-a.json",
+      "seconds": 1.059,
+      "summary": "PASS: 93 work inbox checks",
+      "requiredWindow": false,
+      "testSHA256": "cfa2ba5717d733bfd156301d159924b1216b7329badf2cf602480ca2530c3082"
+    },
+    "WorkspaceInputTests": {
+      "status": "passed",
+      "report": "keys-5.json",
+      "seconds": 3.729,
+      "summary": "PASS: 243 native workspace command, owner, cancellation, child precedence, IME, modal and dedup checks; synthetic device coverage only",
+      "requiredWindow": true,
+      "testSHA256": "7d5d0415b06734270142a1206fcd3384e17e79f726a69ae5c14f23a3a0b612b5"
+    },
+    "WorkspaceTests": {
+      "status": "passed",
+      "report": "data-b.json",
+      "seconds": 0.836,
+      "summary": "PASS: 83 workspace, clipboard, scratchpad, collection and ZIP checks",
+      "requiredWindow": false,
+      "testSHA256": "e511886d02c6ae9d55715ae0a865c4facc59ffdd83b6cd2afcdbef520b7f04c0"
+    },
+    "WorkspaceWindowTests": {
+      "status": "passed",
+      "report": "keys-3.json",
+      "seconds": 99.157,
+      "summary": "PASS: 971 native workspace interaction and responsive layout checks",
+      "requiredWindow": true,
+      "testSHA256": "72d16ec36b3742060f2828b43077cf0ec5b35f56a5c290d419059bdf4c77c138"
+    },
+    "WorkspaceZoomLayoutTests": {
+      "status": "passed",
+      "report": "isolated-zoom-layout.json",
+      "seconds": 52.948,
+      "summary": "PASS: 1329 workspace zoom layout checks; finite metrics, logical columns, pointer/item anchoring, history offset, native cards at 75/100/150/200%",
+      "requiredWindow": true,
+      "testSHA256": "b9d3c6978d78aef0a8eb9dce4d177106a85a1d357b927ca35e681b765c40b204"
+    },
+    "WorkspaceZoomPerformanceTests": {
+      "status": "failed",
+      "report": "zoom-ten-minutes.json",
+      "seconds": 603.971,
+      "summary": "Workspace zoom performance QA failed: Error Domain=WorkspaceZoomPerformanceTests Code=1 \"Steady zoom main-runloop p95 must stay within the existing 33 ms budget; report: [fixture]/native/build/usability/20261114T154718Z/final-validation/zoom-soak\" UserInfo={NSLocalizedDescription=Steady zoom main-runloop p95 must stay within the existing 33 ms budget; report: [fixture]/native/build/usability/20261114T154718Z/final-validation/zoom-soak}",
+      "requiredWindow": true,
+      "testSHA256": "b719a8ce6a684d48c91e6fca7d42b005cc32c61dac5bb5c8adbfc606eaf7b839"
+    },
+    "WorkspaceZoomTests": {
+      "status": "passed",
+      "report": "keys-5.json",
+      "seconds": 3.22,
+      "summary": "Workspace zoom: 163 checks passed",
+      "requiredWindow": true,
+      "testSHA256": "f1c7bd83d8120760995fa427cfb28d9316abdb4301f485a95f0b33625f90deeb"
+    }
+  },
+  "attempts": [
+    {
+      "suite": "ThemeSettingsTests",
+      "report": "preflight.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ExplorerTransferTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TaskFocusTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ProductFoundationTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WorkspaceTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ThemeSettingsTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ArchiveLayoutTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RepositoryBatchTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "QAStorageScopedSaveTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "PreviewLifecycleTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureTaskConversionTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "HourlyGroupingTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WeeklyStateTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "AutoCaptureRobotCelebrationTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RobotLifecycleTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureZoomStateTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "AutoCaptureSignPresenterTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureCardPreviewTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ManagementRecoveryTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "NormalizedBodySearchTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "VoiceCaptionStorageTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "VoiceQuitCoordinatorTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ReMarkableSyncTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CapturePreviewPerformanceTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "SearchResultExcerptTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CommentDraftArchiveTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ProjectWorkspaceExportTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RichNoteStorageTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "UpdateArchiveSecurityTests",
+      "report": "data-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ExplorerQueryTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ProjectPickerTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ConnectedWorkflowTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ArchiveRecoveryTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "PrivacyInformationTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ArchiveStoreTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureRemovalTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "QALifecycleTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TaskPlanningTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "LocalContentSearchTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "DayExportTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "InputTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "SoftwareUpdateTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RobotAppFrameTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureReceiptLabelCacheTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureOriginalFolderTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ProjectManagementTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "BackupRestoreRecoveryTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "BoundedTextSearchTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "VoiceRecordingCoordinatorTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TaskAttachmentDropTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ReMarkableSafetyTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TooltipBehaviorTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureAnnotationTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ExternalTransferProcessTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "NavigationHistoryTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "OutgoingFileBatchTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "NativeBackingScaleTests",
+      "report": "data-c.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ManualCaptureLifecycleTests",
+      "report": "keys-1.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TaskStateTests",
+      "report": "keys-1.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureActionTests",
+      "report": "keys-1.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureClipboardTests",
+      "report": "keys-1.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "SearchScopeStateTests",
+      "report": "keys-1.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "UpdateConfigurationTests",
+      "report": "keys-1.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "FlowActionStressTests",
+      "report": "keys-1.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ProjectFileArchiveTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureProvenanceTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "QuickAccessTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WorkInboxTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ArchiveBackupTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "DomainTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "DeferredArchiveRepairTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ServiceTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ApplicationLifecycleTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ClipboardRetentionTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "LocalDOCXTextExtractorTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "DayExportUITests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "AutoCaptureRobotPresenterTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "IslandRobotChoreographyTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WalkthroughRobotPlaybackTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "AutoCaptureSignMotionTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TaskPagePolicyTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CardManagementTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "IndexedTextSnippetSelectionTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "VoiceAudioRecorderTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "VoiceTranscriptionLifecycleTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ReMarkableLibraryTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ReMarkableProjectMappingTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "SearchDateBoardTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ReminderAlertCoordinatorTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ProjectWorkspaceStateTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "DurabilityStressTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "OutgoingFileSnapshotTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WindowDraftDurabilityTests",
+      "report": "data-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RedesignInteractionTests",
+      "report": "keys-2.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WindowResizeInteractionTests",
+      "report": "keys-2.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WindowTests",
+      "report": "keys-2.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WeeklyWindowTests",
+      "report": "keys-2.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "FilterResizeTests",
+      "report": "keys-2.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RobotDropTests",
+      "report": "keys-2.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "DailyCaptureTests",
+      "report": "keys-2.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RobotMotionTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RobotProjectSignRenderTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "BoredRobotArtworkTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ProjectWorkspaceCardTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureDetailReadabilityTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TaskPlanInteractionTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureExtendedInteractionTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RobotVisualConsistencyTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TaskTimerRobotTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "AutoCaptureExplorerResponsivenessTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ReMarkableSettingsTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "VoiceRecordingRobotTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptionDragTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TimelineCalendarTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WorkspaceZoomLayoutTests",
+      "report": "view-b.json",
+      "status": "failed",
+      "testMatches": true
+    },
+    {
+      "suite": "ViewportLifecycleTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "VideoPlaybackIntegrationTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptionSelectionInteractionTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RobotPlacementTests",
+      "report": "view-b.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "AutoCaptureServiceTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "QuietOrbitRenderTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "AutoCaptureSignRenderTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ProjectWorkspaceViewTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "MediaIntegrationTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureDetailNavigationTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TaskCommentsPresentationTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureTimestampPresentationTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "NativeTooltipPreferenceTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CollectionCardPresentationTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ExplorerCaptureCardPresentationTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "NotificationPresentationTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "VoiceCaptionPlaybackTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TaskPriorityTagTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "AutoRecordIndicatorTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WeeklyLayoutTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "VisualAnimationStressTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CardDeletionInteractionTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CrossDisplayStabilityTests",
+      "report": "view-a.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TodayTaskCardTests",
+      "report": "bubble-cards.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TodayTaskCardTests",
+      "report": "bubble-motion.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureDetailNavigationTests",
+      "report": "bubble-details.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "HeaderInteractionTests",
+      "report": "keys-3.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WorkspaceWindowTests",
+      "report": "keys-3.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RobotWindowTransitionTests",
+      "report": "keys-3.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "DetailPreviewInteractionTests",
+      "report": "keys-3.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TaskExternalAccessibilityTests",
+      "report": "keys-3.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "PreviewZoomOwnershipTests",
+      "report": "keys-3.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ExtendedMediaInteractionTests",
+      "report": "keys-3.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TooltipPresentationTests",
+      "report": "keys-4.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ExplorerKeyboardTests",
+      "report": "keys-4.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WindowChromePresentationTests",
+      "report": "keys-4.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ProjectRecordingRobotTests",
+      "report": "keys-4.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ProjectManagementInteractionTests",
+      "report": "keys-4.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "VoiceUIInteractionTests",
+      "report": "keys-4.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "SearchWindowTests",
+      "report": "keys-4.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "LocalFileLocationTests",
+      "report": "keys-5.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "NativeContentDragTests",
+      "report": "keys-5.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "SearchInputTests",
+      "report": "keys-5.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TodayTaskCardTests",
+      "report": "keys-5.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "DailyGridLayoutTests",
+      "report": "keys-5.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WorkspaceZoomTests",
+      "report": "keys-5.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WorkspaceInputTests",
+      "report": "keys-5.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "NavigationGestureTests",
+      "report": "keys-6.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ProjectBrowsingNavigationTests",
+      "report": "keys-6.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "SnippetNamingInteractionTests",
+      "report": "keys-6.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "DaBinMenuInteractionTests",
+      "report": "keys-6.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RichNoteEditorTests",
+      "report": "keys-6.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "ProjectSelectionKeyboardTests",
+      "report": "keys-6.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WorkspaceZoomLayoutTests",
+      "report": "isolated-zoom-layout.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "PreviewReadingPerformanceTests",
+      "report": "visual-performance.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "RobotCloseVisualTests",
+      "report": "visual-performance.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "WorkspaceZoomPerformanceTests",
+      "report": "zoom-ten-minutes.json",
+      "status": "failed",
+      "testMatches": true
+    }
+  ],
+  "additionalVisualModes": [
+    {
+      "suite": "TodayTaskCardTests",
+      "report": "bubble-cards.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "TodayTaskCardTests",
+      "report": "bubble-motion.json",
+      "status": "passed",
+      "testMatches": true
+    },
+    {
+      "suite": "CaptureDetailNavigationTests",
+      "report": "bubble-details.json",
+      "status": "passed",
+      "testMatches": true
+    }
+  ]
+}

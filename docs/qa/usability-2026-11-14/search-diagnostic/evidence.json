@@ -1,0 +1,357 @@
+{
+  "date": "2026-11-14",
+  "macOS": "27.0.1",
+  "systemBuild": "26A434",
+  "architecture": "arm64",
+  "completedKeyboardRun": {
+    "suite": "SearchInputTests",
+    "reportedSummary": "PASS: 1585 production Search permanent Projects/Tasks/Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste, scoped project Command-A/Space and immediate/animated reopen checks",
+    "sourceFingerprint": "bcbbe78e6052b55dc9f5d709f75b7124773c497e4c9d0738c7f49da242bf047b",
+    "nativeWarnings": 15,
+    "binarySHA256": "6b2b1a74c681a061051358092bdef15fde02805245e342610b85f54e5ee0e9f2",
+    "moduleSHA256": "6715a30cd0c4e77be100a7da503872c45c8447df370ff5d5e0c57490adec8019",
+    "keyboardLogSHA256": "47836b7aa888039827c49254419483bde1fb76b0c8e3de31441e41e9cc2d2fb2",
+    "fullFixtureWarningStacksRecorded": false
+  },
+  "controls": {
+    "offscreen": {
+      "nativeQueryUpdates": 150,
+      "warnings": 25,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "production-natural": {
+      "nativeQueryUpdates": 150,
+      "warnings": 25,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-forced": {
+      "nativeQueryUpdates": 150,
+      "warnings": 25,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-natural": {
+      "nativeQueryUpdates": 150,
+      "warnings": 25,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-no-explicit-id": {
+      "nativeQueryUpdates": 150,
+      "warnings": 25,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-no-reader": {
+      "nativeQueryUpdates": 150,
+      "warnings": 25,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-no-animation": {
+      "nativeQueryUpdates": 150,
+      "warnings": 25,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-flat": {
+      "nativeQueryUpdates": 150,
+      "warnings": 25,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-stable-list": {
+      "nativeQueryUpdates": 150,
+      "warnings": 25,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-default-style": {
+      "nativeQueryUpdates": 150,
+      "warnings": 25,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-list-data": {
+      "nativeQueryUpdates": 150,
+      "warnings": 25,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-query-identity": {
+      "nativeQueryUpdates": 150,
+      "warnings": 0,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-browse-identity": {
+      "nativeQueryUpdates": 150,
+      "warnings": 0,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "production-browse-identity": {
+      "nativeQueryUpdates": 150,
+      "warnings": 0,
+      "nativeTableReplacements": null,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-stable-list-broad": {
+      "nativeQueryUpdates": 100,
+      "warnings": 25,
+      "nativeTableReplacements": 0,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-browse-identity-broad": {
+      "nativeQueryUpdates": 100,
+      "warnings": 25,
+      "nativeTableReplacements": 0,
+      "active": false,
+      "keyWindow": false
+    },
+    "pure-query-identity-broad": {
+      "nativeQueryUpdates": 100,
+      "warnings": 0,
+      "nativeTableReplacements": 99,
+      "active": false,
+      "keyWindow": false
+    }
+  },
+  "sharedStack": {
+    "matchingNativeFrames": "2\u201337 inclusive",
+    "productionStacks": 25,
+    "standaloneStacks": 25,
+    "identicalAcrossAll": true,
+    "productionModuleOnObservedNaturalStacks": false,
+    "frames": [
+      {
+        "frame": 2,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowHeightData _cacheRowSpansInRange:heightProvider:] + 92"
+      },
+      {
+        "frame": 3,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowHeightData _cacheRowSpansInRange:] + 100"
+      },
+      {
+        "frame": 4,
+        "image": "Foundation",
+        "symbol": "__NSINDEXSET_IS_CALLING_OUT_TO_A_RANGE_BLOCK__ + 24"
+      },
+      {
+        "frame": 5,
+        "image": "Foundation",
+        "symbol": "__NSIndexSetEnumerateBitfield + 380"
+      },
+      {
+        "frame": 6,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowHeightData _estimatedSpanForRow:cacheIfNecessary:] + 252"
+      },
+      {
+        "frame": 7,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowHeightData _estimatedSpanForRowsInRange:] + 72"
+      },
+      {
+        "frame": 8,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowHeightData computeTotalRowsSpanAssumingNumberOfRows:] + 140"
+      },
+      {
+        "frame": 9,
+        "image": "AppKit",
+        "symbol": "-[NSTableView _totalHeightOfTableView] + 76"
+      },
+      {
+        "frame": 10,
+        "image": "AppKit",
+        "symbol": "-[NSTableView _minimumFrameSize] + 76"
+      },
+      {
+        "frame": 11,
+        "image": "AppKit",
+        "symbol": "-[NSTableView _updateTableViewSize] + 64"
+      },
+      {
+        "frame": 12,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowHeightData _adjustRowSpansStartingAtRow:] + 136"
+      },
+      {
+        "frame": 13,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowHeightData _cacheRowSpansInRange:heightProvider:] + 756"
+      },
+      {
+        "frame": 14,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowHeightData _cacheRowSpansInRange:] + 100"
+      },
+      {
+        "frame": 15,
+        "image": "Foundation",
+        "symbol": "__NSINDEXSET_IS_CALLING_OUT_TO_A_RANGE_BLOCK__ + 24"
+      },
+      {
+        "frame": 16,
+        "image": "Foundation",
+        "symbol": "__NSIndexSetEnumerateBitfield + 380"
+      },
+      {
+        "frame": 17,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowHeightData _estimatedSpanForRow:cacheIfNecessary:] + 252"
+      },
+      {
+        "frame": 18,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowHeightData _estimatedSpanForRowsInRange:] + 48"
+      },
+      {
+        "frame": 19,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowHeightData computeTotalRowsSpan] + 68"
+      },
+      {
+        "frame": 20,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowHeightData _estimatedRowAtOffset:] + 36"
+      },
+      {
+        "frame": 21,
+        "image": "AppKit",
+        "symbol": "-[NSTableView rowAtPoint:] + 212"
+      },
+      {
+        "frame": 22,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowData _keepTopRowStableAtLeastOnce:andDoWorkUntilDone:] + 232"
+      },
+      {
+        "frame": 23,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowData _updateVisibleViewsBasedOnUpdateItems] + 1332"
+      },
+      {
+        "frame": 24,
+        "image": "AppKit",
+        "symbol": "-[NSTableRowData endUpdates] + 352"
+      },
+      {
+        "frame": 25,
+        "image": "AppKit",
+        "symbol": "-[NSTableView _endUpdateWithTile:] + 116"
+      },
+      {
+        "frame": 26,
+        "image": "AppKit",
+        "symbol": "-[NSTableView endUpdates] + 28"
+      },
+      {
+        "frame": 27,
+        "image": "SwiftUI",
+        "symbol": "SwiftUI.OutlineListCoordinator.diffRows(of: SwiftUI.SwiftUIOutlineListView, to: SwiftUI.ViewListTree, transaction: SwiftUI.Transaction) -> () + 128"
+      },
+      {
+        "frame": 28,
+        "image": "SwiftUI",
+        "symbol": "closure #1 () -> () in closure #1 () -> () in SwiftUI.OutlineListCoordinator.update(diff: Swift.Bool, viewListTree: SwiftUI.ViewListTree, configureRows: Swift.Bool, idSelectionChanged: Swift.Bool, navigationSelectionSeedChanged: Swift.Bool, templateRowChanged: Swift.Bool, transaction: SwiftUI.Transaction) -> () + 184"
+      },
+      {
+        "frame": 29,
+        "image": "SwiftUI",
+        "symbol": "SwiftUI.OutlineListCoordinator.(withSelectionUpdateGuard in _BE7B171B0BEE2A9E27ED12968C3771F8)(Swift.String, () -> ()) -> () + 1160"
+      },
+      {
+        "frame": 30,
+        "image": "SwiftUI",
+        "symbol": "closure #1 () -> () in SwiftUI.OutlineListCoordinator.update(diff: Swift.Bool, viewListTree: SwiftUI.ViewListTree, configureRows: Swift.Bool, idSelectionChanged: Swift.Bool, navigationSelectionSeedChanged: Swift.Bool, templateRowChanged: Swift.Bool, transaction: SwiftUI.Transaction) -> () + 892"
+      },
+      {
+        "frame": 31,
+        "image": "SwiftUICore",
+        "symbol": "SwiftUI.UpdateGroup.(Action in _6733BA79212FB37D3E5D979DE425452B).callAsFunction() -> () + 184"
+      },
+      {
+        "frame": 32,
+        "image": "SwiftUICore",
+        "symbol": "dispatch #1 () -> () in SwiftUI.UpdateGroup.dispatchActions() -> () + 420"
+      },
+      {
+        "frame": 33,
+        "image": "SwiftUICore",
+        "symbol": "SwiftUI.UpdateGroup.dispatchActions() -> () + 340"
+      },
+      {
+        "frame": 34,
+        "image": "SwiftUICore",
+        "symbol": "SwiftUI.UpdateGroup.end() -> () + 232"
+      },
+      {
+        "frame": 35,
+        "image": "SwiftUICore",
+        "symbol": "function signature specialization <Arg[0] = Dead> of static (extension in SwiftUI):__C.NSRunLoop.flushObservers() -> () + 84"
+      },
+      {
+        "frame": 36,
+        "image": "SwiftUICore",
+        "symbol": "@objc closure #1 (__C.CFRunLoopObserverRef?, __C.CFRunLoopActivity, Swift.UnsafeMutableRawPointer?) -> () in static (extension in SwiftUI):__C.NSRunLoop.addObserver(() -> ()) -> () + 36"
+      },
+      {
+        "frame": 37,
+        "image": "CoreFoundation",
+        "symbol": "__CFRUNLOOP_IS_CALLING_OUT_TO_AN_OBSERVER_CALLBACK_FUNCTION__ + 36"
+      }
+    ]
+  },
+  "unmodifiedSwiftUIReproducer": {
+    "file": "NativeListSearchRepro.swift",
+    "sha256": "c3ee85a4509a8e02a9b73d668a2cbf29f94222e95946f0ac235507afa593a5dc",
+    "nativeUpdates": 40,
+    "warnings": 10,
+    "interposerUsed": false
+  },
+  "shelfPinBenchmark": {
+    "configuration": "Release",
+    "testedOperation": "Read searchDateGroups immediately after changing the shelf. Pin persistence, rendering, and setup time excluded.",
+    "records": 5000,
+    "matchesPerRead": 295,
+    "pinOrUnpinCount": 30,
+    "runs": {
+      "before": {
+        "medianReadMilliseconds": 29.856874840334058,
+        "p95ReadMilliseconds": 34.15775019675493
+      },
+      "after": {
+        "medianReadMilliseconds": 0.004875008016824722,
+        "p95ReadMilliseconds": 0.00762520357966423
+      }
+    }
+  },
+  "scopeRegression": {
+    "before": "Fails new assertion that shelf changes retain both cached result buffers.",
+    "after": {
+      "Debug": 156,
+      "Release": 156
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "suite": "CrossDisplayStabilityTests",
+  "runs": [
+    {
+      "campaign": "corrected",
+      "finishedAtUTC": "2026-11-14T20:42:07.027705+00:00",
+      "qaInputsFingerprint": "6454e362437673c08fe800aa153c9db267fc5c252a9490583e63b3ada9f53101",
+      "summary": "COMPLETE: CrossDisplayStabilityTests checks=11795, nativeDrags=24, mixedScaleVerified=true; every selected fixture and cleanup finished",
+      "constraints": [],
+      "logSHA256": "7dfb0570fad3a378e5917e83e4d7275104ed1874a6b93d2d965ef560b373fb7a"
+    },
+    {
+      "campaign": "final-validation",
+      "finishedAtUTC": "2026-11-14T21:29:55.451469+00:00",
+      "qaInputsFingerprint": "aa9d14ea3d089ba52a59f2b88adde633475b44f8f6e78cde2fdf0aec9ac3372c",
+      "summary": "COMPLETE: CrossDisplayStabilityTests checks=445, nativeDrags=0, mixedScaleVerified=false; every selected fixture and cleanup finished",
+      "constraints": [
+        "NOT VERIFIED: repeated mixed-scale cross-display dragging requires two attached usable displays with different backing scales; populated local rendering was checked."
+      ],
+      "logSHA256": "d55314c1373e80cfaf1ea119bc7d497d57e0a837ef0fa924bc26dc4c28be0373"
+    }
+  ]
+}

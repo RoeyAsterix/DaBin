@@ -1,0 +1,85 @@
+{
+  "suite": "Native WindowServer drag from DaBin content into its robot drop target",
+  "date": "2026-11-14",
+  "result": "Passed",
+  "sourceFingerprint": "7b8046943e7b141c4a088d93955164c90e9ff51fd4aa420093ac8be26cad801c",
+  "productionInputsCompared": 240,
+  "linkedReleaseModuleSHA256": "7189d2660772abbe985adb4ec8922555db26a7308806f1ade0bc76bc702884b0",
+  "fixtureBinarySHA256": "465b0147c204f5cdcb66864aca861bfac50fb28494cdc59f5bd815a18bf97133",
+  "driverBinarySHA256": "f7b8538fb62f7e12584cfdefd82c94a2023f020937318c41f6a02425d8442f4e",
+  "runs": [
+    {
+      "test": "text",
+      "driverVerifiedGestures": 1,
+      "nativeCompletedDrops": 1,
+      "recordsVerifiedAfterReopening": 1,
+      "previewOpens": 0,
+      "nativeReceipt": "native-drag-trace-text.json",
+      "nativeReceiptSHA256": "b5fcf3d32c7a56baf9082a8395fd22a9d708e5c751277cc87ac04d55fdfe7dd9"
+    },
+    {
+      "test": "link",
+      "driverVerifiedGestures": 1,
+      "nativeCompletedDrops": 1,
+      "recordsVerifiedAfterReopening": 1,
+      "previewOpens": 0,
+      "nativeReceipt": "native-drag-trace-link.json",
+      "nativeReceiptSHA256": "4bbeb1883690b36327d6b5e087cb764e4cca6fdd005f38a0aff9c207947fd601"
+    },
+    {
+      "test": "file",
+      "driverVerifiedGestures": 1,
+      "nativeCompletedDrops": 1,
+      "recordsVerifiedAfterReopening": 1,
+      "previewOpens": 0,
+      "nativeReceipt": "native-drag-trace-file.json",
+      "nativeReceiptSHA256": "326b401f47db28f51bb8add6d5dc118b9629958ac558cdc2caab443288b6f49a"
+    },
+    {
+      "test": "mixed",
+      "driverVerifiedGestures": 1,
+      "nativeCompletedDrops": 1,
+      "recordsVerifiedAfterReopening": 3,
+      "previewOpens": 0,
+      "nativeReceipt": "native-drag-trace-mixed.json",
+      "nativeReceiptSHA256": "c8773ff84c7b732056bb55627978592e4698dcaad2d164aaec1811daa6a74334"
+    },
+    {
+      "test": "all",
+      "driverVerifiedGestures": 4,
+      "nativeCompletedDrops": 4,
+      "recordsVerifiedAfterReopening": 6,
+      "previewOpens": 0,
+      "nativeReceipt": "native-drag-trace-all.json",
+      "nativeReceiptSHA256": "270eec4380dba0e5f28407e84b8ca5b31eccd8627bde1e1d0412cdfb02794712"
+    }
+  ],
+  "totalGestures": 8,
+  "totalRecordsAcrossFixtures": 12,
+  "scope": "Native WindowServer synthetic pointer in uniquely named fixture windows; private fictional archives. Each payload was checked after reopening by ID and exact text/URL/file bytes. The three source records remained intact and no preview opened.",
+  "evidenceDirectory": "native/build/usability/20261114T154718Z/final-validation",
+  "earlierChecks": {
+    "evidenceDirectory": "native/build/usability/20261114T154718Z/corrected",
+    "earlierAttempts": [
+      {
+        "nativeReceipt": "native-drag-live.json",
+        "startedAndEndedDrags": 4,
+        "dropsDelivered": 4,
+        "recordsReceived": 0,
+        "result": "Incomplete attempt"
+      },
+      {
+        "nativeReceipt": "native-drag-live-verified.json",
+        "startedAndEndedDrags": 2,
+        "dropsDelivered": 1,
+        "recordsReceived": 1,
+        "result": "Incomplete attempt"
+      }
+    ],
+    "earlierObservations": [
+      "The first fixture entered NSApplication.run() inside an async MainActor task and received no asynchronous save callbacks. The corrected fixture enters the event loop synchronously and yields while waiting for saves.",
+      "In the first corrected sequence the link ended at its source without a destination callback. Independent and consecutive link runs succeeded later. The transient missing drop was not reproduced."
+    ],
+    "successfulGesturesBeforeFinalRebuild": 8
+  }
+}

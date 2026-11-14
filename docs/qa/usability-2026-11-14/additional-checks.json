@@ -1,0 +1,150 @@
+{
+  "appVersion": "0.4.108",
+  "installedSpeechHelperTested": true,
+  "speechHelperSHA256": "22e2fc87ee23b6403d0c1e014e32582f26b70bf2bdaf958c41a67f9577293946",
+  "pinnedModelFilesChecked": 42,
+  "networkDeniedDuringTranscription": true,
+  "clips": {
+    "fresh-memo": {
+      "referenceWords": 15,
+      "wordEdits": 0,
+      "speakerCount": 0,
+      "pass": true
+    },
+    "silence": {
+      "referenceWords": 0,
+      "wordEdits": 0,
+      "speakerCount": 0,
+      "pass": true
+    },
+    "single-voice": {
+      "referenceWords": 63,
+      "wordEdits": 0,
+      "speakerCount": 1,
+      "pass": true
+    },
+    "two-voices": {
+      "referenceWords": 93,
+      "wordEdits": 0,
+      "speakerCount": 2,
+      "pass": true
+    }
+  },
+  "storeClassic": {
+    "ConnectedWorkflowTests": "PASS: 19 connected capture, client collection, clipboard reuse, task planning, restart and backup scenarios",
+    "ArchiveRecoveryTests": "PASS: 65 recoverable-trash and archive backup/restore assertions",
+    "ThemeSettingsTests": "PASS: 627 theme settings checks",
+    "PreviewLifecycleTests": "PASS: 170 preview cancellation/shutdown checks; isolated callbacks, preferences and archive only",
+    "SearchScopeStateTests": "PASS: 157 scoped-search checks; project/type/source intersection, live attachment inheritance, capture-day ranges, scratchpads, DST and Back restoration",
+    "WeeklyStateTests": "PASS: 289 weekly state checks; isolated store, local calendar, fake notifications.",
+    "UpdateConfigurationTests": "PASS: 42 update-channel configuration checks",
+    "ProjectManagementTests": "PASS: 257 project lifecycle, pending-note preservation/recovery/conflict protection, exact-family/original/note preservation, recoverable deletion, reopen and journal failure checks; synthetic archives only.",
+    "TaskAttachmentDropTests": "PASS: 70 task attachment native-drop checks (private pasteboards and synthetic promised files; no general clipboard, devices or physical drag qualification)",
+    "ReMarkableSyncTests": "PASS: 75 reMarkable one-way sync, removal, restart, replacement recovery and backup checks",
+    "SearchInputTests": "PASS: 1575 production Search permanent Projects/Tasks/Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste, scoped project Command-A/Space and immediate/animated reopen checks"
+  },
+  "signedSandbox": {
+    "passed": true,
+    "scope": "isolated ad-hoc sandbox smoke; not distribution-signed application",
+    "phases": [
+      {
+        "phase": "save",
+        "checks": [
+          "Only phase, unique bundle ID, and synthetic denial fixture are supplied",
+          "The fixture phase is known",
+          "The process has its unique test-only bundle identity",
+          "The running process has App Sandbox enabled",
+          "The fixture has no network or user-selected file-access entitlements",
+          "Foundation routes this process to its unique App Sandbox container",
+          "Reading the ungranted fictional private file is denied by the sandbox",
+          "Writing an ungranted fictional private sibling is denied by the sandbox",
+          "Application Support belongs to this fixture container",
+          "The linked production core is the Store channel",
+          "The synthetic archive starts fresh",
+          "Production capture and import save without archive warnings"
+        ],
+        "deniedReadErrno": 1,
+        "deniedWriteErrno": 1,
+        "passed": true
+      },
+      {
+        "phase": "reopen-export",
+        "checks": [
+          "Only phase, unique bundle ID, and synthetic denial fixture are supplied",
+          "The fixture phase is known",
+          "The process has its unique test-only bundle identity",
+          "The running process has App Sandbox enabled",
+          "The fixture has no network or user-selected file-access entitlements",
+          "Foundation routes this process to its unique App Sandbox container",
+          "Reading the ungranted fictional private file is denied by the sandbox",
+          "Writing an ungranted fictional private sibling is denied by the sandbox",
+          "Application Support belongs to this fixture container",
+          "The linked production core is the Store channel",
+          "A second sandbox process reopens the saved archive without warnings",
+          "Capture identity, exact original text, and comment survive process relaunch",
+          "Imported original bytes survive process relaunch",
+          "Production search finds the reopened fictional original text",
+          "Production search finds the persisted synthetic comment",
+          "Production day export includes both saved actions and the comment",
+          "The sandbox can publish and reread its own day export",
+          "Production collection ZIP export publishes a readable archive inside the container",
+          "Export preserves the saved originals"
+        ],
+        "deniedReadErrno": 1,
+        "deniedWriteErrno": 1,
+        "passed": true
+      }
+    ],
+    "verifiedAtUTC": "2026-11-14T21:22:00.678819+00:00",
+    "passedChecksByPhase": {
+      "save": 12,
+      "reopen-export": 19
+    },
+    "linkedStoreModuleSHA256": "7baa50d3768165afa972298c7323c2d41c12e74b50ead22714eccaf36f83ba3a",
+    "moduleSourceFilesMatched": 217,
+    "compiledModuleReceiptSHA256": "7677b168bdcc5b93407e5d81b2a261c82e4a4625a966e4ead2273e1bcfac4111",
+    "rawEvidence": {
+      "directory": "signed-sandbox",
+      "sha256": {
+        "report.json": "812a2db873cd8ed6ba15ea70d2ea6f9eb1a74de526026480ca049c951828202d",
+        "save.stdout.json": "b6221751b2d957e4d46def9406e56060d9e1397de87822f84a1fead90ee8b522",
+        "reopen-export.stdout.json": "a2f8f3fb01f413eb50e2f86b1aff811c1fb8c867f9341b239ee7741f84ca6134",
+        "signed-entitlements.log": "4496540b8f9768a97a8bcf9625a7962d777473771763a62b0fe497b287e5f345",
+        "signature-verify.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "compile.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sign-app.log": "e70a6dc54b00f09cab3e186939200e288ace5a2b2affea24a51a60b891ee7290",
+        "sign-library.log": "2b3e48de7b6d5cbb84b97189d735e0b5b3f65850e89bdd67c02f292555e3ef5a",
+        "save.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "reopen-export.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "Smoke.entitlements": "b746c74b201e6af4e0864fbd1f4f629f96156a7ec4b7208bc995d0a5089bb592"
+      }
+    },
+    "externalFictionalFilePreserved": true,
+    "externalFixtureRemoved": true
+  },
+  "hostedXCTest": {
+    "totalTestCount": 2,
+    "passedTests": 2,
+    "failedTests": 0,
+    "skippedTests": 0,
+    "result": "Passed"
+  },
+  "tooling": {
+    "nativePythonTests": 116,
+    "buildScriptPythonTests": 71,
+    "voicePythonTests": 2,
+    "speechSwiftPackageTests": 5
+  },
+  "rebuiltPackageSpeechHelperSHA256": "22e2fc87ee23b6403d0c1e014e32582f26b70bf2bdaf958c41a67f9577293946",
+  "localPackage": {
+    "zip": "DaBin-0.4.108-180-usability.zip",
+    "sha256": "8919393e5b76f9446c0e1365e622f8833477ea48666b8109a344e164254d575f",
+    "sourceFingerprint": "76ad63a3d429a087677b09e31ae5f2f7835e5932af4d2980183a7379b4e91d9f",
+    "verifiedAfterUnzip": true,
+    "signedFilesCompared": 30
+  },
+  "finalReaderAndRobotChecks": {
+    "PreviewReadingPerformanceTests": "Preview reading profile: 225 checks, 30 inputs, 15 private-board arrivals; input p95 43.81679161451757 ms, zoom runloop p95 29.93579162284732 ms",
+    "RobotCloseVisualTests": "PASS: 1737 actual robot opening/closing motion, presentation, reversal, cleanup and encoded video checks"
+  }
+}

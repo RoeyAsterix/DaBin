@@ -1,0 +1,82 @@
+{
+  "suite": "ProjectManagementInteractionTests",
+  "date": "2026-11-14",
+  "configuration": {
+    "distribution": "direct",
+    "build": "Release",
+    "theme": "Bubble",
+    "workspaceContentWidthPoints": 400,
+    "input": "One app-local queued keyDown and keyUp per Escape"
+  },
+  "sequence": [
+    "Open Tasks and choose Fictional Alpha revised.",
+    "Open Manage projects from the shared project picker. Use Back to return to Tasks.",
+    "Twice in the same native panel, reopen Manage projects and press Escape as soon as Find a project has keyboard focus.",
+    "After each Escape, require exactly one Back request, the same selected Tasks project, and a visible board with no attached sheet."
+  ],
+  "failure": {
+    "observed": "During the picker's closing animation, its inline BubbleMenuKeyboard form monitor consumed Escape after the manager search field held focus. The manager stayed visible and the Back request remained at 2.",
+    "instrumentedNativeLog": {
+      "repositoryPath": "native/build/usability/20261114T154718Z/corrected/manager-escape-actual-owner.log",
+      "sha256": "b2361012ed5e264071349efc4f970e6d41aa5e1e6026f440e15c9912f5572f7f"
+    }
+  },
+  "fix": "Inline and popover form monitors check the current presentation binding before claiming key events. Inline forms also check their own presentation ID.",
+  "fixedSourcesSHA256": {
+    "Sources/DaBin/DaBinMenuPresentation.swift": "4b15e301168ba3c7a9ff15ba4058c0f9ec64a093b1f1727d9c298f090a7a87ea",
+    "Sources/DaBin/ProjectManagementView.swift": "dab90ceee70379fcbaad9352349294dc3f6ccfe9d275fb9d894da2cef15713f8",
+    "Tests/ProjectManagementInteractionTests.swift": "7bc432aace046da0f7894677b144c369f78860a1a09c647e8d1777cc6f78f7b8",
+    "scripts/run_qa.py": "4f65f43600f827294277ac757097d67bc43b8a306aa6ed252b7b3fe7e6272bfb"
+  },
+  "before": {
+    "startedAtUTC": "2026-11-14T21:07:20.334030+00:00",
+    "finishedAtUTC": "2026-11-14T21:08:06.247426+00:00",
+    "result": "failed",
+    "checksReached": 193,
+    "processID": 245,
+    "completionVerified": false,
+    "rawReport": {
+      "repositoryPath": "native/build/usability/20261114T154718Z/corrected/manager-queued-1.json",
+      "sha256": "37be417c41b226588108af9f3fb7bbdd438f4ae36de00bffe3048422cb34bb6b"
+    },
+    "nativeLog": {
+      "repositoryPath": "native/build/usability/20261114T154718Z/corrected/manager-queued-1-native.log",
+      "sha256": "e467019233dc197dc8d93cec4b0c8c9e2c49fc55be44d478b373bfff65ea3ea6"
+    },
+    "menuSourceSHA256": "9cfb2cd7204ba8f369fbb5874a48d8f94186789f0ea2607364cb3b612b32813d"
+  },
+  "after": [
+    {
+      "startedAtUTC": "2026-11-14T21:12:19.178682+00:00",
+      "finishedAtUTC": "2026-11-14T21:15:21.178645+00:00",
+      "result": "passed",
+      "checksReached": 329,
+      "processID": 2278,
+      "completionVerified": true,
+      "rawReport": {
+        "repositoryPath": "native/build/usability/20261114T154718Z/corrected/manager-final-1.json",
+        "sha256": "c279a3ea69c5507ee0c4bad4eff4aa96b0e29cda3ea2437a5c2b732a092de9fb"
+      },
+      "nativeLog": {
+        "repositoryPath": "native/build/usability/20261114T154718Z/corrected/manager-final-1-native.log",
+        "sha256": "6e7d4bd81d70f34fc6d61cf742a81dce5f38fa907a6e79adc75ead2b0ba6eace"
+      }
+    },
+    {
+      "startedAtUTC": "2026-11-14T21:15:21.230545+00:00",
+      "finishedAtUTC": "2026-11-14T21:15:53.235739+00:00",
+      "result": "passed",
+      "checksReached": 329,
+      "processID": 2388,
+      "completionVerified": true,
+      "rawReport": {
+        "repositoryPath": "native/build/usability/20261114T154718Z/corrected/manager-final-2.json",
+        "sha256": "ac0ae71cc289c4545423633c3c333f837e4cb377eb4653bf962465f23f84ce43"
+      },
+      "nativeLog": {
+        "repositoryPath": "native/build/usability/20261114T154718Z/corrected/manager-final-2-native.log",
+        "sha256": "d4a9eb5722bbc78e3248681f72549d5a196354b070210ea3f89bbc73c39347d8"
+      }
+    }
+  ]
+}

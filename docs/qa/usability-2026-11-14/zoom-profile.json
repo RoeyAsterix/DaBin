@@ -1,0 +1,505 @@
+{
+  "sampling": "Own temporary DaBin Release test, /usr/bin/sample every 2 ms over 20 seconds; this run is diagnostic only because sampling adds overhead. Native NSWindow resize was mostly SwiftUI/AppKit layout. The card layout repeatedly measured ideal widths, where CoreText appeared in main-thread samples; the project default filter also evaluated the same selection snapshot per item.",
+  "abortedExperiment": "An offscreen window was repositioned to (80,816) while other OS app-switch checks ran. This failed exact native-frame validation and was recorded separately.",
+  "runs": {
+    "original-soak": {
+      "durationSeconds": 600.018458750099,
+      "initialRecords": 5000,
+      "automaticArrivals": 399,
+      "baselineTimerP95Milliseconds": 20.59095841832459,
+      "inputToLayoutP95Milliseconds": 29.310999903827906,
+      "steadyZoomTimerP95Milliseconds": 34.95054179802537,
+      "timerSamples": 373,
+      "maximumAvailableNativeRows": 7,
+      "nativeDisplayStageMilliseconds": [
+        {
+          "count": 298,
+          "maximumMilliseconds": 0.29204157181084156,
+          "medianMilliseconds": 0.01820828765630722,
+          "p95Milliseconds": 0.14758342877030373,
+          "stage": "displayIfNeeded"
+        }
+      ],
+      "inputStageMilliseconds": [
+        {
+          "count": 160,
+          "maximumMilliseconds": 31.208874890580773,
+          "medianMilliseconds": 0.04320847801864147,
+          "p95Milliseconds": 0.062458449974656105,
+          "stage": "firstLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 28.706083307042718,
+          "medianMilliseconds": 6.933041615411639,
+          "p95Milliseconds": 14.714958379045129,
+          "stage": "native.coupledResize"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 48.71179163455963,
+          "medianMilliseconds": 23.643083404749632,
+          "p95Milliseconds": 28.217624872922897,
+          "stage": "schedulingWait"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.033958349376916885,
+          "medianMilliseconds": 0.013958429917693138,
+          "p95Milliseconds": 0.020999927073717117,
+          "stage": "secondLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.1007916871458292,
+          "medianMilliseconds": 0.06470829248428345,
+          "p95Milliseconds": 0.08529145270586014,
+          "stage": "update.total"
+        }
+      ],
+      "wholeRunTimerMaximumMilliseconds": 211.39529161155224,
+      "source": "native/build/usability/20261114T154718Z/corrected/zoom-soak/performance.json"
+    },
+    "profiled-control": {
+      "durationSeconds": 30.013662208337337,
+      "initialRecords": 5000,
+      "automaticArrivals": 114,
+      "baselineTimerP95Milliseconds": 19.596375059336424,
+      "inputToLayoutP95Milliseconds": 55.680458433926105,
+      "steadyZoomTimerP95Milliseconds": 48.560208408162,
+      "timerSamples": 378,
+      "maximumAvailableNativeRows": 7,
+      "nativeDisplayStageMilliseconds": [
+        {
+          "count": 307,
+          "maximumMilliseconds": 1.926375087350607,
+          "medianMilliseconds": 0.020750099793076515,
+          "p95Milliseconds": 0.1447501126676798,
+          "stage": "displayIfNeeded"
+        }
+      ],
+      "inputStageMilliseconds": [
+        {
+          "count": 160,
+          "maximumMilliseconds": 42.534624924883246,
+          "medianMilliseconds": 0.04183338023722172,
+          "p95Milliseconds": 0.9303332772105932,
+          "stage": "firstLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 60.47841673716903,
+          "medianMilliseconds": 9.979874826967716,
+          "p95Milliseconds": 22.104958537966013,
+          "stage": "native.coupledResize"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 94.26845819689333,
+          "medianMilliseconds": 36.570125026628375,
+          "p95Milliseconds": 55.554791586473584,
+          "stage": "schedulingWait"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.9833332151174545,
+          "medianMilliseconds": 0.016999896615743637,
+          "p95Milliseconds": 0.02433336339890957,
+          "stage": "secondLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 3.0567499343305826,
+          "medianMilliseconds": 0.06724987179040909,
+          "p95Milliseconds": 0.08975015953183174,
+          "stage": "update.total"
+        }
+      ],
+      "wholeRunTimerMaximumMilliseconds": 507.56979174911976,
+      "source": "Temporary QA fixture / control / performance.json"
+    },
+    "cache-short": {
+      "durationSeconds": 30.01908279187046,
+      "initialRecords": 5000,
+      "automaticArrivals": 114,
+      "baselineTimerP95Milliseconds": 16.672166530042887,
+      "inputToLayoutP95Milliseconds": 24.90066667087376,
+      "steadyZoomTimerP95Milliseconds": 30.935624847188592,
+      "timerSamples": 351,
+      "maximumAvailableNativeRows": 7,
+      "nativeDisplayStageMilliseconds": [
+        {
+          "count": 285,
+          "maximumMilliseconds": 0.22354163229465485,
+          "medianMilliseconds": 0.016083475202322006,
+          "p95Milliseconds": 0.12366683222353458,
+          "stage": "displayIfNeeded"
+        }
+      ],
+      "inputStageMilliseconds": [
+        {
+          "count": 160,
+          "maximumMilliseconds": 19.283500034362078,
+          "medianMilliseconds": 0.028916867449879646,
+          "p95Milliseconds": 0.042333267629146576,
+          "stage": "firstLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 26.453749975189567,
+          "medianMilliseconds": 6.774291628971696,
+          "p95Milliseconds": 13.346916763111949,
+          "stage": "native.coupledResize"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 39.32441654615104,
+          "medianMilliseconds": 20.41120850481093,
+          "p95Milliseconds": 24.827625136822462,
+          "stage": "schedulingWait"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.020625069737434387,
+          "medianMilliseconds": 0.010583316907286644,
+          "p95Milliseconds": 0.015124911442399025,
+          "stage": "secondLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.1032915897667408,
+          "medianMilliseconds": 0.04366668872535229,
+          "p95Milliseconds": 0.05970848724246025,
+          "stage": "update.total"
+        }
+      ],
+      "wholeRunTimerMaximumMilliseconds": 194.58679156377912,
+      "source": "Temporary QA fixture / cache-only-quiet / performance.json"
+    },
+    "combined-short": {
+      "durationSeconds": 30.012767875101417,
+      "initialRecords": 5000,
+      "automaticArrivals": 114,
+      "baselineTimerP95Milliseconds": 16.68012491427362,
+      "inputToLayoutP95Milliseconds": 25.185291655361652,
+      "steadyZoomTimerP95Milliseconds": 30.360666569322348,
+      "timerSamples": 349,
+      "maximumAvailableNativeRows": 7,
+      "nativeDisplayStageMilliseconds": [
+        {
+          "count": 290,
+          "maximumMilliseconds": 0.22320845164358616,
+          "medianMilliseconds": 0.013291602954268456,
+          "p95Milliseconds": 0.12666662223637104,
+          "stage": "displayIfNeeded"
+        }
+      ],
+      "inputStageMilliseconds": [
+        {
+          "count": 160,
+          "maximumMilliseconds": 29.372416669502854,
+          "medianMilliseconds": 0.018499791622161865,
+          "p95Milliseconds": 0.034125056117773056,
+          "stage": "firstLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 25.636374950408936,
+          "medianMilliseconds": 6.297791609540582,
+          "p95Milliseconds": 12.67241663299501,
+          "stage": "native.coupledResize"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 37.362583447247744,
+          "medianMilliseconds": 19.660833291709423,
+          "p95Milliseconds": 24.533833377063274,
+          "stage": "schedulingWait"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.03308337181806564,
+          "medianMilliseconds": 0.008958391845226288,
+          "p95Milliseconds": 0.01366669312119484,
+          "stage": "secondLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.08566654287278652,
+          "medianMilliseconds": 0.035624951124191284,
+          "p95Milliseconds": 0.048291636630892754,
+          "stage": "update.total"
+        }
+      ],
+      "wholeRunTimerMaximumMilliseconds": 183.72170836664736,
+      "source": "Temporary QA fixture / confirmed-short / performance.json"
+    },
+    "integrated-final-soak": {
+      "durationSeconds": 600.0138213331811,
+      "initialRecords": 5000,
+      "automaticArrivals": 399,
+      "baselineTimerP95Milliseconds": 16.753166681155562,
+      "inputToLayoutP95Milliseconds": 25.480625219643116,
+      "steadyZoomTimerP95Milliseconds": 34.535250160843134,
+      "timerSamples": 345,
+      "maximumAvailableNativeRows": 7,
+      "inputStageMilliseconds": [
+        {
+          "count": 160,
+          "maximumMilliseconds": 29.962666565552354,
+          "medianMilliseconds": 0.018999911844730377,
+          "p95Milliseconds": 0.035999808460474014,
+          "stage": "firstLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 30.28637496754527,
+          "medianMilliseconds": 6.718166638165712,
+          "p95Milliseconds": 13.157374924048781,
+          "stage": "native.coupledResize"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 47.24541655741632,
+          "medianMilliseconds": 19.284416688606143,
+          "p95Milliseconds": 23.7361250910908,
+          "stage": "schedulingWait"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.0341248232871294,
+          "medianMilliseconds": 0.008708331733942032,
+          "p95Milliseconds": 0.013750046491622925,
+          "stage": "secondLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.08754176087677479,
+          "medianMilliseconds": 0.03512483090162277,
+          "p95Milliseconds": 0.05404162220656872,
+          "stage": "update.total"
+        }
+      ],
+      "source": "native/build/usability/20261114T154718Z/final-validation/zoom-soak/performance.json"
+    },
+    "discarded-typography": {
+      "durationSeconds": 30.002512000035495,
+      "initialRecords": 5000,
+      "automaticArrivals": 114,
+      "baselineTimerP95Milliseconds": 16.814416740089655,
+      "inputToLayoutP95Milliseconds": 30.721583403646946,
+      "steadyZoomTimerP95Milliseconds": 33.28000009059906,
+      "timerSamples": 340,
+      "maximumAvailableNativeRows": 7,
+      "inputStageMilliseconds": [
+        {
+          "count": 160,
+          "maximumMilliseconds": 21.18883328512311,
+          "medianMilliseconds": 0.035333214327692986,
+          "p95Milliseconds": 0.0713749323040247,
+          "stage": "firstLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 43.33137511275709,
+          "medianMilliseconds": 7.096708286553621,
+          "p95Milliseconds": 16.618166817352176,
+          "stage": "native.coupledResize"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 62.23854166455567,
+          "medianMilliseconds": 18.800624879077077,
+          "p95Milliseconds": 30.574041651561856,
+          "stage": "schedulingWait"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.040791695937514305,
+          "medianMilliseconds": 0.012125121429562569,
+          "p95Milliseconds": 0.023708445951342583,
+          "stage": "secondLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.12474996037781239,
+          "medianMilliseconds": 0.05187490023672581,
+          "p95Milliseconds": 0.08354173041880131,
+          "stage": "update.total"
+        }
+      ],
+      "source": "Temporary QA fixture / typography-short / performance.json"
+    },
+    "discarded-pointer-background": {
+      "durationSeconds": 30.001634541666135,
+      "initialRecords": 5000,
+      "automaticArrivals": 114,
+      "baselineTimerP95Milliseconds": 21.300583379343152,
+      "inputToLayoutP95Milliseconds": 25.737375020980835,
+      "steadyZoomTimerP95Milliseconds": 34.14770821109414,
+      "timerSamples": 331,
+      "maximumAvailableNativeRows": 7,
+      "inputStageMilliseconds": [
+        {
+          "count": 160,
+          "maximumMilliseconds": 29.049416538327932,
+          "medianMilliseconds": 0.0252497848123312,
+          "p95Milliseconds": 0.04345853812992573,
+          "stage": "firstLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 25.559166679158807,
+          "medianMilliseconds": 6.138750119134784,
+          "p95Milliseconds": 12.86437502130866,
+          "stage": "native.coupledResize"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 36.777708446606994,
+          "medianMilliseconds": 19.730374915525317,
+          "p95Milliseconds": 24.641874944791198,
+          "stage": "schedulingWait"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.03545847721397877,
+          "medianMilliseconds": 0.009333482012152672,
+          "p95Milliseconds": 0.0222083181142807,
+          "stage": "secondLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.0794166699051857,
+          "medianMilliseconds": 0.04000007174909115,
+          "p95Milliseconds": 0.05708332173526287,
+          "stage": "update.total"
+        }
+      ],
+      "source": "Temporary QA fixture / pointer-short / performance.json"
+    },
+    "discarded-grid-observer": {
+      "durationSeconds": 30.013735374901444,
+      "initialRecords": 5000,
+      "automaticArrivals": 114,
+      "baselineTimerP95Milliseconds": 20.667041651904583,
+      "inputToLayoutP95Milliseconds": 26.428333250805736,
+      "steadyZoomTimerP95Milliseconds": 32.317166682332754,
+      "timerSamples": 357,
+      "maximumAvailableNativeRows": 7,
+      "inputStageMilliseconds": [
+        {
+          "count": 160,
+          "maximumMilliseconds": 29.745875159278512,
+          "medianMilliseconds": 0.03170827403664589,
+          "p95Milliseconds": 0.04737498238682747,
+          "stage": "firstLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 31.856500077992678,
+          "medianMilliseconds": 6.187333259731531,
+          "p95Milliseconds": 12.624583439901471,
+          "stage": "native.coupledResize"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 49.06195844523609,
+          "medianMilliseconds": 20.293958485126495,
+          "p95Milliseconds": 24.401500122621655,
+          "stage": "schedulingWait"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.027458416298031807,
+          "medianMilliseconds": 0.010166550055146217,
+          "p95Milliseconds": 0.01887488178908825,
+          "stage": "secondLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.09037507697939873,
+          "medianMilliseconds": 0.04454166628420353,
+          "p95Milliseconds": 0.06274995394051075,
+          "stage": "update.total"
+        }
+      ],
+      "source": "Temporary QA fixture / grid-short / performance.json"
+    },
+    "discarded-native-layout-coalescing": {
+      "durationSeconds": 30.024522583233193,
+      "initialRecords": 5000,
+      "automaticArrivals": 114,
+      "baselineTimerP95Milliseconds": 20.40245826356113,
+      "inputToLayoutP95Milliseconds": 24.857999989762902,
+      "steadyZoomTimerP95Milliseconds": 32.10541675798595,
+      "timerSamples": 362,
+      "maximumAvailableNativeRows": 7,
+      "inputStageMilliseconds": [
+        {
+          "count": 160,
+          "maximumMilliseconds": 17.905541695654392,
+          "medianMilliseconds": 0.031250063329935074,
+          "p95Milliseconds": 0.03924989141523838,
+          "stage": "firstLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 7.208333350718021,
+          "medianMilliseconds": 1.2300414964556694,
+          "p95Milliseconds": 6.507625104859471,
+          "stage": "native.coupledResize"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 39.090999867767096,
+          "medianMilliseconds": 20.15558327548206,
+          "p95Milliseconds": 24.717041524127126,
+          "stage": "schedulingWait"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.019083498045802116,
+          "medianMilliseconds": 0.010083429515361786,
+          "p95Milliseconds": 0.014333287253975868,
+          "stage": "secondLayout"
+        },
+        {
+          "count": 160,
+          "maximumMilliseconds": 0.11166674084961414,
+          "medianMilliseconds": 0.04629185423254967,
+          "p95Milliseconds": 0.05708332173526287,
+          "stage": "update.total"
+        }
+      ],
+      "source": "Temporary QA fixture / native commit coalescing / performance.json"
+    }
+  },
+  "layoutParity": {
+    "fixture": "Mounted local SwiftUI hosting views; current card against its previous measurement algorithm",
+    "steps": [
+      "initial",
+      "edit long caption",
+      "increase font size",
+      "widen column",
+      "insert media",
+      "remove media and restore original title/font/width"
+    ],
+    "heightsInPoints": [
+      15,
+      135,
+      432,
+      216,
+      300,
+      15
+    ]
+  },
+  "nativeHostPasses": {
+    "firstCalls": 154,
+    "repeatedCalls": 117,
+    "atOldWindowSize": 0,
+    "atDestinationWindowSize": 271,
+    "totalRepeatedWorkMilliseconds": 98.05,
+    "repeatedP95Milliseconds": 2.25
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "version": "0.4.108",
+  "build": 181,
+  "testFlight": {
+    "verifiedAtUTC": "2026-11-14T22:21:53.718970+00:00",
+    "appleBuildID": "af0dd059-7d87-4829-a45b-81292165f4b1",
+    "groupName": "Personal Testing",
+    "groupType": "Internal",
+    "groupBuildStatus": "Testing",
+    "testerNotesLocale": "English (U.S.)",
+    "testerNotesFileSHA256": "cb8822cfd13fa06165b7f20d4f7c34fdcf933253e6153d559767862ee4f6ae1b",
+    "testerNotesMatchedAfterReload": true
+  },
+  "archive": {
+    "buildInputs": "build-inputs.json",
+    "sourceFingerprint": "3c844c3db38ba59d4e7cec1add47d5d3e59f991adb8c98b4c15b46e0a8bcc2e2",
+    "storeInfoFile": "Store-Info.plist",
+    "storeInfoSHA256": "da7d667237728a3d5f3f2f202dc6e5a8d7f16277e0616c903ebc4f43d478bc15",
+    "architecture": "arm64",
+    "minimumOS": "14.0",
+    "appAndDSYMUUID": "E2F7F0C0-72C3-33CC-A36B-DAA74A1F393B",
+    "helperAndDSYMUUID": "5A4D0CEE-4CBA-35B6-8865-9EC93D8291CA",
+    "archiveInventorySHA256": "6d5a2c5bf700be412c9beeda1805f00ba57a59185631ae6d064394694ab46901"
+  },
+  "deliveredPackage": {
+    "distributionValidated": true,
+    "packageSHA256": "8b2ef95fa78396b112cca37e45496dc2bd7d79cbdd1728351a8659544130a683",
+    "directUpdateMetadataAbsent": true,
+    "internalBubbleThemeAvailable": true
+  },
+  "storeReleaseChecks": {
+    "classicChecksBySuite": {
+      "ThemeSettingsTests": 627,
+      "PreviewLifecycleTests": 170,
+      "SearchScopeStateTests": 157,
+      "TaskAttachmentDropTests": 70,
+      "ReMarkableSyncTests": 75,
+      "ProjectWorkspaceViewTests": 1199,
+      "ProjectManagementInteractionTests": 332,
+      "SearchInputTests": 1575,
+      "WorkspaceZoomTests": 163
+    },
+    "bubbleChecksBySuite": {
+      "ProjectManagementInteractionTests": 329,
+      "PreviewZoomOwnershipTests": 354
+    },
+    "appearancePickerChecks": 7
+  }
+}
