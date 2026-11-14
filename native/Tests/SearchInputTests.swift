@@ -128,7 +128,7 @@ import SwiftUI
     }
     private static func searchField(_ controller: CornerController) throws -> NSTextField {
         guard let field = textFields(in: controller.captureHostingView).first(where: {
-            $0.placeholderString == "Search everything saved in DaBin"
+            $0.placeholderString == BoardView.searchPlaceholder
         }) else { throw failure("Production Search has no mounted native query NSTextField") }
         return field
     }

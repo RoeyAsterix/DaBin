@@ -57,25 +57,15 @@ import Foundation
             var stale = false
             let folder = try URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI],
                 relativeTo: nil, bookmarkDataIsStale: &stale)
-            try establish(folder: folder, savedNamespace: defaults?.string(forKey: Self.namespaceKey))
-            if stale { try saveBookmark(folder) }
+            try establish(folder: folder, savedNamespace: defaults?.string(forKey: Self.namespaceKey), saveBookmark: stale)
         } catch { stopRuntime(); self.error = "Reconnect your reMarkable folder to restore access. \(error.localizedDescription)"; status = "Access needed" }
     }
 
     func connect(folder: URL) throws {
         guard folder.isFileURL else { throw CaptureStoreError.invalidManagedPath }
-        let preservedNamespace: String?
-        let resource = Self.resourceIdentity(folder)
-        if folderURL?.standardizedFileURL == folder.standardizedFileURL ||
-            (resource != nil && resource == defaults?.string(forKey: Self.resourceKey)) {
-            preservedNamespace = namespace ?? defaults?.string(forKey: Self.namespaceKey)
-        } else { preservedNamespace = nil }
-        stopRuntime()
-        started = true
         try ReMarkableSyncStaging.pruneAbandoned(archiveRoot: store.root)
-        try establish(folder: folder, savedNamespace: preservedNamespace)
-        do { try saveBookmark(folder) }
-        catch { stopRuntime(); throw error }
+        try establish(folder: folder, savedNamespace: nil, saveBookmark: true)
+        started = true
     }
 
     func disconnect() {
@@ -106,41 +96,49 @@ import Foundation
 
     func waitForSync() async { while let current = worker { await current.value } }
 
-    private func establish(folder: URL, savedNamespace: String?) throws {
-        hasScope = folder.startAccessingSecurityScopedResource()
-        scopeURL = folder
+    private func establish(folder: URL, savedNamespace: String?, saveBookmark: Bool) throws {
+        // Validate the candidate and create its bookmark while the current
+        // observer and library grant are still available.
+        let candidateHasScope = folder.startAccessingSecurityScopedResource()
+        let candidateNamespace: String
         do {
             let values = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             guard values.isDirectory == true, values.isSymbolicLink != true,
                   FileManager.default.isReadableFile(atPath: folder.path) else {
                 throw CaptureStoreError.invalidOriginal("Choose a readable reMarkable library or PDF export folder.")
             }
-            // Preserve the security-scoped URL itself; standardization is for
-            // identity comparisons only and must not discard its permission.
-            folderURL = folder
-            namespace = savedNamespace ?? ReMarkableSyncPersistence.namespace(for: folder)
-            isConnected = true; error = nil; status = "Connected"
-            observation = ReMarkableDirectoryObservation(folder: folder) { [weak self] in self?.scheduleSync() }
-            activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
-                object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.scheduleSync() } }
-            syncNow()
+            let resource = ReMarkableSyncPersistence.namespace(for: folder)
+            if let savedNamespace {
+                candidateNamespace = savedNamespace
+            } else if folderURL?.standardizedFileURL == folder.standardizedFileURL ||
+                        resource == defaults?.string(forKey: Self.resourceKey) {
+                candidateNamespace = namespace ?? defaults?.string(forKey: Self.namespaceKey) ?? resource
+            } else {
+                candidateNamespace = resource
+            }
+            if saveBookmark, let defaults {
+                let bookmark = try folder.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+                    includingResourceValuesForKeys: nil, relativeTo: nil)
+                defaults.set(bookmark, forKey: Self.bookmarkKey)
+                defaults.set(candidateNamespace, forKey: Self.namespaceKey)
+                defaults.set(resource, forKey: Self.resourceKey)
+            }
         } catch {
-            if hasScope { folder.stopAccessingSecurityScopedResource() }
-            hasScope = false; scopeURL = nil; throw error
+            if candidateHasScope { folder.stopAccessingSecurityScopedResource() }
+            throw error
         }
-    }
 
-    private func saveBookmark(_ folder: URL) throws {
-        guard let defaults else { return }
-        let bookmark = try folder.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
-            includingResourceValuesForKeys: nil, relativeTo: nil)
-        defaults.set(bookmark, forKey: Self.bookmarkKey)
-        defaults.set(namespace, forKey: Self.namespaceKey)
-        defaults.set(Self.resourceIdentity(folder), forKey: Self.resourceKey)
-    }
-
-    private static func resourceIdentity(_ folder: URL) -> String? {
-        ReMarkableSyncPersistence.namespace(for: folder)
+        stopRuntime()
+        hasScope = candidateHasScope
+        scopeURL = folder
+        // Preserve the URL carrying the grant. Standardization is for identity comparisons only.
+        folderURL = folder
+        namespace = candidateNamespace
+        isConnected = true; error = nil; status = "Connected"
+        observation = ReMarkableDirectoryObservation(folder: folder) { [weak self] in self?.scheduleSync() }
+        activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+            object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.scheduleSync() } }
+        syncNow()
     }
 
     private func stopRuntime() {

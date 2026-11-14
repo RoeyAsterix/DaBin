@@ -120,15 +120,33 @@ struct BubbleCardMotionModifier: ViewModifier {
 struct CaptureCardWidthLayout: Layout {
     var fitsContent: Bool
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let child = subviews.first else { return .zero }
-        guard fitsContent else { return child.sizeThatFits(proposal) }
-        let idealWidth = child.sizeThatFits(.unspecified).width
-        let available = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? idealWidth
-        return child.sizeThatFits(ProposedViewSize(width: min(available, idealWidth), height: proposal.height))
+    struct Cache {
+        var idealWidth: CGFloat?
+        var measuredProposal: ProposedViewSize?
+        var measuredSize: CGSize = .zero
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+    func updateCache(_ cache: inout Cache, subviews: Subviews) { cache = Cache() }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        guard fitsContent else { return child.sizeThatFits(proposal) }
+        // AppKit asks for several widths as a row resizes. The ideal width is
+        // identical within one child-layout revision, even when its text wraps.
+        let idealWidth = cache.idealWidth ?? child.sizeThatFits(.unspecified).width
+        cache.idealWidth = idealWidth
+        let available = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? idealWidth
+        let wrapped = ProposedViewSize(width: min(available, idealWidth), height: proposal.height)
+        if let measured = cache.measuredProposal, measured.width == wrapped.width, measured.height == wrapped.height {
+            return cache.measuredSize
+        }
+        cache.measuredSize = child.sizeThatFits(wrapped)
+        cache.measuredProposal = wrapped
+        return cache.measuredSize
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
     }
 }

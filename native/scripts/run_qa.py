@@ -459,18 +459,26 @@ def verify_native_completion(suite, output):
         suite["failureReason"] = "Native test exited without finishing every fixture and cleanup"
 
 
+NATIVE_KEYBOARD_APPS = {
+    "SearchWindowTests": ("Search", "DABIN_SEARCH_QA_DIR", "../docs/qa/global-date-search-2026-10-03"),
+    "HeaderInteractionTests": ("Header", "DABIN_HEADER_QA_DIR", "build/qa/inbox-calendar"),
+    "WorkspaceInputTests": ("Workspace Input", "DABIN_WORKSPACE_INPUT_QA_OUTPUT", "build/qa/workspace-input"),
+    "PreviewZoomOwnershipTests": ("Preview Ownership", "DABIN_PREVIEW_OWNERSHIP_QA_OUTPUT", "build/qa/preview-ownership"),
+    "ProjectSelectionKeyboardTests": ("Project Selection", "DABIN_PROJECT_SELECTION_QA_OUTPUT", "build/qa/project-selection-keyboard"),
+    "ProjectManagementInteractionTests": ("Project Management", "DABIN_PROJECT_MANAGEMENT_QA_OUTPUT", "build/qa"),
+}
+
+
 def search_window_operation(executable, library, log, timeout, suite="SearchWindowTests", fixture_root=None):
     """Give native keyboard QA a Launch Services identity and a real app event loop.
 
     `open` does not forward the child's exit status. Require the test's unique
     result sentinel as well, so a crash or incomplete run cannot report success.
     """
-    is_header = suite == "HeaderInteractionTests"
     is_workspace_input = suite == "WorkspaceInputTests"
     is_preview_ownership = suite == "PreviewZoomOwnershipTests"
     is_project_selection = suite == "ProjectSelectionKeyboardTests"
-    label = ("Header" if is_header else "Workspace Input" if is_workspace_input
-             else "Preview Ownership" if is_preview_ownership else "Project Selection" if is_project_selection else "Search")
+    label, evidence_env, evidence_path = NATIVE_KEYBOARD_APPS[suite]
     identifier = label.replace(" ", "").lower()
     with tempfile.TemporaryDirectory(prefix=f"dabin-{identifier}-qa-",
                                      dir=fixture_root["path"] if fixture_root else None) as staging:
@@ -501,14 +509,7 @@ def search_window_operation(executable, library, log, timeout, suite="SearchWind
         subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
         sentinel = stage / "result.json"
         stdout, stderr = stage / "stdout.log", stage / "stderr.log"
-        evidence_env = ("DABIN_HEADER_QA_DIR" if is_header else "DABIN_WORKSPACE_INPUT_QA_OUTPUT"
-                        if is_workspace_input else "DABIN_PREVIEW_OWNERSHIP_QA_OUTPUT"
-                        if is_preview_ownership else "DABIN_PROJECT_SELECTION_QA_OUTPUT" if is_project_selection else "DABIN_SEARCH_QA_DIR")
-        evidence_default = (ROOT / "build/qa/inbox-calendar" if is_header else ROOT / "build/qa/workspace-input"
-                            if is_workspace_input else ROOT / "build/qa/preview-ownership"
-                            if is_preview_ownership else ROOT / "build/qa/project-selection-keyboard" if is_project_selection
-                            else ROOT.parent / "docs/qa/global-date-search-2026-10-03")
-        evidence = os.environ.get(evidence_env, str(evidence_default))
+        evidence = os.environ.get(evidence_env, str((ROOT / evidence_path).resolve()))
         fixture_evidence = stage / "evidence"
         arguments = ["/usr/bin/open", "-n", "-W", "--stdout", stdout, "--stderr", stderr,
                      "--env", f"DABIN_QA_RESULT_PATH={sentinel}", "--env", f"{evidence_env}={fixture_evidence}"]
@@ -541,7 +542,7 @@ def search_window_operation(executable, library, log, timeout, suite="SearchWind
         # The selector suite must finish all four native card flows; an early
         # success sentinel cannot replace its 61 checks plus final count guard.
         receipt_complete = native_receipt_complete(completion, minimum_checks=62 if is_project_selection else 1)
-        if is_workspace_input or is_preview_ownership or is_project_selection:
+        if is_workspace_input or is_preview_ownership or is_project_selection or suite == "ProjectManagementInteractionTests":
             receipt_complete = (receipt_complete and completion.get("suite") == suite
                                 and type(completion.get("pid")) is int and completion["pid"] > 0)
         if result["status"] == "passed" and not receipt_complete:
@@ -749,7 +750,7 @@ def main():
                 verify_fixture_root(fixture_root)
             environment = {**os.environ, FIXTURE_ROOT_ENV: fixture_root["path"]} if fixture_root else None
             log = run_dir / f"{name}.log"
-            if name in ("SearchWindowTests", "HeaderInteractionTests", "WorkspaceInputTests", "PreviewZoomOwnershipTests", "ProjectSelectionKeyboardTests"):
+            if name in NATIVE_KEYBOARD_APPS:
                 result = search_window_operation(executable, library, log, args.timeout,
                                                  suite=name, fixture_root=fixture_root)
             elif fixture_root:

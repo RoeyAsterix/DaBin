@@ -218,6 +218,9 @@ private enum HeaderInteractionTests {
                    && window.frame.insetBy(dx: -1, dy: -1).contains(accessibleFrame)
                    && window.frame.insetBy(dx: -1, dy: -1).contains(nativeFrame),
                    "\(context) keeps the visible and native search field fully inside its window")
+        let placeholderWidth = ("Search DaBin" as NSString).size(withAttributes: [.font: field.font ?? NSFont.systemFont(ofSize: 13)]).width
+        try expect(field.placeholderString == "Search DaBin" && placeholderWidth <= field.bounds.width,
+                   "\(context) shows the complete search prompt within the native field")
         try expect(accessible.accessibilityLabel()?.contains("Search everything saved in DaBin") == true,
                    "\(context) identifies the permanent field as global search")
         if let root = window.contentView {
@@ -281,23 +284,30 @@ private enum HeaderInteractionTests {
             let action = try element(content, identifier: id)
             try expect(action.supportsAccessiblePress(), "The shared project menu preserves \(id)")
         }
-        if choice != "All projects" && choice != "Unfiled" {
-            let search = try element(content, identifier: "project-picker-search")
-            guard let field = search.object as? NSTextField else {
-                throw NSError(domain: "HeaderInteractionTests", code: 27,
-                    userInfo: [NSLocalizedDescriptionKey: "Project filtering requires its native text field"])
-            }
-            field.selectText(nil)
-            guard let editor = field.currentEditor() as? NSTextView else {
-                throw NSError(domain: "HeaderInteractionTests", code: 28,
-                    userInfo: [NSLocalizedDescriptionKey: "Project filtering did not receive native editing focus"])
-            }
-            editor.insertText(choice, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
-            await Task.yield(); try? await Task.sleep(for: .milliseconds(30)); settle(0.01)
+        // Reopening scrolls the lazy list to the current project. Filter system
+        // choices too so every action is rendered before an AX client presses it.
+        let search = try element(content, identifier: "project-picker-search")
+        guard let field = search.object as? NSTextField else {
+            throw NSError(domain: "HeaderInteractionTests", code: 27,
+                userInfo: [NSLocalizedDescriptionKey: "Project filtering requires its native text field"])
         }
-        guard let option = elements(in: content).first(where: {
-            $0.accessibilityLabel() == "Project " + choice && $0.supportsAccessiblePress()
-        }) else {
+        field.selectText(nil)
+        guard let editor = field.currentEditor() as? NSTextView else {
+            throw NSError(domain: "HeaderInteractionTests", code: 28,
+                userInfo: [NSLocalizedDescriptionKey: "Project filtering did not receive native editing focus"])
+        }
+        editor.insertText(choice, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        try expect(editor.string == choice, "The native project picker receives the entire query")
+        let deadline = ContinuousClock.now + .seconds(2)
+        var option: HeaderAccessibilityNode?
+        repeat {
+            try await Task.sleep(for: .milliseconds(20))
+            content.layoutSubtreeIfNeeded()
+            option = elements(in: content).first {
+                $0.accessibilityLabel() == "Project " + choice && $0.accessibilityEnabled() && $0.supportsAccessiblePress()
+            }
+        } while option == nil && ContinuousClock.now < deadline
+        guard let option else {
             throw NSError(domain: "HeaderInteractionTests", code: 26,
                 userInfo: [NSLocalizedDescriptionKey: "Missing shared project choice: " + choice])
         }

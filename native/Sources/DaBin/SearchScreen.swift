@@ -10,6 +10,17 @@ struct SearchScreen: View {
     @Environment(\.daBinAccent) private var accent
     @FocusState private var focusedResult: String?
     private var isBrowsing: Bool { state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private static func resultCount(_ count: Int, browsing: Bool) -> String {
+        let noun: String
+        if browsing { noun = count == 1 ? "saved item" : "saved items" }
+        else { noun = count == 1 ? "match" : "matches" }
+        return "\(count.formatted()) \(noun)"
+    }
+
+    static func summary(results: Int, dates: Int, browsing: Bool) -> String {
+        "\(resultCount(results, browsing: browsing)) · \(dates.formatted()) \(dates == 1 ? "date" : "dates")"
+    }
+
     private var hasFilters: Bool {
         state.filter != .all || state.searchProject != nil || state.searchUnfiledOnly
             || state.searchSource != nil || state.searchScope != .all
@@ -34,7 +45,7 @@ struct SearchScreen: View {
                                           includeContext: false, includeEmptyQuery: true)
         let total = groups.reduce(0) { $0 + $1.entries.count }
         return VStack(alignment: .leading, spacing: 8) {
-            Text("\(total) \(example.query.isEmpty ? "saved items" : (total == 1 ? "match" : "matches")) · \(example.searchFilter == .tasks ? "Tasks" : "All types")")
+            Text("\(Self.resultCount(total, browsing: example.query.isEmpty)) · \(example.searchFilter == .tasks ? "Tasks" : "All types")")
                 .font(.system(size: 12)).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("search-scope-summary")
                 .daBinTutorialAnchor(.demonstrationDestination)
@@ -59,7 +70,7 @@ struct SearchScreen: View {
         let total = groups.reduce(0) { $0 + $1.matchCount }
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("\(total.formatted()) \(isBrowsing ? "saved items" : "matches") · \(groups.count.formatted()) dates")
+                Text(Self.summary(results: total, dates: groups.count, browsing: isBrowsing))
                     .font(.system(size: 12)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("search-scope-summary")
                 Spacer(minLength: 0)
@@ -236,7 +247,7 @@ private struct SearchDateColumn: View {
                         if let saved, group.items.contains(where: { $0.id == saved }) { proxy.scrollTo(saved, anchor: .top) }
                     }
             }
-        }.accessibilityElement(children: .contain).accessibilityLabel("\(group.isUndated ? "Undated" : prettyDay(group.day)), \(group.matchCount) results")
+        }.accessibilityElement(children: .contain).accessibilityLabel("\(group.isUndated ? "Undated" : prettyDay(group.day)), \(group.matchCount.formatted()) \(group.matchCount == 1 ? "result" : "results")")
             .accessibilityIdentifier("search-date-column-\(group.day)")
     }
 }

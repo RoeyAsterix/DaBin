@@ -43,6 +43,12 @@ private struct SearchCacheKey: Equatable {
     let source: String?
     let timeZoneIdentifier: String
     let revision: UInt
+    let snippetRevision: UInt
+}
+
+private struct SearchDateCacheKey: Equatable {
+    let captures: SearchCacheKey
+    let noteRevision: UInt
 }
 
 @MainActor
@@ -297,7 +303,7 @@ final class AppState: ObservableObject {
     private var searchRevision: UInt = 0
     private var searchCacheKey: SearchCacheKey?
     private var searchCache: [SearchGroup] = []
-    private var searchDateCacheKey: SearchCacheKey?
+    private var searchDateCacheKey: SearchDateCacheKey?
     private var searchDateCache: [SearchDateGroup] = []
 
     init(store: CaptureStore, previews: PreviewService, contentIndex: ContentIndexService? = nil,
@@ -321,7 +327,7 @@ final class AppState: ObservableObject {
         self.captureClipboard = captureClipboard ?? CaptureClipboardService()
         self.quickAccessSettings = quickAccessSettings ?? QuickAccessSettings(defaults: nil)
         self.workspaceZoom = workspaceZoom ?? WorkspaceZoomSettings(defaults: nil)
-        self.workspace = WorkspaceStore(root: store.root)
+        self.workspace = store.workspace
         self.clipboardRetention = ClipboardRetentionService(store: store, workspace: self.workspace)
         self.focusSessions = TaskFocusCoordinator(store: store)
         self.voiceTranscription = VoiceTranscriptionController(store: store)
@@ -388,7 +394,6 @@ final class AppState: ObservableObject {
             self?.objectWillChange.send()
         }.store(in: &subscriptions)
         workspace.objectWillChange.sink { [weak self] _ in
-            self?.searchRevision &+= 1
             self?.objectWillChange.send()
         }.store(in: &subscriptions)
         contentIndex?.objectWillChange.sink { [weak self] _ in
@@ -639,7 +644,7 @@ final class AppState: ObservableObject {
         SearchCacheKey(query: query, filter: filter, scope: searchScope, context: showSearchContext,
                        project: searchProject, unfiledOnly: searchUnfiledOnly,
                        source: searchSource, timeZoneIdentifier: TimeZone.current.identifier,
-                       revision: searchRevision)
+                       revision: searchRevision, snippetRevision: workspace.snippetSearchRevision)
     }
 
     var searchGroups: [SearchGroup] {
@@ -675,7 +680,7 @@ final class AppState: ObservableObject {
     /// receipt day while preserving match/context semantics.
     var searchDateGroups: [SearchDateGroup] {
         let captureGroups = searchGroups
-        let key = currentSearchCacheKey
+        let key = SearchDateCacheKey(captures: currentSearchCacheKey, noteRevision: workspace.noteSearchRevision)
         if searchDateCacheKey == key { return searchDateCache }
         let groups = SearchDateBoard.groups(captureGroups: captureGroups, notes: searchScratchpads,
                                             includeContext: showSearchContext)
@@ -1917,12 +1922,6 @@ final class AppState: ObservableObject {
         do {
             let result = try store.restoreBackup(from: url)
             captureLayoutRevision &+= 1
-            do { try workspace.reload() }
-            catch {
-                let message = "The backup was restored, but its notes could not be refreshed. " + error.localizedDescription
-                status = AppStatusMessage(text: [result.warning, message].compactMap { $0 }.joined(separator: "\n"), severity: .warning)
-                return
-            }
             // A committed restore may still own a recovery receipt. Preserve
             // its exact metadata until startup verifies and retires that receipt.
             if !store.hasPendingManagementRecovery {

@@ -555,11 +555,17 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         return items
     }
     private func visibleItems(_ all: [ProjectWorkspaceItem]) -> [ProjectWorkspaceItem] {
-        contentCache.visible(key: "\(filter.rawValue)-\(dateFilterKey)") {
-            all.filter { item in
+        let type = filter
+        let dates = dateFilter
+        let selectedRange = presentation.selectedDateRange
+        return contentCache.visible(key: "\(type.rawValue)-\(dateFilterKey)") {
+            if selectedRange == nil && dates == .anytime {
+                return type == .all ? all : all.filter { type.includes($0) }
+            }
+            return all.filter { item in
+                guard type.includes(item) else { return false }
                 let day = item.capture?.captureDay ?? CaptureCalendar.dayString(item.date)
-                let included = presentation.selectedDateRange?.includes(day: day) ?? dateFilter.includes(day)
-                return filter.includes(item) && included
+                return selectedRange?.includes(day: day) ?? dates.includes(day)
             }
         }
     }

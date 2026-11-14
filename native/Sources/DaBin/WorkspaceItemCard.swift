@@ -95,18 +95,7 @@ struct WorkspaceItemCard: View {
             if includesCardButtons {
                 DaBinMenuAction("Turn into task", systemImage: "checkmark.circle") { state.convertToTask(capture) }
             }
-            if capture.parentTaskID == nil { DaBinMenu(.taskChoice) {
-                ForEach(state.store.captures.filter { $0.isTask && !$0.isCompleted }) { task in
-                    DaBinMenuAction(task.title, systemImage: "paperclip") {
-                        do {
-                            try state.store.attachCapture(capture, to: task)
-                            state.status = AppStatusMessage(text: "Attached to \(task.title).", severity: .success)
-                        } catch { state.reportFailure(error.localizedDescription) }
-                    }
-                }
-            } label: { Label("Attach to task", systemImage: "paperclip") }
-                .disabled(!state.store.captures.contains { $0.isTask && !$0.isCompleted })
-            }
+            if capture.parentTaskID == nil { TaskAttachmentMenu(state: state, capture: capture) }
         }
         if hasFile || capture.kind == .link {
             Divider()

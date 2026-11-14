@@ -70,7 +70,7 @@ private struct BubbleMenuRequest {
     let panel: AnyView
     let preferredEdge: Edge
     let dismiss: () -> Void
-    var isForm = false
+    var formIsPresented: (() -> Bool)?
 }
 
 private struct BubbleMenuPreference: PreferenceKey {
@@ -83,14 +83,14 @@ private struct BubbleMenuPreference: PreferenceKey {
 extension View {
     /// The board resolves an anchor in its own coordinate space so a row in
     /// a scrolling card can show options beyond that card's clipping region.
-    func daBinBubbleMenuHost(dismissForm: (() -> Void)? = nil, returnClosesForm: Bool = false) -> some View {
+    func daBinBubbleMenuHost(formPresented: Binding<Bool>? = nil, returnClosesForm: Bool = false) -> some View {
         environment(\.hasBubbleMenuHost, true)
             .overlayPreferenceValue(BubbleMenuPreference.self) { requests in
                 BubbleMenuOverlay(request: requests.last)
                     .background {
-                        if let dismissForm, requests.isEmpty {
-                            BubbleMenuKeyboard(targets: [], selected: nil, isPresented: { true },
-                                dismiss: dismissForm, formOnly: true, returnClosesForm: returnClosesForm)
+                        if let formPresented, requests.isEmpty {
+                            BubbleMenuKeyboard(targets: [], selected: nil, isPresented: { formPresented.wrappedValue },
+                                dismiss: { formPresented.wrappedValue = false }, formOnly: true, returnClosesForm: returnClosesForm)
                                 .frame(width: 0, height: 0).accessibilityHidden(true)
                         }
                     }
@@ -210,7 +210,7 @@ private struct DaBinPopoverAnchor<Panel: View>: ViewModifier {
             .popover(isPresented: Binding(get: { presented && !inline }, set: { if !inline { presented = $0 } }),
                      arrowEdge: edge) {
                 DaBinPopoverSurface(content: panel().daBinBubbleMenuHost(
-                    dismissForm: style == .bubble ? { presented = false } : nil,
+                    formPresented: style == .bubble ? $presented : nil,
                     returnClosesForm: returnClosesForm))
                     .environment(\.bubblePopoverOwner, owner)
                     .environment(\.daBinWorkspaceStyle, style)
@@ -219,10 +219,12 @@ private struct DaBinPopoverAnchor<Panel: View>: ViewModifier {
             }
             .anchorPreference(key: BubbleMenuPreference.self, value: .bounds) { anchor in
                 guard inline && presented else { return [] }
-                return [BubbleMenuRequest(id: id, anchor: anchor,
+                let presentationID = id
+                return [BubbleMenuRequest(id: presentationID, anchor: anchor,
                     panel: AnyView(panel().environment(\.daBinWorkspaceStyle, style)
                         .environment(\.daBinAccent, accent).environment(\.colorScheme, scheme)),
-                    preferredEdge: edge, dismiss: { presented = false }, isForm: true)]
+                    preferredEdge: edge, dismiss: { presented = false },
+                    formIsPresented: { presented && id == presentationID })]
             }
             .onChange(of: presented) { _, open in if !open { id = UUID() } }
             .onDisappear { if presented { presented = false } }
@@ -265,8 +267,10 @@ private struct BubbleMenuLayer: View {
             ScrollView(.vertical) {
                 request.panel
                     .background {
-                        if request.isForm, activeID == request.id {
-                            BubbleMenuKeyboard(targets: [], selected: nil, isPresented: { true },
+                        if let formIsPresented = request.formIsPresented, activeID == request.id {
+                            // SwiftUI keeps the outgoing form mounted during its close animation.
+                            // It must release keyboard input as soon as the binding closes.
+                            BubbleMenuKeyboard(targets: [], selected: nil, isPresented: formIsPresented,
                                 dismiss: request.dismiss, formOnly: true)
                                 .frame(width: 0, height: 0).accessibilityHidden(true)
                         }

@@ -2,7 +2,7 @@ import SwiftUI
 
 @MainActor
 struct BoardView: View {
-    static let searchPlaceholder = "Search everything saved in DaBin"
+    static let searchPlaceholder = "Search DaBin"
     // AppKit menus derive their accessible image label from NSImage itself.
     // SwiftUI's accessibilityLabel does not replace an SF Symbol's native name.
     private static let exportManagementImage: NSImage = {

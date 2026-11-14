@@ -73,7 +73,8 @@ final class PreviewService {
 
     func process(_ captures: [Capture]) {
         guard !hasShutDown else { return }
-        var changed: [Capture] = []
+        var changes: [PreviewMetadataBeforeSave] = []
+        var jobs: [PreviewJob] = []
         for capture in captures {
             if capture.voiceMetadata != nil { continue }
             // Text already is its preview. This common startup case needs no
@@ -84,9 +85,9 @@ final class PreviewService {
                   store.containsCurrentCapture(capture), needsPreview(for: capture) else { continue }
             if capture.kind == .text || capture.kind == .task {
                 if capture.previewState != "ready" || capture.previewError != nil {
+                    changes.append(PreviewMetadataBeforeSave(capture))
                     capture.previewState = "ready"
                     capture.previewError = nil
-                    changed.append(capture)
                 }
                 continue
             }
@@ -95,9 +96,9 @@ final class PreviewService {
                     ? "This capture stays local. Open the saved link when you choose."
                     : "Website previews are off. The saved link is available."
                 if capture.previewState != "unavailable" || capture.previewError != message {
+                    changes.append(PreviewMetadataBeforeSave(capture))
                     capture.previewState = "unavailable"
                     capture.previewError = message
-                    changed.append(capture)
                 }
                 continue
             }
@@ -108,12 +109,16 @@ final class PreviewService {
                                  filename: capture.originalFilename,
                                  networkGeneration: networkGeneration)
             tokens[capture.id] = token
+            changes.append(PreviewMetadataBeforeSave(capture))
             capture.previewState = "loading"
             capture.previewError = nil
-            queue.append(job)
-            changed.append(capture)
+            jobs.append(job)
         }
-        persist(changed)
+        guard persist(changes) else {
+            for job in jobs { tokens.removeValue(forKey: job.id) }
+            return
+        }
+        queue.append(contentsOf: jobs)
         drain()
     }
 
@@ -144,13 +149,13 @@ final class PreviewService {
             provider.cancel()
             running[id]?.cancel()
         }
-        var changed: [Capture] = []
+        var changes: [PreviewMetadataBeforeSave] = []
         for capture in store.captures where capture.kind == .link && capture.previewState == "loading" {
+            changes.append(PreviewMetadataBeforeSave(capture))
             capture.previewState = "unavailable"
             capture.previewError = "Website previews are off. The saved link is available."
-            changed.append(capture)
         }
-        persist(changed)
+        persist(changes)
         drain()
     }
 
@@ -257,6 +262,7 @@ final class PreviewService {
             if !store.captures.contains(where: { $0.id == job.id }) { removeThumbnail(for: job.id) }
             return
         }
+        let previous = PreviewMetadataBeforeSave(capture)
         // A rename or task conversion can happen while the preview is loading.
         if !capture.isTask, !capture.hasCustomTitle,
            let title = result.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
@@ -275,7 +281,7 @@ final class PreviewService {
             capture.previewState = "unavailable"
             capture.previewError = "Thumbnail could not be cached. The saved original is available."
         }
-        persist([capture])
+        persist([previous])
     }
 
     static func writeThumbnail(_ png: Data, root: URL, id: UUID) async -> String? {
@@ -301,9 +307,44 @@ final class PreviewService {
         }
     }
 
-    private func persist(_ captures: [Capture]) {
-        do { try store.save(captures: captures) }
-        catch { store.error = "The original is saved, but its preview could not be updated: \(error.localizedDescription)" }
+    @discardableResult
+    private func persist(_ changes: [PreviewMetadataBeforeSave]) -> Bool {
+        do {
+            try store.save(captures: changes.map(\.capture))
+            return true
+        } catch {
+            for change in changes { change.restore() }
+            store.error = "The original is saved, but its preview could not be updated: \(error.localizedDescription)"
+            return false
+        }
+    }
+}
+
+/// Only the fields a preview may edit participate in rollback. Take this
+/// snapshot immediately before the synchronous write, after any awaited work.
+@MainActor private struct PreviewMetadataBeforeSave {
+    let capture: Capture
+    private let title: String
+    private let description: String
+    private let thumbnailPath: String?
+    private let state: String
+    private let error: String?
+
+    init(_ capture: Capture) {
+        self.capture = capture
+        title = capture.title
+        description = capture.previewDescription
+        thumbnailPath = capture.thumbnailRelativePath
+        state = capture.previewState
+        error = capture.previewError
+    }
+
+    func restore() {
+        capture.title = title
+        capture.previewDescription = description
+        capture.thumbnailRelativePath = thumbnailPath
+        capture.previewState = state
+        capture.previewError = error
     }
 }
 

@@ -141,7 +141,7 @@ struct ProjectManagementView: View {
         VStack(spacing: 10) {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(Palette.muted).frame(width: 16, height: 16)
-                ProjectManagementSearchField(text: $query, wantsFocus: form == nil && !isBusy)
+                ProjectManagementSearchField(text: $query, wantsFocus: form == nil && !isBusy, onEscape: handleBack)
                     .frame(height: 18)
             }.padding(10).background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 9))
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line))
@@ -666,6 +666,7 @@ struct ProjectManagementView: View {
 @MainActor private struct ProjectManagementSearchField: NSViewRepresentable {
     @Binding var text: String
     let wantsFocus: Bool
+    let onEscape: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
@@ -718,6 +719,13 @@ struct ProjectManagementView: View {
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
             parent.text = field.stringValue
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard commandSelector == #selector(NSResponder.cancelOperation(_:)),
+                  !textView.hasMarkedText() else { return false }
+            parent.onEscape()
+            return true
         }
     }
 }

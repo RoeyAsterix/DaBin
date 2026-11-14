@@ -11,10 +11,51 @@ struct TaskPlanningTests {
         ISO8601DateFormatter().date(from: text)!
     }
 
-    @MainActor static func main() throws {
+    @MainActor private static func archivedAttachmentDestinations(_ root: URL) async throws {
+        let store = try CaptureStore(root: root)
+        let workspace = store.workspace
+        let task = try store.createTask(text: "Finish draft")
+        let other = try store.createTask(text: "Published draft")
+        _ = try store.setTaskCompleted(other, completed: true)
+        let source = try store.capture(text: "Design changes")[0]
+        let existing = try store.capture(text: "Existing attachment", parentTask: task)[0]
+        try store.setOrganization(task, pinned: false, projectName: "Design")
+        try expect(store.attachmentMenuTasks.map(\.id) == [task.id] && store.canAttach(to: other),
+                   "The chooser offers open tasks; completed tasks retain direct attachment access")
+
+        try store.manageCards(captureIDs: [task.id], notes: [], action: .archive, workspace: workspace)
+        try expect(store.attachmentMenuTasks.isEmpty && !store.canAttach(to: task),
+                   "Archiving a task removes it from both the chooser and drop targets")
+        do { try store.attachCapture(source, to: task); throw NSError(domain: "ArchivedTaskAcceptedAttachment", code: 1) }
+        catch CaptureStoreError.invalidOriginal {}
+        do { _ = try store.capture(text: "New paste", parentTask: task); throw NSError(domain: "ArchivedTaskAcceptedPaste", code: 1) }
+        catch CaptureStoreError.invalidOriginal {}
+        _ = try store.appendComment(existing, text: "Still on file")
+        try expect(source.parentTaskID == nil && store.attachments(for: task).map(\.id) == [existing.id],
+                   "Rejected attachments preserve the independent source and existing attachment")
+        try store.manageCards(captureIDs: [task.id], notes: [], action: .restore, workspace: workspace)
+        try expect(store.canAttach(to: task), "Restored tasks accept attachments again")
+
+        try store.manageProject(name: "Design", action: .archive, workspace: workspace)
+        let file = root.deletingLastPathComponent().appendingPathComponent("Mock brief.txt")
+        try Data("Sample file".utf8).write(to: file)
+        do { _ = try await store.importFile(file, parentTask: task); throw NSError(domain: "ArchivedProjectAcceptedFile", code: 1) }
+        catch CaptureStoreError.invalidOriginal {}
+        let reopened = try CaptureStore(root: root)
+        let saved = reopened.captures.first { $0.id == task.id }!
+        try expect(reopened.attachmentMenuTasks.isEmpty && !reopened.canAttach(to: saved),
+                   "An archived project's tasks stay unavailable after restart")
+        try store.manageProject(name: "Design", action: .restore, workspace: workspace)
+        try store.attachCapture(source, to: task)
+        try expect(source.parentTaskID == task.id && store.attachmentMenuTasks.map(\.id) == [task.id],
+                   "Restoring the project permits ordinary attachment again")
+    }
+
+    @MainActor static func main() async throws {
         let workspace = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinTaskPlanning-\(UUID().uuidString)")
         let root = workspace.appendingPathComponent("Live")
         defer { try? FileManager.default.removeItem(at: workspace) }
+        try await archivedAttachmentDestinations(workspace.appendingPathComponent("ArchiveChecks"))
         let store = try CaptureStore(root: root)
         let now = date("2026-09-30T12:00:00Z")
         let zone = TimeZone(secondsFromGMT: 0)!

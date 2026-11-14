@@ -63,6 +63,7 @@ private final class RequestProbe: @unchecked Sendable {
         try await bridgeChecks()
         try await directoryChecks()
         try await shutdownChecks()
+        try await failedPreviewSaveChecks()
         try await convertedTaskTitleChecks()
         try receiptConsentChecks()
         try currentMembershipChecks()
@@ -137,6 +138,53 @@ private final class RequestProbe: @unchecked Sendable {
         try expect(store.captures.allSatisfy { !$0.permitsWebsitePreview },
                    "Restored automatic receipts cannot gain manual website permission")
         previews.shutdown()
+    }
+
+    private static func failedPreviewSaveChecks() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinFailedPreview-" + UUID().uuidString)
+        let suite = "DaBin.FailedPreview." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { try? FileManager.default.removeItem(at: root); defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: PreviewService.linkPreviewPreference)
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let capture = try store.capture(text: "https://example.invalid/fictional-site")[0]
+        let previews = PreviewService(store: store, defaults: defaults, linkPreviewLoader: { _ in
+            PreviewResult(title: "Fetched title", description: "Fetched description", png: png(), state: "ready", error: nil)
+        })
+        defer { previews.shutdown() }
+        let validDate = capture.updatedAt
+        let originalTitle = capture.title
+        // Reject the next metadata transaction at the same repository validation
+        // used for corrupt input, without changing the actual saved capture.
+        capture.updatedAt = Date(timeIntervalSinceReferenceDate: .infinity)
+        previews.process([capture])
+        try expect(capture.previewState == "idle" && store.error?.contains("preview") == true,
+            "An admission write failure restores the live preview state and reports the error")
+        capture.updatedAt = validDate
+        let probe = RequestProbe()
+        let held = PreviewService(store: store, defaults: defaults, linkPreviewLoader: { _ in
+            let title = await request(probe)
+            return PreviewResult(title: title, description: "Fetched description", png: png(), state: "ready", error: nil)
+        })
+        defer { held.shutdown() }
+        held.process([capture])
+        try await waitUntil { probe.counts.started == 1 }
+        let persisted = try CaptureRepository(root: root).load().first { $0.id == capture.id }!
+        capture.updatedAt = Date(timeIntervalSinceReferenceDate: .infinity)
+        store.error = nil
+        probe.finish("Fetched title")
+        try await waitUntil { store.error?.contains("preview") == true }
+        try expect(capture.title == originalTitle && capture.previewState == persisted.previewState
+            && capture.previewError == persisted.previewError && capture.previewDescription == persisted.previewDescription
+            && capture.thumbnailRelativePath == persisted.thumbnailRelativePath,
+            "Failed preview completion restores the title, thumbnail and all displayed metadata")
+        capture.updatedAt = validDate
+        previews.process([capture])
+        try await waitUntil { capture.previewState == "ready" }
+        let saved = try CaptureRepository(root: root).load().first { $0.id == capture.id }!
+        try expect(saved.title == "Fetched title" && saved.previewDescription == "Fetched description"
+            && saved.thumbnailRelativePath == capture.thumbnailRelativePath && saved.previewState == "ready",
+            "A later retry saves the complete preview and retains the original link")
     }
 
     private static func convertedTaskTitleChecks() async throws {

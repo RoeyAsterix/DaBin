@@ -283,6 +283,22 @@ private actor PreviewOwnershipLoader {
         if let surface = view as? CaptureZoomInteractionView { return surface }
         return view.subviews.lazy.compactMap { imageSurface(in: $0) }.first
     }
+    private static func visibleImageTarget(in controller: CornerController) async throws -> (CaptureZoomInteractionView, CGPoint) {
+        let host = controller.captureHostingView
+        host.layoutSubtreeIfNeeded()
+        if let surface = imageSurface(in: host), surface.bounds.intersection(surface.visibleRect).isEmpty {
+            surface.scrollToVisible(surface.bounds)
+            await settle()
+        }
+        guard let surface = imageSurface(in: host), surface.window === controller.board else {
+            throw NSError(domain: "PreviewZoomOwnershipTests", code: 918,
+                userInfo: [NSLocalizedDescriptionKey: "Image gesture surface disappeared after Fit"])
+        }
+        let visible = surface.visibleRect.intersection(surface.bounds)
+        try expect(!visible.isEmpty && !surface.isHiddenOrHasHiddenAncestor,
+            "The image is visible before targeting its noncentral pixel; bounds=\(surface.bounds), visible=\(visible), board=\(controller.board.frame)")
+        return (surface, CGPoint(x: visible.minX + visible.width * 0.75, y: visible.minY + visible.height * 0.6))
+    }
     private static func nativeView(named name: String, in view: NSView) -> NSView? {
         if String(describing: type(of: view)) == name { return view }
         return view.subviews.lazy.compactMap { nativeView(named: name, in: $0) }.first
@@ -554,9 +570,7 @@ private actor PreviewOwnershipLoader {
             try expect(near(controller.board.frame, edgeBaseline), "Native screen-edge Fit reversal has no frame drift at cycle \(cycle)")
         }
 
-        let dispatcher = WorkspaceInputController(state: state, host: controller.captureHostingView)
-        dispatcher.attach(to: controller.board)
-        defer { dispatcher.attach(to: nil) }
+        let dispatcher = controller.captureHostingView.workspaceInput!
         zoom.fitToScreen(); await settle()
         let beforeKeyboard = zoom.scale
         try expect(dispatcher.perform(.zoomIn) && zoom.scale > beforeKeyboard && state.workspaceZoom.factor == workspaceFactor,
@@ -575,14 +589,14 @@ private actor PreviewOwnershipLoader {
         state.workspaceZoom.resizeWindowWithZoom = true
 
         for _ in 0..<35 where imageSurface(in: controller.captureHostingView) == nil { await settle(40) }
-        guard let surface = imageSurface(in: controller.captureHostingView) else {
+        guard let keyboardSurface = imageSurface(in: controller.captureHostingView) else {
             throw NSError(domain: "PreviewZoomOwnershipTests", code: 906,
                 userInfo: [NSLocalizedDescriptionKey: "Generated image did not mount its real native preview gesture surface"])
         }
         controller.board.makeKey()
         await settle()
         if controller.board.isKeyWindow {
-            _ = controller.board.makeFirstResponder(surface)
+            _ = controller.board.makeFirstResponder(keyboardSurface)
             let keyboardScale = zoom.scale
             let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: controller.board.windowNumber,
@@ -592,13 +606,14 @@ private actor PreviewOwnershipLoader {
             try expect(dispatcher.key(key) && zoom.scale == afterKey && state.workspaceZoom.factor == workspaceFactor,
                 "A duplicate native command event cannot zoom a second owner or apply preview zoom twice")
             zoom.fitToScreen(); await settle()
-            let local = CGPoint(x: surface.bounds.width * 0.75, y: surface.bounds.height * 0.6)
+            let (surface, local) = try await visibleImageTarget(in: controller)
             let point = surface.convert(local, to: nil)
             let fixedScreenPoint = controller.board.convertPoint(toScreen: point)
             let sourceBeforePinch = sourcePoint(zoom: zoom, at: local)
             let event = PreviewOwnershipEvent(window: controller.board, point: point, phase: .began, magnification: 0.1)
             let beforePinch = zoom.scale
-            try expect(!dispatcher.handle(event) && dispatcher.owner == .child, "The window reserves a gesture over the real preview for its child owner")
+            try expect(!dispatcher.handle(event) && dispatcher.owner == .child,
+                "The mounted window routes a visible image pinch to its child; local=\(local), visible=\(surface.visibleRect), \(eligibilityDiagnostic(controller.board))")
             surface.magnify(with: event)
             let ended = PreviewOwnershipEvent(window: controller.board, point: point, phase: .ended, magnification: 0)
             try expect(!dispatcher.handle(ended) && dispatcher.owner == nil && zoom.scale > beforePinch
@@ -1083,7 +1098,10 @@ private actor PreviewOwnershipLoader {
                 "The outside-crossing ownership fixture starts with a stable 100% preview")
             let originalPreview = zoom.scale, beforeOutside = callbacks
             let workspaceBeforeGesture = state.workspaceZoom.factor
-            try await deliver(event(.began, point: outside()), stage: "workspace-began-outside")
+            let outsidePoint = outside()
+            try expect(!surface.bounds.intersection(surface.visibleRect).contains(surface.convert(outsidePoint, from: nil)),
+                "\(capture.kind.rawValue): the workspace gesture actually starts outside the visible document")
+            try await deliver(event(.began, point: outsidePoint), stage: "workspace-began-outside")
             let workspaceAfterBegin = state.workspaceZoom.factor
             try expect(input.owner == .zoom && workspaceAfterBegin > 1 && zoom.scale == originalPreview,
                 "\(capture.kind.rawValue): a gesture beginning outside the preview belongs to workspace zoom")

@@ -291,7 +291,7 @@ import Foundation
         let host = controller.captureHostingView
         func searchField(in view: NSView) -> NSTextField? {
             if let field = view as? NSTextField,
-               field.placeholderString == "Search everything saved in DaBin" { return field }
+               field.placeholderString == BoardView.searchPlaceholder { return field }
             return view.subviews.lazy.compactMap { searchField(in: $0) }.first
         }
         for reverseToCurrent in [false, true] {

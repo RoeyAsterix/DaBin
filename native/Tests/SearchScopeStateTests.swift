@@ -38,6 +38,43 @@ import Foundation
         Set(state.searchGroups.flatMap(\.entries).map { $0.capture.id })
     }
 
+    // Keep both arrays alive so an unchanged buffer identifies a genuine cache hit.
+    private static func sharesStorage<T>(_ first: [T], _ second: [T]) -> Bool {
+        guard !first.isEmpty, first.count == second.count else { return false }
+        return first.withUnsafeBufferPointer { previous in
+            second.withUnsafeBufferPointer { current in previous.baseAddress == current.baseAddress }
+        }
+    }
+
+    @MainActor private static func workspaceSearchChanges(_ state: AppState) throws {
+        let term = "ceramic-kingfisher"
+        let capture = try state.store.capture(text: term)[0]
+        let other = try state.store.capture(text: "Studio notes")[0]
+        state.clearSearchFilters()
+        state.query = term
+        let originalCaptures = state.searchGroups
+        let originalDates = state.searchDateGroups
+        try state.workspace.setOnShelf([capture.id], included: true)
+        try expect(sharesStorage(originalCaptures, state.searchGroups)
+                   && sharesStorage(originalDates, state.searchDateGroups),
+                   "Pinning a search result reuses the capture results and date columns")
+
+        state.workspace.stageScratchpad(text: term, richTextRTFD: nil, project: "Ceramics")
+        try expect(sharesStorage(originalCaptures, state.searchGroups)
+                   && state.searchDateGroups.flatMap(\.items).contains { $0.scratchpad?.text == term },
+                   "A pending note appears in the date columns without rescanning captures")
+        try state.workspace.flushPendingScratchpads()
+        try expect(state.searchDateGroups.flatMap(\.items).filter { $0.scratchpad?.text == term }.count == 1,
+                   "Committing a pending note preserves exactly one matching note")
+
+        try state.workspace.setSnippetName(term, for: other.id)
+        try expect(matches(state) == [capture.id, other.id]
+                   && state.searchDateGroups.flatMap(\.captureEntries).contains { $0.id == other.id },
+                   "Naming a snippet updates both capture and date search results immediately")
+        try state.workspace.setSnippetName(nil, for: other.id)
+        try expect(matches(state) == [capture.id], "Removing a snippet name drops its old search match")
+    }
+
     @MainActor private static func calendarCases(_ state: AppState) throws {
         let cases: [(String, String, [String])] = [
             ("UTC", "2024-01-03", ["2023-12-28", "2023-12-29", "2023-12-30", "2023-12-31", "2024-01-01", "2024-01-02", "2024-01-03"]),
@@ -713,6 +750,12 @@ import Foundation
             auto.shutdown(); state.focusSessions.shutdown()
             state.shutdownNotificationPresentation(); previews.shutdown()
         }
+        try expect(SearchScreen.summary(results: 1, dates: 1, browsing: false) == "1 match · 1 date"
+            && SearchScreen.summary(results: 2, dates: 1, browsing: false) == "2 matches · 1 date"
+            && SearchScreen.summary(results: 0, dates: 0, browsing: false) == "0 matches · 0 dates"
+            && SearchScreen.summary(results: 1, dates: 1, browsing: true) == "1 saved item · 1 date"
+            && SearchScreen.summary(results: 2, dates: 2, browsing: true) == "2 saved items · 2 dates",
+            "Search and browsing summaries independently pluralize the item and date counts")
         try calendarCases(state)
         try await projectAndDateCases(state, root: root)
         try scratchpadCases(state)
@@ -726,6 +769,7 @@ import Foundation
         try expect(state.libraryProject == "Alpha", "Copying a note does not change the capture destination")
         try composerDestinationCases(state)
         try captureDayJumpCases(state)
+        try workspaceSearchChanges(state)
         print("PASS: \(checks) scoped-search checks; project/type/source intersection, live attachment inheritance, capture-day ranges, scratchpads, DST and Back restoration")
     }
 }

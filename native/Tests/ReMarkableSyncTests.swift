@@ -17,6 +17,7 @@ struct ReMarkableSyncTests {
         try OriginalFileStorage.ensurePrivateDirectory(root)
         defer { try? FileManager.default.removeItem(at: root) }
         try await reconciliation(root)
+        try await failedFolderChange(root)
         try await replacementRecovery(root)
         try await obsoletePDFConflict(root)
         try stagingCleanup(root)
@@ -31,6 +32,32 @@ struct ReMarkableSyncTests {
         context.setFillColor(gray: tone, alpha: 1)
         context.fill(CGRect(x: 24, y: 30, width: 250, height: 70))
         context.endPDFPage(); context.closePDF()
+    }
+
+    private static func failedFolderChange(_ root: URL) async throws {
+        let original = root.appendingPathComponent("Current library", isDirectory: true)
+        let replacement = root.appendingPathComponent("Replacement library", isDirectory: true)
+        try OriginalFileStorage.ensurePrivateDirectory(original)
+        let store = try CaptureStore(root: root.appendingPathComponent("Folder switch archive"))
+        let sync = ReMarkableSyncController(store: store)
+        defer { sync.stop() }
+        try sync.connect(folder: original)
+        await sync.waitForSync()
+        var refused = false
+        do { try sync.connect(folder: replacement) } catch { refused = true }
+        try expect(refused && sync.isConnected && sync.folderURL == original,
+            "A folder that disappears after selection leaves the original notebook connection active")
+        try pdf(original.appendingPathComponent("New note.pdf"), tone: 0.4)
+        sync.syncNow()
+        await sync.waitForSync()
+        try expect(store.captures.map(\.title) == ["New note"],
+            "The original library still syncs new notebooks after a failed change")
+        try OriginalFileStorage.ensurePrivateDirectory(replacement)
+        try pdf(replacement.appendingPathComponent("Another note.pdf"), tone: 0.6)
+        try sync.connect(folder: replacement)
+        await sync.waitForSync()
+        try expect(sync.folderURL == replacement && Set(store.captures.map(\.title)) == ["New note", "Another note"],
+            "Retry with a valid replacement switches folders and keeps imported notebooks")
     }
 
     private static func reconciliation(_ root: URL) async throws {

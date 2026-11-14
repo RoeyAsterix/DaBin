@@ -139,16 +139,29 @@ private final class ManagementLatePromise: InputFilePromise {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
             do {
+                try Self.writeResult(passed: false, error: "Project manager QA did not finish")
                 try await Self.run()
+                try Self.writeResult(passed: true)
                 print("COMPLETE: ProjectManagementInteractionTests finished every fixture and cleanup")
                 result = 0
-            } catch { fputs("FAIL: Project management QA: \(error)\n", stderr) }
+            } catch {
+                try? Self.writeResult(passed: false, error: String(describing: error))
+                fputs("FAIL: Project management QA: \(error)\n", stderr)
+            }
             NSApp.stop(nil)
             NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)
         }
     }
     @MainActor private static var checks = 0
+    private static func writeResult(passed: Bool, error: String? = nil) throws {
+        guard let path = ProcessInfo.processInfo.environment["DABIN_QA_RESULT_PATH"] else { return }
+        var receipt: [String: Any] = ["passed": passed, "checks": checks,
+                                     "suite": "ProjectManagementInteractionTests", "pid": getpid()]
+        if let error { receipt["error"] = error }
+        let data = try JSONSerialization.data(withJSONObject: receipt, options: [.sortedKeys])
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
     @MainActor private static func expect(_ condition: Bool, _ message: String) throws {
         checks += 1
         if !condition { throw NSError(domain: "ProjectManagementInteractionTests", code: 1,
@@ -335,21 +348,20 @@ private final class ManagementLatePromise: InputFilePromise {
     }
 
     @MainActor private static func key(_ characters: String, code: UInt16, in window: NSWindow) async throws {
-        let target = window
         try expect(window.attachedSheet == nil, "Management keyboard actions stay in the board instead of a sheet")
-        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber, context: nil,
-            characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else {
-            throw NSError(domain: "ProjectManagementInteractionTests", code: 4)
-        }
-        try expect(target.isVisible && NSApp.windows.contains { $0 === target },
+        try expect(window.isVisible && NSApp.windows.contains { $0 === window },
                    "Keyboard input targets a visible window owned by the fixture")
-        target.makeKey()
-        fputs("Owned key dispatch: code=\(code) target=\(target.windowNumber) key=\(NSApp.keyWindow?.windowNumber ?? -1) sheet=\(window.attachedSheet?.windowNumber ?? -1) responder=\(String(describing: target.firstResponder))\n", stderr)
-        // NSApplication dispatch includes native key-equivalent processing;
-        // direct NSWindow.sendEvent bypasses that part of ordinary keyboard input.
-        // This event stays inside the test application and its owned window.
-        NSApp.sendEvent(event)
+        window.makeKey()
+        // Queue one complete keystroke so AppKit updates its current event before
+        // menu monitors, key equivalents and the focused editor receive it.
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else {
+                throw NSError(domain: "ProjectManagementInteractionTests", code: 4)
+            }
+            NSApp.postEvent(event, atStart: false)
+        }
         await settle()
     }
     @MainActor private static func snapshot(_ window: NSWindow, name: String) throws {
@@ -364,7 +376,9 @@ private final class ManagementLatePromise: InputFilePromise {
         guard let data = bitmap.representation(using: .png, properties: [:]) else {
             throw NSError(domain: "ProjectManagementInteractionTests", code: 9)
         }
-        let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/qa")
+        let directory = ProcessInfo.processInfo.environment["DABIN_PROJECT_MANAGEMENT_QA_OUTPUT"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/qa")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: directory.appendingPathComponent("project-management-" + name + ".png"), options: .atomic)
     }
@@ -721,14 +735,21 @@ private final class ManagementLatePromise: InputFilePromise {
         return (menu, owner, index)
     }
 
-    @MainActor private static func taskMenuEntry(_ state: AppState, window: NSWindow,
-                                                defaults: UserDefaults) async throws {
+    @MainActor private static func taskMenuEntry(_ state: AppState, defaults: UserDefaults) async throws {
         state.navigate(to: .reminders)
         try expect(state.navigateProject(nil, unfiledOnly: true), "Tasks fixture starts with an explicit Unfiled scope")
-        // Project management now belongs to the shared Board header, above
-        // the task-specific options. Mount the actual integrated presentation.
-        window.setContentSize(NSSize(width: 400, height: 700))
-        await install(AnyView(BoardView(state: state, theme: ThemeSettings(defaults: defaults))), in: window)
+        // Reenter from the real panel. Its controller owns the Escape monitor and
+        // the responder chain, and its chrome surrounds the 400-point workspace.
+        let size = RobotAppFrameView.outerSize(forContentSize: CGSize(width: 400, height: 700))
+        defaults.set([size.width, size.height], forKey: CornerController.boardSizeKey)
+        let controller = CornerController(state: state, input: InputService(store: state.store),
+            placementDefaults: defaults, theme: ThemeSettings(defaults: defaults), animateRobotTransitions: false)
+        defer { controller.shutdown() }
+        controller.showBoard(immediate: true)
+        let window = controller.board
+        try await waitUntil("400-point Tasks workspace is ready for keyboard input") {
+            NSApp.keyWindow === window && abs(controller.captureHostingView.bounds.width - 400) <= 1
+        }
         let project = try await find(id: "workspace-project-picker")
         let projectFrame = project.frame
         let taskScope = try await find(id: "task-view-today")
@@ -773,13 +794,26 @@ private final class ManagementLatePromise: InputFilePromise {
         }
         try expect(state.route == .reminders && state.libraryProject == "Fictional Alpha revised",
             "Back closes management without changing the originating Tasks route or project")
-        try await press(id: "workspace-project-picker")
-        try await press(id: "project-picker-manage")
-        try await assertEmbeddedManager(state, window: window, origin: .reminders, context: "Tasks reentry")
-        try await key("\u{1b}", code: 53, in: window)
-        try await waitUntil("Escape closes embedded management") { !state.showingProjectManagement }
-        try expect(state.route == .reminders && state.libraryProject == "Fictional Alpha revised"
-            && window.attachedSheet == nil, "Escape without a form returns to the same Tasks view")
+        for _ in 0..<2 {
+            try await press(id: "workspace-project-picker")
+            let manageAction = try await find(id: "project-picker-manage")
+            try expect(manageAction.isEnabled && manageAction.press(), "The Tasks picker opens management on the same panel")
+            try await assertEmbeddedManager(state, window: window, origin: .reminders, context: "Tasks reentry")
+            let searchNode = try await find(id: "project-management-search")
+            guard let search = searchNode.object as? NSTextField else {
+                throw NSError(domain: "ProjectManagementInteractionTests", code: 7)
+            }
+            try await waitUntil("Find a project receives the key window's field editor") {
+                NSApp.keyWindow === window && search.currentEditor() != nil && search.currentEditor() === window.firstResponder
+            }
+            let previousBackRequest = state.projectManagementBackRequest
+            try await key("\u{1b}", code: 53, in: window)
+            try await waitUntil("One queued Escape closes embedded management") { !state.showingProjectManagement }
+            try expect(state.projectManagementBackRequest == previousBackRequest &+ 1,
+                "A single focused Escape reaches the production panel's management handler once")
+            try expect(state.route == .reminders && state.libraryProject == "Fictional Alpha revised"
+                && window.isVisible && window.attachedSheet == nil, "Escape without a form returns to the same Tasks view")
+        }
     }
 
     @MainActor private static func newTaskMenuArchive(_ state: AppState, window: NSWindow, defaults: UserDefaults) async throws {
@@ -1212,7 +1246,9 @@ private final class ManagementLatePromise: InputFilePromise {
         defer { window.orderOut(nil); window.contentView = nil; window.close() }
         application.activate(ignoringOtherApps: true)
         try await managerFlows(state, window: window, defaults: defaults, captureID: capture.id)
-        try await taskMenuEntry(state, window: window, defaults: defaults)
+        window.orderOut(nil)
+        window.contentView = nil
+        try await taskMenuEntry(state, defaults: defaults)
         try await newTaskMenuArchive(state, window: window, defaults: defaults)
         try await archivedCreationGuard(state, window: window)
         await install(AnyView(EmptyView()), in: window)

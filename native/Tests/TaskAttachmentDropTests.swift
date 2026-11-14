@@ -216,10 +216,12 @@ private final class TaskDropPromise: InputFilePromise {
                        "Rejected \(label) neither reparents an item nor imports its public fallback")
         }
         let board = try f.board([text("Must not attach to an invalid target")])
+        let archived = try store.createTask(text: "Archived target")
+        try store.manageCards(captureIDs: [archived.id], notes: [], action: .archive, workspace: state.workspace)
         let stale = Capture(snapshot: CaptureSnapshot(task))
         let deletedTarget = try store.createTask(text: "Deleted destination")
         try store.moveToTrash(deletedTarget)
-        for (label, target) in [("stale object", stale), ("ordinary attachment", nested), ("deleted task", deletedTarget)] {
+        for (label, target) in [("stale object", stale), ("ordinary attachment", nested), ("deleted task", deletedTarget), ("archived task", archived)] {
             try expect(!state.canReceiveTaskAttachments(to: target) && !state.receiveTaskAttachments(board, to: target),
                        "Hover and actual drop both reject a \(label) destination")
         }

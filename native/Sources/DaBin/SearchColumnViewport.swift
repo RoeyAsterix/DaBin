@@ -42,6 +42,7 @@ struct SearchColumnViewport: NSViewRepresentable {
         private var connectionAttempts = 20
         private var boundMarkerFrame: NSRect?
         private var viewportGeneration: UInt = 0
+        private var pendingRead: (generation: UInt, revision: UInt)?
         var rowIDs: [String] = [] {
             didSet {
                 guard rowIDs != oldValue else { return }
@@ -84,18 +85,25 @@ struct SearchColumnViewport: NSViewRepresentable {
             }
         }
         private func rememberVisibleRow() {
-            guard !stopped, let table, let state, !WorkspaceZoomViewport.isZooming(in: table.window) else { return }
-            let row = table.rows(in: table.visibleRect).location
-            guard rowIDs.indices.contains(row) else { return }
-            let id = rowIDs[row]
-            let revision = state.searchPositionRevision
-            let generation = viewportGeneration
-            // A bounds notification can occur during SwiftUI layout.
+            guard !stopped, let table, let state, state.route == .search,
+                  !WorkspaceZoomViewport.isZooming(in: table.window) else { return }
+            let read = (generation: viewportGeneration, revision: state.searchPositionRevision)
+            if let pendingRead, pendingRead == read { return }
+            pendingRead = read
+            // Bounds can change inside a table delegate callback. Asking for row
+            // geometry there can reenter layout, so sample the final bounds next turn.
             DispatchQueue.main.async { [weak self, weak table] in
-                guard let self, !self.stopped, let state = self.state,
-                      let table, self.table === table, self.viewportGeneration == generation,
-                      state.searchPositionRevision == revision, state.route == .search,
-                      state.searchColumnScrollIDs[self.day] != id else { return }
+                guard let self, let pendingRead = self.pendingRead, pendingRead == read else { return }
+                defer {
+                    if let latest = self.pendingRead, latest == read { self.pendingRead = nil }
+                }
+                guard !self.stopped, let state = self.state, let table, self.table === table,
+                      self.viewportGeneration == read.generation, state.searchPositionRevision == read.revision,
+                      state.route == .search, !WorkspaceZoomViewport.isZooming(in: table.window) else { return }
+                let row = table.rows(in: table.visibleRect).location
+                guard self.rowIDs.indices.contains(row) else { return }
+                let id = self.rowIDs[row]
+                guard state.searchColumnScrollIDs[self.day] != id else { return }
                 state.searchColumnScrollIDs[self.day] = id
             }
         }

@@ -342,6 +342,18 @@ class QADistributionTests(unittest.TestCase):
         result = next(value for value in missing_cleanup["suites"] if value["name"] == name)
         self.assertEqual(result["status"], "missing_completion")
 
+    def test_project_manager_launches_in_its_own_app_and_verifies_its_receipt(self):
+        name = "ProjectManagementInteractionTests"
+        output = run_qa.NATIVE_COMPLETION_MARKERS[name] + "\n"
+        receipt = {"passed": True, "suite": name, "pid": 4711, "checks": 320}
+        report = self.run_channel(suite=name, output=output, receipt=receipt)
+        result = next(s for s in report["suites"] if s["name"] == name)
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["launchMethod"], "temporary_app_bundle")
+        self.assertIn("DABIN_PROJECT_MANAGEMENT_QA_OUTPUT", self.bundle_launches[-1]["environment"])
+        failed = self.run_channel(suite=name, output=output, receipt={**receipt, "suite": "SearchWindowTests"}, expected=1)
+        self.assertEqual(failed["failedSuites"], 1)
+
     def test_unknown_channel_or_configuration_is_rejected(self):
         for distribution, configuration in (("store-typo", "Release"), ("direct", "release")):
             with self.subTest(distribution=distribution, configuration=configuration), self.assertRaises(ValueError):

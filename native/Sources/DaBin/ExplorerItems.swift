@@ -343,16 +343,7 @@ struct ExplorerCaptureActionsLayout: Layout {
             DaBinMenuAction("Turn into task", systemImage: "checkmark.circle") {
                 if let taskConversion { taskConversion() } else { state.convertToTask(capture) }
             }
-            if capture.parentTaskID == nil { DaBinMenu(.taskChoice) {
-                ForEach(state.store.captures.filter { $0.isTask && !$0.isCompleted }) { task in
-                    DaBinMenuAction(task.title, systemImage: "paperclip") {
-                        do { try state.store.attachCapture(capture, to: task) }
-                        catch { state.reportFailure(error.localizedDescription) }
-                    }
-                }
-            } label: { Label("Attach to task", systemImage: "paperclip") }
-                .disabled(!state.store.captures.contains { $0.isTask && !$0.isCompleted })
-            }
+            if capture.parentTaskID == nil { TaskAttachmentMenu(state: state, capture: capture) }
         }
         if capture.isTask {
             CaptureTaskFocusMenuItems(state: state, capture: capture)

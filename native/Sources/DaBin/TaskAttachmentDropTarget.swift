@@ -11,6 +11,31 @@ extension View {
 }
 
 @MainActor
+struct TaskAttachmentMenu: View {
+    @ObservedObject var state: AppState
+    let capture: Capture
+
+    var body: some View {
+        let tasks = state.store.attachmentMenuTasks
+        DaBinMenu(.taskChoice) {
+            ForEach(tasks) { task in
+                DaBinMenuAction(task.title, systemImage: "paperclip") {
+                    guard !task.isCompleted else {
+                        state.reportFailure("This task was completed. Choose an open task.")
+                        return
+                    }
+                    do {
+                        try state.store.attachCapture(capture, to: task)
+                        state.status = AppStatusMessage(text: "Attached to \(task.title).", severity: .success)
+                    } catch { state.reportFailure(error.localizedDescription) }
+                }
+            }
+        } label: { Label("Attach to task", systemImage: "paperclip") }
+            .disabled(tasks.isEmpty)
+    }
+}
+
+@MainActor
 enum TaskAttachmentDropPolicy {
     // Keep internal identities explicit without broadening unrelated shelf
     // intake, which also uses TaskAttachmentTypes for public file/text types.

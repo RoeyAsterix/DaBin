@@ -11,6 +11,7 @@ private struct TaskAXRequest: Codable {
     let actionID: String?
     let requiredIDs: [String]
     let forbiddenIDs: [String]
+    var disabledAfter: String? = nil
 }
 
 private struct TaskAXReport: Codable {
@@ -22,7 +23,7 @@ private struct TaskAXReport: Codable {
 }
 
 private enum TaskAXReader {
-    static func read(_ request: TaskAXRequest, actionOnly: Bool = false, retries: Int = 5) throws -> TaskAXReport {
+    static func read(_ request: TaskAXRequest, retries: Int = 5) throws -> TaskAXReport {
         var checks = 0
         func failure(_ message: String) -> NSError {
             NSError(domain: "TaskExternalAccessibilityTests", code: checks,
@@ -76,21 +77,40 @@ private enum TaskAXReader {
             }
             return result
         }
+        func hasExpectedState(_ nodes: [(AXUIElement, String)]) throws -> Bool {
+            let identifiers = Set(nodes.map(\.1))
+            guard Set(request.requiredIDs).isSubset(of: identifiers),
+                  Set(request.forbiddenIDs).isDisjoint(with: identifiers) else { return false }
+            if let id = request.disabledAfter {
+                guard let control = nodes.first(where: { $0.1 == id })?.0 else { return false }
+                return try value(control, kAXEnabledAttribute) as? Bool == false
+            }
+            return true
+        }
         if let action = request.actionID {
             let before = try hierarchy()
             guard let target = before.first(where: { $0.1 == action })?.0 else { throw failure("External AX cannot find action \(action)") }
-            try expect(AXUIElementPerformAction(target, kAXPressAction as CFString) == .success,
-                "Real external AXPress activates its owned visible control")
-            if actionOnly {
-                return TaskAXReport(clientPID: getpid(), ownerPID: request.ownerPID, phase: request.phase,
-                    checks: checks, nodeCount: before.count)
-            }
+            guard try !hasExpectedState(before) else { throw failure("The expected AX transition already occurred before pressing \(action)") }
+            var names: CFArray?
+            let namesStatus = AXUIElementCopyActionNames(target, &names)
+            let isEnabled = try value(target, kAXEnabledAttribute) as? Bool
+            try expect(namesStatus == .success && (names as? [String])?.contains(kAXPressAction as String) == true && isEnabled == true,
+                       "The external control is enabled and advertises AXPress")
+            // SwiftUI can return the generic AXFailure after dispatching
+            // a press. Issue the action exactly once and verify the actual
+            // transition below. Retrying could toggle or submit twice.
+            let result = AXUIElementPerformAction(target, kAXPressAction as CFString)
+            try expect(result == .success || result == .failure, "External AXPress on \(action) returned \(result.rawValue)")
+            print("AX_PRESS phase=\(request.phase) id=\(action) status=\(result.rawValue)")
             Thread.sleep(forTimeInterval: 0.35)
         }
         var after = try hierarchy()
-        for _ in 0..<retries where !Set(request.requiredIDs).isSubset(of: Set(after.map(\.1))) {
+        for _ in 0..<retries {
+            if try hasExpectedState(after) { break }
             Thread.sleep(forTimeInterval: 0.2); after = try hierarchy()
         }
+        let reachedExpectedState = try hasExpectedState(after)
+        try expect(reachedExpectedState, "External AX did not reach its expected state in \(request.phase)")
         let identifiers = Set(after.map(\.1))
         for required in request.requiredIDs { try expect(identifiers.contains(required), "External AX exposes \(required) in \(request.phase)") }
         for forbidden in request.forbiddenIDs { try expect(!identifiers.contains(forbidden), "External AX omits obsolete \(forbidden) in \(request.phase)") }
@@ -277,7 +297,7 @@ private enum TaskAXReader {
         state.showReminders(); state.openCapture(capture.id)
         try await settle(host)
         try await query(root: root, host: host, phase: "\(kind.rawValue)-complete-follow-up", action: "detail-follow-up-complete",
-            required: ["detail-follow-up-complete", "detail-follow-up-caption", "detail-follow-up-title"], forbidden: ["detail-section-task"])
+            required: ["detail-follow-up-complete", "detail-follow-up-caption", "detail-follow-up-title"], forbidden: ["detail-section-task"], disabledAfter: "detail-follow-up-complete")
         try expect(capture.reminderAt == nil && capture.kind == originalKind && !capture.convertedToTask && !capture.isCompleted,
             "Explicit follow-up completion clears its reminder without creating or completing a task")
         try expect(draft.commentComposer == "Fictional pending context · שלום · 日本語", "Follow-up completion preserves unposted context")
@@ -329,8 +349,8 @@ private enum TaskAXReader {
         throw failure("Cannot find owned native action \(identifier)")
     }
 
-    private static func query(root: URL, host: NSView, phase: String, action: String?, required: [String], forbidden: [String]) async throws {
-        let request = TaskAXRequest(ownerPID: getpid(), phase: phase, actionID: action, requiredIDs: required, forbiddenIDs: forbidden)
+    private static func query(root: URL, host: NSView, phase: String, action: String?, required: [String], forbidden: [String], disabledAfter: String? = nil) async throws {
+        let request = TaskAXRequest(ownerPID: getpid(), phase: phase, actionID: action, requiredIDs: required, forbiddenIDs: forbidden, disabledAfter: disabledAfter)
         if ProcessInfo.processInfo.environment["DABIN_TASK_AX_QA_EXTERNAL"] != "1" {
             if action != nil {
                 let before = TaskAXRequest(ownerPID: getpid(), phase: phase, actionID: nil,
@@ -340,7 +360,7 @@ private enum TaskAXReader {
                 try await Task.sleep(for: .milliseconds(350))
             }
             let readRequest = TaskAXRequest(ownerPID: getpid(), phase: phase, actionID: nil,
-                requiredIDs: required, forbiddenIDs: forbidden)
+                requiredIDs: required, forbiddenIDs: forbidden, disabledAfter: disabledAfter)
             let report = try TaskAXReader.read(readRequest, retries: 0)
             try expect(report.clientPID == getpid() && report.ownerPID == getpid()
                 && report.phase == phase && report.nodeCount > 5,

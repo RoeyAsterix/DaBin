@@ -315,8 +315,19 @@ final class WorkspaceStore: ObservableObject {
     static let maximumSnapshotBytes = 64_000_000
     nonisolated static let defaultProjectColorHex = "7568D8"
     let root: URL
+    // A shelf pin or navigation change leaves the searchable content intact.
+    private(set) var snippetSearchRevision: UInt = 0
+    private(set) var noteSearchRevision: UInt = 0
     @Published private(set) var snapshot = WorkspaceSnapshot() {
         didSet {
+            if oldValue.snippetNames != snapshot.snippetNames { snippetSearchRevision &+= 1 }
+            if oldValue.scratchpads != snapshot.scratchpads { noteSearchRevision &+= 1 }
+            if oldValue.archivedCaptureIDs != snapshot.archivedCaptureIDs {
+                archivedCaptureIDs = Set(snapshot.archivedCaptureIDs ?? [])
+            }
+            if oldValue.archivedProjects != snapshot.archivedProjects {
+                archivedProjects = Set(snapshot.archivedProjects ?? [])
+            }
             if oldValue.shelfCaptureIDs != snapshot.shelfCaptureIDs {
                 shelfCaptureIDs = Set(snapshot.shelfCaptureIDs)
             }
@@ -324,7 +335,11 @@ final class WorkspaceStore: ObservableObject {
     }
     @Published private(set) var error: String?
     @Published private(set) var pendingScratchpads: [String: String] = [:]
-    @Published private(set) var pendingScratchpadNotes: [String: WorkspaceScratchpad] = [:]
+    @Published private(set) var pendingScratchpadNotes: [String: WorkspaceScratchpad] = [:] {
+        didSet {
+            if oldValue != pendingScratchpadNotes { noteSearchRevision &+= 1 }
+        }
+    }
     private var scratchpadSaveTask: Task<Void, Never>?
     private var unreadable = false
     var failureInjector: (() throws -> Void)?
@@ -333,6 +348,8 @@ final class WorkspaceStore: ObservableObject {
         self.root = root
         do {
             snapshot = try Self.readSnapshot(at: root) ?? WorkspaceSnapshot()
+            archivedCaptureIDs = Set(snapshot.archivedCaptureIDs ?? [])
+            archivedProjects = Set(snapshot.archivedProjects ?? [])
             shelfCaptureIDs = Set(snapshot.shelfCaptureIDs)
         }
         catch { self.error = error.localizedDescription; unreadable = true }
@@ -437,16 +454,22 @@ final class WorkspaceStore: ObservableObject {
         get { snapshot.explorerShowsDailyFiles ?? false }
         set { updatePreference { $0.explorerShowsDailyFiles = newValue } }
     }
+    private var archivedCaptureIDs = Set<UUID>()
+    private var archivedProjects = Set<String>()
     private(set) var shelfCaptureIDs = Set<UUID>()
     var processedInboxIDs: Set<UUID> { Set(snapshot.processedInboxIDs) }
     var allProjectNames: [String] { snapshot.orderedProjectNames(Set(snapshot.scratchpads.values.compactMap(\.projectName))) }
     var projectNames: [String] { allProjectNames.filter { !isProjectArchived($0) } }
-    func isProjectArchived(_ name: String) -> Bool { snapshot.archivedProjects?.contains(name) == true }
+    func isProjectArchived(_ name: String) -> Bool { archivedProjects.contains(name) }
+
+    /// Callers validate that the destination is an independent task.
+    func allowsNewAttachments(to task: Capture) -> Bool {
+        !unreadable && !archivedCaptureIDs.contains(task.id) && task.projectName.map(isProjectArchived) != true
+    }
     func isCaptureArchived(_ capture: Capture, in records: [Capture]) -> Bool {
-        let ids = Set(snapshot.archivedCaptureIDs ?? [])
-        if ids.contains(capture.id) { return true }
+        if archivedCaptureIDs.contains(capture.id) { return true }
         if let parentID = capture.parentTaskID, let parent = records.first(where: { $0.id == parentID }) {
-            return ids.contains(parentID) || parent.projectName.map(isProjectArchived) == true
+            return archivedCaptureIDs.contains(parentID) || parent.projectName.map(isProjectArchived) == true
         }
         return capture.projectName.map(isProjectArchived) == true
     }

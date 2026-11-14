@@ -15,6 +15,16 @@ private final class SearchWindowReminderClient: ReminderNotificationClient {
 }
 
 @MainActor
+private final class SearchViewportProbeTable: NSTableView {
+    private(set) var rowGeometryReads = 0
+
+    override func rows(in rect: NSRect) -> NSRange {
+        rowGeometryReads += 1
+        return super.rows(in: rect)
+    }
+}
+
+@MainActor
 private final class SearchWindowTableDataSource: NSObject, NSTableViewDataSource {
     let count: Int
 
@@ -844,7 +854,7 @@ private enum SearchWindowTests {
         panel.isReleasedWhenClosed = false
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 240))
         let dataSource = SearchWindowTableDataSource(count: rowIDs.count)
-        let table = NSTableView(frame: NSRect(x: 0, y: 0, width: 360, height: 240))
+        let table = SearchViewportProbeTable(frame: NSRect(x: 0, y: 0, width: 360, height: 240))
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("viewport-race-column"))
         column.width = 360
         table.addTableColumn(column)
@@ -878,7 +888,11 @@ private enum SearchWindowTests {
                    "The isolated native viewport installs its bounds observer")
 
         state.searchColumnScrollIDs.removeAll()
+        let readsBeforeNotification = table.rowGeometryReads
         NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        try expect(table.rowGeometryReads == readsBeforeNotification,
+                   "Bounds notifications during layout never synchronously ask the search table to measure rows")
         try await waitForNativeUI()
         try expect(state.searchColumnScrollIDs[day] == rowIDs[0],
                    "The viewport race fixture proves its deferred native row write is active")

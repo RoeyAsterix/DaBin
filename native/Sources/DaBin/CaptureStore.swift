@@ -17,6 +17,13 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     @Published private(set) var trashedCaptures: [Capture] = []
     @Published var error: String?
     let root: URL
+    private var loadedWorkspace: WorkspaceStore?
+    var workspace: WorkspaceStore {
+        if let loadedWorkspace { return loadedWorkspace }
+        let workspace = WorkspaceStore(root: root)
+        loadedWorkspace = workspace
+        return workspace
+    }
     private let repository: CaptureRepository
     private let archive: DailyArchive
     private let projectArchive: ProjectFileArchive
@@ -200,7 +207,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                  receipt: CaptureReceiptContext = .manual, projectName: String? = nil,
                  parentTask: Capture? = nil,
                  commitGuard: () -> Bool = { true }) throws -> [Capture] {
-        try requireAttachmentParent(parentTask)
+        try validateAttachmentDestination(parentTask)
         let effectiveProject: String?
         if let parentTask { effectiveProject = normalizedProjectName(parentTask.projectName) }
         else { effectiveProject = normalizedProjectName(projectName) }
@@ -227,7 +234,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         }
         // URL-only multiline pastes commit as one transaction. Mixed prose remains one exact text original.
         guard commitGuard() else { throw CaptureStoreError.captureCancelled }
-        try requireAttachmentParent(parentTask)
+        try validateAttachmentDestination(parentTask)
         try failureInjector?(.beforeMetadataSave)
         try repository.save(newCaptures)
         insertCommittedCaptures(newCaptures)
@@ -974,6 +981,11 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             trashedCaptures.sort { ($0.deletedAt ?? .distantPast) > ($1.deletedAt ?? .distantPast) }
         }
         workspace.acceptManagement(newWorkspace)
+        if let loadedWorkspace {
+            if loadedWorkspace !== workspace { loadedWorkspace.acceptManagement(newWorkspace) }
+        } else {
+            loadedWorkspace = workspace
+        }
         objectWillChange.send()
         refreshManagementRecoverySignal()
         if hasPendingManagementRecovery {
@@ -1026,8 +1038,14 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         trashedCaptures.sort { ($0.deletedAt ?? .distantPast) > ($1.deletedAt ?? .distantPast) }
         if hasPendingManagementRecovery { cancelArchiveRepair() }
         else { synchronizeArchive(restored) }
-        if let warning = result.warning { error = warning }
-        return ArchiveRestoreResult(addedCount: restored.count, existingCount: result.existingCount, warning: result.warning)
+        var warning = result.warning
+        do { try loadedWorkspace?.reload() }
+        catch {
+            warning = [warning, "The backup was restored, but its workspace could not be refreshed. " + error.localizedDescription]
+                .compactMap { $0 }.joined(separator: "\n")
+        }
+        if let warning { error = warning }
+        return ArchiveRestoreResult(addedCount: restored.count, existingCount: result.existingCount, warning: warning)
     }
 
     private func requireStableArchiveForBackup() throws {
@@ -1225,7 +1243,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                                 voiceMetadata: VoiceCaptionMetadata? = nil, voiceTitle: String? = nil,
                                 commitGuard: @escaping () -> Bool,
                                 copy: @escaping @Sendable (URL) throws -> Void) async throws -> Capture {
-        try requireAttachmentParent(parentTask)
+        try validateAttachmentDestination(parentTask)
         let effectiveProject: String?
         if let parentTask { effectiveProject = normalizedProjectName(parentTask.projectName) }
         else { effectiveProject = normalizedProjectName(projectName) }
@@ -1271,7 +1289,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             try writeJournal(journal, at: journalURL)
             try failureInjector?(.afterMove)
             guard commitGuard() else { throw CaptureStoreError.captureCancelled }
-            try requireAttachmentParent(parentTask)
+            try validateAttachmentDestination(parentTask)
             let capture = model(for: journal)
             inserted = capture
             try failureInjector?(.beforeMetadataSave)
@@ -1670,13 +1688,24 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     /// Hover admission is memory-only. The actual drop revalidates the durable
     /// archive state before importing or changing an existing receipt.
     func canAttach(to task: Capture) -> Bool {
-        task.isTask && task.parentTaskID == nil && task.deletedAt == nil
-            && !hasPendingManagementRecovery && !requiresRestoreRecovery
-            && !pendingRemovalIDs.contains(task.id) && containsCurrentCapture(task)
+        allowsAttachmentsForCurrentRecord(task) && containsCurrentCapture(task)
     }
 
-    func validateAttachmentDestination(_ task: Capture) throws {
+    private func allowsAttachmentsForCurrentRecord(_ task: Capture) -> Bool {
+        task.isTask && task.parentTaskID == nil && task.deletedAt == nil
+            && !hasPendingManagementRecovery && !requiresRestoreRecovery
+            && !pendingRemovalIDs.contains(task.id) && workspace.allowsNewAttachments(to: task)
+    }
+
+    var attachmentMenuTasks: [Capture] {
+        captures.filter { !$0.isCompleted && allowsAttachmentsForCurrentRecord($0) }
+    }
+
+    func validateAttachmentDestination(_ task: Capture?) throws {
         try requireAttachmentParent(task)
+        if let task, !workspace.allowsNewAttachments(to: task) {
+            throw CaptureStoreError.invalidOriginal("Choose an active task or restore its archived task or project first.")
+        }
     }
 
     /// Excludes the task's original: that content stays on the task itself.
@@ -1695,7 +1724,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     /// Moving an existing task attachment requires explicit detachment first.
     func attachCapture(_ capture: Capture, to task: Capture) throws {
         try requireCurrent(capture)
-        try requireAttachmentParent(task)
+        try validateAttachmentDestination(task)
         guard !capture.isTask, capture.id != task.id, capture.parentTaskID == nil else {
             throw CaptureStoreError.invalidOriginal("Choose an independent capture to attach to this task.")
         }
