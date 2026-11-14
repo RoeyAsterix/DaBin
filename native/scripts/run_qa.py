@@ -24,17 +24,20 @@ NONFOCUS = ["ProjectFileArchiveTests", "ExplorerTransferTests", "ExplorerQueryTe
             "CaptureClipboardTests", "ClipboardRetentionTests", "CaptureTaskConversionTests",
             "LocalContentSearchTests", "LocalDOCXTextExtractorTests", "SearchScopeStateTests",
             "HourlyGroupingTests", "DayExportTests", "DayExportUITests", "WeeklyStateTests", "InputTests", "AutoCaptureServiceTests", "AutoCaptureRobotPresenterTests", "AutoCaptureRobotCelebrationTests",
-            "SoftwareUpdateTests", "UpdateConfigurationTests", "RobotMotionTests", "IslandRobotChoreographyTests", "RobotLifecycleTests", "RobotAppFrameTests", "QuietOrbitRenderTests"]
+            "SoftwareUpdateTests", "UpdateConfigurationTests", "RobotMotionTests", "IslandRobotChoreographyTests", "RobotLifecycleTests", "RobotAppFrameTests", "QuietOrbitRenderTests", "WalkthroughRobotPlaybackTests"]
 WINDOW = ["RedesignInteractionTests", "WindowResizeInteractionTests", "WindowTests", "WeeklyWindowTests", "FilterResizeTests", "RobotDropTests", "DailyCaptureTests", "HeaderInteractionTests", "WorkspaceWindowTests", "RobotWindowTransitionTests"]
 WINDOW.append("DetailPreviewInteractionTests")
+WINDOW.append("TaskExternalAccessibilityTests")
 WINDOW.append("CaptureDetailReadabilityTests")
 WINDOW.append("CaptureDetailNavigationTests")
 WINDOW.append("TaskPlanInteractionTests")
+WINDOW.append("TaskCommentsPresentationTests")
 WINDOW.append("CaptureExtendedInteractionTests")
 WINDOW.append("PreviewZoomOwnershipTests")
 WINDOW.append("PreviewReadingPerformanceTests")
 WINDOW.append("ExtendedMediaInteractionTests")
 NONFOCUS.append("CaptureZoomStateTests")
+NONFOCUS.append("CaptureReceiptLabelCacheTests")
 WINDOW.append("CaptureTimestampPresentationTests")
 WINDOW.append("RobotVisualConsistencyTests")
 WINDOW.append("NativeTooltipPreferenceTests")
@@ -55,6 +58,12 @@ NONFOCUS += ["ProjectManagementTests", "CardManagementTests", "ManagementRecover
 NONFOCUS += ["BackupRestoreRecoveryTests", "IndexedTextSnippetSelectionTests"]
 NONFOCUS += ["NormalizedBodySearchTests", "BoundedTextSearchTests"]
 WINDOW.append("ProjectManagementInteractionTests")
+NONFOCUS += ["VoiceAudioRecorderTests", "VoiceCaptionStorageTests", "VoiceRecordingCoordinatorTests", "VoiceTranscriptionLifecycleTests", "VoiceQuitCoordinatorTests"]
+NONFOCUS.append("TaskAttachmentDropTests")
+NONFOCUS += ["ReMarkableLibraryTests", "ReMarkableSyncTests", "ReMarkableSafetyTests", "ReMarkableProjectMappingTests"]
+WINDOW.append("ReMarkableSettingsTests")
+WINDOW.append("VoiceCaptionPlaybackTests")
+WINDOW += ["VoiceRecordingRobotTests", "VoiceUIInteractionTests"]
 MODULE = "DaBinTestCore"
 NONFOCUS.append("CapturePreviewPerformanceTests")
 NONFOCUS.append("BoredRobotArtworkTests")
@@ -91,6 +100,7 @@ NONFOCUS.append("OutgoingFileBatchTests")
 NONFOCUS.append("OutgoingFileSnapshotTests")
 NONFOCUS.append("UpdateArchiveSecurityTests")
 NONFOCUS += ["NativeBackingScaleTests", "WindowDraftDurabilityTests"]
+WINDOW.append("DaBinMenuInteractionTests")
 WINDOW.append("CrossDisplayStabilityTests")
 WINDOW.append("RichNoteEditorTests")
 WINDOW.append("ProjectSelectionKeyboardTests")
@@ -100,8 +110,15 @@ WINDOW.append("RobotPlacementTests")
 # These native event loops can return before an async test finishes. A zero
 # exit status is accepted only with their post-fixture, post-cleanup marker.
 NATIVE_COMPLETION_MARKERS = {
+    "VoiceRecordingRobotTests": "COMPLETE: VoiceRecordingRobotTests finished every fixture and cleanup",
+    "VoiceUIInteractionTests": "COMPLETE: VoiceUIInteractionTests finished every fixture and cleanup",
+    "TaskCommentsPresentationTests": "COMPLETE: TaskCommentsPresentationTests finished every fixture and cleanup",
+    "DaBinMenuInteractionTests": "COMPLETE: DaBinMenuInteractionTests finished every fixture and cleanup",
+    "ReMarkableSettingsTests": "COMPLETE: ReMarkableSettingsTests finished every fixture and cleanup",
+    "TaskExternalAccessibilityTests": "COMPLETE: TaskExternalAccessibilityTests finished every fixture and cleanup",
     "RobotPlacementTests": "COMPLETE: RobotPlacementTests finished every fixture and cleanup",
     "ProjectSelectionKeyboardTests": "COMPLETE: ProjectSelectionKeyboardTests finished every fixture and cleanup",
+    "RedesignInteractionTests": "COMPLETE: RedesignInteractionTests finished every fixture and cleanup",
     "RichNoteEditorTests": "COMPLETE: RichNoteEditorTests finished every fixture and cleanup",
     "CaptionSelectionInteractionTests": "COMPLETE: CaptionSelectionInteractionTests finished every fixture and cleanup",
     "NativeBackingScaleTests": "COMPLETE: NativeBackingScaleTests finished every fixture and cleanup",
@@ -342,20 +359,60 @@ def capture(arguments):
         return str(error)
 
 
+def stop_owned_process_group(process):
+    """Stop only the new session created by operation(), including its compiler children.
+
+    Keep the leader unreaped until both signals have been sent, so its PID/PGID
+    cannot be recycled while cleanup is in progress. No process-name matching.
+    """
+    cleanup = {"processGroup": process.pid, "termSent": False, "killSent": False,
+               "leaderReaped": False, "errors": []}
+    for kind, key in ((signal.SIGTERM, "termSent"), (signal.SIGKILL, "killSent")):
+        try:
+            os.killpg(process.pid, kind)
+            cleanup[key] = True
+        except ProcessLookupError:
+            break
+        except OSError as error:
+            cleanup["errors"].append(str(error))
+            break
+        if kind == signal.SIGTERM:
+            time.sleep(0.25)
+    try:
+        process.wait(timeout=5)
+        cleanup["leaderReaped"] = True
+    except subprocess.TimeoutExpired:
+        cleanup["errors"].append("Owned process leader did not exit after group cleanup")
+    return cleanup
+
+
 def operation(arguments, log, timeout, environment=None):
     started = time.monotonic()
+    deadline = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=timeout)
+    cleanup = None
     with log.open("w") as stream:
         try:
-            process = subprocess.run([str(arg) for arg in arguments], cwd=ROOT,
-                                     stdout=stream, stderr=subprocess.STDOUT, timeout=timeout, env=environment)
-            code, status = process.returncode, "passed" if process.returncode == 0 else "failed"
-        except subprocess.TimeoutExpired:
-            code, status = None, "timed_out"
+            process = subprocess.Popen([str(arg) for arg in arguments], cwd=ROOT,
+                                       stdout=stream, stderr=subprocess.STDOUT, env=environment,
+                                       start_new_session=True)
+            try:
+                code = process.wait(timeout=timeout)
+                status = "passed" if code == 0 else "failed"
+            except subprocess.TimeoutExpired:
+                cleanup = stop_owned_process_group(process)
+                code, status = None, "timed_out"
+            except BaseException:
+                stop_owned_process_group(process)
+                raise
         except OSError as error:
             stream.write(str(error) + "\n")
             code, status = None, "launch_failed"
-    return {"status": status, "exitCode": code, "seconds": round(time.monotonic() - started, 3),
+    result = {"status": status, "exitCode": code, "seconds": round(time.monotonic() - started, 3),
+            "timeoutSeconds": timeout, "deadlineAtUTC": deadline.isoformat(),
             "log": str(log.relative_to(ROOT))}
+    if cleanup is not None:
+        result["timeoutCleanup"] = cleanup
+    return result
 
 
 def input_snapshot(selected):
@@ -364,6 +421,11 @@ def input_snapshot(selected):
               ROOT / "Resources/Info.plist", ROOT / "Resources/DaBin.entitlements"]
     if "DomainTests" in selected:
         paths.append(ROOT / "Handoff/implementation/search-cases.json")
+    if "ReMarkableLibraryTests" in selected:
+        # Real upstream notebook fixtures qualify the decoder in addition to
+        # generated wire-layout examples. Bind their bytes and provenance to
+        # this run so edited/new fixtures cannot inherit an earlier verdict.
+        paths += sorted(path for path in (ROOT / "Tests/Fixtures/ReMarkable").rglob("*") if path.is_file())
     if "UpdateConfigurationTests" in selected:
         # This suite reads release configuration/source text and executes the
         # staging helper. Keep parent-repository inputs explicit and relative;
@@ -492,6 +554,20 @@ def search_window_operation(executable, library, log, timeout, suite="SearchWind
         return result
 
 
+def reported_summary(output, status):
+    """Describe the final result without deciding process/completion status.
+
+    A progress fixture may be named "failed local video". Only explicit result
+    syntax belongs in the summary; raw output remains in the suite log.
+    """
+    lines = output.splitlines()
+    if status != "passed":
+        return next((line for line in reversed(lines)
+                     if re.search(r"(?:^FAIL(?:ED)?(?:[: ]|$)|\bfailed:)", line)), "")
+    return next((line for line in reversed(lines)
+                 if re.search(r"(?:^PASS(?:[: ]|$)|\bQA passed\b|\bchecks? passed\b|^Preview reading profile: \d+ checks\b)", line)), "")
+
+
 def cache_valid(stamp, outputs, inputs):
     try:
         saved = json.loads(stamp.read_text())
@@ -521,6 +597,8 @@ def main():
                         help="Compile production and tests for this channel; app-store does not sign or verify sandbox runtime")
     parser.add_argument("--only", action="append", choices=NONFOCUS + WINDOW, help="Run named suite(s); report is explicitly partial")
     parser.add_argument("--timeout", type=int, default=180, help="Seconds allowed per executable")
+    parser.add_argument("--compile-timeout", type=int, default=300,
+                        help="Seconds allowed for each module/test compilation; does not change executable or performance limits")
     parser.add_argument("--report-output", type=Path,
                         help="Also write this invocation's JSON report to a new file in an existing directory")
     parser.add_argument("--fixture-root", type=Path,
@@ -531,6 +609,8 @@ def main():
         print("\n".join(NONFOCUS + WINDOW)); return 0
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
+    if args.compile_timeout <= 0:
+        parser.error("--compile-timeout must be positive")
     if args.only and args.storage_only:
         parser.error("Choose --only or --storage-only, not both")
     if args.report_output:
@@ -559,6 +639,7 @@ def main():
     report = {"schemaVersion": 1, "startedAtUTC": started.isoformat(),
               "configuration": args.configuration, "target": TARGET,
               "distribution": args.distribution, "compileDefinitions": definitions,
+              "compilationTimeoutSeconds": args.compile_timeout, "executableTimeoutSeconds": args.timeout,
               "runtimeScope": "Native test executables; no distribution signing, sandbox entitlement enforcement, installer, or App Store validation.",
               "coverage": "selected_suites" if args.only else "non_focus_suites" if args.storage_only else "full_registered_suite",
               "sourceFingerprint": initial_fingerprint, "inputs": inputs,
@@ -594,13 +675,14 @@ def main():
         module_result = operation([*common, "-emit-library", "-emit-module", "-enable-testing",
                                    "-module-name", MODULE, "-emit-module-path", module,
                                    "-Xlinker", "-install_name", "-Xlinker", f"@rpath/lib{MODULE}.dylib",
-                                   *sources(False), "-o", library], run_dir / "production-module.log", 300)
+                                   *sources(False), "-o", library], run_dir / "production-module.log", args.compile_timeout)
         module_result["cached"] = False
         if module_result["status"] == "passed":
             if input_snapshot(selected) == inputs:
                 cache_save(cache_stamp, [library, module], module_inputs)
             else:
                 module_result["status"] = "invalidated_by_source_changes"
+    module_result["timeoutSeconds"] = args.compile_timeout
     report["productionModule"] = module_result
     checkpoint_report(report, run_dir, args.report_output)
     for name in NONFOCUS + WINDOW:
@@ -639,19 +721,21 @@ def main():
         else:
             compiled = operation([*common, "-I", cache, "-L", cache, f"-l{MODULE}",
                                   "-Xlinker", "-rpath", "-Xlinker", cache,
-                                  wrapper, "-o", executable], run_dir / f"{name}-compile.log", 180)
+                                  wrapper, "-o", executable], run_dir / f"{name}-compile.log", args.compile_timeout)
             compiled["cached"] = False
             if compiled["status"] == "passed":
                 cache_save(test_stamp, [executable], test_inputs)
             else:
                 executable.unlink(missing_ok=True)
                 test_stamp.unlink(missing_ok=True)
+        compiled["timeoutSeconds"] = args.compile_timeout
         suite["compile"] = compiled
         if compiled["status"] != "passed":
             suite["status"] = "compile_failed"
         else:
             arguments = [executable]
             if name == "DomainTests": arguments.append(ROOT / "Handoff/implementation/search-cases.json")
+            if name == "ReMarkableLibraryTests": arguments.append(ROOT / "Tests/Fixtures/ReMarkable")
             if fixture_root:
                 verify_fixture_root(fixture_root)
             environment = {**os.environ, FIXTURE_ROOT_ENV: fixture_root["path"]} if fixture_root else None
@@ -667,8 +751,7 @@ def main():
             output = (ROOT / result["log"]).read_text(errors="replace")
             verify_native_completion(suite, output)
             verify_fixture_receipt(suite, output, fixture_root)
-            suite["reportedSummary"] = next((line for line in reversed(output.splitlines())
-                                             if re.search(r"(?:PASS:|checks? passed|checks?;|failed)", line)), "")
+            suite["reportedSummary"] = reported_summary(output, suite["status"])
         report["suites"].append(suite)
         checkpoint_report(report, run_dir, args.report_output)
         print(f"{suite['status'].upper()} {name}" + (": " + suite["reportedSummary"] if suite.get("reportedSummary") else ""), flush=True)

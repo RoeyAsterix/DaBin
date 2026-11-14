@@ -509,23 +509,43 @@ private struct AutoCaptureSignPresenterTests {
                    && sign.containsInteraction(targetPoint)
                    && sign.hasActiveAnimations,
                    "The revealed companion accepts one-click opening inside its steady target during live movement")
+        sign.applySample(normalizedTime: 0.66)
+        guard let signLayer = sign.layer,
+              let plaque = signLayer.sublayers?.first(where: { $0.name == "autoCaptureSign.plaque" }) else {
+            throw NSError(domain: "DaBinAutoCaptureSignPresenterTests", code: 48,
+                          userInfo: [NSLocalizedDescriptionKey: "The open-target fixture requires its visible plaque."])
+        }
+        let plaquePoint = plaque.convert(CGPoint(x: plaque.bounds.minX + 1, y: plaque.bounds.midY), to: signLayer)
+        presenter.updatePointerAcceptance(at: presenter.panel.convertPoint(toScreen: sign.convert(plaquePoint, to: nil)))
+        try expect(!target.contains(plaquePoint) && sign.containsInteraction(plaquePoint)
+            && !presenter.panel.ignoresMouseEvents,
+            "A visible plaque edge outside the body enables native panel click acceptance")
         guard let click = NSEvent.mouseEvent(with: .leftMouseDown,
-            location: sign.convert(targetPoint, to: nil), modifierFlags: [],
+            location: sign.convert(plaquePoint, to: nil), modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: presenter.panel.windowNumber,
-            context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else {
+            context: nil, eventNumber: 1, clickCount: 2, pressure: 1) else {
             throw NSError(domain: "DaBinAutoCaptureSignPresenterTests", code: 47,
                           userInfo: [NSLocalizedDescriptionKey: "Could not construct an isolated native click event."])
         }
-        let receiver = sign.hitTest(sign.convert(targetPoint, to: sign.superview))
+        let receiver = sign.hitTest(sign.convert(plaquePoint, to: sign.superview))
         receiver?.mouseDown(with: click)
         try expect(receiver === sign && opens == 1 && !presenter.panel.isKeyWindow,
-                   "A native single click dispatches one open action without focusing the passive receipt panel")
+                   "A first delivered double-count retry on the plaque opens once without focusing the passive receipt panel")
+        receiver?.mouseDown(with: click)
+        try expect(!sign.accessibilityPerformPress() && opens == 1,
+                   "Repeated mouse and accessibility delivery cannot open the same receipt twice")
         for time in [0.08, 0.38, 0.68, 0.89] {
             sign.applySample(normalizedTime: time)
             presenter.updatePointerAcceptance(at: screenPoint)
             try expect(sign.interactionBounds == target && !presenter.panel.ignoresMouseEvents,
                        "Animated body and sign poses retain exactly the same native click target")
         }
+        sign.applySample(normalizedTime: 0.66)
+        let gap = CGPoint(x: sign.signFrame.minX + 12, y: (sign.signFrame.maxY + target.maxY) / 2)
+        presenter.updatePointerAcceptance(at: presenter.panel.convertPoint(toScreen: sign.convert(gap, to: nil)))
+        try expect(target.union(sign.signFrame).contains(gap) && !target.contains(gap)
+            && !sign.signFrame.contains(gap) && presenter.panel.ignoresMouseEvents,
+                   "The native panel passes through transparent gaps between the body and plaque")
         let housingPoint = CGPoint(x: islandRect.midX, y: islandRect.midY)
         presenter.updatePointerAcceptance(at: housingPoint)
         try expect(presenter.panel.ignoresMouseEvents,
@@ -543,6 +563,8 @@ private struct AutoCaptureSignPresenterTests {
         presenter.updatePointerAcceptance(at: screenPoint)
         try expect(presenter.panel.ignoresMouseEvents && sign.hitTest(targetPoint) == nil,
                    "Removing the open action immediately restores the fully decorative panel")
+        try expect(!sign.containsInteraction(plaquePoint) && !sign.accessibilityPerformPress() && opens == 1,
+                   "A passive plaque cannot retain pointer or accessibility activation")
 
         let cornerPresenter = AutoCaptureRobotPresenter(
             dismissDelay: 60, primaryScreen: { external }, reduceMotion: { false },

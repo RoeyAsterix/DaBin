@@ -21,7 +21,7 @@ struct WeeklySearchButton: View {
                          accessibilityIdentifier: "timeline-action-search") {
             isPresented.toggle()
         }
-        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+        .daBinPopover(isPresented: $isPresented, arrowEdge: .bottom) {
             WeeklySearchPopover(state: state, isPresented: $isPresented)
                 .hoverTooltips()
         }
@@ -102,7 +102,7 @@ struct WeeklySearchPopover: View {
             }
             .padding(.horizontal, 9)
             .frame(maxWidth: .infinity, minHeight: 34)
-            .background(focusedChoice == choice ? accent.opacity(0.16) : Palette.soft,
+            .background(focusedChoice == choice ? accent.opacity(0.14) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -110,7 +110,7 @@ struct WeeklySearchPopover: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DaBinMenuRowButtonStyle())
         .keyboardShortcut(shortcut, modifiers: modifiers)
         .focused($focusedChoice, equals: choice)
         .buddyHelp(title)
@@ -126,7 +126,7 @@ struct WeeklyDayPicker: View {
     @Binding var selection: Date
 
     var body: some View {
-        Picker("Day", selection: $selection) {
+        DaBinChoiceMenu("Day", heading: .day, selection: $selection) {
             ForEach(days, id: \.self) { day in
                 Text(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
                     .tag(day)

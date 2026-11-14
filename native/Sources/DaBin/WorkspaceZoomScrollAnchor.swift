@@ -189,13 +189,14 @@ extension View {
             let key = window.windowNumber
             let session = WindowSession(anchors)
             sessions[key] = session
+            let sessionID = ObjectIdentifier(session)
             for anchor in anchors {
                 guard let scroll = anchor.scroll else { continue }
                 session.scrollObservers.append(NotificationCenter.default.addObserver(
                     forName: NSScrollView.willStartLiveScrollNotification, object: scroll, queue: .main
-                ) { [weak session] _ in
+                ) { _ in
                     MainActor.assumeIsolated {
-                        guard let session, sessions[key] === session else { return }
+                        guard let session = sessions[key], ObjectIdentifier(session) == sessionID else { return }
                         // The user's next scroll wins immediately, including
                         // during the final 120 ms layout settle after zoom.
                         // Retire both axes so neither can replay an old anchor.

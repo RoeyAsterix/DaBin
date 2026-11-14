@@ -180,8 +180,9 @@ import SwiftUI
         try expect(kind.label == category, "\(context): category remains alongside the receipt")
         let frames = [time.frame, kind.frame]
         try expect(frames.allSatisfy { $0.width > 0 && $0.height > 0 }, "\(context): timestamp and category are rendered")
-        try expect(time.frame.maxX <= kind.frame.minX + 1,
-                   "\(context): date and time are to the left of category without overlap: \(frames)")
+        let sameLine = time.frame.minY < kind.frame.maxY && kind.frame.minY < time.frame.maxY
+        try expect(sameLine ? time.frame.maxX <= kind.frame.minX + 1 : kind.frame.maxY <= time.frame.minY + 1,
+                   "\(context): date and time precede the category without overlap: \(frames)")
         try expect(frames.allSatisfy { $0.minX >= window.frame.minX - 1 && $0.maxX <= window.frame.maxX + 1
             && $0.minY >= window.frame.minY - 1 && $0.maxY <= window.frame.maxY + 1 },
                    "\(context): timestamp and category fit inside the visible compact fixture: \(frames)")
@@ -381,15 +382,77 @@ import SwiftUI
         try expect([first, second].allSatisfy(\.isMinimized), "Geometry checks never alter saved batch presentation")
     }
 
-    private static func snapshot(_ view: NSView, to url: URL) throws {
-        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+    private static func snapshot(_ view: NSView, rect: NSRect? = nil, to url: URL) throws {
+        let bounds = (rect ?? view.bounds).intersection(view.bounds).integral
+        guard !bounds.isEmpty, let bitmap = view.bitmapImageRepForCachingDisplay(in: bounds) else {
             throw NSError(domain: "CaptureTimestampPresentationTests", code: 3)
         }
-        view.cacheDisplay(in: view.bounds, to: bitmap)
+        view.cacheDisplay(in: bounds, to: bitmap)
         guard let data = bitmap.representation(using: .png, properties: [:]) else {
             throw NSError(domain: "CaptureTimestampPresentationTests", code: 4)
         }
         try data.write(to: url, options: .atomic)
+    }
+
+    private static func checkNamedCards(_ state: AppState, evidence: URL) async throws {
+        let stamp = date("2026-11-10T12:00:00Z")
+        let zone = TimeZone(secondsFromGMT: 7_200)!
+        let body = "Compare the two card stocks under natural light. Mark the preferred finish and send a print-ready proof by noon."
+        let task = try state.store.createTask(text: body, at: stamp, timeZone: zone,
+            planning: TaskPlanning(checklist: [
+                TaskChecklistItem(text: "Compare card finishes", isCompleted: true),
+                TaskChecklistItem(text: "Send the proof to the printer")]), projectName: "Brand identity")
+        try state.store.renameCaption(task, to: "Approve the first print proof")
+        let caption = try state.store.capture(text: "The printer recommends uncoated stock for the invitation.",
+            at: stamp, timeZone: zone, projectName: "Brand identity")[0]
+        let selection = CaptionSelection()
+
+        for (item, name) in [(caption, "caption"), (task, "task")] {
+            for width in [CGFloat(250), 400, 760] {
+                let card = CaptureRow(state: state, capture: item, featured: false)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .environment(\.captionSelection, selection).preferredColorScheme(.light)
+                try await withView(card, size: NSSize(width: width, height: 550)) { view, window in
+                    let suffix = item.id.uuidString
+                    if item === caption && width == 250 {
+                        try expect(!nodes(view).contains { $0.identifier == "capture-card-title-" + suffix },
+                                   "An automatic title creates no header on an ordinary text capture")
+                        try state.store.renameCaption(caption, to: "Paper stock for the invitations")
+                        await settle(view)
+                    }
+                    let heading = try await find(view, id: "capture-card-title-" + suffix)
+                    let select = try await find(view, id: "caption-select-" + suffix)
+                    let project = try await find(view, id: "capture-project-picker-" + suffix)
+                    let clock = try await find(view, id: "capture-receipt-time-" + suffix)
+                    let frame = try await find(view, id: "capture-card-" + suffix).frame
+                    try expect((heading.label == item.title || heading.stringValue == item.title)
+                        && heading.frame.width > 0 && select.frame.maxX <= heading.frame.minX + 1
+                        && heading.frame.minY < select.frame.maxY && select.frame.minY < heading.frame.maxY,
+                        "The upper-left selection circle precedes the author's full \(name) title at \(width) points")
+                    // The accessibility frame may include the 2-point outer margin, depending on the task drop target.
+                    try expect(abs(select.frame.minX - frame.minX - 12) <= 1
+                        && (11.5...14.5).contains(frame.maxY - select.frame.maxY),
+                        "A named card keeps selection at its top-left padding at \(width) points: selector=\(select.frame) card=\(frame)")
+                    try expect(clock.label == captureReceiptText(item) && captureClock(item) == "14:00",
+                               "The footer displays the saved day and time after a title edit")
+                    let sameLine = project.frame.minY < clock.frame.maxY && clock.frame.minY < project.frame.maxY
+                    if width >= 400 {
+                        try expect(sameLine && project.frame.maxX <= clock.frame.minX + 1,
+                                   "The timestamp sits to the right of Brand identity when both fit")
+                    } else {
+                        try expect(sameLine && project.frame.maxX <= clock.frame.minX + 1,
+                                   "A short project and the date stay adjacent even in a narrow grid column")
+                        try expect(project.frame.width >= 116 && clock.frame.height < 32,
+                                   "A 250-point card preserves room for the short project and at most two lines of date/time: project=\(project.frame), date=\(clock.frame)")
+                    }
+                    try expect([project, clock, heading, select].allSatisfy {
+                        frame.insetBy(dx: -1, dy: -1).contains($0.frame)
+                    }, "Title, selection, project and captured date fit inside the \(name) card")
+                    let crop = view.convert(window.convertFromScreen(frame), from: nil)
+                    try snapshot(view, rect: crop, to: evidence.appendingPathComponent("\(name)-named-\(Int(width)).png"))
+                }
+            }
+        }
     }
 
     private static func run() async throws {
@@ -440,6 +503,7 @@ import SwiftUI
         } ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent("build/qa/capture-timestamp-density", isDirectory: true)
         try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: true)
+        try await checkNamedCards(state, evidence: evidence)
         var smallestCardHeight: CGFloat = .greatestFiniteMagnitude
 
         for width in [CGFloat(260), CGFloat(380)] {

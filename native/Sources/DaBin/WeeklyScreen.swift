@@ -28,11 +28,9 @@ struct WeeklyScreen: View {
     @State private var columnsSettled = false
 
     var body: some View {
-        let days = state.weeklyVisibleDays
-        let visible = days.flatMap { day in
-            HourlyCaptureFeed.cards(from: state.allCaptures(for: day), filter: state.filter).flatMap(\.captures)
-        }
-        CaptionSelectionScope(state: state, captures: visible,
+        let snapshot = state.weeklyCaptureSnapshot
+        let days = snapshot.visibleDays
+        CaptionSelectionScope(state: state, captures: snapshot.visibleCaptures,
                               contextID: "weekly-" + state.weeklyDays.map { CaptureCalendar.dayString($0) }.joined(separator: ",")) {
         VStack(spacing: 0) {
             if days.isEmpty {
@@ -45,8 +43,8 @@ struct WeeklyScreen: View {
                 let layout = WeeklyBoardLayout(viewportWidth: geometry.size.width, dayCount: days.count)
                 ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: layout.gap) {
-                    ForEach(Array(days.enumerated()), id: \.element) { index, day in
-                        WeeklyDayColumn(state: state, day: day, columnWidth: layout.columnWidth)
+                    ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+                        WeeklyDayColumn(state: state, snapshot: day, columnWidth: layout.columnWidth)
                             .frame(width: layout.columnWidth, height: max(0, geometry.size.height - 16))
                             .opacity(columnsSettled || reduceMotion ? 1 : 0)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.18)
@@ -77,14 +75,12 @@ struct WeeklyScreen: View {
 private struct WeeklyDayColumn: View {
     @Environment(\.daBinAccent) private var accent
     @ObservedObject var state: AppState
-    let day: Date
+    let snapshot: WeeklyCaptureSnapshot.Day
     let columnWidth: CGFloat
 
-    private var allCaptures: [Capture] { state.allCaptures(for: day) }
-    private var captures: [Capture] { allCaptures.filter { state.filter.includes($0) } }
-    private var cards: [CaptureFeedCard] {
-        HourlyCaptureFeed.cards(from: allCaptures, filter: state.filter)
-    }
+    private var day: Date { snapshot.date }
+    private var captures: [Capture] { snapshot.captures }
+    private var cards: [CaptureFeedCard] { snapshot.cards }
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
     private var isSelected: Bool { Calendar.current.isDate(day, inSameDayAs: state.selectedDay) }
 
@@ -221,6 +217,8 @@ struct WeeklyCollectionCard: View {
                 CaptionSelectionButton(state: state, captures: captures, isGroup: true,
                     groupID: isBatch ? "batch-" + (captures.first?.id.uuidString ?? "") : "hour-" + hourIdentity)
                 Spacer(minLength: 0)
+                ShelfPinButton(state: state, workspace: state.workspace, captures: captures,
+                               groupID: isBatch ? "batch-" + (captures.first?.id.uuidString ?? "") : "hour-" + hourIdentity)
                 collectionActions
             }
             if !isExpanded {
@@ -249,7 +247,7 @@ struct WeeklyCollectionCard: View {
                                 Text("\(captureClock(action.primary)) · \(action.captures.count) captures")
                                     .font(.system(size: 10)).foregroundStyle(Palette.muted)
                                 Spacer(minLength: 0)
-                                Menu {
+                                DaBinMenu(.selection) {
                                     Button("Copy visible captures", systemImage: "doc.on.doc") {
                                         state.copyCapturesToClipboard(action.captures)
                                     }
@@ -297,7 +295,7 @@ struct WeeklyCollectionCard: View {
             .frame(width: 32, height: 32).contentShape(Rectangle())
     }
     private var collectionActions: some View {
-        Menu {
+        DaBinMenu(.selection) {
             Button(expansionLabel, systemImage: isExpanded ? "chevron.up" : "chevron.down", action: toggle)
             Button("Copy visible captures", systemImage: "doc.on.doc") { state.copyCapturesToClipboard(captures) }
                 .accessibilityIdentifier(CaptureCopyButton.accessibilityIdentifier(for: captures))
@@ -349,26 +347,16 @@ private struct WeeklyCaptureCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 2) {
+            CaptureCardHeader(state: state, capture: capture, spacing: 2) {
                 CaptionSelectionButton(state: state, captures: [capture])
-                Spacer(minLength: 0)
+            } actions: {
                 CaptureControls(state: state, capture: capture, includesRemoval: true)
             }
             CaptureCardContent(state: state, capture: capture,
                                compact: capture.isMinimized || cardWidth < 175)
-            HStack(spacing: 0) {
+            CaptureProjectPriorityHeader(state: state, capture: capture,
+                                        category: capture.isTask ? "Task" : captureTypeLabel(capture.kind)) {
                 if capture.isTask { TaskStatusButton(state: state, capture: capture) }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(captureClock(capture)).font(.system(size: 11, weight: .medium)).monospacedDigit()
-                    Text(capture.isTask ? "Task" : captureTypeLabel(capture.kind))
-                        .font(.system(size: 10)).foregroundStyle(Palette.muted)
-                }.allowsHitTesting(false)
-                Spacer(minLength: 0)
-            }
-            HStack(alignment: .top, spacing: 4) {
-                CaptureProjectPickerButton(state: state, capture: capture)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                CaptureTaskPriorityTag(capture: capture)
             }
             CaptureConversionUndo(state: state, capture: capture)
         }.padding(6).workspaceZoomItem("capture:" + capture.id.uuidString)
@@ -377,9 +365,10 @@ private struct WeeklyCaptureCard: View {
             .projectCardBackground(workspace: state.workspace, projectName: projectName)
             .projectCardFrame(workspace: state.workspace, projectName: projectName, activeProject: nil,
                               fallbackColor: taskAtTop ? accent.opacity(0.55) : Palette.line)
+            .taskAttachmentDropTarget(state: state, task: capture)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("weekly-card-" + capture.id.uuidString)
-            .contextMenu {
+            .daBinContextMenu(.selection) {
                 CaptureActionMenuItems(state: state, capture: capture, includesRemoval: true)
             }
     }

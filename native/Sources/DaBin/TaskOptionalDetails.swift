@@ -9,6 +9,9 @@ struct TaskOptionalDetails<Content: View>: View {
     let summary: String
     let identifier: String
     var needsAttention = false
+    /// Readers with native editor or Undo state can opt into stable lifetime.
+    /// Collapsing only removes their layout and interaction, not their state.
+    var preservesContent = false
     @Binding var isExpanded: Bool
     @ViewBuilder var content: () -> Content
     @Environment(\.daBinAccent) private var accent
@@ -35,7 +38,13 @@ struct TaskOptionalDetails<Content: View>: View {
                 .accessibilityValue((expanded ? "Expanded. " : "Collapsed. ") + summary)
                 .accessibilityHint(needsAttention ? "Correct the highlighted details before saving" : "Show or hide optional details")
                 .accessibilityIdentifier(identifier)
-            if expanded { content().transition(.opacity) }
+            if preservesContent {
+                content()
+                    .frame(height: expanded ? nil : 0, alignment: .top)
+                    .clipped().opacity(expanded ? 1 : 0)
+                    .disabled(!expanded).allowsHitTesting(expanded)
+                    .accessibilityHidden(!expanded)
+            } else if expanded { content().transition(.opacity) }
         }.padding(11).background(Palette.surface.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.8))
     }

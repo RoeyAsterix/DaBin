@@ -172,7 +172,7 @@ struct CaptureExtendedScreen: View {
         }.background(Palette.background).foregroundStyle(Palette.foreground)
             .environment(\.daBinAccent, theme.accent).tint(theme.accent)
             .environment(\.daBinTooltipsEnabled, theme.showTooltips)
-            .preferredColorScheme(theme.darkModeEnabled ? .dark : .light)
+            .daBinMenuAppearance(theme).preferredColorScheme(theme.darkModeEnabled ? .dark : .light)
             .accessibilityElement(children: .contain).accessibilityIdentifier("extended-capture-view")
             .onExitCommand(perform: onClose)
             .onDisappear { state.persistDrafts() }
@@ -189,7 +189,7 @@ struct CaptureExtendedScreen: View {
     private var canvas: some View {
         let primary = CaptureCardPreviewPolicy.primaryReadingCapture(store: state.store, capture: capture)
         return VStack(spacing: 0) {
-            CaptureZoomControls(zoom: zoom).padding(.horizontal, 10).padding(.vertical, 8)
+            CaptureZoomControls(zoom: zoom, contentKind: primary.kind).padding(.horizontal, 10).padding(.vertical, 8)
             Divider()
             ExtendedCaptureCanvas(store: state.store, capture: primary, zoom: zoom,
                 textContentOverride: primary.id == capture.id && capture.kind == .task
@@ -262,7 +262,7 @@ private struct CompletedReminderList: View {
                 }
             }
         }.padding(22).background(Palette.background).foregroundStyle(Palette.foreground)
-            .environment(\.daBinAccent, theme.accent).preferredColorScheme(theme.darkModeEnabled ? .dark : .light)
+            .environment(\.daBinAccent, theme.accent).daBinMenuAppearance(theme).preferredColorScheme(theme.darkModeEnabled ? .dark : .light)
             .accessibilityElement(children: .contain).accessibilityIdentifier("completed-reminder-list").onExitCommand(perform: close)
     }
 }

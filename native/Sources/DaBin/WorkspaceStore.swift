@@ -93,8 +93,12 @@ struct WorkspaceSnapshot: Codable, Equatable {
     /// Optional so workspaces written before project colors remain readable.
     /// Keys are the exact persisted project names; values are six RGB hex digits.
     var projectColors: [String: String]?
+    /// Global key chords are opt-in for each project on this Mac.
+    var projectShortcuts: [String: GlobalShortcutBinding]?
     /// Optional organization flags keep older workspace snapshots readable.
     var archivedProjects: [String]?
+    /// Personal ordering of project names across scopes. Missing in older archives.
+    var projectOrder: [String]?
     var archivedCaptureIDs: [UUID]?
     var archivedNoteProjectKeys: [String]?
     var shelfCaptureIDs: [UUID] = []
@@ -120,6 +124,15 @@ struct WorkspaceSnapshot: Codable, Equatable {
 
     static func projectKey(_ name: String?) -> String { name.map { "project:" + $0 } ?? "inbox:" }
 
+    func orderedProjectNames(_ names: Set<String>) -> [String] {
+        var remaining = names
+        let saved = (projectOrder ?? []).filter { remaining.remove($0) != nil }
+        return saved + remaining.sorted {
+            let comparison = $0.localizedStandardCompare($1)
+            return comparison == .orderedSame ? $0 < $1 : comparison == .orderedAscending
+        }
+    }
+
     func validated() throws -> WorkspaceSnapshot {
         guard schemaVersion == 1, scratchpads.count <= 5_000,
               (deletedScratchpads?.count ?? 0) <= 5_000,
@@ -137,6 +150,9 @@ struct WorkspaceSnapshot: Codable, Equatable {
               ProjectWorkspaceOrdering.isValid(projectItemOrders),
               (projectSelections?.count ?? 0) <= 5_001,
               projectSelections?.keys.allSatisfy({ $0 == "inbox:" || ($0.hasPrefix("project:") && $0.count <= 188) }) != false,
+              (projectOrder?.count ?? 0) <= 500_000,
+              Set(projectOrder ?? []).count == (projectOrder?.count ?? 0),
+              projectOrder?.allSatisfy({ !$0.isEmpty && $0.count <= 180 }) != false,
               (archivedProjects?.count ?? 0) <= 5_000,
               Set(archivedProjects ?? []).count == (archivedProjects?.count ?? 0),
               archivedProjects?.allSatisfy({ name in
@@ -148,6 +164,10 @@ struct WorkspaceSnapshot: Codable, Equatable {
               Set(archivedNoteProjectKeys ?? []).count == (archivedNoteProjectKeys?.count ?? 0),
               archivedNoteProjectKeys?.allSatisfy({ key in
                   key == "inbox:" || (key.hasPrefix("project:") && WorkspaceStore.isValidProjectName(String(key.dropFirst(8))))
+              }) != false,
+              (projectShortcuts?.count ?? 0) <= 5_000,
+              projectShortcuts?.keys.allSatisfy({ name in
+                  WorkspaceStore.isValidProjectName(name) && scratchpads[Self.projectKey(name)]?.projectName == name
               }) != false,
               (projectColors?.count ?? 0) <= 5_000,
               projectColors?.allSatisfy({ name, hex in
@@ -180,6 +200,8 @@ struct WorkspaceSnapshot: Codable, Equatable {
             if let parent = capture.parentTaskID.flatMap({ existingByID[$0] }) { return parent.projectName }
             return capture.projectName
         })
+        // A restored library must not install global key bindings on this Mac.
+        // Keep the shortcuts already chosen here through the additive merge.
         var result = current
         for (key, note) in incoming.scratchpads {
             if let existing = result.scratchpads[key], !existing.text.isEmpty,
@@ -242,6 +264,11 @@ struct WorkspaceSnapshot: Codable, Equatable {
             noteArchives.insert(key)
         }
         result.archivedNoteProjectKeys = noteArchives.isEmpty ? nil : noteArchives.sorted()
+        if let restoredOrder = incoming.projectOrder {
+            let currentNames = existingProjects.union(current.scratchpads.values.compactMap(\.projectName))
+            let existingOrder = current.orderedProjectNames(currentNames)
+            result.projectOrder = existingOrder + restoredOrder.filter { !currentNames.contains($0) }
+        }
         if let incomingOrders = incoming.projectItemOrders {
             var orders = result.projectItemOrders ?? [:]
             for (scope, incomingIDs) in incomingOrders {
@@ -288,7 +315,13 @@ final class WorkspaceStore: ObservableObject {
     static let maximumSnapshotBytes = 64_000_000
     nonisolated static let defaultProjectColorHex = "7568D8"
     let root: URL
-    @Published private(set) var snapshot = WorkspaceSnapshot()
+    @Published private(set) var snapshot = WorkspaceSnapshot() {
+        didSet {
+            if oldValue.shelfCaptureIDs != snapshot.shelfCaptureIDs {
+                shelfCaptureIDs = Set(snapshot.shelfCaptureIDs)
+            }
+        }
+    }
     @Published private(set) var error: String?
     @Published private(set) var pendingScratchpads: [String: String] = [:]
     @Published private(set) var pendingScratchpadNotes: [String: WorkspaceScratchpad] = [:]
@@ -298,7 +331,10 @@ final class WorkspaceStore: ObservableObject {
 
     init(root: URL) {
         self.root = root
-        do { snapshot = try Self.readSnapshot(at: root) ?? WorkspaceSnapshot() }
+        do {
+            snapshot = try Self.readSnapshot(at: root) ?? WorkspaceSnapshot()
+            shelfCaptureIDs = Set(snapshot.shelfCaptureIDs)
+        }
         catch { self.error = error.localizedDescription; unreadable = true }
         // Restored older workspaces may select a now-archived project. Keep
         // ordinary browsing in a visible scope, after recovery has completed.
@@ -401,9 +437,9 @@ final class WorkspaceStore: ObservableObject {
         get { snapshot.explorerShowsDailyFiles ?? false }
         set { updatePreference { $0.explorerShowsDailyFiles = newValue } }
     }
-    var shelfCaptureIDs: Set<UUID> { Set(snapshot.shelfCaptureIDs) }
+    private(set) var shelfCaptureIDs = Set<UUID>()
     var processedInboxIDs: Set<UUID> { Set(snapshot.processedInboxIDs) }
-    var allProjectNames: [String] { Set(snapshot.scratchpads.values.compactMap(\.projectName)).sorted() }
+    var allProjectNames: [String] { snapshot.orderedProjectNames(Set(snapshot.scratchpads.values.compactMap(\.projectName))) }
     var projectNames: [String] { allProjectNames.filter { !isProjectArchived($0) } }
     func isProjectArchived(_ name: String) -> Bool { snapshot.archivedProjects?.contains(name) == true }
     func isCaptureArchived(_ capture: Capture, in records: [Capture]) -> Bool {
@@ -739,7 +775,7 @@ final class WorkspaceStore: ObservableObject {
         return normalized
     }
 
-    nonisolated private static func normalizedProjectColorHex(_ value: String) -> String? {
+    nonisolated static func normalizedProjectColorHex(_ value: String) -> String? {
         guard value.utf8.count == 6,
               value.utf8.allSatisfy({ byte in
                   (48...57).contains(byte) || (65...70).contains(byte) || (97...102).contains(byte)

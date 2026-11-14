@@ -74,10 +74,6 @@ private final class WindowNotificationClient: ReminderNotificationClient {
                               userInfo: [NSLocalizedDescriptionKey: "Automatic expanded board retains its native drag handle"])
             }
             let pointer = NSPoint(x: controller.board.frame.midX, y: controller.board.frame.maxY - 42)
-            // Own-view delivery uses the event's pointer, never the system cursor.
-            let previousCallback = handle.onDragStarted
-            defer { handle.onDragStarted = previousCallback }
-            handle.onDragStarted = { controller.beginBoardDrag(pointer: pointer) }
             handle.mouseDown(with: event(.leftMouseDown, screenPoint: pointer))
             let restored = controller.board.frame
             try expect(restored.size == normal.size,
@@ -699,7 +695,7 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         if screens.count > 1 {
             let otherScreen = screens[1]
             let otherPoint = NSPoint(x: otherScreen.visibleFrame.minX + 40, y: otherScreen.visibleFrame.maxY - 35)
-            reopenedState.onBoardDragStarted?()
+            reopenedState.onBoardDragStarted?(reopened.board.frame.origin)
             reopened.board.setFrameTopLeftPoint(otherPoint)
             reopened.finishBoardDragIfReleased(pressedMouseButtons: 0)
             reopenedState.showSettings()
@@ -778,12 +774,17 @@ private final class WindowNotificationClient: ReminderNotificationClient {
                               modifierFlags: [], timestamp: 20, windowNumber: reopened.board.windowNumber,
                               context: nil, eventNumber: 2, clickCount: 1, pressure: 1)!
         }
-        // Inject the event's actual header location; the physical cursor may
-        // belong to a different display while this isolated suite is running.
-        let dragPointer = NSPoint(x: reopened.board.frame.midX, y: reopened.board.frame.maxY - 42)
-        expandedHandle.onDragStarted = { reopened.beginBoardDrag(pointer: dragPointer) }
+        // Use the production callback. The physical pointer can be on another
+        // screen; an expanded board restores beneath the delivered event.
+        let expandedFrame = reopened.board.frame
+        let dragPointer = NSPoint(x: expandedFrame.minX + expandedFrame.width * 0.25, y: expandedFrame.maxY - 69)
         expandedHandle.mouseDown(with: reopenedDragEvent(.leftMouseDown, screenPoint: dragPointer))
         let normalDragStart = reopened.board.frame
+        let restoredAtPress = NSRect(x: dragPointer.x - userFrame.width * 0.25,
+                                     y: dragPointer.y + 69 - userFrame.height,
+                                     width: userFrame.width, height: userFrame.height)
+        try expect(normalDragStart == BoardResizeGeometry.fitted(restoredAtPress, visible: resizeScreen.visibleFrame),
+                   "Expanded header uses the actual grab point in both axes without jumping toward the system cursor")
         try expect(normalDragStart.size == userFrame.size && normalDragStart != resizeScreen.visibleFrame,
                    "Starting a header drag restores the expanded board to its normal movable dimensions")
         let requestedMoved = NSRect(x: resizeScreen.visibleFrame.minX + 65,

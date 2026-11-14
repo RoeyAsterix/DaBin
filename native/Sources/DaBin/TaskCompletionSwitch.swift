@@ -1,0 +1,47 @@
+import SwiftUI
+
+/// Shared artwork for completion buttons. The owning button keeps its saved
+/// task action, keyboard focus and accessibility identity; this view holds no
+/// optimistic state, so a failed save cannot display a completed task.
+struct TaskCompletionSwitchLabel: View {
+    let isCompleted: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private let completedGreen = Color(red: 0.13, green: 0.51, blue: 0.28)
+
+    var body: some View {
+        ZStack {
+            Capsule()
+                .fill(isCompleted ? completedGreen : Palette.muted.opacity(0.55))
+            Capsule()
+                .fill(isCompleted ? completedGreen : Palette.soft)
+                .padding(contrast == .increased ? 2 : 1)
+            ZStack {
+                Circle().fill(.white)
+                    .shadow(color: .black.opacity(0.16), radius: 1.5, x: 0, y: 1)
+                Image(systemName: "xmark")
+                    .foregroundStyle(Color(white: 0.38))
+                    .opacity(isCompleted ? 0 : 1)
+                Image(systemName: "checkmark")
+                    .foregroundStyle(completedGreen)
+                    .opacity(isCompleted ? 1 : 0)
+            }
+            .font(.system(size: 10, weight: .bold))
+            .frame(width: 20, height: 20)
+            .offset(x: isCompleted ? 10 : -10)
+        }
+        .frame(width: 46, height: 26)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: isCompleted)
+        .transaction { transaction in
+            // Project lists suppress layout animation. Allow only this fixed
+            // artwork to animate its saved state, without animating the list.
+            transaction.disablesAnimations = reduceMotion
+            if reduceMotion { transaction.animation = nil }
+        }
+        .frame(width: 50, height: 32)
+        .fixedSize()
+        .contentShape(Rectangle())
+        .accessibilityHidden(true)
+    }
+}

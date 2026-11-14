@@ -16,12 +16,21 @@ import Darwin
         let index = SearchTextIndex(text)
         let expected = normalized(text)
         let restored = PreparedSearchText.decode(PreparedSearchText(source: text).serialized())
+        let bodyOnly = PreparedSearchText(source: text, includeSnippetRows: false)
+        let restoredBody = PreparedSearchText.decode(bodyOnly.serialized())
+        try expect(!bodyOnly.includesSnippetRows && restoredBody?.includesSnippetRows == false,
+            "Body-only preparation survives eviction without masquerading as a snippet index")
+        let upgraded = PreparedSearchText(source: text, reusingBody: restoredBody)
+        try expect(upgraded.serialized() == PreparedSearchText(source: text).serialized(),
+            "Lazy upgrade reuses the normalized body and preserves exact full-index bytes, including invisible empty lines")
         try expect(restored != nil, "Prepared index roundtrip accepts Unicode and control fixtures")
         for word in words {
             let folded = normalized(word)
             try expect(index.contains(folded) == expected.contains(folded),
                 "Exact body match for \(text.debugDescription), \(word.debugDescription)")
             if !folded.isEmpty && !folded.contains(where: \.isWhitespace) {
+                try expect(restoredBody?.contains(CanonicalSearchNeedle(folded)) == expected.contains(folded),
+                    "Body-only packed search retains exact complete Unicode matching")
                 try expect(restored?.contains(CanonicalSearchNeedle(folded)) == expected.contains(folded),
                     "Decoded body match for \(text.debugDescription), \(word.debugDescription)")
             }
@@ -141,7 +150,69 @@ import Darwin
         }
     }
 
+    private static func oversizedSnippetBacking() throws {
+        // Exercise the real8MiB production boundary: the complete body fits,
+        // while200000 exact line ranges make its snippet index exceed that cap.
+        // The index remains below the existing16MiB serialized-backing limit.
+        let source = (0..<200_000).map { "unique\($0)" }.joined(separator: "\n")
+        try autoreleasepool {
+            let body = PreparedSearchText(source: source, includeSnippetRows: false)
+            let full = PreparedSearchText(source: source, reusingBody: body)
+            try expect(body.cost < SearchTextCache.expandedLimit && full.cost > SearchTextCache.expandedLimit,
+                "The fixture crosses the real expanded-cache boundary only after snippet upgrade")
+            try expect(full.serializedByteCount < 16 * 1_024 * 1_024 && SearchTextBacking(full) != nil,
+                "The complete oversized index is eligible for existing bounded backing storage")
+        }
+        let index = SearchTextIndex(source)
+        try expect(index.contains("unique199999") && index.preparationCount == 1,
+            "The entire far-away tail is searchable from one fitting body preparation")
+        try expect(index.bestLine(matching: ["unique199999"]) == "unique199999" && index.preparationCount == 2,
+            "The first excerpt builds the oversized complete snippet index exactly once")
+        for word in ["unique150000", "unique199999", "missing-token"] {
+            let expected: String? = word == "missing-token" ? nil : word
+            try expect(index.bestLine(matching: [word]) == expected && index.preparationCount == 2,
+                "A retained body-only entry cannot hide complete backing or force repeated full preparation")
+        }
+        try expect(index.contains("unique0") && !index.contains("missing-token") && index.preparationCount == 2,
+            "Body queries still use the fitting entry after repeated oversized excerpt reads")
+        try expect(SearchTextCache.shared.retainedBytes <= SearchTextCache.expandedLimit,
+            "Oversized excerpt reuse never expands the production memory budget")
+    }
+
+    private static func lazySnippets() throws {
+        let source = String(repeating: "  Long repeated Café planning line  \n", count: 4_096)
+            + "A shorter Café line\nShortest Café\nLate Zephyr"
+        let body = PreparedSearchText(source: source, includeSnippetRows: false)
+        let full = PreparedSearchText(source: source)
+        try expect(!body.includesSnippetRows && full.includesSnippetRows && body.cost < full.cost,
+            "Initial search retains body data without eagerly allocating snippet rows")
+        let index = SearchTextIndex(source)
+        try expect(!index.contains("absent") && index.contains("cafe"), "Cold negative and positive queries retain exact body matching")
+        let expected = full.bestLine(in: source, matching: [CanonicalSearchNeedle("cafe")])
+        try expect(index.bestLine(matching: ["cafe"]) == expected && expected == "Shortest Café",
+            "The first excerpt lazily upgrades to the unchanged ranking and original spelling")
+        try expect(index.contains("zephyr") && index.bestLine(matching: ["zephyr"]) == "Late Zephyr",
+            "Body queries and other excerpts remain complete after the upgrade")
+        let budget = SearchTextBackingBudget(limit: 0)
+        let bodyBacking = SearchTextBacking(body, budget: budget)
+        try expect(bodyBacking?.read()?.includesSnippetRows == false && bodyBacking?.read()?.contains(CanonicalSearchNeedle("zephyr")) == true,
+            "Encrypted body-only spill preserves its preparation state and the far-away tail")
+        let upgraded = PreparedSearchText(source: source, reusingBody: bodyBacking?.read())
+        try expect(upgraded.serialized() == full.serialized(),
+            "A restored body upgrades without re-folding the document or changing snippet rows")
+        var invalidEmptyOffset = body.serialized()
+        invalidEmptyOffset.replaceSubrange(28..<36, with: repeatElement(UInt8(255), count: 8))
+        try expect(PreparedSearchText.decode(invalidEmptyOffset) == nil,
+            "Body-only backing rejects an out-of-range empty-line offset")
+        var malformed = full.serialized()
+        malformed[3] = 0x42
+        try expect(PreparedSearchText.decode(malformed) == nil,
+            "Body-only format rejects hidden snippet rows instead of treating incomplete data as fully prepared")
+    }
+
     static func main() throws {
+        try lazySnippets()
+        try oversizedSnippetBacking()
         try boundedRawDataRegressions()
         let atoms = ["", "\0", "\r", "\n", "\r\n", "\t", " ", "\u{0085}", "\u{2028}", "\u{2029}",
             "\u{200b}", "\u{feff}", "\u{0301}", "\u{0345}", "\u{fe0f}", "\u{200d}", "\u{7f}",

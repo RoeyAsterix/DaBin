@@ -28,6 +28,8 @@ struct GroupedCaptureCard: View {
             HStack(spacing: 6) {
                 CaptionSelectionButton(state: state, captures: group.captures, isGroup: true, groupID: "batch-" + primary.id.uuidString)
                 Spacer(minLength: 0)
+                ShelfPinButton(state: state, workspace: state.workspace, captures: group.captures,
+                               groupID: "batch-" + primary.id.uuidString)
                 cardActions
             }
             if group.isMinimized {
@@ -72,7 +74,7 @@ struct GroupedCaptureCard: View {
     }
 
     private var cardActions: some View {
-        Menu {
+        DaBinMenu(.selection) {
             if showsCopyButton {
                 Button("Copy visible captures", systemImage: "doc.on.doc") { state.copyCapturesToClipboard(group.captures) }
             }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a dependency-free Xcode project; portable command-line build uses build.sh."""
+"""Generate the Xcode app and its pinned local speech-helper build phase."""
 import argparse
 import json
 from pathlib import Path
@@ -22,7 +22,7 @@ signing = json.loads((root / 'Config/AppStoreSigning.json').read_text())
 bundle_identifier = signing['bundleIdentifier']
 development_team = signing['developmentTeam']
 def ident(value): return sha256(value.encode()).hexdigest()[:24].upper()
-def q(value): return '"' + str(value).replace('\\', '\\\\').replace('"', '\\"') + '"'
+def q(value): return '"' + str(value).replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n') + '"'
 objects = []
 def obj(key, body):
     uid = ident(key)
@@ -67,6 +67,11 @@ main = obj('main', f'isa = PBXGroup; children = ({source_root}, {resource_root},
 srcphase = obj('sources', f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({", ".join(builds)},); runOnlyForDeploymentPostprocessing = 0;')
 resphase = obj('resources', f'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({", ".join(resource_builds)},); runOnlyForDeploymentPostprocessing = 0;')
 frameworks = obj('frameworks', 'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;')
+# The shared script builds only public pinned SDK code and signs the embedded
+# helper before Xcode signs the enclosing app. Model setup remains user initiated.
+voice_script = 'set -eu\n/usr/bin/python3 "$SRCROOT/scripts/stage_voice_helper.py" --app "$TARGET_BUILD_DIR/$WRAPPER_NAME" --configuration "$CONFIGURATION"\n'
+voicephase = obj('voice-helper', 'isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (); '
+                + 'name = "Build local speech helper"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = ' + q(voice_script) + ';')
 testsrc = obj('testsources', f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({testbuild},); runOnlyForDeploymentPostprocessing = 0;')
 testframeworks = obj('testframeworks', 'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;')
 configs = {}
@@ -78,6 +83,9 @@ for owner in ['project','app','test']:
         else: settings.update(SWIFT_OPTIMIZATION_LEVEL='-O', SWIFT_COMPILATION_MODE='wholemodule', DEBUG_INFORMATION_FORMAT='dwarf-with-dsym')
         if owner == 'app':
             settings.update(PRODUCT_NAME='DaBin', PRODUCT_BUNDLE_IDENTIFIER=bundle_identifier, INFOPLIST_FILE='Resources/Info.plist', CODE_SIGN_ENTITLEMENTS='Resources/DaBin.entitlements', ENABLE_APP_SANDBOX='YES', COMBINE_HIDPI_IMAGES='YES', SKIP_INSTALL='NO', OTHER_LDFLAGS='$(inherited) -framework AVKit')
+            # This controls the build script's SwiftPM/cache access only. The
+            # shipped app and child tool retain their explicit sandbox signatures.
+            settings.update(ENABLE_USER_SCRIPT_SANDBOXING='NO')
             if name == 'Debug':
                 settings.update(CODE_SIGN_IDENTITY='-', CODE_SIGN_STYLE='Manual')
             else:
@@ -89,7 +97,7 @@ for owner in ['project','app','test']:
         body = ' '.join(f'{k} = {q(v)};' for k,v in settings.items())
         ids.append(obj(owner+name, f'isa = XCBuildConfiguration; buildSettings = {{ {body} }}; name = {name};'))
     configs[owner] = obj(owner+'configlist', f'isa = XCConfigurationList; buildConfigurations = ({", ".join(ids)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;')
-target = obj('target', f'isa = PBXNativeTarget; buildConfigurationList = {configs["app"]}; buildPhases = ({srcphase}, {frameworks}, {resphase},); buildRules = (); dependencies = (); name = DaBin; productName = DaBin; productReference = {product}; productType = "com.apple.product-type.application";')
+target = obj('target', f'isa = PBXNativeTarget; buildConfigurationList = {configs["app"]}; buildPhases = ({srcphase}, {frameworks}, {resphase}, {voicephase},); buildRules = (); dependencies = (); name = DaBin; productName = DaBin; productReference = {product}; productType = "com.apple.product-type.application";')
 proxy = obj('proxy', f'isa = PBXContainerItemProxy; containerPortal = {ident("project")}; proxyType = 1; remoteGlobalIDString = {target}; remoteInfo = DaBin;')
 dependency = obj('dependency', f'isa = PBXTargetDependency; target = {target}; targetProxy = {proxy};')
 testtarget = obj('testtarget', f'isa = PBXNativeTarget; buildConfigurationList = {configs["test"]}; buildPhases = ({testsrc}, {testframeworks},); buildRules = (); dependencies = ({dependency},); name = DaBinTests; productName = DaBinTests; productReference = {testproduct}; productType = "com.apple.product-type.bundle.unit-test";')

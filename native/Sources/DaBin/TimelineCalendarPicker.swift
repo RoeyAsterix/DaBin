@@ -12,13 +12,14 @@ enum TimelineCalendarLayout {
         guard let range = calendar.range(of: .day, in: .month, for: start) else { return [] }
         let leading = (calendar.component(.weekday, from: start) - calendar.firstWeekday + 7) % 7
         let dates = range.compactMap { calendar.date(byAdding: .day, value: $0 - 1, to: start) }
+            .map { calendar.startOfDay(for: $0) }
         let cellCount = ((leading + dates.count + 6) / 7) * 7
         return Array(repeating: nil, count: leading) + dates.map(Optional.some)
             + Array(repeating: nil, count: cellCount - leading - dates.count)
     }
 
     static func weekdays(calendar: Calendar = .current) -> [String] {
-        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        let symbols = calendar.shortStandaloneWeekdaySymbols
         return (0..<7).map { symbols[(calendar.firstWeekday - 1 + $0) % 7] }
     }
 }
@@ -48,12 +49,14 @@ struct TimelineCalendarPicker: View {
 
     private var today: Date { Calendar.current.startOfDay(for: Date()) }
     private var activityDays: Set<String> {
-        Set(TimelineCalendarLayout.cells(in: month).compactMap { $0 }.filter { !state.allCaptures(for: $0).isEmpty }.map { CaptureCalendar.dayString($0) })
+        // One scan serves the whole calendar instead of repeating archive
+        // visibility and task-carryover queries for every date in the month.
+        Set(state.capturesInSelectedProject(state.activeCaptures).map(\.captureDay))
     }
-    private var visibleCount: Int { selection.filter { !state.allCaptures(for: $0).isEmpty }.count }
 
     var body: some View {
         let daysWithActivity = activityDays
+        let visibleCount = selection.filter { daysWithActivity.contains(CaptureCalendar.dayString($0)) }.count
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text(weekly ? "Choose your days" : "Jump to a day")
@@ -68,23 +71,15 @@ struct TimelineCalendarPicker: View {
                 }
             }
             if weekly {
-                Text("Pick up to 7 days. All selected dates appear side by side.")
+                Text("Pick up to 7 days. Dates with saved captures appear side by side.")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 4) {
-                Text(month.formatted(.dateTime.month(.wide).year()))
-                    .font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                monthButton(-1)
-                monthButton(1)
+            CalendarMonthHeader(month: month, previousID: "calendar-previous-month",
+                                nextID: "calendar-next-month", canAdvance: month < TimelineCalendarLayout.monthStart(today)) { offset in
+                if let next = Calendar.current.date(byAdding: .month, value: offset, to: month) { month = next }
             }
             VStack(spacing: 4) {
-                HStack(spacing: 4) {
-                    ForEach(Array(TimelineCalendarLayout.weekdays().enumerated()), id: \.offset) { _, title in
-                        Text(title).font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.muted)
-                            .frame(width: 36, height: 18).accessibilityHidden(true)
-                    }
-                }
+                CalendarWeekdayHeader(spacing: 4)
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 4), count: 7), spacing: 4) {
                     ForEach(Array(TimelineCalendarLayout.cells(in: month).enumerated()), id: \.offset) { _, day in
                         if let day { dayButton(day, active: daysWithActivity.contains(CaptureCalendar.dayString(day))) }
@@ -99,7 +94,7 @@ struct TimelineCalendarPicker: View {
                 Spacer(minLength: 0)
                 Button(weekly ? "Last 7 days" : "Today") {
                     if weekly {
-                        selection = Set((-6...0).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: today) })
+                        selection = Set(WeeklyDateSelection.trailingWeek(ending: today))
                         month = TimelineCalendarLayout.monthStart(today)
                         useCurrentWeek = true
                     } else { state.selectWeeklyDay(today); dismiss() }
@@ -139,19 +134,6 @@ struct TimelineCalendarPicker: View {
         .onExitCommand(perform: dismiss)
     }
 
-    private func monthButton(_ offset: Int) -> some View {
-        Button {
-            if let date = Calendar.current.date(byAdding: .month, value: offset, to: month) { month = date }
-        } label: {
-            Image(systemName: offset < 0 ? "chevron.left" : "chevron.right")
-                .font(.system(size: 11, weight: .semibold)).frame(width: 28, height: 28)
-                .background(Palette.soft, in: Circle()).contentShape(Circle())
-        }.buttonStyle(.plain).foregroundStyle(accent)
-            .disabled(offset > 0 && month >= TimelineCalendarLayout.monthStart(today))
-            .accessibilityLabel(offset < 0 ? "Previous month" : "Next month")
-            .accessibilityIdentifier(offset < 0 ? "calendar-previous-month" : "calendar-next-month")
-    }
-
     private func dayButton(_ day: Date, active: Bool) -> some View {
         let selected = selection.contains(day)
         let future = day > today
@@ -163,18 +145,9 @@ struct TimelineCalendarPicker: View {
                 else if selection.count < 7 { selection.insert(day) }
             } else { state.selectWeeklyDay(day); dismiss() }
         } label: {
-            ZStack(alignment: .bottom) {
-                Text(day.formatted(.dateTime.day())).font(.system(size: 13, weight: selected ? .bold : .medium))
-                    .monospacedDigit().frame(width: 36, height: 36)
-                if active { Circle().fill(accent).frame(width: 4, height: 4).padding(.bottom, 3) }
-            }
-            .foregroundStyle(selected ? accent : Palette.foreground)
-            .background(selected ? accent.opacity(0.19) : hoveredDay == day ? accent.opacity(0.08) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(
-                day == today ? accent.opacity(0.8) : selected ? accent.opacity(0.3) : Color.clear, lineWidth: 1))
-            .opacity(future ? 0.6 : full ? 0.7 : 1)
-            .contentShape(RoundedRectangle(cornerRadius: 9))
+            CalendarDayLabel(day: day, selected: selected, today: day == today, focused: focusedDay == day,
+                             hovered: hoveredDay == day, activity: active)
+                .opacity(future ? 0.45 : full ? 0.65 : 1)
         }.buttonStyle(.plain).disabled(future || full).focused($focusedDay, equals: day)
             .onHover { if $0 { hoveredDay = day } else if hoveredDay == day { hoveredDay = nil } }
             .accessibilityLabel(day.formatted(date: .complete, time: .omitted))
@@ -195,8 +168,10 @@ struct TimelineCalendarPicker: View {
             guard let selected = delta < 0 ? candidates.last(where: { $0 < start }) : candidates.first(where: { $0 > start }) else { return }
             next = selected
         } else {
-            guard let date = Calendar.current.date(byAdding: .day, value: delta, to: start), date <= today else { return }
-            next = date
+            let calendar = Calendar.current
+            guard let date = calendar.date(byAdding: .day, value: delta, to: start) else { return }
+            next = calendar.startOfDay(for: date)
+            guard next <= today else { return }
         }
         month = TimelineCalendarLayout.monthStart(next)
         focusedDay = next

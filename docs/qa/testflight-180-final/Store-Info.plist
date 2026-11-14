@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>DaBin</string>
+	<key>CFBundleExecutable</key>
+	<string>DaBin</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.dabin.mac</string>
+	<key>CFBundleName</key>
+	<string>DaBin</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.4.108</string>
+	<key>CFBundleVersion</key>
+	<string>180</string>
+	<key>DaBinBuildConfiguration</key>
+	<string>Release</string>
+	<key>DaBinPrivacyPolicyURL</key>
+	<string>https://dabin-support.asterixrl.chatgpt.site/privacy.html</string>
+	<key>DaBinSourceFingerprint</key>
+	<string>96dfc17e9c024bfaab5faeb5863c2a8a463912fe75549237475dd7415d3de3b1</string>
+	<key>DaBinSupportURL</key>
+	<string>https://dabin-support.asterixrl.chatgpt.site</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>DaBin records Mac audio only when you start a voice caption. Recordings stay on this Mac.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 DaBin</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>DaBin records your microphone only when you start a voice caption, so your voice can be saved with the meeting audio on this Mac.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+</dict>
+</plist>

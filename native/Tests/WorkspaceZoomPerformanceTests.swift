@@ -4,6 +4,12 @@ import Foundation
 
 @MainActor private final class ZoomPerformanceWindow: NSWindow {
     var onDisplayMeasurement: ((String, Double) -> Void)?
+    var onFrameMeasurement: ((Double) -> Void)?
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        let before = ProcessInfo.processInfo.systemUptime
+        super.setFrame(frameRect, display: flag)
+        onFrameMeasurement?((ProcessInfo.processInfo.systemUptime - before) * 1000)
+    }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
@@ -208,12 +214,12 @@ import Foundation
         let reference = WorkspaceZoomGeometry(frame: original, factor: 1)!
         let available = CGRect(x: -10_000, y: -11_000, width: 1_600, height: 1_750)
         var lastCoupledResizeMilliseconds = 0.0
+        window.onFrameMeasurement = { lastCoupledResizeMilliseconds += $0 }
+        defer { window.onFrameMeasurement = nil }
         zoom.onInteractionBegan = { WorkspaceZoomViewport.begin(in: window, anchorInWindow: zoom.anchorInWindow); return true }
         zoom.onFactorChanged = { factor in
             if zoom.resizeWindowWithZoom, let target = reference.frame(at: factor, visible: available) {
-                let before = ProcessInfo.processInfo.systemUptime
                 WorkspaceZoomWindowRendering.apply(frame: target, to: window)
-                lastCoupledResizeMilliseconds = (ProcessInfo.processInfo.systemUptime - before) * 1000
             }
         }
         zoom.onInteractionEnded = { WorkspaceZoomViewport.end(in: window) }
@@ -303,12 +309,20 @@ import Foundation
                     let resumed = ProcessInfo.processInfo.systemUptime
                     frame.layoutSubtreeIfNeeded()
                     let completed = ProcessInfo.processInfo.systemUptime
+                    let target = reference.frame(at: value, visible: available)!
+                    let actual = window.frame
+                    // AppKit outward-rounds native window frames to whole points,
+                    // including this offscreen fixture on a Retina display.
+                    let nativeRoundingTolerance: CGFloat = 1.000_001
+                    try expect(!WorkspaceZoomWindowRendering.hasPendingFrame(for: window)
+                        && abs(target.minX - actual.minX) <= nativeRoundingTolerance && abs(target.minY - actual.minY) <= nativeRoundingTolerance
+                        && abs(target.width - actual.width) <= nativeRoundingTolerance && abs(target.height - actual.height) <= nativeRoundingTolerance,
+                        "Each measured input includes the applied final native frame, not just its queued request: cycle=\(cycle), step=\(step), target=\(target), actual=\(actual), pending=\(WorkspaceZoomWindowRendering.hasPendingFrame(for: window))")
                     inputLayoutMilliseconds.append((completed - before) * 1000)
-                    // Nested resize is already included in update.total. Keep
-                    // the original workload and completion boundary unchanged.
+                    // Measure actual native setFrame work wherever it occurs.
+                    // The input-to-layout boundary and timing gates are unchanged.
                     inputStages["update.total", default: []].append((updated - before) * 1000)
-                    inputStages["update.coupledResize", default: []].append(lastCoupledResizeMilliseconds)
-                    inputStages["update.excludingCoupledResize", default: []].append(max(0, (updated - before) * 1000 - lastCoupledResizeMilliseconds))
+                    inputStages["native.coupledResize", default: []].append(lastCoupledResizeMilliseconds)
                     inputStages["firstLayout", default: []].append((firstLayout - updated) * 1000)
                     inputStages["schedulingWait", default: []].append((resumed - firstLayout) * 1000)
                     inputStages["secondLayout", default: []].append((completed - resumed) * 1000)

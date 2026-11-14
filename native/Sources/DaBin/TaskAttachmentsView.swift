@@ -13,7 +13,6 @@ struct TaskAttachmentsView: View {
     var minimumCardWidth: CGFloat = 125
     var thumbnailHeight: CGFloat = 100
     @Environment(\.daBinAccent) private var accent
-    @State private var targeted = false
     private var attachments: [Capture] { state.store.attachments(for: task) }
 
     var body: some View {
@@ -23,13 +22,15 @@ struct TaskAttachmentsView: View {
                 Label("Attachments", systemImage: "paperclip").font(.system(size: 13, weight: .semibold))
                 if !attachments.isEmpty { Text("\(attachments.count)").font(.system(size: 11)).foregroundStyle(Palette.muted) }
                 Spacer(minLength: 0)
+                BuddyIconButton(symbol: "mic", title: "Record voice for this task") { state.showVoiceRecording(parentTask: task) }
+                    .disabled(state.isImporting).accessibilityIdentifier("task-record-voice")
                 BuddyIconButton(symbol: "doc.on.clipboard", title: "Paste into task") { state.pasteAttachments(to: task) }
                     .disabled(state.isImporting).accessibilityIdentifier("task-paste-attachments")
                 BuddyIconButton(symbol: "plus", title: "Add files to task") { state.importTaskAttachments(to: task) }
                     .disabled(state.isImporting).accessibilityIdentifier("task-add-attachments")
             }
             if attachments.isEmpty {
-                Text("Drop files here or paste anything into this task.")
+                Text("Drop files, images or captions anywhere in this task.")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted).padding(.vertical, 12)
                     .frame(maxWidth: .infinity).multilineTextAlignment(.center)
             } else {
@@ -50,9 +51,12 @@ struct TaskAttachmentsView: View {
                                             CaptureThumbnail(store: state.store, capture: item)
                                         }
                                     }.frame(height: thumbnailHeight).clipShape(RoundedRectangle(cornerRadius: 9))
-                                    Text(CaptureCardPreviewPolicy.title(item)).font(.system(size: 12, weight: .medium)).lineLimit(2)
+                                    if !CaptureCardPreviewPolicy.isFilenameTitle(item) {
+                                        Text(CaptureCardPreviewPolicy.title(item)).font(.system(size: 12, weight: .medium)).lineLimit(2)
+                                    }
                                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                            }.buttonStyle(.plain).accessibilityLabel("Open attachment \(item.title)")
+                            }.buttonStyle(.plain).accessibilityLabel("Open attachment \(CaptureCardPreviewPolicy.title(item))")
+                                .accessibilityIdentifier("task-open-attachment-" + item.id.uuidString)
                                 .captureDragSource(state: state, capture: item)
                             CaptureOriginalFolderButton(state: state, capture: item)
                             HStack {
@@ -61,15 +65,15 @@ struct TaskAttachmentsView: View {
                                 Spacer(minLength: 0)
                                 CaptureTrashButton(state: state, capture: item)
                             }
-                        }.accessibilityElement(children: .contain)
+                        }.padding(8).background(Palette.surface, in: RoundedRectangle(cornerRadius: 11))
+                            .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("task-attachment-card-\(item.id.uuidString)")
                     }
                 }
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(accent.opacity(targeted ? 0.1 : 0.035), in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(accent.opacity(targeted ? 0.7 : 0.2), style: StrokeStyle(lineWidth: 1, dash: attachments.isEmpty ? [4, 4] : [])))
-            .onDrop(of: TaskAttachmentTypes.identifiers, isTargeted: $targeted) { state.receiveTaskAttachments($0, to: task) }
+            .background(accent.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(accent.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: attachments.isEmpty ? [4, 4] : [])))
             .accessibilityElement(children: .contain).accessibilityLabel("Task attachments")
         }
     }

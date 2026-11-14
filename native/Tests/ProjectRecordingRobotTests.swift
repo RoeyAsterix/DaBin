@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Combine
+import QuartzCore
 
 @MainActor private final class ProjectRecordingFixtureNotifications: ReminderNotificationClient {
     private(set) var permissionRequests = 0
@@ -379,7 +380,86 @@ private final class RecordingDeferredPromise: InputFilePromise {
                    "Disabled capture leaves reminders usable without reading the clipboard, importing files or requesting notifications")
     }
 
+    /// Only this process's own plate layer moves. A frozen animation midpoint
+    /// makes the result independent of compositor speed and elapsed wall time.
+    private static func recordingSignHitGeometry() async throws {
+        let robot = RobotView(frame: CGRect(x: 0, y: 0, width: 360, height: 240), reduceMotion: { true })
+        robot.cornerCharacterFrame = CGRect(x: 144, y: 128, width: 72, height: 88)
+        robot.setProjectRecording(projectName: "Fictional Atlas Project", color: .systemPurple, isEnabled: true)
+        robot.present(from: .right)
+        let window = NSWindow(contentRect: robot.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.sharingType = .none
+        window.contentView = robot
+        window.orderFrontRegardless()
+        defer {
+            robot.stopFeedback()
+            window.orderOut(nil); window.contentView = nil; window.close()
+        }
+        robot.layoutSubtreeIfNeeded()
+        guard let sign = robot.subviews.compactMap({ $0 as? RobotProjectSignView }).first,
+              sign.subviews.count == 1, let plateView = sign.subviews.first,
+              let plate = plateView.layer else {
+            throw NSError(domain: "ProjectRecordingRobotTests", code: 5,
+                          userInfo: [NSLocalizedDescriptionKey: "The recording plate layer is missing"])
+        }
+        let layoutFrame = robot.recordingSignFrame
+        try expect(plateView.frame == layoutFrame,
+                   "The recording sign's native board view owns the expected plate geometry")
+        let stationaryEdge = CGPoint(x: layoutFrame.minX + 3, y: layoutFrame.midY)
+        let roundedCorner = CGPoint(x: layoutFrame.minX + 0.2, y: layoutFrame.minY + 0.2)
+        let margin = CGPoint(x: layoutFrame.minX - 2, y: layoutFrame.midY)
+        try expect(!robot.bodyBounds.contains(stationaryEdge) && robot.containsInteraction(stationaryEdge),
+                   "The held plate's visible edge outside the robot accepts input")
+        try expect(!sign.containsVisibleBoard(roundedCorner) && !sign.containsVisibleBoard(margin)
+                   && !robot.containsInteraction(margin),
+                   "Rendered plate geometry excludes rounded transparent corners and outside margins")
+        try expect(robot.containsInteraction(roundedCorner),
+                   "The established stationary destination remains available during first-peek input")
+        try expect(robot.interactionBounds.contains(stationaryEdge) && robot.hoverBounds.contains(stationaryEdge),
+                   "The native hover envelope includes the visible held plate")
+
+        let position = plate.position
+        let travel = CABasicAnimation(keyPath: "position")
+        travel.fromValue = NSValue(point: position)
+        travel.toValue = NSValue(point: CGPoint(x: position.x + 120, y: position.y))
+        travel.duration = 1
+        travel.timingFunction = CAMediaTimingFunction(name: .linear)
+        travel.speed = 0; travel.timeOffset = 0.5
+        travel.fillMode = .both; travel.isRemovedOnCompletion = false
+        plate.add(travel, forKey: "qa.frozenRecordingPlate")
+        CATransaction.flush()
+        try await Task.sleep(for: .milliseconds(40))
+        guard let rendered = plate.presentation() else {
+            throw NSError(domain: "ProjectRecordingRobotTests", code: 6,
+                          userInfo: [NSLocalizedDescriptionKey: "The animated recording plate has no presentation layer"])
+        }
+        try expect(abs(rendered.position.x - position.x - 60) < 0.05 && robot.recordingSignFrame == layoutFrame,
+                   "The fixture holds an actual rendered midpoint distinct from unchanged layout geometry")
+        let movingEdge = CGPoint(x: layoutFrame.maxX + 60 - 3, y: layoutFrame.midY)
+        try expect(!robot.bodyBounds.contains(movingEdge) && !layoutFrame.contains(movingEdge)
+                   && robot.containsInteraction(movingEdge) && robot.containsInteraction(stationaryEdge),
+                   "The drawn moving plate accepts input without withdrawing the stable destination")
+        let movingCorner = CGPoint(x: layoutFrame.maxX + 60 - 0.2, y: layoutFrame.minY + 0.2)
+        try expect(!robot.containsInteraction(movingCorner),
+                   "The added moving region does not intercept a rounded transparent corner")
+        try expect(robot.interactionBounds.contains(movingEdge) && robot.hoverBounds.contains(movingEdge),
+                   "The hover envelope follows the same rendered plate as the exact hit test")
+        try expect(!robot.containsInteraction(CGPoint(x: robot.bounds.maxX + 1, y: movingEdge.y)),
+                   "Rendered plate input cannot escape the robot's native stage")
+        plate.removeAnimation(forKey: "qa.frozenRecordingPlate")
+        CATransaction.flush()
+        try expect(robot.containsInteraction(stationaryEdge) && !robot.containsInteraction(movingEdge),
+                   "Finishing attachment motion immediately restores the ordinary plate hit geometry")
+        robot.setProjectRecording(projectName: nil, color: nil, isEnabled: false)
+        try expect(sign.visibleBoardBounds.isEmpty && !sign.containsVisibleBoard(stationaryEdge)
+                   && !robot.containsInteraction(stationaryEdge),
+                   "Removing the sign also removes its native input region")
+    }
+
     private static func runChecks() async throws {
+        try await recordingSignHitGeometry()
         guard let screen = NSScreen.screens.first else {
             throw NSError(domain: "ProjectRecordingRobotTests", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "An unlocked display is required"])

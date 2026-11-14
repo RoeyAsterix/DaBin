@@ -16,7 +16,7 @@ import SwiftUI
     let onDragStarted: () -> Void
 
     var body: some View {
-        WindowDragHandle(onDragStarted: onDragStarted)
+        WindowDragHandle(onDragStarted: { _ in onDragStarted() })
             .environment(\.daBinTooltipsEnabled, theme.showTooltips)
             .frame(width: 160, height: 36)
     }

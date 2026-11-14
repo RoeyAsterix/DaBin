@@ -117,7 +117,9 @@ struct ExplorerViewportContext: Equatable {
         private struct Anchor {
             let id: String
             let offset: CGFloat
-            let viewportSize: CGSize
+            let scrollSize: CGSize
+            let windowSize: CGSize
+            let viewportHeight: CGFloat
         }
 
         private weak var table: NSTableView?
@@ -139,6 +141,7 @@ struct ExplorerViewportContext: Equatable {
         private var anchorGeneration: UInt = 0
         private var contextRevision: UInt = 0
         private var expiryGeneration: UInt = 0
+        private var pendingInitialSelectionID: String?
         private var receivedMutationUpdate = false
         private var startedMatchingSettle = false
         private var liveScrolling = false
@@ -154,14 +157,28 @@ struct ExplorerViewportContext: Equatable {
         func update(rowIDs: [String], context: ExplorerViewportContext, zoom: WorkspaceZoomLayout? = nil,
                     history: NavigationViewportAnchor? = nil, onHistory: ((NavigationViewportAnchor) -> Void)? = nil) {
             handlesZoom = zoom != nil
+            let projectChanged = self.context == nil || self.context?.project != context.project
             if self.context != context { discardAnchor() }
             if self.context?.historyContext != context.historyContext { contextRevision &+= 1 }
+            if projectChanged, history == nil, !context.dailyFiles, let selected = context.selectedID {
+                pendingInitialSelectionID = "capture:" + selected.uuidString
+                armExpiry()
+            }
             if let zoom {
                 zoomViewport.update(groups: rowIDs.map { [$0] }, factor: zoom.factor, history: history,
                                     onHistory: onHistory, contextRevision: contextRevision)
             }
             self.context = context
             self.rowIDs = rowIDs
+            if let pendingInitialSelectionID, !rowIDs.contains(pendingInitialSelectionID) {
+                self.pendingInitialSelectionID = nil
+            }
+            if pendingInitialSelectionID != nil {
+                // The requested project selection owns the first native layout.
+                // Do not remember an estimated intermediate row as navigation history.
+                zoomViewport.setHistorySuspended(true)
+                DispatchQueue.main.async { [weak self] in self?.restoreInitialSelection() }
+            }
             if let anchor, !rowIDs.contains(anchor.id) { discardAnchor() }
             // Run after the List applies its new identities. Native frame and
             // clip notifications handle subsequent estimated-height changes.
@@ -178,15 +195,25 @@ struct ExplorerViewportContext: Equatable {
                 guard !self.stopped, let view else { return }
                 let frame = view.convert(view.bounds, to: nil)
                 if let table = self.table, view.window != nil, table.window === view.window,
-                   !table.isHiddenOrHasHiddenAncestor, self.boundMarkerFrame == frame { return }
+                   !table.isHiddenOrHasHiddenAncestor, self.boundMarkerFrame == frame {
+                    self.restoreInitialSelection()
+                    return
+                }
                 if let table = NativeListViewport.table(near: view) {
                     self.boundMarkerFrame = frame
                     self.connectionAttempts = 20
                     if self.table !== table {
+                        let pendingSelection = self.pendingInitialSelectionID
                         self.discardAnchor()
+                        self.pendingInitialSelectionID = pendingSelection
+                        if pendingSelection != nil {
+                            self.zoomViewport.setHistorySuspended(true)
+                            self.armExpiry()
+                        }
                         self.scrollSubscriptions.removeAll()
                         self.install(table)
                     }
+                    self.restoreInitialSelection()
                 } else if self.connectionAttempts > 0 {
                     self.connectionAttempts -= 1
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak view] in
@@ -209,9 +236,9 @@ struct ExplorerViewportContext: Equatable {
         }
 
         private func captureAnchor() {
-            guard !stopped, anchor == nil, !liveScrolling, !WorkspaceZoomViewport.isZooming(in: table?.window), context?.dailyFiles == false,
-                  let table, let scroll = table.enclosingScrollView,
-                  table.window != nil, table.numberOfRows == rowIDs.count,
+            guard !stopped, anchor == nil, pendingInitialSelectionID == nil, !liveScrolling, !WorkspaceZoomViewport.isZooming(in: table?.window), context?.dailyFiles == false,
+                  let table, let scroll = table.enclosingScrollView, let window = table.window,
+                  table.numberOfRows == rowIDs.count,
                   scroll.contentView.bounds.minY > 1 else { return }
             let visible = table.rows(in: table.visibleRect)
             guard visible.location != NSNotFound else { return }
@@ -222,11 +249,33 @@ struct ExplorerViewportContext: Equatable {
             guard let index = (visible.location..<end).first(where: {
                 rowIDs[$0].hasPrefix("capture:") && table.rowView(atRow: $0, makeIfNecessary: false) != nil
             }), let row = table.rowView(atRow: index, makeIfNecessary: false) else { return }
-            anchor = Anchor(id: rowIDs[index], offset: row.frame.minY - scroll.contentView.bounds.minY,
-                            viewportSize: scroll.contentView.bounds.size)
+            let value = Anchor(id: rowIDs[index], offset: row.frame.minY - scroll.contentView.bounds.minY,
+                               scrollSize: scroll.bounds.size, windowSize: window.frame.size,
+                               viewportHeight: scroll.contentView.bounds.height)
+            installProtection(value, row: row)
+        }
+
+        private func restoreInitialSelection() {
+            guard !stopped, !liveScrolling, anchor == nil, let id = pendingInitialSelectionID,
+                  let table, table.numberOfRows == rowIDs.count,
+                  let index = rowIDs.firstIndex(of: id), let scroll = table.enclosingScrollView,
+                  let window = table.window, scroll.contentView.bounds.height > 0 else { return }
+            pendingInitialSelectionID = nil
+            let row = table.rowView(atRow: index, makeIfNecessary: false)
+            let height = row?.frame.height ?? table.rect(ofRow: index).height
+            let value = Anchor(id: id, offset: max(0, (scroll.contentView.bounds.height - height) / 2),
+                               scrollSize: scroll.bounds.size, windowSize: window.frame.size,
+                               viewportHeight: scroll.contentView.bounds.height)
+            installProtection(value, row: row)
+            restoreAnchor()
+        }
+
+        private func installProtection(_ value: Anchor, row: NSTableRowView?) {
+            guard let table, let scroll = table.enclosingScrollView else { return }
+            anchor = value
             receivedMutationUpdate = false; startedMatchingSettle = false
             zoomViewport.setHistorySuspended(true)
-            observe(row)
+            if let row { observe(row) }
             table.postsFrameChangedNotifications = true
             scroll.contentView.postsBoundsChangedNotifications = true
             let center = NotificationCenter.default
@@ -291,10 +340,15 @@ struct ExplorerViewportContext: Equatable {
         private func restoreAnchor() {
             if WorkspaceZoomViewport.isZooming(in: table?.window) { discardAnchor(); return }
             guard !stopped, !restoring, !liveScrolling, let anchor, let table,
-                  let scroll = table.enclosingScrollView else { return }
+                  let scroll = table.enclosingScrollView, let window = table.window else { return }
             restoring = true
             defer { restoring = false }
-            guard scroll.contentView.bounds.size == anchor.viewportSize else { discardAnchor(); return }
+            // A vertical scroller can reserve/release its gutter while the
+            // browser and window stay fixed. Preserve the reading position
+            // through that width-only reflow. An actual browser/window resize
+            // still releases insertion protection, as does user input.
+            guard scroll.bounds.size == anchor.scrollSize, window.frame.size == anchor.windowSize,
+                  scroll.contentView.bounds.height == anchor.viewportHeight else { discardAnchor(); return }
             guard table.numberOfRows == rowIDs.count, let index = rowIDs.firstIndex(of: anchor.id) else { return }
             if receivedMutationUpdate && !startedMatchingSettle {
                 startedMatchingSettle = true
@@ -315,6 +369,7 @@ struct ExplorerViewportContext: Equatable {
         }
 
         private func discardAnchor() {
+            pendingInitialSelectionID = nil
             anchorGeneration &+= 1
             pendingRestore?.cancel(); pendingRestore = nil
             anchor = nil

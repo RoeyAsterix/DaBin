@@ -34,10 +34,13 @@ public final class RobotAppFrameView: NSView {
     var onResize: ((CGRect) -> Void)?
     var onResizeEnded: (() -> Void)?
     var onToggleExpanded: (() -> Void)?
-    var onDragStarted: (() -> Void)?
+    var onCollapse: (() -> Void)?
+    var onDragStarted: ((CGPoint) -> Void)?
     var onDragEnded: ((CGPoint) -> Void)?
     private var dragSession: WindowDragSession?
     private var resizeGesture: (edge: BoardResizeGeometry.Edge, pointer: CGPoint, frame: CGRect, visible: CGRect)?
+    private var pendingHeadPress: CGPoint?
+    var headInteractionBounds: CGRect { headLayer.frame.intersection(bounds) }
     private(set) var taskCelebrationCount = 0
     private(set) var gazeAnimationStartCount = 0
     var hasActiveEyeMotion: Bool {
@@ -50,19 +53,24 @@ public final class RobotAppFrameView: NSView {
 
     private enum Phase { case hidden, opening, open, closing }
 
-    static let openDuration: TimeInterval = 1.10
-    static let closeDuration: TimeInterval = 0.96
+    static let openDuration: TimeInterval = 0.68
+    static let closeDuration: TimeInterval = 0.56
     static let reducedDuration: TimeInterval = 0.14
-    static let openingExpansionDelay: TimeInterval = 0.32
+    static let openingExpansionDelay: TimeInterval = 0.16
+    static let islandOpenDuration = IslandWorkspaceTransition.openDuration
+    static let islandCloseDuration = IslandWorkspaceTransition.closeDuration
+    static let islandExpansionDelay = islandOpenDuration * IslandWorkspaceTransition.expansionStart
     static let transitionStageOutset: CGFloat = 18
 
     private let contentContainer = NSView(frame: .zero)
     private let contentRevealMask = CAShapeLayer()
-    private let projectRecordingSign = RobotProjectSignView()
+    private let projectRecordingSign: RobotProjectSignView
     var recordingProjectName: String? { projectRecordingSign.projectName }
     var recordingSignIsVisible: Bool { !projectRecordingSign.isHidden }
     var recordingSignFrame: CGRect { projectRecordingSign.boardFrame }
     var recordingSignFontSize: CGFloat { projectRecordingSign.fontSize }
+    var recordingShowsVoiceRecorder: Bool { projectRecordingSign.isVoiceRecording }
+    var recordingReelsAreSpinning: Bool { projectRecordingSign.recordingReelsAreSpinning }
     var robotCharacterIsSuppressed: Bool { characterDecorationLayers.allSatisfy(\.isHidden) }
     private var characterDecorationLayers: [CALayer] {
         [headLayer, leftArmLayer, rightArmLayer, legsLayer, compactBodyLayer]
@@ -79,6 +87,11 @@ public final class RobotAppFrameView: NSView {
 
     private let headLayer = CALayer()
     private let compactBodyLayer = CALayer()
+    // The compact arms share the island artwork. Window rails, including
+    // their small decorative handles, unfold independently behind the robot.
+    private let compactLimbs = CALayer()
+    private let perchHandoffLayer = CALayer()
+    var perchHandoffIsInstalled: Bool { perchHandoffLayer.contents != nil }
     private let compactFeetLayer = CAShapeLayer()
     private let faceScreenLayer = CAShapeLayer()
     private let leftEyeLayer = CAShapeLayer()
@@ -102,6 +115,10 @@ public final class RobotAppFrameView: NSView {
     private let rightFootLayer = CAShapeLayer()
 
     private var phase: Phase = .hidden
+    private var islandTransition: IslandWorkspaceTransition?
+    // This empty layer measures the compositor's displayed position on the route.
+    // It has no drawing or hit area and only animates while the workspace moves.
+    private let islandProgressLayer = CALayer()
     private var transitionGeneration: UInt = 0
     private var transitionTask: Task<Void, Never>?
     private var nextBlinkTime: CFTimeInterval = .greatestFiniteMagnitude
@@ -111,11 +128,14 @@ public final class RobotAppFrameView: NSView {
     private var rightEyeHome = CGPoint.zero
 
     private var decorationLayers: [CALayer] {
-        [leftTorsoLayer, rightTorsoLayer, headLayer, leftArmLayer, rightArmLayer, legsLayer, compactBodyLayer]
+        [leftTorsoLayer, rightTorsoLayer, headLayer, leftArmLayer, rightArmLayer, legsLayer, compactBodyLayer, compactLimbs]
     }
 
-    public init(contentView: NSView) {
+    public init(contentView: NSView, reduceMotion: @escaping () -> Bool = {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }) {
         self.contentView = contentView
+        projectRecordingSign = RobotProjectSignView(reduceMotion: reduceMotion)
         super.init(frame: .zero)
 
         wantsLayer = true
@@ -125,9 +145,13 @@ public final class RobotAppFrameView: NSView {
 
         configureContent()
         configureRobotLayers()
+        layer?.addSublayer(islandProgressLayer)
+        perchHandoffLayer.name = "robotFrame.perchHandoff"
+        perchHandoffLayer.zPosition = 26
+        layer?.addSublayer(perchHandoffLayer)
         addSubview(projectRecordingSign)
         for (robotLayer, name) in zip(decorationLayers,
-            ["leftTorso", "rightTorso", "head", "leftArm", "rightArm", "legs", "compactBody"]) {
+            ["leftTorso", "rightTorso", "head", "leftArm", "rightArm", "legs", "compactBody", "compactLimbs"]) {
             if robotLayer.name == nil { robotLayer.name = "robotFrame.\(name)" }
         }
         contentContainer.layer?.name = "robotFrame.content"
@@ -171,6 +195,7 @@ public final class RobotAppFrameView: NSView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        cancelWindowInteraction()
         updateChromeBackingScale()
     }
 
@@ -180,9 +205,11 @@ public final class RobotAppFrameView: NSView {
     }
 
     func setProjectRecording(projectName: String?, color: NSColor?, isEnabled: Bool,
-                             isPaused: Bool = false, statusText: String? = nil) {
+                             isPaused: Bool = false, statusText: String? = nil,
+                             isVoiceRecording: Bool = false) {
         projectRecordingSign.configure(projectName: isEnabled ? projectName : nil,
-                                       color: color, isPaused: isPaused, statusText: statusText)
+                                       color: color, isPaused: isPaused, statusText: statusText,
+                                       isVoiceRecording: isVoiceRecording)
         projectRecordingSign.setAccessibilityElement(projectRecordingSign.projectName != nil)
         projectRecordingSign.setAccessibilityRole(.staticText)
         projectRecordingSign.setAccessibilityLabel(projectRecordingSign.projectName.map {
@@ -232,6 +259,7 @@ public final class RobotAppFrameView: NSView {
         // hosted view's hitTest in turn expects content-container coordinates.
         let localPoint = superview.map { convert(point, from: $0) } ?? point
         let containerPoint = contentContainer.convert(localPoint, from: self)
+        if acceptsHeadInteraction(at: localPoint) { return self }
         if !isTransitioning, onResize != nil,
            !BoardResizeGeometry.interactionEdge(at: localPoint, in: bounds).isEmpty { return self }
         if !isTransitioning, onDragStarted != nil,
@@ -254,6 +282,10 @@ public final class RobotAppFrameView: NSView {
         }
         for region in BoardResizeGeometry.cornerRegions(in: bounds) {
             addCursorRect(region.rect, cursor: Self.cornerCursor(region.edge))
+        }
+        if onDragStarted != nil, acceptsHeadInteraction(at: CGPoint(x: headInteractionBounds.midX,
+                                                                   y: headInteractionBounds.midY)) {
+            addCursorRect(headInteractionBounds, cursor: .openHand)
         }
     }
 
@@ -286,26 +318,57 @@ public final class RobotAppFrameView: NSView {
     }
 
     public override func mouseDown(with event: NSEvent) {
-        guard event.type == .leftMouseDown, let window, !isTransitioning else { return }
+        guard event.type == .leftMouseDown, let window, isFrameVisible, !isTransitioning else { return }
         let localPoint = convert(event.locationInWindow, from: nil)
         let edge = BoardResizeGeometry.interactionEdge(at: localPoint, in: bounds)
+        let pointer = window.convertPoint(toScreen: event.locationInWindow)
+        if acceptsHeadInteraction(at: localPoint) {
+            // A first click must not restore an expanded window or resize it:
+            // that would move the head away before the second click arrives.
+            if event.clickCount == 2 {
+                cancelWindowInteraction()
+                onCollapse?()
+            } else if event.clickCount == 1 {
+                pendingHeadPress = pointer
+            }
+            return
+        }
         if edge.isEmpty {
             guard onDragStarted != nil, BoardResizeGeometry.dragRegion(in: bounds).contains(localPoint) else { return }
             if event.clickCount == 2 { onToggleExpanded?(); return }
-            let pointer = window.convertPoint(toScreen: event.locationInWindow)
-            onDragStarted?()
+            beginWindowInteraction(edge: edge, at: pointer, in: window)
+            return
+        }
+        guard onResize != nil else { return }
+        if event.clickCount == 2 { onToggleExpanded?(); return }
+        beginWindowInteraction(edge: edge, at: pointer, in: window)
+    }
+
+    private func acceptsHeadInteraction(at point: CGPoint) -> Bool {
+        onCollapse != nil && phase == .open && !headLayer.isHidden
+            && headInteractionBounds.contains(point)
+    }
+
+    private func beginWindowInteraction(edge: BoardResizeGeometry.Edge, at pointer: CGPoint, in window: NSWindow) {
+        if edge.isEmpty {
+            guard let onDragStarted else { return }
+            onDragStarted(pointer)
             dragSession = WindowDragSession(pointer: pointer, origin: window.frame.origin)
             return
         }
         guard onResize != nil, let screen = window.screen else { return }
-        if event.clickCount == 2 { onToggleExpanded?(); return }
         onResizeStarted?()
-        resizeGesture = (edge, window.convertPoint(toScreen: event.locationInWindow), window.frame, screen.visibleFrame)
+        resizeGesture = (edge, pointer, window.frame, screen.visibleFrame)
     }
 
     public override func mouseDragged(with event: NSEvent) {
         guard let window else { return }
         let pointer = window.convertPoint(toScreen: event.locationInWindow)
+        if let pending = pendingHeadPress {
+            guard hypot(pointer.x - pending.x, pointer.y - pending.y) >= 3 else { return }
+            pendingHeadPress = nil
+            beginWindowInteraction(edge: [], at: pending, in: window)
+        }
         if let dragSession {
             window.setFrameOrigin(dragSession.origin(at: pointer))
             return
@@ -317,6 +380,7 @@ public final class RobotAppFrameView: NSView {
     }
 
     public override func mouseUp(with event: NSEvent) {
+        pendingHeadPress = nil
         if resizeGesture != nil {
             resizeGesture = nil
             onResizeEnded?()
@@ -327,6 +391,7 @@ public final class RobotAppFrameView: NSView {
     }
 
     func cancelWindowInteraction() {
+        pendingHeadPress = nil
         resizeGesture = nil
         dragSession = nil
     }
@@ -530,6 +595,19 @@ public final class RobotAppFrameView: NSView {
             headRect: CGRect(x: 0, y: bodySize.height - Self.headSize.height,
                              width: Self.headSize.width, height: Self.headSize.height),
             topDown: false, feet: compactFeetLayer)
+        let left = CAShapeLayer(), right = CAShapeLayer()
+        let armCanvas = QuietOrbitLayout.rendererCanvasSize
+        let armHead = CGRect(x: (armCanvas.width - Self.headSize.width) / 2,
+                             y: armCanvas.height - 20 - Self.headSize.height,
+                             width: Self.headSize.width, height: Self.headSize.height)
+        compactLimbs.bounds = CGRect(origin: .zero, size: armCanvas)
+        compactLimbs.anchorPoint = CGPoint(x: 0.5, y: armHead.midY / armCanvas.height)
+        QuietOrbitArmArtwork(headRect: armHead, canvas: armCanvas, topDown: false)
+            .install(left: left, right: right)
+        compactLimbs.addSublayer(left)
+        compactLimbs.addSublayer(right)
+        compactLimbs.zPosition = 11
+        layer?.addSublayer(compactLimbs)
         compactBodyLayer.zPosition = 12
         layer?.addSublayer(compactBodyLayer)
     }
@@ -609,18 +687,25 @@ public final class RobotAppFrameView: NSView {
                           width: width, height: height)
         headLayer.frame = rect
         compactBodyLayer.position = headLayer.position
+        compactLimbs.position = headLayer.position
     }
 
     private func layoutArms() {
-        let pose = stablePose()
+        let pose = stableArms()
         for (arm, highlight, hardware, geometry) in [
             (leftArmLayer, leftArmHighlight, leftArmHardware, pose.left),
             (rightArmLayer, rightArmHighlight, rightArmHardware, pose.right)
         ] {
-            arm.frame = bounds
-            arm.path = armPath(geometry)
-            highlight.path = armPath(geometry)
-            hardware.path = armHardwarePath(geometry)
+            let armPath = armPath(geometry)
+            let fittings = armHardwarePath(geometry)
+            let ink = armPath.boundingBoxOfPath.union(fittings.boundingBoxOfPath).insetBy(dx: -3, dy: -3).integral
+            // Paths use workspace coordinates. Keeping that coordinate origin in
+            // bounds preserves their registration without a window-sized layer.
+            arm.bounds = ink
+            arm.position = CGPoint(x: ink.midX, y: ink.midY)
+            arm.path = armPath
+            highlight.path = armPath
+            hardware.path = fittings
             arm.lineWidth = geometry.unit * 11
             highlight.lineWidth = geometry.unit * 7
             hardware.lineWidth = geometry.unit
@@ -628,10 +713,12 @@ public final class RobotAppFrameView: NSView {
     }
 
     private func layoutLegs() {
-        legsLayer.frame = bounds
         let spread = min(35, max(22, bounds.width * 0.075))
         let leftX = bounds.midX - spread
         let rightX = bounds.midX + spread
+        let ink = CGRect(x: leftX - 10, y: 0, width: rightX - leftX + 20, height: Self.contentInsets.bottom + 2)
+        legsLayer.bounds = ink
+        legsLayer.position = CGPoint(x: ink.midX, y: ink.midY)
 
         let left = CGMutablePath()
         left.move(to: CGPoint(x: leftX, y: Self.contentInsets.bottom - 2))
@@ -688,8 +775,6 @@ public final class RobotAppFrameView: NSView {
     private struct CharacterPose {
         let surface: CGRect
         let head: CGRect
-        let left: ArmPose
-        let right: ArmPose
     }
 
     private var transitionLayers: [CALayer] {
@@ -697,30 +782,38 @@ public final class RobotAppFrameView: NSView {
             + [contentContainer.layer].compactMap { $0 }
     }
 
-    private var armShapeLayers: [CAShapeLayer] {
-        [leftArmLayer, rightArmLayer, leftArmHighlight, rightArmHighlight,
-         leftArmHardware, rightArmHardware]
+    /// Install the small clipped image of the live perch after the stage has
+    /// its final geometry. It exists only for this one reversible handoff.
+    func installPerchHandoff(_ handoff: RobotPerchHandoff) {
+        withoutActions {
+            perchHandoffLayer.frame = localSourceRect(for: handoff.screenFrame)
+            perchHandoffLayer.contents = handoff.image
+            perchHandoffLayer.opacity = 1
+        }
     }
 
     private func animateCharacterTransition(source sourceInScreen: CGRect, island: Bool, sourceMirrored: Bool,
                                             opening: Bool, reduceMotion: Bool,
                                             completion: (() -> Void)?) {
         let continuing = isTransitioning
+        let presentedProgress: Double? = {
+            guard continuing, let previous = islandTransition, window?.isVisible == true,
+                  let marker = islandProgressLayer.presentation() else { return nil }
+            let progress = Double(marker.opacity)
+            let interval = min(previous.start, previous.end)...max(previous.start, previous.end)
+            // CA may still expose the destination model before a transaction commits.
+            guard interval.contains(progress), progress != previous.end else { return nil }
+            return progress
+        }()
+        let resumePresentation = presentedProgress != nil
         let source = localSourceRect(for: sourceInScreen)
-        let transforms = Dictionary(uniqueKeysWithValues: transitionLayers.map {
+        let trackedLayers = transitionLayers + [perchHandoffLayer]
+        let transforms = Dictionary(uniqueKeysWithValues: trackedLayers.map {
             (ObjectIdentifier($0), $0.presentation()?.transform ?? $0.transform)
         })
-        let opacities = Dictionary(uniqueKeysWithValues: transitionLayers.map {
+        let opacities = Dictionary(uniqueKeysWithValues: trackedLayers.map {
             (ObjectIdentifier($0), $0.presentation()?.opacity ?? $0.opacity)
         })
-        let paths = Dictionary(uniqueKeysWithValues: armShapeLayers.compactMap { shape -> (ObjectIdentifier, CGPath)? in
-            guard let path = shape.presentation()?.path ?? shape.path else { return nil }
-            return (ObjectIdentifier(shape), path)
-        })
-        let widths = Dictionary(uniqueKeysWithValues: armShapeLayers.map {
-            (ObjectIdentifier($0), $0.presentation()?.lineWidth ?? $0.lineWidth)
-        })
-        let rootOpacity = layer?.presentation()?.opacity ?? layer?.opacity ?? (opening ? 0 : 1)
         let eyeScales = Dictionary(uniqueKeysWithValues: [leftEyeLayer, rightEyeLayer].map {
             let transform = $0.presentation()?.transform ?? $0.transform
             return (ObjectIdentifier($0), max(0.08, hypot(transform.m21, transform.m22)))
@@ -736,56 +829,44 @@ public final class RobotAppFrameView: NSView {
         layoutSubtreeIfNeeded()
         removeTransitionAnimations()
 
+        let started = CACurrentMediaTime()
+        let fullDuration = island ? (opening ? Self.islandOpenDuration : Self.islandCloseDuration)
+            : (opening ? Self.openDuration : Self.closeDuration)
+        let journey = IslandWorkspaceTransition(opening: opening, at: started,
+            previous: continuing ? islandTransition : nil, presentedProgress: presentedProgress,
+            fullDuration: reduceMotion ? Self.reducedDuration : fullDuration)
+        islandTransition = journey
+        withoutActions { islandProgressLayer.opacity = Float(journey.end) }
+        let clock = CABasicAnimation(keyPath: "opacity")
+        clock.fromValue = journey.start
+        clock.toValue = journey.end
+        clock.timingFunction = CAMediaTimingFunction(name: .linear)
+        clock.duration = journey.duration
+        clock.beginTime = islandProgressLayer.convertTime(started, from: nil)
+        islandProgressLayer.add(clock, forKey: "islandProgress")
+
         if reduceMotion {
             applyOpenModelState()
             withoutActions { layer?.opacity = opening ? 1 : 0 }
             let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = continuing ? rootOpacity : (opening ? 0 : 1)
+            fade.fromValue = journey.start
             fade.toValue = opening ? 1 : 0
-            fade.duration = Self.reducedDuration
+            fade.duration = journey.duration
+            fade.timingFunction = CAMediaTimingFunction(name: .linear)
+            fade.beginTime = layer?.convertTime(started, from: nil) ?? started
             layer?.add(fade, forKey: "robotFrame.reduced")
-            finish(after: Self.reducedDuration, generation: generation, open: opening, completion: completion)
+            finish(after: fade.duration, generation: generation, open: opening, completion: completion)
             return
         }
 
-        let hero = heroRect(source: source)
-        let stable = stablePose()
-        let arrival = compactPose(in: hero, handsReady: false)
-        let ready = compactPose(in: hero.offsetBy(dx: 0, dy: -3), handsReady: true)
-        let coil = compactPose(in: scaledRect(hero, by: 0.95,
-            center: CGPoint(x: hero.midX, y: hero.midY - 6)), handsReady: true)
-        let sourcePose = compactPose(in: source, handsReady: false, mirrored: sourceMirrored)
-        let tuck = compactPose(in: scaledRect(source, by: 0.22,
-            center: CGPoint(x: source.midX, y: source.midY + (island ? source.height * 0.34 : 0))),
-            handsReady: false, mirrored: sourceMirrored)
-
-        let poses: [CharacterPose]
-        let times: [Double]
-        let duration: TimeInterval
-        if opening && continuing {
-            // Reversal resumes from the exact presented geometry, without
-            // replaying the entrance or visiting a different compact pose.
-            poses = [stable, stable]
-            times = [0, 1]
-            duration = 0.42
-        } else if opening {
-            poses = [sourcePose,
-                compactPose(in: scaledRect(source, by: 0.94,
-                    center: CGPoint(x: source.midX, y: source.midY - 2)), handsReady: false, mirrored: sourceMirrored),
-                arrival, ready, unfoldingPose(0.91, hero: ready), unfoldingPose(0.995, hero: ready), stable]
-            times = [0, 0.12, 0.29, 0.44, 0.82, 0.94, 1]
-            duration = Self.openDuration
-        } else if continuing {
-            poses = [stable, ready, coil, sourcePose, tuck]
-            times = [0, 0.44, 0.64, 0.88, 1]
-            duration = 0.72
-        } else {
-            poses = [stable, unfoldingPose(0.985, hero: ready), unfoldingPose(0.38, hero: ready),
-                     ready, coil, sourcePose, tuck]
-            times = [0, 0.12, 0.38, 0.52, 0.72, 0.90, 1]
-            duration = Self.closeDuration
+        withoutActions {
+            compactLimbs.sublayerTransform = sourceMirrored ? CATransform3DMakeScale(-1, 1, 1) : CATransform3DIdentity
         }
-        let started = CACurrentMediaTime()
+        let stops = journey.stops
+        let poses = stops.map { workspacePose(at: $0, source: source, mirrored: sourceMirrored, island: island) }
+        let distance = journey.end - journey.start
+        let times: [Double] = distance == 0 ? [0, 1] : stops.map { ($0 - journey.start) / distance }
+        let duration = journey.duration
         withoutActions {
             layer?.opacity = 1
             restoreTorsoRails()
@@ -793,13 +874,12 @@ public final class RobotAppFrameView: NSView {
         }
         for target in transitionLayers {
             var values = poses.map { pose -> CATransform3D in
-                if target === headLayer || target === compactBodyLayer {
+                if target === headLayer || target === compactBodyLayer || target === compactLimbs {
                     return headTransform(for: target, rect: pose.head)
                 }
-                if target === leftArmLayer || target === rightArmLayer { return CATransform3DIdentity }
                 return surfaceTransform(for: target, rect: pose.surface)
             }
-            if continuing || !opening, let presented = transforms[ObjectIdentifier(target)] {
+            if resumePresentation, let presented = transforms[ObjectIdentifier(target)] {
                 values[0] = presented
             }
             withoutActions { target.transform = values.last! }
@@ -812,65 +892,61 @@ public final class RobotAppFrameView: NSView {
                      times: times, duration: duration, started: started, key: key)
         }
 
-        for (arm, highlight, hardware, left) in [
-            (leftArmLayer, leftArmHighlight, leftArmHardware, true),
-            (rightArmLayer, rightArmHighlight, rightArmHardware, false)
-        ] {
-            let armPoses = poses.map { left ? $0.left : $0.right }
-            for (shape, hardwarePath) in [(arm, false), (highlight, false), (hardware, true)] {
-                var values = armPoses.map { hardwarePath ? armHardwarePath($0) : armPath($0) }
-                var lineWidths = armPoses.map { $0.unit * (hardwarePath ? 1 : (shape === arm ? 11 : 7)) }
-                if continuing || !opening {
-                    if let presented = paths[ObjectIdentifier(shape)] { values[0] = presented }
-                    if let width = widths[ObjectIdentifier(shape)] { lineWidths[0] = width }
-                }
-                withoutActions { shape.path = values.last; shape.lineWidth = lineWidths.last! }
-                addTrack(to: shape, keyPath: "path", values: values, times: times, duration: duration,
-                         started: started, key: "robotFrame.arm.path")
-                addTrack(to: shape, keyPath: "lineWidth", values: lineWidths.map { NSNumber(value: Double($0)) },
-                         times: times, duration: duration, started: started, key: "robotFrame.arm.width")
-            }
-        }
-
         func opacity(_ target: CALayer?, _ values: [Float], _ stops: [Double], _ key: String) {
             guard let target else { return }
             var values = values
-            if continuing || !opening { values[0] = opacities[ObjectIdentifier(target)] ?? values[0] }
+            if resumePresentation {
+                values[0] = opacities[ObjectIdentifier(target)] ?? values[0]
+            }
             withoutActions { target.opacity = values.last! }
             addTrack(to: target, keyPath: "opacity", values: values.map { NSNumber(value: $0) },
                      times: stops, duration: duration, started: started, key: key)
         }
-        let characterLayers = [headLayer, leftArmLayer, rightArmLayer]
-        if opening && continuing {
-            for target in characterLayers + [leftTorsoLayer, rightTorsoLayer, legsLayer, frameOutlineLayer, centerSeamLayer] {
-                opacity(target, [1, 1], [0, 1], "robotFrame.reopenOpacity")
-            }
-            opacity(compactBodyLayer, [1, 0], [0, 1], "robotFrame.body.opacity")
-            opacity(contentContainer.layer, [0, 1], [0, 1], "robotFrame.content.open")
-        } else if opening {
-            for target in characterLayers { opacity(target, [1, 1], [0, 1], "robotFrame.character.open") }
-            opacity(compactBodyLayer, [1, 1, 0, 0], [0, 0.46, 0.69, 1], "robotFrame.body.opacity")
-            for target in [leftTorsoLayer, rightTorsoLayer, legsLayer, frameOutlineLayer, centerSeamLayer] {
-                opacity(target, [0, 0, 1, 1], [0, 0.46, 0.86, 1], "robotFrame.rails.open")
-            }
-            opacity(contentContainer.layer, [0, 0, 1, 1], [0, 0.52, 0.88, 1], "robotFrame.content.open")
-        } else {
-            for target in characterLayers {
-                opacity(target, [1, 1, 1, 0], [0, 0.12, 0.90, 1], "robotFrame.closeOpacity")
-            }
-            if continuing {
-                opacity(compactBodyLayer, [0, 1, 1, 0], [0, 0.44, 0.90, 1], "robotFrame.body.opacity")
-            } else {
-                opacity(compactBodyLayer, [0, 0, 1, 1, 0], [0, 0.32, 0.52, 0.90, 1], "robotFrame.body.opacity")
-            }
-            for target in [leftTorsoLayer, rightTorsoLayer, legsLayer, frameOutlineLayer, centerSeamLayer] {
-                let held = continuing ? opacities[ObjectIdentifier(target)] ?? 0 : 1
-                opacity(target, [held, held, 0, 0], [0, 0.22, continuing ? 0.44 : 0.52, 1], "robotFrame.closeOpacity")
-            }
-            let heldContent = continuing ? contentContainer.layer.flatMap { opacities[ObjectIdentifier($0)] } ?? 0 : 1
-            opacity(contentContainer.layer, [heldContent, heldContent, 0, 0],
-                    [0, 0.10, continuing ? 0.34 : 0.42, 1], "robotFrame.content.opacity.close")
+        let visibility = stops.map { Float(journey.visibility(at: $0)) }
+        // Match the exact live click first, even if only the eyes have
+        // emerged or the character is still hanging from one hand.
+        let takeover = stops.map { progress in
+            perchHandoffIsInstalled ? Float(IslandWorkspaceTransition.ease(progress, from: 0.02, to: 0.22)) : 1
         }
+        let character = zip(visibility, takeover).map { $0 * $1 }
+        if perchHandoffIsInstalled {
+            let initialHead = compactHead(in: source, mirrored: sourceMirrored)
+            let values = poses.map { pose -> NSValue in
+                let scale = pose.head.width / initialHead.width
+                var transform = CATransform3DMakeScale(scale, scale, 1)
+                transform.m41 = pose.head.midX - initialHead.midX + (scale - 1) * (perchHandoffLayer.position.x - initialHead.midX)
+                transform.m42 = pose.head.midY - initialHead.midY + (scale - 1) * (perchHandoffLayer.position.y - initialHead.midY)
+                return NSValue(caTransform3D: transform)
+            }
+            var travel = values
+            if resumePresentation, let current = transforms[ObjectIdentifier(perchHandoffLayer)] {
+                travel[0] = NSValue(caTransform3D: current)
+            }
+            withoutActions { perchHandoffLayer.transform = travel.last!.caTransform3DValue }
+            addTrack(to: perchHandoffLayer, keyPath: "transform", values: travel, times: times,
+                     duration: duration, started: started, key: "robotFrame.perch.travel")
+            let live = zip(visibility, takeover).map { $0 * (1 - $1) }
+            opacity(perchHandoffLayer, live, times, "robotFrame.perch.opacity")
+        }
+        opacity(headLayer, character, times, opening ? "robotFrame.character.open" : "robotFrame.closeOpacity")
+        // The whole body travels with the face until the board is almost in
+        // place. Its feet and hands tuck away together behind the header.
+        let body = zip(stops, character).map { progress, alpha in
+            alpha * Float(1 - IslandWorkspaceTransition.ease(progress, from: 0.68, to: 0.95))
+        }
+        opacity(compactBodyLayer, body, times, "robotFrame.body.opacity")
+        opacity(compactLimbs, body, times, "robotFrame.limbs.opacity")
+        let rails = stops.map { Float(IslandWorkspaceTransition.ease($0, from: 0.20, to: 0.72)) }
+        for target in [leftTorsoLayer, rightTorsoLayer, frameOutlineLayer, centerSeamLayer] {
+            opacity(target, rails, times, opening ? "robotFrame.rails.open" : "robotFrame.closeOpacity")
+        }
+        let handles = stops.map { Float(IslandWorkspaceTransition.ease($0, from: 0.77, to: 0.97)) }
+        for target in [leftArmLayer, rightArmLayer, legsLayer] {
+            opacity(target, handles, times, opening ? "robotFrame.rails.open" : "robotFrame.closeOpacity")
+        }
+        let content = stops.map { Float(IslandWorkspaceTransition.ease($0, from: 0.33, to: 0.83)) }
+        opacity(contentContainer.layer, content, times,
+                opening ? "robotFrame.content.open" : "robotFrame.content.opacity.close")
         withoutActions { transitionSeamLayer.opacity = 0 }
         animateCharacterEyes(opening: opening, continuing: continuing, duration: duration, started: started,
                              scales: eyeScales, positions: eyePositions)
@@ -884,14 +960,9 @@ public final class RobotAppFrameView: NSView {
         animation.keyTimes = times.map { NSNumber(value: $0) }
         animation.duration = duration
         animation.beginTime = target.convertTime(started, from: nil)
-        animation.timingFunctions = (0..<(times.count - 1)).map { index in
-            // The big unfold uses one continuous acceleration; smaller
-            // anticipation, grip and docking beats ease into their contacts.
-            if times.count > 2 && index == (phase == .opening ? 3 : 1) {
-                return CAMediaTimingFunction(controlPoints: 0.22, 0.74, 0.24, 1)
-            }
-            return CAMediaTimingFunction(name: .easeInEaseOut)
-        }
+        // The sampled path already eases. Linear interpolation keeps the
+        // robot moving on high-refresh displays between authored samples.
+        animation.calculationMode = .linear
         animation.fillMode = .both
         animation.isRemovedOnCompletion = false
         target.add(animation, forKey: key)
@@ -916,27 +987,14 @@ public final class RobotAppFrameView: NSView {
         }
     }
 
-    private func compactPose(in rect: CGRect, handsReady: Bool, mirrored: Bool = false) -> CharacterPose {
-        // Exact visible-artwork mapping from RobotCharacterView: the original
-        // 42pt head lives inside a 56.7 × 45.75 footprint, with its asymmetric
-        // greeting hand included. No squashed head or replacement torso.
-        let unit = min(rect.width / 56.7, rect.height / 45.75)
-        let head = CGRect(x: rect.midX + (mirrored ? -18.69 : -23.31) * unit, y: rect.maxY - 28.96 * unit,
-                          width: 42 * unit, height: 28.56 * unit)
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            QuietOrbitVisualStyle.point(mirrored ? 100 - x : x, y, in: head, topDown: false)
-        }
-        let left = ArmPose(shoulder: point(3, 49),
-            elbow: point(handsReady ? -12 : 1, handsReady ? 67 : 33),
-            hand: point(handsReady ? 18 : 1, handsReady ? 81 : 9), unit: head.width / 100)
-        let right = ArmPose(shoulder: point(97, 49),
-            elbow: point(handsReady ? 112 : 114, handsReady ? 67 : 56),
-            hand: point(handsReady ? 82 : 109, 81), unit: head.width / 100)
-        let surface = QuietOrbitVisualStyle.rectangle(16, 72, 68, 30, in: head, topDown: false)
-        return CharacterPose(surface: surface, head: head, left: mirrored ? right : left, right: mirrored ? left : right)
+    private func compactHead(in rect: CGRect, mirrored: Bool) -> CGRect {
+        let artwork = RobotCharacterView.quietOrbitArtworkBounds
+        let scale = min(rect.width / artwork.width, rect.height / artwork.height)
+        return CGRect(x: rect.midX + (mirrored ? -18.69 : -23.31) * scale, y: rect.maxY - 28.96 * scale,
+                      width: Self.headSize.width * scale, height: Self.headSize.height * scale)
     }
 
-    private func stablePose() -> CharacterPose {
+    private func stableArms() -> (left: ArmPose, right: ArmPose) {
         let content = Self.contentRect(in: bounds)
         let left = ArmPose(shoulder: CGPoint(x: content.minX - 2, y: content.midY + 28),
             elbow: CGPoint(x: content.minX - 6, y: content.midY),
@@ -944,43 +1002,30 @@ public final class RobotAppFrameView: NSView {
         let right = ArmPose(shoulder: CGPoint(x: content.maxX + 2, y: content.midY + 28),
             elbow: CGPoint(x: content.maxX + 6, y: content.midY),
             hand: CGPoint(x: content.maxX + 5, y: content.midY - 22), unit: 0.25)
-        return CharacterPose(surface: content,
-            head: CGRect(x: bounds.midX - Self.headSize.width / 2,
-                         y: bounds.maxY - Self.headSize.height - 3,
-                         width: Self.headSize.width, height: Self.headSize.height),
-            left: left, right: right)
+        return (left, right)
     }
 
-    private func unfoldingPose(_ progress: CGFloat, hero: CharacterPose) -> CharacterPose {
-        let full = stablePose()
-        let p = min(1, max(0, progress))
-        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * p }
-        let faceProgress = max(0, (p - 0.22) / 0.78)
-        let width = hero.head.width + (full.head.width - hero.head.width) * faceProgress
+    private func workspacePose(at progress: Double, source: CGRect, mirrored: Bool, island: Bool) -> CharacterPose {
+        let start = compactHead(in: source, mirrored: mirrored)
+        let end = CGRect(x: bounds.midX - Self.headSize.width / 2, y: bounds.maxY - Self.headSize.height - 3,
+                         width: Self.headSize.width, height: Self.headSize.height)
+        let travel = IslandWorkspaceTransition.ease(progress, from: 0, to: 1)
+        let lift = sin(.pi * travel)
+        let width = (start.width + (end.width - start.width) * travel) * (1 + 0.25 * lift)
         let height = width * Self.headSize.height / Self.headSize.width
-        let head = CGRect(x: mix(hero.head.midX, full.head.midX) - width / 2,
-                          y: mix(hero.head.maxY, full.head.maxY) - height,
-                          width: width, height: height)
-        let bottom = mix(hero.surface.minY, full.surface.minY)
-        let gap = mix(hero.head.minY - hero.surface.maxY, full.head.minY - full.surface.maxY)
-        let surface = CGRect(x: mix(hero.surface.minX, full.surface.minX), y: bottom,
-            width: mix(hero.surface.width, full.surface.width), height: max(1, head.minY - gap - bottom))
-        func arm(_ small: ArmPose, _ large: ArmPose) -> ArmPose {
-            func point(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: mix(a.x, b.x), y: mix(a.y, b.y)) }
-            return ArmPose(shoulder: point(small.shoulder, large.shoulder),
-                           elbow: point(small.elbow, large.elbow),
-                           hand: point(small.hand, large.hand), unit: mix(small.unit, large.unit))
-        }
-        return CharacterPose(surface: surface, head: head, left: arm(hero.left, full.left),
-                             right: arm(hero.right, full.right))
-    }
-
-    private func heroRect(source: CGRect) -> CGRect {
-        let width = min(156, max(132, bounds.width * 0.34))
-        let height = width * 45.75 / 56.7
-        let center = CGPoint(x: bounds.midX,
-            y: bounds.maxY - min(230, max(150, bounds.height * 0.29)))
-        return CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
+        let head = CGRect(x: start.midX + (end.midX - start.midX) * travel - width / 2,
+            y: start.midY + (end.midY - start.midY) * travel - height / 2
+                - (island ? min(22, source.height * 0.4) * lift : 0),
+            width: width, height: height)
+        let open = IslandWorkspaceTransition.ease(progress, from: IslandWorkspaceTransition.expansionStart, to: 1)
+        let chest = QuietOrbitVisualStyle.rectangle(16, 72, 68, 30, in: head, topDown: false)
+        let content = Self.contentRect(in: bounds)
+        let surfaceWidth = chest.width + (content.width - chest.width) * open
+        let surfaceHeight = chest.height + (content.height - chest.height) * open
+        let top = chest.maxY + ((head.minY - chest.maxY) - (end.minY - content.maxY)) * open
+        let surface = CGRect(x: head.midX - surfaceWidth / 2, y: top - surfaceHeight,
+                             width: surfaceWidth, height: surfaceHeight)
+        return CharacterPose(surface: surface, head: head)
     }
 
     private func headTransform(for target: CALayer, rect: CGRect) -> CATransform3D {
@@ -1040,11 +1085,6 @@ public final class RobotAppFrameView: NSView {
         layoutTorsoMask(rightTorsoMask, for: rightTorsoLayer, content: content)
     }
 
-    private func scaledRect(_ rect: CGRect, by scale: CGFloat, center: CGPoint) -> CGRect {
-        CGRect(x: center.x - rect.width * scale / 2, y: center.y - rect.height * scale / 2,
-               width: rect.width * scale, height: rect.height * scale)
-    }
-
     private func localSourceRect(for sourceRectInScreen: CGRect) -> CGRect {
         let fallback = CGRect(x: bounds.midX - 28.35, y: bounds.maxY + 4, width: 56.7, height: 45.75)
         guard !sourceRectInScreen.isNull, !sourceRectInScreen.isInfinite,
@@ -1058,6 +1098,7 @@ public final class RobotAppFrameView: NSView {
     }
 
     private func beginTransition(_ newPhase: Phase) -> UInt {
+        cancelWindowInteraction()
         transitionGeneration &+= 1
         transitionTask?.cancel()
         transitionTask = nil
@@ -1088,6 +1129,13 @@ public final class RobotAppFrameView: NSView {
     }
 
     private func applyStableState(open: Bool) {
+        islandTransition = nil
+        withoutActions {
+            perchHandoffLayer.contents = nil
+            perchHandoffLayer.transform = CATransform3DIdentity
+            perchHandoffLayer.opacity = 0
+        }
+        if !open { cancelWindowInteraction() }
         applyOpenModelState()
         withoutActions {
             for target in transitionLayers { target.opacity = open ? target.opacity : 0 }
@@ -1111,6 +1159,7 @@ public final class RobotAppFrameView: NSView {
                 target.opacity = 1
             }
             compactBodyLayer.opacity = 0
+            compactLimbs.opacity = 0
             transitionSeamLayer.opacity = 0
             contentRevealMask.transform = CATransform3DIdentity
             restoreTorsoRails()
@@ -1119,9 +1168,10 @@ public final class RobotAppFrameView: NSView {
     }
 
     private func removeTransitionAnimations() {
+        islandProgressLayer.removeAnimation(forKey: "islandProgress")
         layer?.removeAnimation(forKey: "robotFrame.reduced")
         transitionLayers.forEach { $0.removeAllAnimations() }
-        armShapeLayers.forEach { $0.removeAllAnimations() }
+        perchHandoffLayer.removeAllAnimations()
         contentRevealMask.removeAllAnimations()
         leftTorsoMask.removeAllAnimations()
         rightTorsoMask.removeAllAnimations()

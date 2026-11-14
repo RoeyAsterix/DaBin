@@ -13,9 +13,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-    <string>0.4.89</string>
+    <string>0.4.108</string>
 	<key>CFBundleVersion</key>
-    <string>145</string>
+    <string>180</string>
 	<key>DaBinBuildConfiguration</key>
 	<string>$(CONFIGURATION)</string>
 	<key>LSApplicationCategoryType</key>
@@ -28,6 +28,10 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>DaBin records your microphone only when you start a voice caption, so your voice can be saved with the meeting audio on this Mac.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>DaBin records Mac audio only when you start a voice caption. Recordings stay on this Mac.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>CFBundleIconFile</key>

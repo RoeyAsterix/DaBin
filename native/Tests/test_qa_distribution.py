@@ -28,12 +28,14 @@ class QADistributionTests(unittest.TestCase):
         inventory.parent.mkdir()
         inventory.write_text("# Fictional inventory\n")
         self.commands = []
+        self.timeouts = []
         self.environments = []
         self.bundle_launches = []
 
     def operation(self, arguments, log, timeout, environment=None):
         command = [str(value) for value in arguments]
         self.commands.append(command)
+        self.timeouts.append((command, timeout))
         self.environments.append((command, environment))
         if "-o" in command:
             Path(command[command.index("-o") + 1]).write_bytes(b"synthetic compile output")
@@ -102,6 +104,25 @@ class QADistributionTests(unittest.TestCase):
         self.assertEqual(report["distribution"], "direct")
         self.assertEqual(report["compileDefinitions"], ["DABIN_DIRECT_UPDATES"])
         self.assertTrue((self.root / "build/qa/latest-run-direct.json").is_file())
+        self.assertEqual(report["compilationTimeoutSeconds"], 300)
+        self.assertEqual(report["executableTimeoutSeconds"], 180)
+
+    def test_compile_deadline_changes_only_compilations(self):
+        report = self.run_channel("--compile-timeout", "900", "--timeout", "7")
+        self.assertEqual([limit for command, limit in self.timeouts if command[:2] == ["xcrun", "swiftc"]], [900, 900])
+        self.assertEqual([limit for command, limit in self.timeouts if command[0].endswith("/SoftwareUpdateTests")], [7])
+        self.assertEqual(report["compilationTimeoutSeconds"], 900)
+        self.assertEqual(report["executableTimeoutSeconds"], 7)
+        self.assertEqual(report["productionModule"]["timeoutSeconds"], 900)
+        suite = next(suite for suite in report["suites"] if suite["name"] == "SoftwareUpdateTests")
+        self.assertEqual(suite["compile"]["timeoutSeconds"], 900)
+
+    def test_invalid_compile_deadlines_fail_before_launch(self):
+        for limit in ("0", "-1"):
+            with self.subTest(limit=limit), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                self.run_channel("--compile-timeout", limit)
+            self.assertEqual(raised.exception.code, 2)
+        self.assertEqual(self.commands, [])
 
     def test_explicit_new_report_contains_this_invocations_terminal_result(self):
         destination = self.root / "owned-report.json"

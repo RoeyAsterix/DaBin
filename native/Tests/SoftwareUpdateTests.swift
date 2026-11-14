@@ -498,8 +498,8 @@ private enum SoftwareUpdateTests {
                    && settingsSource.contains("Run DaBin tutorial"),
                    "The Settings tutorial entry has a stable identifier and accessible name")
         let tutorialSteps = DaBinTutorialStep.ordered
-        try expect(tutorialSteps.first == .welcome && tutorialSteps.last == .finish
-                   && tutorialSteps.count == 13,
+        try expect(tutorialSteps == [.createProject, .capture, .automation, .dragOut, .captureActions, .today, .voice,
+                                     .projects, .remarkable, .search, .filter, .day, .week, .appearance, .finish],
                    "The tutorial has one deterministic beginning-to-end sequence")
         for destination in [BoardRoute.inbox, .daily, .weekly, .reminders, .library, .search, .settings] {
             try expect(tutorialSteps.contains { $0.destination == destination },
@@ -508,12 +508,14 @@ private enum SoftwareUpdateTests {
         try expect(tutorialSteps.allSatisfy { !$0.targetCandidates.isEmpty },
                    "Every tutorial step identifies a real interface target or safe visible fallback")
         try expect(tutorialSteps.contains { $0 == .capture }
-                   && tutorialSteps.contains { $0 == .projectRecording }
+                   && DaBinTutorialStep.voice.targetCandidates.first == .createMenu
+                   && DaBinTutorialStep.week.targetCandidates.first == .calendarPicker
                    && tutorialSteps.contains { $0 == .automation },
-                   "The tutorial covers manual capture, project recording and opt-in automation")
+                   "The tutorial points at the real voice menu and date picker and covers manual and automatic capture")
         let boardSource = try String(contentsOfFile: "Sources/DaBin/BoardView.swift", encoding: .utf8)
+        let overlaySource = try String(contentsOfFile: "Sources/DaBin/WalkthroughOverlay.swift", encoding: .utf8)
         try expect(boardSource.contains("overlayPreferenceValue(DaBinTutorialAnchorKey.self)")
-                   && boardSource.contains("DaBinTutorialScrim")
+                   && overlaySource.contains("DaBinTutorialScrim")
                    && boardSource.contains("daBinTutorialAnchor(.captureDestination)"),
                    "The robot spotlights real controls instead of presenting a narration-only walkthrough")
         let compactTutorialLayout = DaBinTutorialStageLayout(

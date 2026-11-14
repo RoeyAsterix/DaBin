@@ -26,6 +26,73 @@ struct RobotAppFrameTests {
         }
     }
 
+    @MainActor private static func checkIslandClock() throws {
+        let opening = IslandWorkspaceTransition(opening: true, at: 10, previous: nil, presentedProgress: nil,
+                                                fullDuration: IslandWorkspaceTransition.openDuration)
+        let closing = IslandWorkspaceTransition(opening: false, at: 10, previous: nil, presentedProgress: nil,
+                                                fullDuration: IslandWorkspaceTransition.closeDuration)
+        try expect(opening.stops == Array(closing.stops.reversed()),
+                   "Both full journeys traverse precisely the same path in opposite directions")
+        for fraction in [0.0, 1.0 / 120, 0.08, 0.43, 0.91, 1.0] {
+            let at = opening.started + opening.duration * fraction
+            let back = IslandWorkspaceTransition(opening: false, at: at, previous: opening, presentedProgress: nil,
+                                                fullDuration: closing.duration)
+            try expect(approximately(back.start, fraction) && approximately(back.duration, closing.duration * fraction),
+                       "An interrupted open retraces only the distance already traveled at \(fraction)")
+            try expect(approximately(back.progress(at: at + back.duration + 1), 0),
+                       "A delayed frame or resumed clock lands exactly on the perch")
+            let againAt = at + back.duration * 0.65
+            let again = IslandWorkspaceTransition(opening: true, at: againAt, previous: back, presentedProgress: nil,
+                                                 fullDuration: opening.duration)
+            try expect(approximately(again.start, back.progress(at: againAt))
+                       && approximately(again.visibility(at: again.start), back.visibility(at: again.start)),
+                       "The second reversal inherits both the moving pose and its current docking opacity")
+        }
+        let visible = 0.08
+        let reopen = IslandWorkspaceTransition(opening: true, at: closing.started + closing.duration,
+            previous: closing, presentedProgress: visible, fullDuration: opening.duration)
+        try expect(approximately(reopen.start, visible)
+                   && approximately(reopen.duration, (1 - visible) * opening.duration)
+                   && approximately(reopen.visibility(at: visible), closing.visibility(at: visible)),
+                   "A slow compositor reverses from the visible pose and its opacity rather than the elapsed endpoint")
+    }
+
+    /// Reverse before Core Animation can commit its first frame. Model-layer
+    /// properties already hold the destination and are not the visible start.
+    @MainActor private static func checkImmediateIslandReversal(reduceMotion: Bool) throws {
+        let frame = RobotAppFrameView(contentView: NSView(frame: .zero))
+        frame.frame = CGRect(x: 0, y: 0, width: 400, height: 550)
+        frame.layoutSubtreeIfNeeded()
+        let source = CGRect(x: 600, y: 740, width: 56.7, height: 45.75)
+        var opened = 0, closed = 0
+        frame.animateOpen(from: source, island: true, reduceMotion: reduceMotion) { opened += 1 }
+        frame.animateClose(to: source, island: true, reduceMotion: reduceMotion) { closed += 1 }
+        if frame.isTransitioning {
+            let startOpacity: NSNumber?
+            if reduceMotion {
+                let fade = frame.layer?.animation(forKey: "robotFrame.reduced") as? CABasicAnimation
+                startOpacity = fade?.fromValue as? NSNumber
+                try expect(!frame.hasActiveEyeMotion, "Reduce Motion never starts an expression during reversal")
+            } else {
+                let content = frame.contentView.superview?.layer
+                let opacity = content?.animation(forKey: "robotFrame.content.opacity.close") as? CAKeyframeAnimation
+                startOpacity = opacity?.values?.first as? NSNumber
+                let motion = content?.animation(forKey: "robotFrame.content.transform.close") as? CAKeyframeAnimation
+                let start = (motion?.values?.first as? NSValue)?.caTransform3DValue
+                try expect(start.map { $0.m11 < 0.20 && $0.m22 < 0.20 } == true,
+                           "An immediate return begins with the compact island footprint")
+                try expect(motion.map { $0.duration < RobotAppFrameView.islandCloseDuration / 2 } == true,
+                           "Reversing before the first frame returns promptly without replaying the full fold")
+            }
+            try expect(startOpacity.map { $0.doubleValue <= 0.05 } == true,
+                       "An immediate return cannot flash a fully opaque workspace")
+        }
+        spinMainRunLoop(for: max(RobotAppFrameView.islandOpenDuration, RobotAppFrameView.reducedDuration) + 0.10)
+        try expect(opened == 0 && closed == 1 && frame.isHidden && frame.contentView.isHidden
+                    && !frame.isTransitioning,
+                   "The final request exclusively owns completion and hides both frame and contents")
+    }
+
     @MainActor static func main() throws {
         _ = NSApplication.shared
 
@@ -117,7 +184,7 @@ struct RobotAppFrameTests {
         try expect(BoardResizeGeometry.interactionEdge(at: CGPoint(x: -1, y: frame.bounds.midY), in: frame.bounds).isEmpty,
                    "Enlarged corner targets never accept points outside the native frame")
 
-        frame.onDragStarted = { }
+        frame.onDragStarted = { _ in }
         let dragBand = BoardResizeGeometry.dragRegion(in: frame.bounds)
         let chromePoint = CGPoint(x: dragBand.midX, y: dragBand.midY)
         try expect(frame.bounds.contains(dragBand) && dragBand.minY >= resized.maxY,
@@ -136,6 +203,26 @@ struct RobotAppFrameTests {
         frame.onResize = nil
         try expect(frame.hitTest(frame.convert(chromePoint, to: stage)) == nil,
                    "Decorative chrome is click-through when no drag or resize handler is configured")
+        frame.onCollapse = { }
+        let head = frame.headInteractionBounds
+        try expect(head.width == 42 && approximately(head.height, 28.56)
+                   && head.midX == frame.bounds.midX,
+                   "The collapse hit region follows the actual laid-out head artwork")
+        for y in [head.minY + 1, head.midY, head.maxY - 1] {
+            let point = CGPoint(x: head.midX, y: y)
+            try expect(frame.hitTest(frame.convert(point, to: stage)) === frame,
+                       "A configured head accepts native hits across its face and overlapping resize rims")
+        }
+        let besideHead = CGPoint(x: head.minX - 2, y: head.midY)
+        try expect(frame.hitTest(frame.convert(besideHead, to: stage)) == nil,
+                   "The head collapse target does not capture neighboring decorative chrome")
+        try expect(frame.hitTest(headerControlPoint) === headerControl && frame.hitTest(controlPoint) === control,
+                   "Enabling head collapse leaves existing header and content controls interactive")
+        frame.setVisible(false)
+        try expect(frame.hitTest(frame.convert(head.origin, to: stage)) == nil,
+                   "A hidden robot head cannot accept collapse clicks")
+        frame.setVisible(true)
+        frame.onCollapse = nil
         frame.celebrateTaskCompletion(reduceMotion: true)
         try expect(frame.taskCelebrationCount == 1 && !frame.hasActiveEyeMotion,
                    "A saved completion acknowledges happiness without eye motion under Reduce Motion")
@@ -310,6 +397,9 @@ struct RobotAppFrameTests {
         try expect(frame.gazeAnimationStartCount == centeredGazeCount,
                    "An already-centered absent pointer produces no new eye animations")
 
+        try checkIslandClock()
+        try checkImmediateIslandReversal(reduceMotion: false)
+        try checkImmediateIslandReversal(reduceMotion: true)
         print("PASS: \(checks) robot application frame geometry, gaze and lifecycle checks")
     }
 }

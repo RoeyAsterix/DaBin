@@ -205,6 +205,97 @@ import Foundation
         try expect(store.trashedCaptures.first { $0.id == trash.id }?.projectName == "Trash renamed", "A retained empty project marker allows its earlier trash to follow a rename without being restored")
     }
 
+    @MainActor private final class OrderingReminderClient: ReminderNotificationClient {
+        func authorization() async -> ReminderAuthorization { .denied }
+        func requestAuthorization() async throws -> Bool { preconditionFailure("Project ordering never requests notifications") }
+        func pending() async -> [ScheduledReminder] { [] }
+        func add(_ reminder: ScheduledReminder) async throws { }
+        func removePending(_ identifiers: [String]) { }
+        func removeDelivered(_ identifiers: [String]) { }
+    }
+
+    private static func orderingState(_ root: URL, defaults: UserDefaults) throws -> AppState {
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        return AppState(store: store, previews: PreviewService(store: store, defaults: defaults),
+                        reminders: ReminderService(store: store, client: OrderingReminderClient()))
+    }
+
+    private static func stopOrderingState(_ state: AppState) {
+        state.shutdownNotificationPresentation()
+        state.focusSessions.shutdown()
+        state.autoCapture.shutdown()
+        state.previews.shutdown()
+        state.store.cancelArchiveRepair()
+    }
+
+    private static func projectOrdering(_ root: URL) async throws {
+        let suite = "DaBin.ProjectOrder." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let workspaceURL = root.appendingPathComponent(WorkspaceStore.filename)
+        let state = try orderingState(root, defaults: defaults)
+        defer { stopOrderingState(state) }
+        for name in ["Elm", "Delta", "Boreal", "Aster"] {
+            try state.workspace.createProject(name: name, colorHex: "336699")
+        }
+        let cedar = try state.store.createNote(text: "Capture-only project", projectName: "Cedar")
+        _ = try await state.manageProject(name: "Boreal", action: .archive)
+        let original = try Data(contentsOf: workspaceURL)
+        let legacy = try JSONSerialization.jsonObject(with: original) as? [String: Any]
+        try expect(legacy != nil && legacy?["projectOrder"] == nil, "An unreordered workspace still has the legacy on-disk shape")
+        try expect(state.allProjectNames == ["Aster", "Boreal", "Cedar", "Delta", "Elm"],
+                   "Legacy archives start in alphabetical order and include capture-only projects")
+
+        let filtered = ["Aster", "Delta", "Elm"]
+        state.workspace.failureInjector = { throw WorkspaceError.unavailable("Injected reorder write failure") }
+        try await rejects({ try state.reorderProject("Elm", relativeTo: "Aster", after: false, visibleProjects: filtered) },
+                          "A failed reorder save must be surfaced")
+        state.workspace.failureInjector = nil
+        try expect(try state.allProjectNames.first == "Aster" && Data(contentsOf: workspaceURL) == original,
+                   "A save failure leaves both the displayed and persisted order alone")
+        try state.reorderProject("Elm", relativeTo: "Aster", after: false, visibleProjects: filtered)
+        try expect(state.allProjectNames == ["Elm", "Boreal", "Cedar", "Aster", "Delta"],
+                   "A filtered move before the first row preserves the archived and filtered-out slots")
+
+        let active = state.projectNames
+        let beforeInvalidDrop = try Data(contentsOf: workspaceURL)
+        try await rejects({ try state.reorderProject("Elm", relativeTo: "Aster", after: false, visibleProjects: filtered) },
+                          "A stale visible-row order is rejected")
+        try await rejects({ try state.reorderProject("Elm", relativeTo: "Boreal", after: true, visibleProjects: state.allProjectNames) },
+                          "Dragging between active and archived sections is rejected")
+        try state.reorderProject("Elm", relativeTo: "Elm", after: true, visibleProjects: active)
+        try expect(try Data(contentsOf: workspaceURL) == beforeInvalidDrop, "Rejected and self drops do not rewrite the archive")
+        try state.reorderProject("Elm", relativeTo: "Delta", after: true, visibleProjects: active)
+        let reordered = ["Cedar", "Boreal", "Aster", "Delta", "Elm"]
+        try expect(state.allProjectNames == reordered, "Dropping after the last visible row keeps the archived row's position")
+
+        let backup = state.workspace.snapshot
+        let restored = try WorkspaceSnapshot.merging(backup, into: WorkspaceSnapshot())
+        try expect(restored.projectOrder == reordered, "Restoring into an empty workspace preserves the saved project order")
+        var newer = backup
+        newer.projectOrder = Array(reordered.reversed())
+        let merged = try WorkspaceSnapshot.merging(backup, into: newer, existingCaptures: [CaptureSnapshot(cedar)])
+        try expect(merged.projectOrder == newer.projectOrder,
+                   "Restoring an older order preserves the current order and capture-only project")
+
+        let reopened = try orderingState(root, defaults: defaults)
+        defer { stopOrderingState(reopened) }
+        try expect(reopened.allProjectNames == reordered && reopened.projectNames == ["Cedar", "Aster", "Delta", "Elm"],
+                   "A new store and app state reopen with the exact project order and visibility")
+        _ = try await reopened.manageProject(name: "Aster", action: .rename("Zinnia"))
+        _ = try await reopened.manageProject(name: "Zinnia", action: .archive)
+        try expect(reopened.projectNames == ["Cedar", "Delta", "Elm"], "Archiving a renamed project hides its row")
+        _ = try await reopened.manageProject(name: "Zinnia", action: .restore)
+        try expect(reopened.allProjectNames == ["Cedar", "Boreal", "Zinnia", "Delta", "Elm"],
+                   "Renaming and restoring a project preserve its original slot")
+        _ = try await reopened.manageProject(name: "Zinnia", action: .delete)
+        try reopened.workspace.createProject(name: "Zinnia", colorHex: "006633")
+        try expect(reopened.allProjectNames == ["Cedar", "Boreal", "Delta", "Elm", "Zinnia"],
+                   "A deleted name recreated as a new project does not inherit a stale slot")
+        try expect(try record(cedar.id, in: reopened.store).projectName == "Cedar",
+                   "Reordering and management preserve the capture-only project's content")
+    }
+
     private static func stageFailedScratchpads(_ workspace: WorkspaceStore,
         drafts: [(project: String?, text: String)]) async throws -> [String: String] {
         let committed = workspace.snapshot
@@ -586,6 +677,7 @@ import Foundation
         try await rename(root.appendingPathComponent("rename"))
         try await moveAndRemove(root.appendingPathComponent("move-remove"))
         try await archiveAndSparse(root.appendingPathComponent("archive"))
+        try await projectOrdering(root.appendingPathComponent("project-order"))
         try await archiveAndRestorePendingScratchpads(root.appendingPathComponent("pending-archive"))
         try await pendingScratchpadPublicationFailure(root.appendingPathComponent("pending-failure"))
         try await scratchpadDraftRecovery(root.appendingPathComponent("pending-recovered"))

@@ -27,10 +27,10 @@ import Foundation
     }
 
     @MainActor private static func event(_ type: NSEvent.EventType, at screenPoint: CGPoint,
-                                        in window: NSWindow) -> NSEvent {
+                                        in window: NSWindow, clicks: Int = 1) -> NSEvent {
         NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: screenPoint),
             modifierFlags: [], timestamp: 10, windowNumber: window.windowNumber,
-            context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            context: nil, eventNumber: 1, clickCount: clicks, pressure: 1)!
     }
 
     @MainActor private static func screenPoint(_ point: CGPoint, in view: NSView) -> CGPoint {
@@ -173,14 +173,212 @@ import Foundation
         try expect(defaults.array(forKey: CornerController.boardPlacementKey) as? [Double]
                    == [Double(moved.minX), Double(moved.maxY)], "Top-chrome release persists the moved position")
 
+        try verifyHeadDoubleClick(controller: controller, state: state, screen: screen, root: root)
         try verifyWatchdogCancellation(controller: controller, state: state, screen: screen)
         try verifyResizeWatchdogCancellation(controller: controller, state: state, screen: screen, defaults: defaults)
         try verifyDisplayCancellation(controller: controller, screen: screen)
         try verifyCrossDisplayRelease(controller: controller, screens: screens, defaults: defaults)
+        let defaultSize = try verifyDefaultWorkspaceSize(controller: controller, state: state, screen: screen, defaults: defaults)
         try verifyResizeWatchdogShutdown(controller: controller, state: state)
+        try verifyRestoredWorkspaceDefault(size: defaultSize, state: state, input: input, defaults: defaults)
         try expect(store.captures.isEmpty && reminders.permissionRequests == 0 && reminders.additions == 0,
                    "Window interactions neither mutate captures nor request notification access")
         print("PASS: \(checks) native window resize and movement interaction checks; \(NSScreen.screens.count) attached displays")
+    }
+
+    @MainActor private static func verifyDefaultWorkspaceSize(controller: CornerController, state: AppState,
+            screen: NSScreen, defaults: UserDefaults) throws -> CGSize {
+        guard let sizing = state.workspaceWindowSizing else { throw NSError(domain: "missing native workspace sizing", code: 1) }
+        state.showSettings()
+        settle()
+        let visible = controller.board.screen?.visibleFrame ?? screen.visibleFrame
+        let minimum = BoardResizeGeometry.minimumSize
+        try expect(sizing.defaultWorkspaceSize == nil, "Existing user geometry keeps its original policy until a default is chosen")
+        try expect(sizing.setDefaultWorkspaceSize(CGSize(width: CGFloat.nan, height: 640)) == nil,
+                   "Invalid settings input never reaches native geometry")
+        try expect(sizing.setDefaultWorkspaceSize(CGSize(width: 1, height: 1)) == minimum,
+                   "Dimensions are clamped to DaBin's supported minimum")
+        try expect(sizing.setDefaultWorkspaceSize(CGSize(width: 99999, height: 99999)) == visible.size
+                   && visible.contains(controller.board.frame), "A too-large default is fitted to the current display")
+        let requested = CGSize(width: minimum.width + 40, height: minimum.height + 35)
+        try expect(sizing.setDefaultWorkspaceSize(requested) == requested && controller.board.frame.size == requested,
+                   "Applying dimensions updates the actual workspace immediately")
+        var resized = controller.board.frame
+        resized.size.width += 26
+        resized.size.height += 24
+        controller.resizeBoardFromUser(to: resized)
+        controller.finishBoardResize()
+        try expect(sizing.defaultWorkspaceSize == requested && sizing.currentWorkspaceSize == resized.size,
+                   "Dragging changes the live dimensions without replacing the explicit default")
+        controller.dismiss(); controller.showBoard(immediate: true)
+        try expect(controller.board.frame.size == requested, "Reopening the workspace restores the requested dimensions")
+        controller.resizeBoardFromUser(to: resized)
+        controller.finishBoardResize()
+        try expect(sizing.setDefaultWorkspaceSize(sizing.currentWorkspaceSize) == resized.size,
+                   "Use current size saves the actual measured window, including manual changes")
+        try expect(defaults.array(forKey: CornerController.defaultBoardSizeKey) as? [Double] ==
+                   [Double(resized.width), Double(resized.height)], "Explicit default dimensions are persisted independently")
+        controller.resizeBoardFromUser(to: CGRect(origin: resized.origin, size: requested))
+        controller.finishBoardResize()
+        return resized.size
+    }
+
+    @MainActor private static func verifyRestoredWorkspaceDefault(size: CGSize, state: AppState,
+            input: InputService, defaults: UserDefaults) throws {
+        let restored = CornerController(state: state, input: input, placementDefaults: defaults,
+            theme: ThemeSettings(defaults: defaults, systemDarkMode: false),
+            animateRobotTransitions: false, robotReduceMotion: { true })
+        defer { restored.shutdown() }
+        restored.showBoard(immediate: true)
+        try expect(restored.defaultWorkspaceSize == size && restored.board.frame.size == size,
+                   "A new controller reopens at the explicit dimensions instead of a later temporary drag")
+        restored.clearDefaultWorkspaceSize()
+        let lastUsed = CGSize(width: size.width - 10, height: size.height - 10)
+        restored.resizeBoardFromUser(to: CGRect(origin: restored.board.frame.origin, size: lastUsed))
+        restored.finishBoardResize()
+        restored.dismiss(); restored.showBoard(immediate: true)
+        try expect(restored.board.frame.size == lastUsed && defaults.object(forKey: CornerController.defaultBoardSizeKey) == nil,
+                   "Reset restores the normal last-used sizing policy")
+    }
+
+    @MainActor private static func verifyHeadDoubleClick(controller: CornerController,
+        state: AppState, screen: NSScreen, root: URL) throws {
+        let board = controller.board, frame = controller.appFrame
+        let originalClose = controller.onDidCloseBoard
+        var closes = 0
+        controller.onDidCloseBoard = { closes += 1; originalClose?() }
+        defer { controller.onDidCloseBoard = originalClose }
+        let base = baseFrame(on: screen)
+
+        // A real double click includes an initial down/up. Sending only a
+        // clickCount=2 event misses the expanded-window jump on the first down.
+        for expanded in [false, true] {
+            for location in ["lower", "middle", "upper"] {
+                state.openDaily()
+                controller.showBoard(immediate: true)
+                controller.resizeBoardFromUser(to: base)
+                controller.finishBoardResize()
+                if expanded { controller.toggleExpandedWindow() }
+                frame.layoutSubtreeIfNeeded()
+                let initial = board.frame
+                let head = frame.headInteractionBounds
+                let y = location == "lower" ? head.minY + 1 : location == "upper" ? head.maxY - 1 : head.midY
+                let local = CGPoint(x: head.midX, y: y)
+                let start = screenPoint(local, in: frame)
+                let label = "\(expanded ? "expanded" : "compact") \(location) head"
+                let count = closes
+                let hit = frame.superview.map { frame.convert(local, to: $0) } ?? local
+                try expect(frame.hitTest(hit) === frame, "\(label) is a native target even over the resize rim")
+                frame.mouseDown(with: event(.leftMouseDown, at: start, in: board))
+                frame.mouseDragged(with: event(.leftMouseDragged,
+                    at: CGPoint(x: start.x + 1, y: start.y + 1), in: board))
+                try expect(board.frame == initial && !state.navigationWindowInteractionBlocked
+                    && !controller.isBoardReleaseWatchdogActive,
+                    "\(label) first click and minor pointer jitter do not resize, restore, or start a drag timer")
+                frame.mouseUp(with: event(.leftMouseUp, at: start, in: board))
+                try expect(board.isVisible && board.frame == initial && closes == count,
+                    "\(label) single click leaves the workspace open at the same size")
+                frame.mouseDown(with: event(.leftMouseDown, at: start, in: board, clicks: 2))
+                frame.mouseUp(with: event(.leftMouseUp, at: start, in: board, clicks: 2))
+                try expect(!board.isVisible && closes == count + 1
+                    && !state.navigationWindowInteractionBlocked && !controller.isBoardReleaseWatchdogActive,
+                    "\(label) second click collapses exactly once and leaves no interaction owner")
+                let closedFrame = board.frame
+                frame.mouseDragged(with: event(.leftMouseDragged,
+                    at: CGPoint(x: start.x + 50, y: start.y - 30), in: board))
+                frame.mouseUp(with: event(.leftMouseUp, at: start, in: board))
+                try expect(!board.isVisible && board.frame == closedFrame && closes == count + 1,
+                    "\(label) ignores stale movement and release after collapsing")
+                controller.showBoard(immediate: true)
+                try expect(board.isVisible && board.frame == initial && state.route == .daily,
+                    "\(label) reopens the same route and exact compact or expanded geometry")
+            }
+        }
+
+        controller.resizeBoardFromUser(to: base)
+        controller.finishBoardResize()
+        frame.layoutSubtreeIfNeeded()
+        let band = BoardResizeGeometry.dragRegion(in: frame.bounds)
+        let outside = screenPoint(CGPoint(x: band.minX + 24, y: band.midY), in: frame)
+        let countBeforeExpansion = closes
+        frame.mouseDown(with: event(.leftMouseDown, at: outside, in: board))
+        frame.mouseUp(with: event(.leftMouseUp, at: outside, in: board))
+        frame.mouseDown(with: event(.leftMouseDown, at: outside, in: board, clicks: 2))
+        frame.mouseUp(with: event(.leftMouseUp, at: outside, in: board, clicks: 2))
+        try expect(board.isVisible && board.frame == screen.visibleFrame && closes == countBeforeExpansion,
+            "A full double-click sequence beside the head still expands instead of collapsing")
+
+        frame.layoutSubtreeIfNeeded()
+        let expandedHead = frame.headInteractionBounds
+        let expandedStart = screenPoint(CGPoint(x: expandedHead.midX, y: expandedHead.midY), in: frame)
+        let end = CGPoint(x: expandedStart.x + 24, y: expandedStart.y - 18)
+        var restored = base
+        restored.origin = CGPoint(x: expandedStart.x - base.width / 2,
+                                  y: board.frame.maxY - base.height)
+        restored = BoardResizeGeometry.fitted(restored, visible: screen.visibleFrame)
+        frame.mouseDown(with: event(.leftMouseDown, at: expandedStart, in: board))
+        frame.mouseDragged(with: event(.leftMouseDragged, at: end, in: board))
+        try expect(board.frame == restored.offsetBy(dx: 24, dy: -18)
+            && state.navigationWindowInteractionBlocked && controller.isBoardReleaseWatchdogActive,
+            "Dragging the expanded head restores the normal frame at the actual mouse grab and applies its movement")
+        frame.mouseUp(with: event(.leftMouseUp, at: end, in: board))
+        try expect(!state.navigationWindowInteractionBlocked && !controller.isBoardReleaseWatchdogActive
+            && closes == countBeforeExpansion,
+            "A head drag releases normally and never collapses the workspace")
+
+        // The entire visible face moves the workspace. It overlaps portions
+        // of the top resize rim, which remains available beside the face.
+        for upper in [false, true] {
+            controller.resizeBoardFromUser(to: base)
+            controller.finishBoardResize()
+            frame.layoutSubtreeIfNeeded()
+            let head = frame.headInteractionBounds
+            let local = CGPoint(x: head.midX, y: upper ? head.maxY - 1 : head.minY + 1)
+            let start = screenPoint(local, in: frame)
+            let end = CGPoint(x: start.x + 24, y: start.y + 15)
+            try expect(BoardResizeGeometry.interactionEdge(at: local, in: frame.bounds) == .top,
+                "The head drag fixture overlaps the \(upper ? "upper" : "lower") top-edge band")
+            frame.mouseDown(with: event(.leftMouseDown, at: start, in: board))
+            frame.mouseDragged(with: event(.leftMouseDragged, at: end, in: board))
+            let expected = base.offsetBy(dx: 24, dy: 15)
+            try expect(board.frame == expected && state.navigationWindowInteractionBlocked,
+                "Dragging the forehead or chin moves the entire workspace without resizing it")
+            frame.mouseUp(with: event(.leftMouseUp, at: end, in: board))
+        }
+
+        frame.layoutSubtreeIfNeeded()
+        let head = frame.headInteractionBounds
+        let pending = screenPoint(CGPoint(x: head.midX, y: head.midY), in: frame)
+        frame.mouseDown(with: event(.leftMouseDown, at: pending, in: board))
+        frame.cancelWindowInteraction()
+        let cancelledFrame = board.frame
+        frame.mouseDragged(with: event(.leftMouseDragged,
+            at: CGPoint(x: pending.x + 30, y: pending.y - 20), in: board))
+        frame.mouseUp(with: event(.leftMouseUp, at: pending, in: board))
+        try expect(board.frame == cancelledFrame && !state.navigationWindowInteractionBlocked
+            && !controller.isBoardReleaseWatchdogActive,
+            "Cancelling a pending head click prevents stale drag events from starting a window interaction")
+
+        state.openNewNote()
+        settle()
+        let draft = "Fictional unsaved note immediately before collapsing from the robot head."
+        state.newNoteText = draft
+        frame.layoutSubtreeIfNeeded()
+        let draftHead = frame.headInteractionBounds
+        let draftPoint = screenPoint(CGPoint(x: draftHead.midX, y: draftHead.midY), in: frame)
+        frame.mouseDown(with: event(.leftMouseDown, at: draftPoint, in: board))
+        frame.mouseUp(with: event(.leftMouseUp, at: draftPoint, in: board))
+        frame.mouseDown(with: event(.leftMouseDown, at: draftPoint, in: board, clicks: 2))
+        frame.mouseUp(with: event(.leftMouseUp, at: draftPoint, in: board, clicks: 2))
+        try expect(!board.isVisible && state.route == .newNote && state.newNoteText == draft
+            && DraftArchive(root: root).load()?.note == draft,
+            "Head collapse synchronously persists the latest draft without navigating or committing a capture")
+        controller.showBoard(immediate: true)
+        try expect(board.isVisible && state.route == .newNote && state.newNoteText == draft,
+            "Reopening after head collapse retains the same unsaved note editor and text")
+        state.newNoteText = ""
+        state.openDaily()
+        settle()
     }
 
     @MainActor private static func verifyResizeWatchdogCancellation(controller: CornerController,
@@ -354,12 +552,20 @@ import Foundation
         frame.mouseDown(with: event(.leftMouseDown, at: dragStart, in: board))
         frame.mouseDragged(with: event(.leftMouseDragged, at: dragFinish, in: board))
         NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+        let nextPoint = CGPoint(x: dragFinish.x + 5, y: dragFinish.y - 5)
+        let before = board.frame
+        frame.mouseDragged(with: event(.leftMouseDragged, at: nextPoint, in: board))
+        try expect(board.frame == before.offsetBy(dx: 5, dy: -5) && controller.isBoardReleaseWatchdogActive,
+                   "Menu-bar and Dock notifications preserve the ongoing drag across unchanged display coordinates")
+        var rearranged = NSScreen.screens.map(\.frame)
+        rearranged[0] = rearranged[0].offsetBy(dx: 10, dy: 0)
+        controller.displayConfigurationChanged(frames: rearranged)
         let afterDragChange = board.frame
         frame.mouseDragged(with: event(.leftMouseDragged,
             at: CGPoint(x: dragFinish.x + 60, y: dragFinish.y + 60), in: board))
         frame.mouseUp(with: event(.leftMouseUp, at: dragFinish, in: board))
         try expect(board.frame == afterDragChange && screen.visibleFrame.contains(board.frame),
-                   "A display change cancels top-chrome movement and clears the pending drag session")
+                   "A rearranged display cancels top-chrome movement and clears the pending drag session")
     }
 
     @MainActor private static func verifyCrossDisplayRelease(controller: CornerController,
@@ -404,7 +610,7 @@ import Foundation
         let frame = controller.appFrame
         let base = baseFrame(on: candidate.source)
         // Establish the source display using the same release routing callback.
-        frame.onDragStarted?()
+        frame.onDragStarted?(CGPoint(x: board.frame.midX, y: board.frame.maxY - 16))
         board.setFrame(base, display: true)
         frame.onDragEnded?(CGPoint(x: base.midX, y: base.maxY - 16))
         controller.resizeBoardFromUser(to: base)

@@ -217,6 +217,79 @@ import SwiftUI
         try bitmap.representation(using: .png, properties: [:])?.write(to: root.appendingPathComponent(name + ".png"))
     }
 
+    private static func metadataWithoutComments(_ snapshot: CaptureSnapshot) throws -> Data {
+        let encoded = try JSONEncoder().encode(snapshot)
+        var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+        for key in ["comment", "commentEntries", "updatedAt"] { object.removeValue(forKey: key) }
+        return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
+    private static func narrowCommentPosting(_ host: NSView, window: NSWindow,
+                                             capture: Capture, draft: CaptureDraft, root: URL) async throws {
+        let before = try metadataWithoutComments(CaptureSnapshot(capture)), thread = capture.commentThread
+        let node = try await find(host, id: "capture-comment-composer")
+        let editor = (node.object as? NSTextView) ?? nodes(host).compactMap { $0.object as? NSTextView }
+            .first { candidate in
+                let frame = window.convertToScreen(candidate.convert(candidate.bounds, to: nil))
+                return candidate.isEditable && !candidate.isHiddenOrHasHiddenAncestor && frame.intersects(node.frame)
+            }
+        guard let editor else { throw NSError(domain: "CaptureExtendedInteractionTests", code: 10) }
+        // The TextEditor owns an inner scroll view. Reachability must use the
+        // enclosing panel's scroll, not move text within that editor.
+        var panelScrolls: [NSScrollView] = [], ancestor = editor.superview
+        while let current = ancestor {
+            if let scroll = current as? NSScrollView, scroll !== editor.enclosingScrollView { panelScrolls.append(scroll) }
+            ancestor = current.superview
+        }
+        try expect(panelScrolls.count == 1, "Narrow Extended composer belongs to one outer panel ScrollView")
+        let panel = panelScrolls[0]
+        guard let document = panel.documentView else { throw NSError(domain: "CaptureExtendedInteractionTests", code: 11) }
+        func reveal(_ id: String) async throws -> ExtendedAXNode {
+            for _ in 0..<4 {
+                let target = try await find(host, id: id)
+                let rect = document.convert(window.convertFromScreen(target.frame), from: nil)
+                _ = document.scrollToVisible(rect.insetBy(dx: 0, dy: -4))
+                panel.reflectScrolledClipView(panel.contentView)
+                await settle(host)
+                let current = try await find(host, id: id)
+                let panelViewport = window.convertToScreen(panel.contentView.convert(panel.contentView.bounds, to: nil))
+                let hostViewport = window.convertToScreen(host.convert(host.bounds, to: nil))
+                let usable = panelViewport.intersection(hostViewport)
+                if current.frame.width > 0 && current.frame.height > 0 && usable.contains(current.frame) { return current }
+            }
+            let target = try await find(host, id: id)
+            let viewport = window.convertToScreen(panel.contentView.convert(panel.contentView.bounds, to: nil))
+            fputs("EXTENDED_SCROLL_FAILURE id=\(id) target=\(NSStringFromRect(target.frame)) viewport=\(NSStringFromRect(viewport)) clip=\(NSStringFromRect(panel.contentView.bounds)) document=\(NSStringFromRect(document.frame))\n", stderr)
+            throw NSError(domain: "CaptureExtendedInteractionTests", code: 12,
+                userInfo: [NSLocalizedDescriptionKey: "Narrow Extended control must fit inside its usable scroll viewport: \(id)"])
+        }
+        do {
+            _ = try await reveal("capture-comment-composer")
+            try expect(window.makeFirstResponder(editor), "Narrow Extended composer accepts native editing focus")
+            let reply = "A reachable narrow Extended reply · שלום · 日本語"
+            editor.insertText(reply, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            await settle(host)
+            try expect(draft.commentComposer == reply, "Narrow Extended native input binds the complete reply")
+            _ = window.makeFirstResponder(nil)
+            let post = try await reveal("capture-post-comment")
+            try render(host, name: "extended-narrow-post-visible")
+            try click(post, in: window); await settle(host)
+            try expect(capture.commentThread.count == thread.count + 1
+                && Array(capture.commentThread.dropLast()) == thread && capture.commentThread.last?.text == reply
+                && draft.commentComposer.isEmpty,
+                "A visible narrow Extended Post click appends exactly one reply and clears its draft")
+            let saved = try CaptureRepository(root: root).load().first { $0.id == capture.id }
+            try expect(saved?.commentEntries == capture.commentThread && saved?.comment == capture.comment,
+                "The narrow Extended pointer-posted reply is committed to the metadata repository")
+            let after = try metadataWithoutComments(CaptureSnapshot(capture))
+            try expect(before == after, "Narrow Extended posting leaves every non-comment field unchanged")
+            try render(host, name: "extended-narrow-posted")
+        } catch {
+            try? render(host, name: "extended-narrow-post-failure")
+            throw error
+        }
+    }
+
     private static func imageInput(in view: NSView) -> CaptureZoomInteractionView? {
         if let input = view as? CaptureZoomInteractionView { return input }
         return view.subviews.lazy.compactMap { imageInput(in: $0) }.first
@@ -393,6 +466,7 @@ import SwiftUI
         _ = try await find(host, id: "capture-tab-comments").press()
         await settle(host)
         try render(host, name: "extended-narrow-comments")
+        try await narrowCommentPosting(host, window: extended.window, capture: note, draft: draft, root: root)
         try expect(extended.zoom.scale == scale, "Responsive reflow preserves custom zoom")
         let rememberedFrame = extended.window.frame
         extended.window.cancelOperation(nil)

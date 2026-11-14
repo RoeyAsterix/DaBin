@@ -32,11 +32,9 @@ struct DailyScreen: View {
     @ObservedObject var state: AppState
     @State private var restingColumnCount: Int?
 
-    private var cards: [CaptureFeedCard] {
-        HourlyCaptureFeed.cards(from: state.receiptCaptures(for: state.selectedDay), filter: state.filter)
-    }
-
     var body: some View {
+        let receipts = state.projectReceiptCaptures(for: state.selectedDay)
+        let cards = HourlyCaptureFeed.cards(from: receipts, filter: state.filter)
         CaptionSelectionScope(state: state, captures: cards.flatMap(\.captures),
                               contextID: "daily-" + CaptureCalendar.dayString(state.selectedDay)) {
         VStack(spacing: 0) {
@@ -44,9 +42,9 @@ struct DailyScreen: View {
                 VStack(spacing: 4) {
                     Spacer(minLength: 0)
                     BoredRobotView(isActive: state.isBoardVisible && !reduceMotion).frame(width: 56, height: 68)
-                    Text(state.receiptCaptures(for: state.selectedDay).isEmpty ? "Catch something worth keeping" : "No \(state.filter.title.lowercased()) on this day")
+                    Text(receipts.isEmpty ? "Catch something worth keeping" : "No \(state.filter.title.lowercased()) on this day")
                         .font(.system(size: 14, weight: .medium))
-                    if state.receiptCaptures(for: state.selectedDay).isEmpty {
+                    if receipts.isEmpty {
                         Text("Drop a file here, paste from the clipboard, or write a note.")
                             .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                         Button("New note") { state.openNewNote() }

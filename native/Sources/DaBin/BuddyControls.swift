@@ -174,7 +174,7 @@ struct BuddyActionFlow: Layout {
     }
 }
 
-private struct BuddyIconButtonStyle: ButtonStyle {
+struct BuddyIconButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     let accent: Color
     let isActive: Bool

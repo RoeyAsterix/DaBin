@@ -130,13 +130,13 @@ import SwiftUI
     }
 
     private static func click(_ control: ExplorerKeyboardAX, in window: NSWindow,
-                              modifiers: NSEvent.ModifierFlags = []) throws {
+                              modifiers: NSEvent.ModifierFlags = [], clickCount: Int = 1) throws {
         let point = window.convertPoint(fromScreen: NSPoint(x: control.frame.midX, y: control.frame.midY))
         let now = ProcessInfo.processInfo.systemUptime
         guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: modifiers,
-            timestamp: now, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
+            timestamp: now, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: clickCount, pressure: 1),
               let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: modifiers,
-            timestamp: now + 0.01, windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0) else {
+            timestamp: now + 0.01, windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: clickCount, pressure: 0) else {
             throw NSError(domain: "ExplorerKeyboardTests", code: 900)
         }
         // Let NSApplication dispatch both owned events, including its current
@@ -244,9 +244,14 @@ import SwiftUI
         let historyIndex = state.navigationHistory.index
         try click(restoredControl, in: window)
         try await settle(hosting)
+        try expect(state.route == .library && state.workspace.selectedCaptureID == restored.id
+            && state.navigationHistory.index == historyIndex,
+            "One native click previews the capture without leaving the wide Explorer or adding history")
+        try click(restoredControl, in: window, clickCount: 2)
+        try await settle(hosting)
         try expect(state.route == .detail && state.selectedCapture?.id == restored.id
             && state.workspace.selectedCaptureID == restored.id,
-            "An ordinary native content click opens that capture inside DaBin")
+            "The second click opens the previewed capture in full detail")
         state.back()
         try await settle(hosting)
         try expect(state.route == .library && state.libraryProject == project && state.filter == filter

@@ -60,10 +60,91 @@ private final class ManualPromiseFixture: InputFilePromise {
         try expect(condition(), message)
     }
 
+    @MainActor private static func verifyBoardProjectPromises(root: URL) async throws {
+        for scenario in ["browse", "rename", "archive"] {
+            let archive = root.appendingPathComponent(scenario)
+            let suite = "DaBinBoardProjectPromise.\(UUID())"
+            let defaults = UserDefaults(suiteName: suite)!
+            defaults.set(false, forKey: PreviewService.linkPreviewPreference)
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = try CaptureStore(root: archive, repairArchiveOnOpen: false)
+            defer { store.cancelArchiveRepair() }
+            let promise = ManualPromiseFixture(["\(scenario)-original.fixture"])
+            let pasteboard = NSPasteboard(name: .init("DaBin.BoardProjectPromise.\(UUID())"))
+            pasteboard.clearContents()
+            defer { pasteboard.releaseGlobally() }
+            let input = InputService(store: store, promiseTimeout: 0.05, stagingRoot: archive,
+                                     promiseReader: { board in board.name == pasteboard.name ? [promise] : [] })
+            let previews = PreviewService(store: store, defaults: defaults)
+            defer { previews.shutdown() }
+            let state = AppState(store: store, previews: previews,
+                reminders: ReminderService(store: store, client: ManualReminderClient()), manualInput: input)
+            defer { state.focusSessions.shutdown(); state.shutdownNotificationPresentation() }
+            try state.workspace.createProject(name: "Source", colorHex: "556677")
+            try state.workspace.createProject(name: "Other", colorHex: "778899")
+            state.openDaily(); state.libraryProject = "Source"
+            let originalDay = Calendar.current.date(byAdding: .day, value: -4, to: Date())!
+            state.selectedDay = originalDay; state.filter = .files
+            let acceptedAfter = Date()
+            state.pasteClipboard(from: pasteboard)
+            try expect(state.isImporting && input.isBusy, "\(scenario): board promise owns the quit/management busy guard")
+            var rejected = false
+            do { _ = try await state.manageProject(name: "Source", action: .rename("Too early")) }
+            catch { rejected = true }
+            try expect(rejected && state.libraryProject == "Source", "Active board intake blocks project mutation before writes")
+            try await wait("\(scenario): undelivered promise times out") { !state.isImporting }
+            try expect(store.captures.isEmpty, "A timeout does not manufacture a project receipt")
+            let changedAt = Date()
+            let expectedProject: String?
+            switch scenario {
+            case "browse":
+                try expect(state.navigateProject("Other"), "Choose another project after an accepted file promise")
+                expectedProject = "Source"
+            case "rename":
+                _ = try await state.manageProject(name: "Source", action: .rename("Renamed"))
+                expectedProject = "Renamed"
+            default:
+                _ = try await state.manageProject(name: "Source", action: .archive)
+                expectedProject = nil
+            }
+            let retainedProject = state.libraryProject
+            promise.deliver(0)
+            try await wait("\(scenario): late board promise commits") { store.captures.count == 1 && !state.isImporting }
+            let capture = store.captures[0]
+            try expect(capture.projectName == expectedProject && capture.capturedAt >= acceptedAfter && capture.capturedAt <= changedAt,
+                "\(scenario): late intake keeps its original timestamp and frozen or explicitly remapped destination")
+            try expect(state.route == .daily && state.libraryProject == retainedProject
+                && state.selectedDay == originalDay && state.filter == .files,
+                "\(scenario): late completion cannot reset the newer project view, date or filter")
+            guard let original = store.managedURL(for: capture) else {
+                throw NSError(domain: "ManualCaptureLifecycleTests", code: 3,
+                              userInfo: [NSLocalizedDescriptionKey: "The late board promise lost its original"])
+            }
+            let expectedBytes = Data("\(scenario)-original.fixture".utf8)
+            try expect(try Data(contentsOf: original) == expectedBytes, "Late project intake preserves exact original bytes")
+            let reopened = try CaptureStore(root: archive, repairArchiveOnOpen: false)
+            defer { reopened.cancelArchiveRepair() }
+            try expect(reopened.captures.count == 1 && reopened.captures[0].id == capture.id
+                && reopened.captures[0].projectName == expectedProject,
+                "\(scenario): the accepted project receipt survives a fresh store reopen exactly once")
+            guard let reopenedOriginal = reopened.managedURL(for: reopened.captures[0]) else {
+                throw NSError(domain: "ManualCaptureLifecycleTests", code: 4)
+            }
+            try expect(try Data(contentsOf: reopenedOriginal) == expectedBytes, "Reopened project intake retains the original bytes")
+            if scenario == "rename" {
+                try expect(!state.allProjectNames.contains("Source"), "A late promise cannot recreate the renamed project")
+            } else if scenario == "archive" {
+                try expect(state.workspace.isProjectArchived("Source") && !state.projectNames.contains("Source"),
+                    "Late intake does not restore an archived project")
+            }
+        }
+    }
+
     @MainActor static func main() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinManualInput-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        try await verifyBoardProjectPromises(root: root.appendingPathComponent("BoardProjectPromises"))
         let suite = "DaBinManualInput.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

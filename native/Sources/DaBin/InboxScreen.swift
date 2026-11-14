@@ -4,55 +4,76 @@ import SwiftUI
 struct InboxScreen: View {
     @Environment(\.workspaceZoom) private var zoom
     @ObservedObject var state: AppState
-    @Environment(\.daBinTutorialTargets) private var tutorialTargets
+    var example: WalkthroughExample? = nil
+    var tourStep: DaBinTutorialStep? = nil
+    var tourBeat: WalkthroughBeat = .before
+    @Environment(\.daBinAccent) private var accent
     private var items: [Capture] {
-        state.activeCaptures.filter {
-            $0.parentTaskID == nil && $0.projectName == nil && !$0.isCompleted
+        state.capturesInSelectedProject(state.activeCaptures).filter {
+            $0.parentTaskID == nil && !$0.isCompleted
             && !state.workspace.processedInboxIDs.contains($0.id)
             && (!$0.isTask || $0.taskPlanning?.plannedDay == nil) && state.filter.includes($0)
         }.sorted { $0.capturedAt > $1.capturedAt }
     }
     var body: some View {
+        if let example {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if tourStep == .capture {
+                        Label("Drop on the island or corner", systemImage: "tray.and.arrow.down")
+                            .frame(maxWidth: .infinity).padding(10)
+                            .background(accent.opacity(tourBeat == .action ? 0.15 : 0.05), in: RoundedRectangle(cornerRadius: 9))
+                            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(accent, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
+                            .daBinTutorialAnchor(.sampleDropZone)
+                    }
+                    ForEach(tourStep == .capture ? Array(example.captures.reversed()) : [example.proof]) { capture in
+                        WalkthroughReceiptRow(capture: capture) {
+                            if tourStep == .captureActions {
+                                CaptureControls(state: state, capture: capture, includesRemoval: true)
+                                    .disabled(true).daBinTutorialAnchor(.captureActions)
+                            }
+                        }
+                        .accessibilityIdentifier("walkthrough-inbox-" + capture.id.uuidString)
+                        .daBinTutorialAnchor(.sampleDragSource, when: tourStep == .dragOut)
+                        .daBinTutorialAnchor(.demonstrationDestination, when: tourStep != .dragOut && capture.id == example.proof.id)
+                    }
+                    if tourStep == .dragOut {
+                        HStack {
+                            Label("Mail draft", systemImage: "envelope")
+                            Spacer()
+                            if tourBeat == .result {
+                                Label(example.proof.originalFilename ?? example.proof.title, systemImage: "paperclip")
+                                    .foregroundStyle(accent)
+                            }
+                        }
+                        .font(.callout).padding(10)
+                        .background(Palette.soft, in: RoundedRectangle(cornerRadius: 9))
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("walkthrough-mail-draft")
+                        .daBinTutorialAnchor(.demonstrationDestination)
+                    }
+                }.padding(.horizontal, 14).frame(maxWidth: 860).frame(maxWidth: .infinity)
+            }.padding(.top, 12).daBinTutorialAnchor(.captureFeed)
+        } else {
+            inbox
+        }
+    }
+
+    private var inbox: some View {
         CaptionSelectionScope(state: state, captures: items, contextID: "inbox") {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 8) {
-                    TextField(state.quickCapturePlaceholder, text: $state.newNoteText, axis: .vertical)
-                        .lineLimit(1...3).textFieldStyle(.plain).font(.system(size: 14))
-                        .accessibilityLabel("Quick capture text").accessibilityIdentifier("inbox-quick-text")
-                        .accessibilityHint("Saves to \(state.quickCaptureProject ?? "Unfiled") in Projects")
-                        .onSubmit { saveQuick(asTask: false) }
-                    Menu {
-                        Button("Save note", systemImage: "note.text") { saveQuick(asTask: false) }
-                        Button("Create task", systemImage: "checkmark.circle") { saveQuick(asTask: true) }
-                    } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 20)) }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                        .disabled(state.newNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityLabel("Save quick capture").accessibilityIdentifier("inbox-quick-save")
-                        .buddyHelp("Save idea or task to \(state.quickCaptureProject ?? "Unfiled") in Projects")
-                }.padding(12).background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line, lineWidth: 0.7))
-                if !state.newNoteText.isEmpty {
-                    Label("Saves to \(state.quickCaptureProject ?? "Unfiled") in Projects", systemImage: "folder")
-                        .font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
-                        .accessibilityIdentifier("inbox-quick-destination")
-                        .buddyHelp("This draft will be saved to \(state.quickCaptureProject ?? "Unfiled") in Projects")
-                }
-            }.padding(14)
-                .daBinTutorialAnchor(.inboxComposer)
             Group {
                 if items.isEmpty {
-                    if tutorialTargets.contains(.captureActions) {
-                        DaBinTutorialSampleCaptureCard()
-                    } else {
-                        EmptyMessage(symbol: "tray", title: state.filter == .all ? "Room for your next idea" : "No matching items",
-                                     message: "Write an idea or task above, or drop a file here. Day and Week show your captions by date.")
+                    GeometryReader { viewport in
+                        ScrollView {
+                            EmptyMessage(symbol: "tray", title: state.filter == .all ? "Room for your next idea" : "No matching items",
+                                         message: "Drop text, links or files here. Use + to create a task, or browse your captions by Day and Week.")
+                                .frame(minHeight: viewport.size.height)
+                        }
                     }
                 } else {
                     ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: zoom.value(9)) {
-                            Text("\(items.count) to organize").font(.system(size: 11)).foregroundStyle(Palette.muted)
                             ForEach(items) { item in
                                 CaptureRow(state: state, capture: item, featured: false)
                                     .id("capture:" + item.id.uuidString)
@@ -69,51 +90,62 @@ struct InboxScreen: View {
                     }
                     }
                 }
-            }.daBinTutorialAnchor(.captureFeed)
+            }.padding(.top, 12).daBinTutorialAnchor(.captureFeed)
         }
-        }
-    }
-    private func saveQuick(asTask: Bool) {
-        let text = state.newNoteText
-        let project = state.newNoteProject
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        do {
-            if asTask { _ = try state.store.createTask(text: text, reminderAt: nil, projectName: project) }
-            else { let capture = try state.store.createNote(text: text, projectName: project); state.didCapture([capture]) }
-            state.clearNewNoteDraft()
-            let destination = project ?? "Unfiled"
-            state.status = AppStatusMessage(text: asTask ? "Task added to \(destination)." : "Note saved to \(destination).", severity: .success)
-        } catch { state.reportFailure(error.localizedDescription) }
     }
 }
 
+/// Compact, read-only presentation of the tour's receipts. No file URL, drag
+/// provider or archive action is needed to illustrate the sample print.
 @MainActor
-private struct DaBinTutorialSampleCaptureCard: View {
-    @Environment(\.daBinAccent) private var accent
+struct WalkthroughReceiptRow<Accessory: View>: View {
+    let capture: Capture
+    var excerpt: String? = nil
+    var selected = false
+    var highlightProject = false
+    @ViewBuilder var accessory: Accessory
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "doc.text")
-                .font(.system(size: 18, weight: .medium)).foregroundStyle(accent)
-                .frame(width: 34, height: 34).background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 9))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Tutorial example · not saved").font(.system(size: 13, weight: .semibold))
-                Text("Every saved capture gets a More menu for its next action.")
-                    .font(.system(size: 11)).foregroundStyle(Palette.muted)
+        let category = capture.isTask ? "Task" : capture.voiceMetadata != nil ? "Voice caption" : captureTypeLabel(capture.kind)
+        VStack(alignment: .leading, spacing: 6) {
+            CaptureCardHeader(state: nil, capture: capture) {
+                CaptionSelectionMark(selected: selected)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isStaticText)
+                    .accessibilityLabel(selected ? "Selected: \(capture.title)" : "Not selected: \(capture.title)")
+                    .accessibilityIdentifier("walkthrough-select-" + capture.id.uuidString)
+            } actions: {
+                Image(systemName: "ellipsis").foregroundStyle(Palette.muted).accessibilityHidden(true)
             }
-            Spacer(minLength: 6)
-            Image(systemName: "ellipsis")
-                .font(.system(size: 16, weight: .semibold)).foregroundStyle(accent)
-                .frame(width: 32, height: 32)
-                .background(Palette.soft, in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityLabel("Example More capture actions")
-                .daBinTutorialAnchor(.captureActions)
-        }
-        .padding(14)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.line, lineWidth: 0.7))
-        .padding(.horizontal, 14)
-        .accessibilityElement(children: .contain)
+            if capture.kind == .image {
+                if capture.captureOrigin == .automaticScreenshot {
+                    HStack(spacing: 4) {
+                        ForEach([Color.indigo, .blue, .teal], id: \.self) { swatch in
+                            RoundedRectangle(cornerRadius: 4).fill(swatch)
+                        }
+                    }.frame(height: 48).accessibilityHidden(true)
+                } else {
+                    WalkthroughProofThumbnail().frame(maxWidth: .infinity).frame(height: 74)
+                }
+            }
+            if let excerpt = excerpt ?? capture.originalText ?? capture.voiceMetadata?.searchableText, !excerpt.isEmpty {
+                Text(excerpt).font(.caption).foregroundStyle(Palette.foreground).lineLimit(3)
+            }
+            ProjectReceiptLayout {
+                ProjectChipLabel(name: capture.projectName, colorHex: WorkspaceStore.defaultProjectColorHex)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("walkthrough-project-" + capture.id.uuidString)
+                    .daBinTutorialAnchor(.sampleProjectChip, when: highlightProject)
+                CaptureReceiptView(capture: capture, category: category, showsCategory: false)
+            }
+            BuddyActionFlow(spacing: 6) {
+                CaptureReceiptCategory(capture: capture, category: category)
+                accessory
+            }
+        }.padding(10)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line) }
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .contain)
     }
 }

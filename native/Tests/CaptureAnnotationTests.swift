@@ -26,6 +26,7 @@ import Foundation
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try legacy(root.appendingPathComponent("Legacy"))
+        try captionTitles(root.appendingPathComponent("Titles"))
         try comments(root.appendingPathComponent("Comments"))
         try commentRemoval(root.appendingPathComponent("CommentRemoval"))
         try acknowledgments(root.appendingPathComponent("Acknowledgments"))
@@ -45,6 +46,7 @@ import Foundation
         let old = try JSONDecoder().decode(CaptureSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
         try CaptureRepository(root: root).saveSnapshots([old])
         let loaded = try CaptureStore(root: root).captures[0]
+        try expect(!loaded.hasCustomTitle, "A legacy capture retains its original title policy")
         try expect(loaded.comment == capture.comment && loaded.commentCount == 1, "Old single comment survives as one thread entry without changing bytes")
         try expect(loaded.commentThread[0].id == capture.id && loaded.commentThread[0].createdAt == nil, "Legacy entry identity is stable and its unknown posting date stays unknown")
         try expect(loaded.reminderAcknowledgment == nil && !loaded.isReminderAcknowledged, "Missing acknowledgment fields are backward compatible")
@@ -53,6 +55,31 @@ import Foundation
         capture.comment = " \n\t "
         let blank = Capture(snapshot: CaptureSnapshot(capture))
         try expect(blank.comment == capture.comment && blank.commentCount == 0, "Whitespace-only legacy bytes survive without an empty visible comment")
+    }
+
+    @MainActor private static func captionTitles(_ root: URL) throws {
+        let store = try CaptureStore(root: root)
+        let capture = try store.createNote(text: "Original brief", at: base)
+        _ = try store.appendComment(capture, text: "Existing reply")
+        let before = try snapshot(capture)
+        store.failureInjector = { if $0 == .beforeMetadataSave { throw CaptureStoreError.importVerificationFailed } }
+        try rejected({ try store.renameCaption(capture, to: "Failed rename") }, "A failed rename is reported")
+        try expect(try snapshot(capture) == before, "Failed rename restores the title, ownership and timestamp")
+        store.failureInjector = nil
+        for invalid in [" \n ", String(repeating: "a", count: 2_001)] {
+            try rejected({ try store.renameCaption(capture, to: invalid) }, "Invalid caption titles are rejected")
+        }
+        try expect(try snapshot(capture) == before, "Invalid input never changes committed metadata")
+        let title = "Launch storyboard 🎬"
+        try store.renameCaption(capture, to: "  " + title + "\n")
+        try expect(capture.hasCustomTitle && capture.title == title && capture.originalText == "Original brief"
+            && capture.capturedAt == base && capture.commentThread.map(\.text) == ["Existing reply"],
+            "Renaming trims the display title while preserving the original, receipt and discussion")
+        let results = CaptureSearch.groups(captures: [capture], query: "storyboard", filter: .all, includeContext: false)
+        try expect(results.flatMap(\.entries).map(\.id) == [capture.id], "Search immediately matches the new title")
+        let restored = try CaptureStore(root: root).captures[0]
+        try expect(restored.id == capture.id && restored.title == title && restored.hasCustomTitle,
+                   "Title and authorship both survive an archive reopen")
     }
 
     @MainActor private static func comments(_ root: URL) throws {

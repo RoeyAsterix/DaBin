@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 @MainActor
 private final class WeeklyNotificationClient: ReminderNotificationClient {
@@ -178,6 +179,80 @@ struct WeeklyStateTests {
         try expect(state.route == .inbox && state.selectedDay == selected && state.filter == .text,
                    "Returning to Inbox triage retains the calendar date and filter")
         state.clearNewNoteDraft()
+    }
+
+    /// Only this test executable's timezone cache and TZ environment change.
+    /// An explicit refresh exercises the same path as a wake/zone notification.
+    @MainActor private static func checkCalendarTravel(root: URL) throws {
+        let originalZone = ProcessInfo.processInfo.environment["TZ"]
+        defer {
+            if let originalZone { setenv("TZ", originalZone, 1) } else { unsetenv("TZ") }
+            tzset()
+            NSTimeZone.resetSystemTimeZone()
+        }
+        func travel(to zone: String) throws {
+            setenv("TZ", zone, 1)
+            tzset()
+            NSTimeZone.resetSystemTimeZone()
+            try expect(TimeZone.current.identifier == zone && Calendar.current.timeZone.identifier == zone,
+                       "The isolated fixture uses the explicitly simulated zone \(zone)")
+        }
+
+        try travel(to: "Pacific/Auckland")
+        let sameCivilToday = ISO8601DateFormatter().date(from: "2025-07-10T09:00:00Z")!
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let state = AppState(store: store, previews: PreviewService(store: store),
+                             reminders: ReminderService(store: store, client: WeeklyNotificationClient()))
+        let receipt = try store.capture(text: "Fictional travel reference", at: date("2025-07-03 00:10"))[0]
+        let persisted = try encodedCaptures(store)
+        state.refreshCurrentDay(at: sameCivilToday)
+        state.selectedDay = date("2025-07-02 00:05")
+        state.navigate(to: .daily)
+        state.openWeekly()
+        let trailingDates = keys(state.weeklyDays)
+        let chosen = ["2025-07-03", "2025-07-07"]
+        try expect(state.setWeeklyDays(chosen.map { date($0 + " 12:00") }),
+                   "Auckland's historical nonconsecutive dates are accepted")
+        let historyCount = state.navigationHistory.entries.count
+        try travel(to: "America/Los_Angeles")
+        state.refreshCurrentDay(at: sameCivilToday)
+        let observed = "Day=\(state.dayKey), Week=\(keys(state.weeklyDays)), end=\(CaptureCalendar.dayString(state.weekEndingDay))"
+        print("TRAVEL_OBSERVED \(observed)")
+        try expect(state.currentDayKey == "2025-07-10" && state.dayKey == "2025-07-02"
+                && keys(state.weeklyDays) == chosen && CaptureCalendar.dayString(state.weekEndingDay) == chosen.last,
+                   "Historical Day and custom Week retain their civil dates when today is unchanged: \(observed)")
+        try expect(state.weeklyCaptureSnapshot.visibleCaptures.map(\.id) == [receipt.id],
+                   "A pre-travel receipt remains visible on its original selected calendar date")
+        state.back()
+        try expect(state.route == .weekly && !state.isCustomWeekSelection && keys(state.weeklyDays) == trailingDates,
+                   "Back restores the original historical trailing week after travel")
+        state.back()
+        try expect(state.route == .daily && state.dayKey == "2025-07-02",
+                   "Back restores the original historical Day in the new zone")
+        state.forward(); state.forward()
+        try expect(state.route == .weekly && keys(state.weeklyDays) == chosen
+                && state.navigationHistory.entries.count == historyCount,
+                   "Forward restores the exact sparse dates and does not create a new visit")
+
+        // Cross the date line westward. Tomorrow in the old zone is no longer
+        // a selectable capture day in the new one. Historical members stay put.
+        try travel(to: "Pacific/Auckland")
+        let acrossMidnight = ISO8601DateFormatter().date(from: "2025-07-10T18:00:00Z")!
+        state.refreshCurrentDay(at: acrossMidnight)
+        state.selectedDay = date("2025-07-11 00:10")
+        try expect(state.setWeeklyDays([date("2025-07-03 12:00"), date("2025-07-10 12:00"), date("2025-07-11 12:00")]),
+                   "The custom week can include the originating zone's current day")
+        state.dailyScrollID = .capture(.capture(receipt.id))
+        try travel(to: "America/Los_Angeles")
+        state.refreshCurrentDay(at: acrossMidnight)
+        try expect(state.currentDayKey == "2025-07-10" && state.dayKey == state.currentDayKey && state.dailyScrollID == nil,
+                   "A previously current day follows local today and releases its obsolete scroll target")
+        try expect(keys(state.weeklyDays) == ["2025-07-03", "2025-07-10"]
+                && CaptureCalendar.dayString(state.weekEndingDay) == "2025-07-10",
+                   "Future members clamp to today and deduplicate without losing older selected dates")
+        let afterTravel = try encodedCaptures(store)
+        try expect(afterTravel == persisted,
+                   "Timezone changes and navigation leave stored receipts and their original timestamps unchanged")
     }
 
     @MainActor private static func checkRollover(_ state: AppState) throws {
@@ -375,19 +450,19 @@ struct WeeklyStateTests {
 
         state.filter = .tasks
         let carry = try store.createTask(text: "Sparse carried task", at: date("2023-12-27 09:00"))
-        try expect(state.weeklyVisibleDays == selectedDates,
-                   "An unfinished carried task keeps every selected day visible even without a capture created that day")
+        try expect(keys(state.weeklyVisibleDays) == ["2024-01-03"],
+                   "An unfinished task captured outside the week never invents receipts on later dates")
         try store.setTaskCompleted(carry, completed: true)
         try expect(keys(state.weeklyVisibleDays) == ["2024-01-03"],
-                   "Completing a carried task hides days whose only card was that task")
+                   "Completing an older task does not change which dates have captured receipts")
         let scheduled = try store.createTask(text: "Sparse reminder task", at: date("2023-12-27 09:00"))
         try store.update(scheduled, comment: "Keep the reminder day visible", reminderAt: date("2024-01-02 10:00"),
                          reminderTimeZoneID: TimeZone.current.identifier)
-        try expect(keys(state.weeklyVisibleDays) == ["2024-01-02", "2024-01-03"],
-                   "A reminder keeps its selected date visible when the task was captured outside the week")
+        try expect(keys(state.weeklyVisibleDays) == ["2024-01-03"],
+                   "An older task's reminder date does not create a second capture receipt")
         try store.setTaskCompleted(scheduled, completed: true)
         try expect(keys(state.weeklyVisibleDays) == ["2024-01-03"] && state.weeklyDays == selectedDates,
-                   "Completing the reminder task hides its now-empty day while preserving the calendar selection")
+                   "Completing the reminder task leaves receipt dates and calendar selection unchanged")
     }
 
     @MainActor private static func checkDateSelectionModel() throws {
@@ -519,6 +594,102 @@ struct WeeklyStateTests {
                    "Custom week selection never mutates captures or requests notifications")
     }
 
+    @MainActor private static func checkReceiptScopeAndUpdates(root: URL) async throws {
+        let store = try CaptureStore(root: root)
+        let client = WeeklyNotificationClient()
+        let state = AppState(store: store, previews: PreviewService(store: store),
+                             reminders: ReminderService(store: store, client: client))
+        let firstDay = date("2024-01-01 12:00")
+        state.selectedDay = date("2024-01-07 12:00")
+        state.openWeekly()
+        try state.workspace.createProject(name: "Luma", colorHex: "6699CC")
+        try state.workspace.createProject(name: "Northstar", colorHex: "CC9966")
+        let pdf = try await store.importData(Data("Fictional document bytes".utf8),
+            filename: "Project brief.pdf", at: firstDay, projectName: "Luma")
+        try store.convertToTask(pdf)
+        try store.setTaskPlanning(pdf, planning: TaskPlanning(plannedDay: "2024-01-03", deadline: date("2024-01-05 14:00")))
+        try store.update(pdf, comment: "Fictional project context", reminderAt: date("2024-01-04 10:00"),
+                         reminderTimeZoneID: TimeZone.current.identifier)
+        let attachment = try await store.importData(Data("Fictional attachment".utf8), filename: "Reference.txt",
+            at: date("2024-01-02 10:00"), projectName: "Luma", parentTask: pdf)
+        let unfiled = try store.capture(text: "Unfiled reference", at: date("2024-01-03 09:00"))[0]
+        let other = try store.createTask(text: "Northstar sprint", at: date("2024-01-04 11:00"), projectName: "Northstar")
+        let before = try encodedCaptures(store)
+        let expectedIDs = Set([pdf.id, attachment.id, unfiled.id, other.id])
+        for _ in 0..<25 {
+            let snapshot = state.weeklyCaptureSnapshot
+            try expect(Set(ids(snapshot.visibleCaptures)) == expectedIDs && snapshot.visibleCaptures.count == 4,
+                       "Repeated weekly renders show four receipts once, without carrying the PDF task forward")
+            try expect(snapshot.days.allSatisfy { day in day.captures.allSatisfy { $0.captureDay == day.id } },
+                       "Planned, deadline and reminder dates never move or repeat a saved receipt")
+        }
+        let afterReading = try encodedCaptures(store)
+        try expect(afterReading == before, "Reading the grouped week never mutates stored records")
+
+        state.libraryProject = "Luma"
+        try expect(Set(ids(state.weeklyCaptureSnapshot.visibleCaptures)) == [pdf.id, attachment.id],
+                   "The shared project scope limits weekly receipts to the chosen project and its attachments")
+        try expect(ids(state.projectReceiptCaptures(for: firstDay)) == [pdf.id],
+                   "Day and Week agree on project-scoped receipt membership")
+        try store.setOrganization(pdf, pinned: false, projectName: "Northstar")
+        try expect(state.weeklyCaptureSnapshot.visibleCaptures.isEmpty,
+                   "Moving a task out of the selected project immediately moves its attachment receipts too")
+        state.libraryProject = "Northstar"
+        try expect(Set(ids(state.weeklyCaptureSnapshot.visibleCaptures)) == [pdf.id, attachment.id, other.id],
+                   "Changing projects immediately includes the moved task family without stale cached membership")
+        _ = try store.manageCards(captureIDs: [pdf.id], notes: [], action: .archive, workspace: state.workspace)
+        try expect(ids(state.weeklyCaptureSnapshot.visibleCaptures) == [other.id],
+                   "Archiving a task removes its family from Week immediately")
+        _ = try store.manageCards(captureIDs: [pdf.id], notes: [], action: .restore, workspace: state.workspace)
+        try expect(Set(ids(state.weeklyCaptureSnapshot.visibleCaptures)) == [pdf.id, attachment.id, other.id],
+                   "Restoring a task returns each family receipt to its original date once")
+        state.libraryProject = nil
+        state.workspace.explorerUnfiledOnly = true
+        try expect(ids(state.weeklyCaptureSnapshot.visibleCaptures) == [unfiled.id],
+                   "Unfiled scope shows only unfiled receipts, with no named-project attachments")
+        state.workspace.explorerUnfiledOnly = false
+        try expect(Set(ids(state.weeklyCaptureSnapshot.visibleCaptures)) == expectedIDs,
+                   "Returning to All projects restores all active weekly receipts immediately")
+        _ = try store.manageProject(name: "Northstar", action: .archive, workspace: state.workspace)
+        try expect(ids(state.weeklyCaptureSnapshot.visibleCaptures) == [unfiled.id],
+                   "Archiving a project hides its receipts and task attachments throughout Week")
+        _ = try store.manageProject(name: "Northstar", action: .restore, workspace: state.workspace)
+        try expect(Set(ids(state.weeklyCaptureSnapshot.visibleCaptures)) == expectedIDs,
+                   "Restoring a project repopulates the week without duplicate cards")
+        try expect(client.permissionRequests == 0 && client.scheduled.isEmpty,
+                   "Receipt filtering never requests notification access or reschedules tasks")
+    }
+
+    @MainActor private static func checkLargeReceiptSnapshot() throws {
+        let dayKeys = ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06", "2024-01-07"]
+        let days = dayKeys.map { date("\($0) 12:00") }
+        let receipts = (0..<5_000).map { index in
+            Capture(capturedAt: days[index % days.count].addingTimeInterval(Double(index)),
+                    kind: index.isMultiple(of: 3) ? .task : .text,
+                    originalText: "Fictional stress receipt \(index)", title: "Receipt \(index)",
+                    captureDay: dayKeys[index % dayKeys.count])
+        }
+        let start = Date()
+        let snapshot = WeeklyCaptureSnapshot(captures: receipts, days: days + [days[0]], filter: .all)
+        let milliseconds = Date().timeIntervalSince(start) * 1_000
+        try expect(snapshot.days.count == 7 && snapshot.visibleCaptures.count == receipts.count
+                   && Set(ids(snapshot.visibleCaptures)).count == receipts.count,
+                   "A 5,000-receipt week retains every record once even if a caller repeats a selected date")
+        try expect(snapshot.days.allSatisfy { day in day.captures.allSatisfy { $0.captureDay == day.id } },
+                   "Large weekly membership follows stored dates without unfinished-task carryover")
+        let sourceZone = TimeZone(secondsFromGMT: 14 * 3_600)!
+        let travelReceipt = Capture(capturedAt: ISO8601DateFormatter().date(from: "2024-01-01T12:30:00Z")!,
+                                    timeZone: sourceZone, kind: .task, title: "Receipt saved while travelling")
+        let travelled = WeeklyCaptureSnapshot(captures: [travelReceipt], days: days, filter: .all)
+        try expect(travelled.visibleDays.map(\.id) == ["2024-01-02"] && travelled.visibleCaptures.count == 1,
+                   "Travelling across time zones keeps the receipt's stored date and never duplicates it")
+        let sparse = WeeklyCaptureSnapshot(captures: receipts, days: [days[0], days[3], days[6]], filter: .all)
+        try expect(Set(sparse.visibleCaptures.map(\.captureDay)) == [dayKeys[0], dayKeys[3], dayKeys[6]]
+                   && Set(ids(sparse.visibleCaptures)).count == sparse.visibleCaptures.count,
+                   "Sparse custom dates exclude gaps while preserving unique membership")
+        print(String(format: "Weekly 5,000-receipt grouping: %.3f ms (diagnostic, not a hardware qualification)", milliseconds))
+    }
+
     @MainActor static func main() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinWeeklyState-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -541,13 +712,13 @@ struct WeeklyStateTests {
         let imageBytes = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6pAAAAABJRU5ErkJggg==")!
         let image = try await store.importData(imageBytes, filename: "Weekly-fixture.png", at: date("2024-01-02 16:00"))
         let expected: [[UUID]] = [
-            [carry.id, notes[0].id, scheduled.id],
-            [carry.id, notes[1].id, completed.id],
-            [carry.id, notes[2].id, link.id],
-            [carry.id, notes[3].id, document.id],
-            [sameDay.id, scheduled.id, carry.id, notes[4].id],
-            [carry.id, notes[5].id, image.id],
-            [carry.id, notes[6].id]
+            [notes[0].id, scheduled.id],
+            [notes[1].id, completed.id],
+            [notes[2].id, link.id],
+            [notes[3].id, document.id],
+            [notes[4].id, sameDay.id],
+            [notes[5].id, image.id],
+            [notes[6].id]
         ]
         let savedSnapshots = try encodedCaptures(store)
         let folders = Dictionary(uniqueKeysWithValues: store.captures.map { ($0.id, store.archiveURL(for: $0)) })
@@ -560,11 +731,16 @@ struct WeeklyStateTests {
                    "A fully active week renders all seven dates")
         let selectedBeforeReading = state.selectedDay
         let rangeBeforeReading = state.weekEndingDay
+        let week = state.weeklyCaptureSnapshot
+        try expect(Set(ids(week.visibleCaptures)).count == week.visibleCaptures.count,
+                   "The complete weekly board shows each receipt exactly once across all dates")
         for (index, day) in state.weeklyDays.enumerated() {
-            let captures = state.captures(for: day)
-            try expect(ids(captures) == expected[index], "Weekly \(dayKeys[index]) has the correct records and task-first ordering")
+            let captures = week.days[index].captures
+            try expect(ids(captures) == expected[index], "Weekly \(dayKeys[index]) shows its receipts in capture-time order")
+            try expect(captures.allSatisfy { $0.captureDay == dayKeys[index] },
+                       "Every card belongs to the date printed above its column")
             try expect(Set(ids(captures)).count == captures.count, "Weekly \(dayKeys[index]) never duplicates a record within a column")
-            try expect(state.isTaskAtTop(carry, on: day), "An unfinished unscheduled task carries to \(dayKeys[index])")
+            try expect(state.isTaskAtTop(carry, on: day), "The separate daily task helper still carries unfinished tasks to \(dayKeys[index])")
             try expect(state.isTaskAtTop(scheduled, on: day) == (dayKeys[index] == "2024-01-01"),
                        "The scheduled task is promoted only on its reminder date")
             try expect(!captures.contains { $0.id == laterTask.id } && !state.isTaskAtTop(completed, on: day),
@@ -576,7 +752,8 @@ struct WeeklyStateTests {
             state.filter = filter
             let visible: [String]
             switch filter {
-            case .all, .text, .tasks: visible = dayKeys
+            case .all, .text: visible = dayKeys
+            case .tasks: visible = ["2023-12-28", "2023-12-29", "2024-01-01"]
             case .links: visible = ["2023-12-30"]
             case .files: visible = ["2023-12-31"]
             case .media: visible = ["2024-01-02"]
@@ -584,7 +761,9 @@ struct WeeklyStateTests {
             try expect(keys(state.weeklyVisibleDays) == visible && keys(state.weeklyActiveDays) == dayKeys
                        && keys(state.weeklyDays) == dayKeys,
                        "The \(filter.title) filter shows only matching columns while preserving selected and active dates")
-            let values = state.weeklyDays.flatMap { state.captures(for: $0) }
+            let values = state.weeklyCaptureSnapshot.visibleCaptures
+            try expect(Set(ids(values)).count == values.count,
+                       "The \(filter.title) filter never repeats a capture in multiple columns")
             switch filter {
             case .all: try expect(values.count == expected.flatMap { $0 }.count, "All filter restores all seven columns")
             case .text: try expect(ids(values) == notes.map(\.id), "Text filter applies across the whole week")
@@ -593,8 +772,9 @@ struct WeeklyStateTests {
             case .media: try expect(ids(values) == [image.id], "Media filter applies across the whole week")
             case .tasks:
                 try expect(values.allSatisfy(\.isTask) && values.contains { $0.id == completed.id }
-                           && values.filter { $0.id == scheduled.id }.count == 2 && values.filter { $0.id == sameDay.id }.count == 1,
-                           "Tasks filter retains original-day completed records and reminder-day visibility without same-day duplicates")
+                           && values.filter { $0.id == scheduled.id }.count == 1 && values.filter { $0.id == sameDay.id }.count == 1
+                           && !values.contains { $0.id == carry.id },
+                           "Tasks filter shows completed and scheduled receipts once, on their original dates")
             }
         }
         state.filter = .all
@@ -607,6 +787,8 @@ struct WeeklyStateTests {
         try checkSparseWeek(root: root.appendingPathComponent("Sparse"))
         try checkDateSelectionModel()
         try checkCustomDates(root: root.appendingPathComponent("Custom"))
+        try await checkReceiptScopeAndUpdates(root: root.appendingPathComponent("ReceiptScope"))
+        try checkLargeReceiptSnapshot()
         let snapshotsAfterBrowsing = try encodedCaptures(store)
         try expect(snapshotsAfterBrowsing == savedSnapshots, "Weekly browsing leaves every persisted capture field unchanged")
         try expect(store.captures.allSatisfy { store.archiveURL(for: $0) == folders[$0.id]! },
@@ -620,6 +802,7 @@ struct WeeklyStateTests {
         try expect(reopenedSnapshots == savedSnapshots, "Reopening storage confirms Weekly created no duplicates or mutations")
         try expect(client.permissionRequests == 0 && client.scheduled.isEmpty,
                    "Weekly browsing never asks for notifications or schedules an alert")
+        try checkCalendarTravel(root: root.appendingPathComponent("Travel"))
         print("PASS: \(checks) weekly state checks; isolated store, local calendar, fake notifications.")
     }
 }

@@ -1,6 +1,42 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Reserve the inspector before the first click so its appearance never moves
+/// the card underneath the second click or an in-progress drag.
+@MainActor struct ProjectBrowserSplit<Browser: View, Inspector: View>: View {
+    @ViewBuilder var browser: (Bool) -> Browser
+    @ViewBuilder var inspector: (CGFloat) -> Inspector
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let wide = width > 700
+            HStack(spacing: 0) {
+                browser(wide)
+                    .frame(width: wide ? max(300, width - max(400, width * 0.48)) : nil)
+                if wide {
+                    Divider()
+                    inspector(geometry.size.height)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityIdentifier("explorer-inspector")
+                }
+            }
+        }
+    }
+}
+
+struct ProjectPreviewPlaceholder: View {
+    @Environment(\.daBinAccent) private var accent
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "sidebar.right").font(.system(size: 30, weight: .light)).foregroundStyle(accent)
+            Text("Choose an item to preview").font(.system(size: 15, weight: .medium))
+            Text("Double-click a card to open it.")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+        }.padding(24)
+    }
+}
+
 private struct ExplorerBrowserScope: Equatable {
     let project: String?
     let unfiledOnly: Bool
@@ -54,7 +90,7 @@ private struct ExplorerBrowserScope: Equatable {
     }
     private var presentation: ExplorerPresentation {
         let items = ExplorerQuery.items(store.captures, workspace: workspace, project: state.libraryProject,
-            filter: state.filter, pinnedOnly: state.libraryPinnedOnly, query: "")
+            filter: state.filter, pinnedOnly: false, query: "")
         let sections = workspace.explorerShowsDailyFiles ? [] : ExplorerQuery.sections(items, grouping: workspace.explorerGrouping)
         let matchingDays = workspace.explorerShowsDailyFiles ? Set(ExplorerQuery.projectDays(items, in: store.captures)) : []
         let visibleDays = dailyFiles.filter { matchingDays.contains(ExplorerProjectDay(projectName: $0.projectName, day: $0.captureDay)) }
@@ -67,27 +103,19 @@ private struct ExplorerBrowserScope: Equatable {
         let presentation = presentation
         return CaptionSelectionScope(state: state,
             captures: workspace.explorerShowsDailyFiles ? [] : presentation.orderedItems,
-            contextID: "explorer-" + scopeKey) {
+            contextID: "explorer-" + scopeKey, showsSelectionOverview: false) {
         VStack(spacing: 0) {
-            toolbar
+            if showsSearchEntry { toolbar }
             if let error = documentError {
                 HStack {
                     Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Palette.task)
                     Button("Retry") { documentRefreshRevision &+= 1 }.font(.system(size: 11))
                 }.padding(.horizontal, 16).padding(.bottom, 6)
             }
-            GeometryReader { geometry in
-                let expanded = geometry.size.width > 700
-                HStack(spacing: 0) {
-                    browser(expanded: expanded, presentation: presentation)
-                        .frame(width: expanded ? min(400, geometry.size.width * 0.4) : nil)
-                    if expanded {
-                        Rectangle().fill(Palette.line).frame(width: 1)
-                        inspector(height: geometry.size.height, presentation: presentation)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .accessibilityIdentifier("explorer-inspector")
-                    }
-                }
+            ProjectBrowserSplit { expanded in
+                browser(expanded: expanded, presentation: presentation)
+            } inspector: { height in
+                inspector(height: height, presentation: presentation)
             }
             footer(presentation: presentation)
         }
@@ -121,28 +149,21 @@ private struct ExplorerBrowserScope: Equatable {
 
     private var toolbar: some View {
         HStack(spacing: 6) {
-            if showsSearchEntry {
-                Button { state.performSearchCommand() } label: {
-                    Label("Search everything", systemImage: "magnifyingglass")
-                        .font(.system(size: 13)).foregroundStyle(Palette.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Search everything saved in DaBin")
-                    .accessibilityIdentifier("explorer-search")
-                    .padding(8).background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
-            }
-            BuddyIconButton(symbol: "doc.on.clipboard", title: "Paste") { intake.paste(project: state.libraryProject) }
-                .accessibilityIdentifier("explorer-paste")
-            BuddyIconButton(symbol: "folder", title: "Open folder") { state.showProjectFiles() }
-                .accessibilityIdentifier("explorer-open-files")
-            BuddyIconButton(symbol: "folder.badge.plus", title: "Add files") { intake.chooseFiles(project: state.libraryProject) }
-                .accessibilityIdentifier("explorer-add-files")
+            Button { state.performSearchCommand() } label: {
+                Label("Search everything", systemImage: "magnifyingglass")
+                    .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Search everything saved in DaBin")
+                .accessibilityIdentifier("explorer-search")
+                .padding(8).background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+            ProjectFolderButton(state: state, project: state.libraryProject)
         }.disabled(intake.isBusy || state.isArchiveOperationRunning)
             .padding(.horizontal, 16).padding(.bottom, 8)
     }
 
     private var groupingMenu: some View {
-        Menu {
+        DaBinMenu(.grouping) {
             ForEach(ExplorerGrouping.allCases) { grouping in
                 Button { workspace.explorerGrouping = grouping } label: {
                     Label("Group by \(grouping.title.lowercased())", systemImage: workspace.explorerGrouping == grouping ? "checkmark" : grouping.symbol)
@@ -177,11 +198,10 @@ private struct ExplorerBrowserScope: Equatable {
                                     HStack {
                                         Label(section.title, systemImage: section.symbol)
                                         Spacer()
-                                        Text("\(section.captures.count)")
                                     }.font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.muted)
                                         .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 5)
                                 case .capture(let capture):
-                                    ExplorerCaptureRow(state: state, workspace: workspace, capture: capture, focus: $keyboardSelection) {
+                                    ExplorerCaptureRow(state: state, workspace: workspace, capture: capture, focus: $keyboardSelection, showsInspector: expanded) {
                                         workspace.selectedCaptureID = capture.id
                                         // A plain button inside macOS List can
                                         // select without becoming a keyboard
@@ -226,7 +246,7 @@ private struct ExplorerBrowserScope: Equatable {
                     context: ExplorerViewportContext(project: state.libraryProject,
                         unfiledOnly: workspace.explorerUnfiledOnly, dailyFiles: workspace.explorerShowsDailyFiles,
                         query: "", filter: state.filter.rawValue,
-                        pinnedOnly: state.libraryPinnedOnly, dateFilter: workspace.dateFilter.rawValue,
+                        pinnedOnly: false, dateFilter: workspace.dateFilter.rawValue,
                         source: workspace.sourceApplication, origin: workspace.originFilter.rawValue,
                         grouping: workspace.explorerGrouping.rawValue, selectedID: workspace.selectedCaptureID),
                     historyAnchor: isDeliberateBrowserChange ? nil : state.workspaceViewport,
@@ -264,10 +284,10 @@ private struct ExplorerBrowserScope: Equatable {
         VStack(spacing: 8) {
             EmptyMessage(symbol: "folder", title: "A home for your next idea",
                 message: "Drop files, paste a link or save a note. Your project’s files stay organized locally.")
-            if state.filter != .all || state.libraryPinnedOnly || workspace.dateFilter != .anytime
+            if state.filter != .all || workspace.dateFilter != .anytime
                 || workspace.sourceApplication != nil || workspace.originFilter != .all {
                 Button("Clear filters") {
-                    state.filter = .all; state.libraryPinnedOnly = false; workspace.explorerQuery = ""
+                    state.filter = .all; workspace.explorerQuery = ""
                     workspace.dateFilter = .anytime; workspace.sourceApplication = nil; workspace.originFilter = .all
                 }.font(.system(size: 12)).padding(.bottom, 10)
             }
@@ -277,7 +297,7 @@ private struct ExplorerBrowserScope: Equatable {
     private func dailyRow(_ day: ProjectArchiveDay, expanded: Bool) -> some View {
         Button {
             documentID = day.id
-            if !expanded { openDocument(day) }
+            if !CaptureCardInteraction.previewsInInspector(expanded) { openDocument(day) }
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "doc.text").font(.system(size: 23)).foregroundStyle(accent).frame(width: 38)
@@ -295,7 +315,7 @@ private struct ExplorerBrowserScope: Equatable {
         }.buttonStyle(.plain).accessibilityLabel("Daily file, \(day.captureDay), \(day.projectName ?? "Unfiled")")
             .accessibilityIdentifier("explorer-day-\(day.id)")
             .onDrag { documentProvider(day) }
-            .contextMenu {
+            .daBinContextMenu(.selection) {
                 Button("Open daily file", systemImage: "doc.text") { openDocument(day) }
                 Button("Copy daily file", systemImage: "doc.on.doc") { copyDocument(day) }
                 Button("Reveal in Finder", systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([day.url]) }
@@ -320,20 +340,15 @@ private struct ExplorerBrowserScope: Equatable {
                 }.padding(20)
             }
         } else if !workspace.explorerShowsDailyFiles, let capture = presentation.selected {
-            ExplorerInspector(state: state, workspace: workspace, capture: capture, height: height)
+            ExplorerInspector(state: state, workspace: workspace, capture: capture, height: height, showsProjectDetails: true)
         } else {
-            VStack(spacing: 10) {
-                Image(systemName: "sidebar.right").font(.system(size: 30, weight: .light)).foregroundStyle(accent)
-                Text("Choose an item to preview").font(.system(size: 15, weight: .medium))
-                Text("Drag a file, link or text straight into your working app.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-            }.padding(24)
+            ProjectPreviewPlaceholder()
         }
     }
 
     private func footer(presentation: ExplorerPresentation) -> some View {
         HStack(spacing: 7) {
-            Text(intake.isBusy ? "Saving…" : "\(presentation.items.count) items").font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
+            if intake.isBusy { Text("Saving…").font(.system(size: 11)).foregroundStyle(Palette.muted) }
             Button { workspace.explorerShowsDailyFiles.toggle() } label: {
                 Label("Daily files", systemImage: "doc.text").font(.system(size: 11)).frame(minHeight: 32)
             }.buttonStyle(.plain).foregroundStyle(workspace.explorerShowsDailyFiles ? accent : Palette.muted)
@@ -378,8 +393,7 @@ private struct ExplorerBrowserScope: Equatable {
     private func copyDocument(_ day: ProjectArchiveDay) {
         do {
             try OriginalFileStorage.validateRegularFile(day.url)
-            NSPasteboard.general.clearContents()
-            guard NSPasteboard.general.writeObjects([day.url as NSURL]) else { throw CaptureClipboardError.writeFailed }
+            guard AppClipboard.writeObjects([day.url as NSURL]) else { throw CaptureClipboardError.writeFailed }
             state.status = AppStatusMessage(text: "Daily file copied.", severity: .success)
         } catch { state.reportFailure(error.localizedDescription) }
     }

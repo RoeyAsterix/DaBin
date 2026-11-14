@@ -84,6 +84,8 @@ import SwiftUI
     private static var checks = 0
     private static var timestamp: TimeInterval = 10_000
     private static var lastKeyDown: NSEvent?
+    private static var searchFocusTrace: [String] = []
+    private static var searchFocusObservers: [NSObjectProtocol] = []
     private var result: Int32 = 1
 
     static func main() {
@@ -134,10 +136,53 @@ import SwiftUI
         guard let field = try? searchField(controller), let editor = field.currentEditor() as? NSTextView else { return false }
         return editor.isFieldEditor && controller.board.firstResponder === editor
     }
+    private static func searchFocusDiagnostic(_ controller: CornerController) -> String {
+        let hostState = Mirror(reflecting: controller.captureHostingView).children.compactMap { child -> String? in
+            guard let label = child.label, ["pendingSearchFocus", "searchFocusQueued"].contains(label) else { return nil }
+            return "\(label)=\(child.value)"
+        }.joined(separator: ", ")
+        let field = try? searchField(controller)
+        let editor = field?.currentEditor() as? NSTextView
+        let responder = controller.board.firstResponder.map { "\(Swift.type(of: $0))" } ?? "nil"
+        return "host={\(hostState.isEmpty ? "private focus state unavailable to Mirror" : hostState)}"
+            + "; active=\(NSApp.isActive), keyWindow=\(NSApp.keyWindow?.windowNumber ?? -1), board=\(controller.board.windowNumber), visible=\(controller.board.isVisible), key=\(controller.board.isKeyWindow)"
+            + "; fieldMounted=\(field != nil), fieldHidden=\(field?.isHiddenOrHasHiddenAncestor ?? true), fieldEnabled=\(field?.isEnabled ?? false), editorPresent=\(editor != nil), ownsEditor=\(hasSearchEditor(controller)), responder=\(responder)"
+            + "; navigationBlocked=\(controller.state.isNavigationBlocked), windowInteractionBlocked=\(controller.state.navigationWindowInteractionBlocked), zoomInteracting=\(controller.state.workspaceZoom.isInteracting)"
+            + "; sheet=\(controller.board.attachedSheet != nil), modal=\(NSApp.modalWindow != nil), tutorial=\(controller.state.isTutorialPresented), archiveBusy=\(controller.state.isArchiveOperationRunning)"
+            + "; route=\(controller.state.route), focusRequest=\(controller.state.globalSearchFocusRequest), queryLength=\(controller.state.query.count)"
+    }
+    private static func stopSearchFocusTrace() {
+        searchFocusObservers.forEach(NotificationCenter.default.removeObserver)
+        searchFocusObservers.removeAll()
+    }
+    private static func startSearchFocusTrace(_ controller: CornerController) {
+        stopSearchFocusTrace()
+        searchFocusTrace = ["Before Clear: \(searchFocusDiagnostic(controller))"]
+        let started = ProcessInfo.processInfo.systemUptime
+        let names = [NSControl.textDidBeginEditingNotification, NSControl.textDidEndEditingNotification,
+                     NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+                     NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification]
+        searchFocusObservers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak controller] notification in
+                MainActor.assumeIsolated {
+                    guard let controller, searchFocusTrace.count < 64 else { return }
+                    let ownControl = (notification.object as? NSView)?.window === controller.board
+                    let ownWindow = notification.object as? NSWindow === controller.board
+                    let ownApplication = notification.object as? NSApplication === NSApp
+                    guard ownControl || ownWindow || ownApplication else { return }
+                    let elapsed = ProcessInfo.processInfo.systemUptime - started
+                    searchFocusTrace.append("\(String(format: "%.4f", elapsed))s \(notification.name.rawValue): \(searchFocusDiagnostic(controller))")
+                }
+            }
+        }
+    }
     private static func requireSearchFocus(_ controller: CornerController, _ context: String) async throws {
-        try await wait("\(context) focuses the mounted production Search field editor") { hasSearchEditor(controller) }
+        let deadline = Date().addingTimeInterval(5)
+        while !hasSearchEditor(controller), Date() < deadline { await settle(30) }
+        try expect(hasSearchEditor(controller),
+                   "\(context) focuses the mounted production Search field editor; \(searchFocusDiagnostic(controller)); Clear events=\(searchFocusTrace)")
         try expect(NSApp.isActive && NSApp.keyWindow === controller.board && controller.board.isKeyWindow,
-                   "\(context) owns real native keyboard focus; active=\(NSApp.isActive), firstResponder=\(String(describing: controller.board.firstResponder))")
+                   "\(context) owns real native keyboard focus; \(searchFocusDiagnostic(controller)); Clear events=\(searchFocusTrace)")
     }
     private static func sendKey(_ window: NSWindow, text: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) {
         timestamp += 1
@@ -278,6 +323,7 @@ import SwiftUI
         }
     }
     private static func clear(_ controller: CornerController) async throws {
+        startSearchFocusTrace(controller)
         var seen = Set<ObjectIdentifier>()
         func find(_ candidate: Any, depth: Int) -> SearchInputAX? {
             guard depth < 35, let object = candidate as? NSObject,
@@ -291,6 +337,7 @@ import SwiftUI
         try expect(clear.press(), "Clear search exposes its real native press action")
         await settle()
         try expect(controller.state.query.isEmpty, "The production Clear search action clears the query")
+        searchFocusTrace.append("After Clear: \(searchFocusDiagnostic(controller))")
     }
     private static func loseFocus(_ controller: CornerController) throws {
         try expect(controller.board.makeFirstResponder(controller.captureHostingView), "Production host can receive non-editor focus")
@@ -312,20 +359,42 @@ import SwiftUI
         helper.contentView?.addSubview(helperField)
         defer { helper.close() }
 
+        func focusSnapshot() -> String {
+            let key = NSApp.keyWindow.map { "\(Swift.type(of: $0))#\($0.windowNumber)" } ?? "nil"
+            return "board#\(controller.board.windowNumber) visible=\(controller.board.isVisible) key=\(controller.board.isKeyWindow)"
+                + "; helper#\(helper.windowNumber) visible=\(helper.isVisible) key=\(helper.isKeyWindow)"
+                + "; application active=\(NSApp.isActive) keyWindow=\(key) queryEditor=\(hasSearchEditor(controller))"
+                + "; focusRequest=\(state.globalSearchFocusRequest) route=\(state.route)"
+        }
+        var focusEvents: [String] = []
+        let observationStart = ProcessInfo.processInfo.systemUptime
+        let focusObservers = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.didChangeOcclusionStateNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { notification in
+                MainActor.assumeIsolated {
+                    guard let window = notification.object as? NSWindow,
+                          window === controller.board || window === helper else { return }
+                    let elapsed = ProcessInfo.processInfo.systemUptime - observationStart
+                    focusEvents.append("\(String(format: "%.4f", elapsed))s \(name.rawValue) #\(window.windowNumber): \(focusSnapshot())")
+                }
+            }
+        }
+        defer { focusObservers.forEach(NotificationCenter.default.removeObserver) }
+
         controller.board.orderOut(nil)
         helper.makeKeyAndOrderFront(nil)
         try expect(helper.makeFirstResponder(helperField), "Hidden Search fixture gives its helper real native editor focus")
         await settle(100)
         try expect(!controller.board.isVisible && NSApp.keyWindow === helper && helper.isKeyWindow,
-                   "Deferred Search focus starts with its production panel hidden and another native window key")
+                   "Deferred Search focus starts with its production panel hidden and another native window key; \(focusSnapshot()); events=\(focusEvents)")
         let beforeRequest = state.globalSearchFocusRequest
+        let beforeRequestSnapshot = focusSnapshot()
         state.performSearchCommand()
         await settle(250)
         try expect(state.globalSearchFocusRequest == beforeRequest + 1 && state.route == .search,
                    "Hidden Search receives exactly one explicit production focus request")
         try expect(!controller.board.isVisible && !controller.board.isKeyWindow
                    && NSApp.keyWindow === helper && helper.isKeyWindow,
-                   "A hidden Search focus request does not show the panel or take the helper's keyboard ownership")
+                   "A hidden Search focus request does not show the panel or take the helper's keyboard ownership; before=\(beforeRequestSnapshot); after=\(focusSnapshot()); events=\(focusEvents)")
         // AppKit can discard a stale field editor while a window is detached.
         // Do this only after the initial request's queued SwiftUI work settles.
         try expect(controller.board.makeFirstResponder(nil), "Hidden panel releases its stale native responder")
@@ -386,12 +455,8 @@ import SwiftUI
             controller.openDaily()
             await settle(200)
             try expect(state.route == route, "Native Search entry starts in \(route)")
-            if route == .inbox {
-                try await clickQuery(controller, context: "Permanent Inbox query entry")
-                await key(controller.board, text: "\r", code: 36)
-            } else {
-                try await clickControl("board-search", in: controller)
-            }
+            try await clickQuery(controller, context: "Permanent \(route) query entry")
+            await key(controller.board, text: "\r", code: 36)
             try expect(state.route == .search, "Native Search entry opens Search from \(route)")
             try await requireSearchFocus(controller, "Clicked Search from \(route)")
             try await replaceQuery("atlas", in: controller)
@@ -517,7 +582,7 @@ import SwiftUI
         }
     }
 
-    /// Captions/Inbox, Day and Week keep a real query editor before Search starts.
+    /// Every primary view keeps a real query editor before Search starts.
     /// The first character changes routes, so it must retain that same native
     /// field and its active editor while immediately following keys arrive.
     /// The displayed dates deliberately exclude both fictional matches: this
@@ -555,8 +620,8 @@ import SwiftUI
             return field
         }
 
-        for contentSize in [NSSize(width: 380, height: 430), NSSize(width: 760, height: 600)] {
-            for route in [BoardRoute.inbox, .daily, .weekly] {
+        for contentSize in [NSSize(width: 400, height: 600), NSSize(width: 760, height: 600)] {
+            for route in [BoardRoute.inbox, .daily, .weekly, .library, .reminders] {
                 for delay in [0, 1, 10] {
                     state.openDaily()
                     state.selectedDay = historicalDay
@@ -564,6 +629,10 @@ import SwiftUI
                                "Permanent timeline Search starts with a real historical two-date selection")
                     if route == .weekly {
                         state.openWeekly()
+                    } else if route == .library {
+                        state.openLibrary()
+                    } else if route == .reminders {
+                        state.showReminders()
                     } else if route == .inbox {
                         // Exercise both user entry points; assigning route alone
                         // previously missed the installed Captions/Inbox gap.
@@ -601,16 +670,22 @@ import SwiftUI
                     var inboxDraftProject: String?
                     if route == .inbox {
                         let queryBeforeCapture = state.query
-                        try await clickControl("inbox-quick-text", in: controller)
+                        state.openNewNote()
+                        await settle(150)
+                        try await clickControl("new-note-text", in: controller)
                         await key(controller.board, text: "a", code: 0, modifiers: .command)
                         try await type("draft", in: controller)
                         inboxDraftProject = state.newNoteProject
-                        try expect(state.route == .inbox && state.newNoteText == "draft"
+                        try expect(state.route == .newNote && state.newNoteText == "draft"
                                    && state.query == queryBeforeCapture
                                    && Set(state.store.captures.map(\.id)) == originalCaptureIDs,
-                                   "\(context) Quick Capture edits only its unsaved draft, without searching or saving")
-                        let afterDraft = try requireVisibleField("\(context) after Quick Capture editing")
-                        try expect(afterDraft === field, "\(context) Quick Capture edits retain the permanent native query field")
+                                   "\(context) native note editing changes only its unsaved draft, without searching or saving")
+                        try await clickControl("board-back", in: controller)
+                        try expect(state.route == .inbox && state.newNoteText == "draft"
+                                   && state.newNoteProject == inboxDraftProject,
+                                   "\(context) native Back returns from the note editor with its unsaved draft and destination intact")
+                        let afterDraft = try requireVisibleField("\(context) after native note editing and Back")
+                        try expect(afterDraft === field, "\(context) native note editing and Back retain the permanent query field")
                     }
                     let retainedQuery = state.query
                     let focusRequest = state.globalSearchFocusRequest
@@ -619,6 +694,7 @@ import SwiftUI
                                && state.globalSearchFocusRequest == focusRequest,
                                "\(context) clicking the blank field focuses it without navigation or a new Search command")
                     let initialEditor = field.currentEditor()
+                    let initialFieldFrame = field.convert(field.bounds, to: controller.captureHostingView)
                     sendKey(controller.board, text: "a", code: 0)
                     await Task.yield()
                     if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
@@ -632,6 +708,14 @@ import SwiftUI
                     let activeField = try searchField(controller)
                     try expect(activeField === field && field.currentEditor() === initialEditor,
                                "\(context) preserves the exact native query field and editor through first-character navigation")
+                    let activeFieldFrame = field.convert(field.bounds, to: controller.captureHostingView)
+                    try expect(abs(initialFieldFrame.minX - activeFieldFrame.minX) <= 1
+                        && abs(initialFieldFrame.minY - activeFieldFrame.minY) <= 1
+                        && abs(initialFieldFrame.width - activeFieldFrame.width) <= 1,
+                               "\(context) keeps the native Search editor in place while results appear")
+                    let expectedPrimary: BoardRoute = [.inbox, .daily, .weekly].contains(route) ? .inbox : route
+                    try expect(state.primaryBoardRoute == expectedPrimary,
+                               "\(context) retains the originating main-tab highlight in Search")
                     try await requireSearchFocus(controller, context)
                     try expectMatches(controller, query: "atlas", capture: atlas, context: context)
                     _ = try await control("search-select-\(atlas.id.uuidString)", in: controller)
@@ -643,10 +727,9 @@ import SwiftUI
                     try expect(returnedField === field && returnedField.stringValue.isEmpty && state.query == "atlas",
                                "\(context) Back retains global words without displaying them in the permanent blank calendar entry")
                     if route == .inbox {
-                        _ = try await control("inbox-quick-text", in: controller)
                         try expect(state.newNoteText == "draft" && state.newNoteProject == inboxDraftProject
                                    && Set(state.store.captures.map(\.id)) == originalCaptureIDs,
-                                   "\(context) Search and native Back preserve the Quick Capture draft, destination and archive")
+                                   "\(context) Search and native Back preserve the note editor's unsaved draft, destination and archive")
                     }
                 }
             }
@@ -654,6 +737,8 @@ import SwiftUI
 
         // An explicit Day/Week switch must also retain the permanent field and
         // calendar state without accidentally submitting the retained query.
+        state.openWeekly()
+        await settle(150)
         let field = try requireVisibleField("Week before the native Day/Week switches")
         let selectedDates = state.weeklyDays
         for (identifier, route) in [("timeline-mode-daily", BoardRoute.daily), ("timeline-mode-weekly", .weekly)] {
@@ -669,11 +754,26 @@ import SwiftUI
         try await type("nebula", in: controller)
         try expectMatches(controller, query: "nebula", capture: nebula,
                           context: "Reusing the permanent field after Day/Week navigation")
-        try await clear(controller)
-        try await requireSearchFocus(controller, "Clearing Search entered directly from Week")
-        try await type("atlas", in: controller)
-        try expectMatches(controller, query: "atlas", capture: atlas,
-                          context: "Typing again after clearing Search entered directly from Week")
+        for cycle in 1...20 {
+            let text = cycle.isMultiple(of: 2) ? "atlas" : "nebula"
+            let expected = cycle.isMultiple(of: 2) ? atlas : nebula
+            let context = "Week Search Clear/retype cycle \(cycle)/20"
+            try await clear(controller)
+            try await requireSearchFocus(controller, "Clearing Search entered directly from Week, cycle \(cycle)/20")
+            let clearedField = try searchField(controller)
+            let clearedEditor = clearedField.currentEditor() as? NSTextView
+            try expect(clearedField === field && clearedEditor != nil && clearedEditor?.string.isEmpty == true,
+                       "\(context) clears the mounted native editor without replacing the permanent field; \(searchFocusDiagnostic(controller))")
+            try await type(text, in: controller)
+            try await requireSearchFocus(controller, context)
+            try expectMatches(controller, query: text, capture: expected, context: context)
+            try expect(clearedField.currentEditor() === clearedEditor && clearedEditor?.string == text,
+                       "\(context) retains every actual native text character in the same editor; \(searchFocusDiagnostic(controller))")
+            try expect(state.route == .search && state.searchScope == .all && state.weeklyDays == selectedDates
+                && state.selectedDay == historicalDay && state.libraryProject == "Southbank"
+                && Set(state.store.captures.map(\.id)) == originalCaptureIDs,
+                       "\(context) preserves the originating Week dates/project and archive while searching all dates")
+        }
         try await clickControl("board-back", in: controller)
         try expect(state.route == .weekly && state.weeklyDays == selectedDates && state.filter == .files,
                    "Clear and subsequent real typing retain the originating custom Week for native Back")
@@ -689,7 +789,121 @@ import SwiftUI
         _ = try requireVisibleField("Week after Return-only Search and Back")
     }
 
+    /// The project browser owns card commands; the permanent Search field and
+    /// task editor keep the native text-selection meaning of the same keys.
+    /// These events use the actual panel/responder chain, never the Select all
+    /// button action or a direct call to the browser's command implementation.
+    private static func checkProjectCommandSelection(_ controller: CornerController,
+                                                     notes: [Capture], tasks: [Capture]) async throws {
+        func selectAllFromNativeMenu() async throws {
+            guard let menu = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu else {
+                throw failure("Project command scope requires the real application Edit menu")
+            }
+            let index = menu.indexOfItem(withTitle: "Select All")
+            guard index >= 0, let item = menu.item(at: index) else {
+                throw failure("The native Edit menu has no Select All action")
+            }
+            menu.update()
+            try expect(item.isEnabled && item.action == #selector(NSText.selectAll(_:)),
+                       "The real Select All menu retains its enabled standard macOS action")
+            menu.performActionForItem(at: index)
+            await settle(45)
+        }
+        let state = controller.state
+        let project = "Keyboard scope fixture"
+        guard let focusedNote = notes.last, let focusedTask = tasks.last else {
+            throw failure("Project command scope needs capture and task fixtures")
+        }
+        let noteID = ProjectWorkspaceIdentity.capture(focusedNote.id)
+        let noteIDs = Set(notes.map { ProjectWorkspaceIdentity.capture($0.id) })
+        let taskIDs = Set(tasks.map { ProjectWorkspaceIdentity.capture($0.id) })
+        let originalTitles = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0.title) })
+        state.libraryProject = project; state.workspace.mode = .collection
+        state.projectPresentation[project, default: ProjectNavigationPresentation()].compact = true
+        state.projectPresentation[project, default: ProjectNavigationPresentation()].filterRawValue = "Captures & notes"
+        state.openLibrary(); controller.openDaily()
+        await settle(200)
+        try expect(controller.board.isKeyWindow && NSApp.isActive,
+                   "Project card Command-A starts in the active real production panel")
+        try await clickControl("project-select-" + noteID, in: controller)
+        try await wait("A real project selection click focuses its card") {
+            state.projectPresentation[project]?.focusedID == noteID
+                && state.projectPresentation[project]?.selectedIDs == [noteID]
+        }
+        await key(controller.board, text: "a", code: 0, modifiers: .command)
+        try expect(state.route == .library && state.projectPresentation[project]?.selectedIDs == noteIDs,
+                   "Focused-card Command-A selects exactly the current project's visible capture filter, excluding tasks and other projects")
+        await key(controller.board, text: " ", code: 49)
+        try expect(state.projectPresentation[project]?.selectedIDs == noteIDs.subtracting([noteID]),
+                   "Space removes the focused capture once before exercising the actual Edit menu")
+        try await selectAllFromNativeMenu()
+        try expect(state.projectPresentation[project]?.selectedIDs == noteIDs,
+                   "The real Edit Select All action restores exactly the current filtered project captures")
+
+        state.projectPresentation[project, default: ProjectNavigationPresentation()].filterRawValue = "Tasks"
+        state.projectPresentation[project, default: ProjectNavigationPresentation()].selectedIDs = []
+        state.projectPresentation[project, default: ProjectNavigationPresentation()].focusedID = nil
+        await settle(150)
+        let taskID = ProjectWorkspaceIdentity.capture(focusedTask.id)
+        try await clickControl("project-select-" + taskID, in: controller)
+        try await wait("Task-filter selection owns its real card focus") {
+            state.projectPresentation[project]?.focusedID == taskID
+        }
+        await key(controller.board, text: "a", code: 0, modifiers: .command)
+        try expect(state.projectPresentation[project]?.selectedIDs == taskIDs,
+                   "The same native Command-A follows the new Tasks filter instead of stale capture IDs")
+        await key(controller.board, text: " ", code: 49)
+        try expect(state.projectPresentation[project]?.selectedIDs == taskIDs.subtracting([taskID]),
+                   "Space still toggles only the focused selection control exactly once")
+        await key(controller.board, text: " ", code: 49)
+        try expect(state.projectPresentation[project]?.selectedIDs == taskIDs,
+                   "A second native Space restores only that card's selection")
+
+        state.performSearchCommand(); await settle(150)
+        try await requireSearchFocus(controller, "Search after project Command-A")
+        try await replaceQuery("scope", in: controller)
+        guard let searchEditor = try searchField(controller).currentEditor() as? NSTextView else {
+            throw failure("Project command scope requires the real Search field editor")
+        }
+        searchEditor.setSelectedRange(NSRange(location: 1, length: 0))
+        await key(controller.board, text: "a", code: 0, modifiers: .command)
+        try expect(searchEditor.selectedRange() == NSRange(location: 0, length: (searchEditor.string as NSString).length)
+                   && searchEditor.string == "scope" && state.projectPresentation[project]?.selectedIDs == taskIDs,
+                   "Search Command-A selects its actual query text without changing project card selection")
+        searchEditor.setSelectedRange(NSRange(location: 1, length: 0))
+        try await selectAllFromNativeMenu()
+        try expect(searchEditor.selectedRange() == NSRange(location: 0, length: (searchEditor.string as NSString).length)
+                   && searchEditor.string == "scope" && state.projectPresentation[project]?.selectedIDs == taskIDs,
+                   "Edit Select All also belongs to the native Search text editor")
+
+        state.openCapture(focusedTask.id); controller.openDaily(); await settle(200)
+        _ = try await control("detail-title", in: controller)
+        guard let titleField = textFields(in: controller.captureHostingView).first(where: {
+            $0.identifier?.rawValue == "detail-title"
+        }) else { throw failure("Task detail command scope requires its real native title field") }
+        try expect(controller.board.makeFirstResponder(titleField), "The actual task title accepts native editing focus")
+        try await wait("Task title owns its actual field editor") {
+            titleField.currentEditor().map { controller.board.firstResponder === $0 } == true
+        }
+        guard let titleEditor = titleField.currentEditor() as? NSTextView else {
+            throw failure("Task detail has no owned title editor")
+        }
+        titleEditor.setSelectedRange(NSRange(location: 1, length: 0))
+        await key(controller.board, text: "a", code: 0, modifiers: .command)
+        try expect(titleEditor.selectedRange() == NSRange(location: 0, length: (titleEditor.string as NSString).length)
+                   && !titleEditor.string.isEmpty && state.projectPresentation[project]?.selectedIDs == taskIDs,
+                   "Task-editor Command-A selects text and never reaches the project browser command")
+        titleEditor.setSelectedRange(NSRange(location: 1, length: 0))
+        try await selectAllFromNativeMenu()
+        try expect(titleEditor.selectedRange() == NSRange(location: 0, length: (titleEditor.string as NSString).length)
+                   && !titleEditor.string.isEmpty && state.projectPresentation[project]?.selectedIDs == taskIDs,
+                   "Edit Select All also belongs to the native task title editor")
+        try expect(tasks.allSatisfy { originalTitles[$0.id] == $0.title } && state.store.error == nil,
+                   "Native command routing preserves every fictional task title and reports no persistence error")
+    }
+
     private static func run() async throws {
+        defer { stopSearchFocusTrace() }
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinSearchInputQA-\(UUID().uuidString)")
         let suite = "DaBinSearchInputQA.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -703,6 +917,12 @@ import SwiftUI
         let store = try CaptureStore(root: scratch)
         let atlas = try store.createNote(text: "atlas northstar fictional search content", projectName: "Northstar")
         let nebula = try store.createNote(text: "nebula southbank distinctive fictional search content", projectName: "Southbank")
+        let commandNotes = try (0..<2).map {
+            try store.createNote(text: "Fictional keyboard capture \($0)", projectName: "Keyboard scope fixture")
+        }
+        let commandTasks = try (0..<2).map {
+            try store.createTask(text: "Fictional keyboard task \($0)", projectName: "Keyboard scope fixture")
+        }
         let originalIDs = Set(store.captures.map(\.id))
         let previews = PreviewService(store: store, defaults: defaults)
         let input = InputService(store: store)
@@ -854,6 +1074,9 @@ import SwiftUI
         try expect(state.query == "animated private paste", "Command V also routes to Search after animated reopen and focus loss")
         try expect(capturePastes == 0 && Set(store.captures.map(\.id)) == originalIDs,
                    "Every typing and paste scenario leaves the capture archive unchanged")
-        print("PASS: \(checks) production Search permanent Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste and immediate/animated reopen checks")
+        try await checkProjectCommandSelection(animated, notes: commandNotes, tasks: commandTasks)
+        try expect(capturePastes == 0 && Set(store.captures.map(\.id)) == originalIDs,
+                   "Project commands and editor selection create or remove no archive records")
+        print("PASS: \(checks) production Search permanent Projects/Tasks/Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste, scoped project Command-A/Space and immediate/animated reopen checks")
     }
 }

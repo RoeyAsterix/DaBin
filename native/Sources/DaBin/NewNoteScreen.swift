@@ -19,7 +19,9 @@ struct NewNoteScreen: View {
             HStack {
                 Label(state.newNoteProject ?? "Captions", systemImage: state.newNoteProject == nil ? "tray" : "folder")
                     .font(.system(size: zoom.fontSize(12))).foregroundStyle(Palette.muted).lineLimit(2)
+                    .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Save note to \(state.newNoteProject ?? "Captions")")
+                    .accessibilityIdentifier("new-note-destination")
                     .buddyHelp("Save note to \(state.newNoteProject ?? "Captions")")
                 Spacer(minLength: 0)
                 Button("Cancel") { state.cancelNewNote() }.buttonStyle(.bordered)

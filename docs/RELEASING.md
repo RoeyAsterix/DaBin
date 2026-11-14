@@ -1,8 +1,17 @@
 # Releasing DaBin
+**Prepared for TestFlight · DaBin 0.4.108 (179), 13 November 2026.** The installed Direct edition and the signed Store package match the final source fingerprint. The refreshed screenshots, previews and guide feature the walkthrough and local reMarkable import. Build 179 is prepared locally. [Signed package](qa/testflight-179/DaBin-0.4.108-179.pkg) · [Verification](qa/testflight-179/package-validation/result.json) · [Materials](app-store/distribution-0.4.108-179/README.md).
 
-## Current candidate — 0.4.89 (145)
+**Most recent recorded TestFlight delivery · 0.4.107 (173), 12 November 2026.** App Store Connect showed build 173 as Testing in the Personal Testing group. [Delivery receipt](qa/submission-173-2026-11-12/testflight-173.json).
 
-The [central report](qa/recording-sign-2026-11-01/REPORT.txt) owns final-source qualification and actual local delivery status. Record actual installed version, current materials and remaining gates there; do not copy changing results into guarded README or metadata. DaBin is completely free, with no ads or in-app purchases. The [build 137 materials pack](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt) is historical and needs final signed-product parity.
+Use the existing app and monotonically increase the build number for any subsequent Apple upload. The [build 172 release tools](qa/testflight-172-2026-11-12) retain the normal Xcode export, exact package validator and bounded cloud-signing fallback. A signing retry that temporarily changes certificate discovery requires the existing restoration guard and a verified restored search list. TestFlight availability is verified separately from transfer completion.
+
+The build 179 materials include the website privacy update for one-way local reMarkable import. It is pending publication. A previous live-policy comparison is recorded in the [12 November audit](qa/full-qa-172-2026-11-12/documentation-staging/public-policy-audit.json). The public support page offers the dedicated support email. Form delivery is pending provider setup.
+
+## Historical repair baseline — 0.4.101 (157)
+
+The [repair report](qa/repair-157-2026-11-03/REPORT.txt) records build 157 qualification, installation and remaining gates at that checkpoint. Build 157 is undergoing repair validation; overall acceptance is false. The historical baseline at the start of this repair was local Direct/ad-hoc **0.4.100 (156)** and recorded internal TestFlight **0.4.97 (153)**. The repair report owns any later delivery; preserve the baseline source-scoped reports. DaBin is free, with no ads or in-app purchases.
+
+Freeze guarded README, native-root Markdown, release configuration and metadata before the final snapshot. Append later result/installation receipts to the repair report and its evidence directory; do not change guarded documentation merely to repeat evolving results. [Source release notes](RELEASE_NOTES_0.4.101.md) are a candidate description, not acceptance. Signed-product material parity and support-form delivery remain pending.
 
 1. Freeze adopted source, version, project, metadata and guarded documentation before final Direct/Store QA. Preserve every failed/interrupted receipt; update only the central report and new evidence extracts after qualification.
 2. Complete current-source native input, strict timing/resources, Sandbox, unsigned packaging and actual Xcode runtime checks. Complete supported hardware/OS, physical workflows and battery acceptance separately. A successful compile alone is insufficient.
@@ -10,7 +19,7 @@ The [central report](qa/recording-sign-2026-11-01/REPORT.txt) owns final-source 
 4. Use the existing DaBin scheme and correct Release Store source/Info with installed signing assets. Validate the exact Apple-signed archive/package and its fresh install, upgrade, recovery, permissions and runtime. Keep direct/ad-hoc and isolated sandbox evidence separate; never export keys to prepare a release.
 5. Deliver through Xcode or Transporter under the applicable upload authorization, then verify exact version/build, processing and testing/review status in Connect. Record successful Git transport separately: approved commits/push do not create a binary release or Apple upload.
 
-No current upload, review submission or Apple approval follows from source preparation. Historical signing handoffs below retain their original build scope. Rich-note downgrades to build 135 or earlier are unsupported; keep a verified current-format backup.
+Build 157 Direct/Store, performance, package, installation and Apple outcomes must remain separately evidenced in the repair report. The [build 156 full QA report](qa/full-qa-155-2026-11-03/REPORT.txt) and [recorded build 153 Apple draft/testing state](app-store/APP_STORE_CONNECT_DRAFT.md) are historical baselines. No build 157 Apple upload, public review submission or approval follows from source preparation. Historical signing handoffs below retain their original build scope. Rich-note downgrades to build 135 or earlier are unsupported; keep a verified current-format backup.
 
 ## Historical internal TestFlight handoff — build 98
 
@@ -129,3 +138,7 @@ python3 -m unittest -v Tests/test_notarized_distribution.py
 ## Distribution status
 
 Only artifacts produced by `package_notarized_distribution.py` and independently rechecked after download qualify for direct public distribution. Never advise a user to bypass or disable Gatekeeper. A verification failure is a release failure.
+
+## Internal TestFlight checks for build 180
+
+Use the [build 180 tester notes](qa/testflight-180/What-to-Test.txt) for the caption tabs, shelf, project shortcuts and Storage. Confirm that the build is available in Personal Testing after Apple processes it. The public review draft is separate.

@@ -22,6 +22,7 @@ SOURCE_ENTITLEMENTS = {
     "com.apple.security.files.user-selected.read-write": True,
     "com.apple.security.files.bookmarks.app-scope": True,
     "com.apple.security.network.client": True,
+    "com.apple.security.device.audio-input": True,
 }
 DIRECT_UPDATE_BINARY_MARKERS = (
     b"Checking GitHub Releases",
@@ -216,6 +217,12 @@ def main():
           "Xcode resolves the source build-configuration marker deterministically")
     check(info.get("ITSAppUsesNonExemptEncryption") is False,
           "Export compliance declares only absent or exempt encryption")
+    check(all(isinstance(info.get(key), str) and info[key].strip() for key in
+              ("NSMicrophoneUsageDescription", "NSAudioCaptureUsageDescription")),
+          "Explicit voice recording has microphone and Mac-audio permission explanations")
+    check(read_plist(ROOT / "Resources/DaBinVoiceHelper.entitlements") ==
+          {"com.apple.security.app-sandbox": True, "com.apple.security.inherit": True},
+          "The local speech helper uses only sandbox inheritance entitlements")
     check(entitlements.get("com.apple.security.app-sandbox") is True, "App Sandbox is enabled")
     check(not entitlements.get("com.apple.security.get-task-allow"), "Source entitlement file does not allow debugger attachment")
     check(not entitlement_violations(entitlements, source=True),
@@ -278,6 +285,17 @@ def main():
         check(bundled_info.get("DaBinBuildConfiguration") == "Release", "Distribution app records a Release build")
         check(bundled_info.get("CFBundleIdentifier") == configured_bundle_identifier,
               "Inspected app uses the configured bundle identifier")
+        voice_helper = app / "Contents/Helpers/DaBinVoiceHelper"
+        check(voice_helper.is_file() and not voice_helper.is_symlink(), "Distribution app includes the local speech helper")
+        check((app / "Contents/Resources/VoiceLicenses/FluidAudio-LICENSE.txt").is_file(),
+              "Distribution app includes local speech SDK attribution")
+        check((app / "Contents/Resources/voice-helper-build.json").is_file()
+              and not (app / "Contents/Helpers/VoiceLicenses").exists()
+              and not (app / "Contents/Helpers/voice-helper-build.json").exists(),
+              "Speech attribution and build receipt use Resources, not nested-code Helpers")
+        check(all(bundled_info.get(key) == info.get(key) for key in
+                  ("NSMicrophoneUsageDescription", "NSAudioCaptureUsageDescription")),
+              "Distribution app includes the reviewed recording permission explanations")
         check(all(bundled_info.get(key) == info.get(key) for key in
                   ("CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion")),
               "Inspected version, build and minimum macOS match the current source")
@@ -312,6 +330,14 @@ def main():
             check(app_entitlements.get("com.apple.security.get-task-allow") is not True, "Distribution signature has no debugger entitlement")
             check(not entitlement_violations(app_entitlements),
                   "Signed capabilities retain required scope without temporary or code-signing exceptions")
+            helper_claims = command(["codesign", "-d", "--entitlements", "-", "--xml", str(voice_helper)])
+            try:
+                helper_xml = helper_claims.stdout[helper_claims.stdout.index("<?xml"):]
+                helper_entitlements = plistlib.loads(helper_xml.encode())
+            except (ValueError, plistlib.InvalidFileException):
+                helper_entitlements = {}
+            check(helper_entitlements == {"com.apple.security.app-sandbox": True, "com.apple.security.inherit": True},
+                  "Signed speech helper inherits the app sandbox without additional capabilities")
             if args.app:
                 check(not signed_identifier_violations(app_entitlements, effective_team,
                                                        configured_bundle_identifier, distribution=True),
@@ -329,7 +355,7 @@ def main():
                       + (": " + "; ".join(profile_errors) if profile_errors else ""))
                 with tempfile.TemporaryDirectory(prefix="dabin-store-public-cert-") as temporary:
                     cert_prefix = str(Path(temporary) / "certificate-")
-                    extracted = command(["codesign", "-d", "--extract-certificates", cert_prefix, str(app)])
+                    extracted = command(["codesign", "-d", f"--extract-certificates={cert_prefix}", str(app)])
                     leaf = Path(cert_prefix + "0")
                     leaf_hash = hashlib.sha256(leaf.read_bytes()).digest() if leaf.is_file() else None
                     allowed_hashes = [hashlib.sha256(value).digest()

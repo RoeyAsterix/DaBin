@@ -276,7 +276,7 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
         settle()
         state.filter = .tasks
         settle(0.16)
-        state.onBoardDragStarted?()
+        state.onBoardDragStarted?(controller.board.frame.origin)
         let dragged = controller.board.frame.offsetBy(dx: -25, dy: 20)
         controller.board.setFrame(dragged, display: true)
         controller.finishBoardDragIfReleased(pressedMouseButtons: 0)
@@ -288,7 +288,7 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
         // Put the compact board near the display bottom, then ask for more
         // content. Its header should remain where it was deliberately placed.
         let lowTop = screen.visibleFrame.minY + 470
-        state.onBoardDragStarted?()
+        state.onBoardDragStarted?(controller.board.frame.origin)
         let lowFrame = NSRect(x: controller.board.frame.minX,
                               y: lowTop - controller.board.frame.height,
                               width: controller.board.frame.width, height: controller.board.frame.height)
@@ -309,7 +309,7 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
         state.filter = .tasks
         settle()
         for topOffset: CGFloat in [24, -30] {
-            state.onBoardDragStarted?()
+            state.onBoardDragStarted?(controller.board.frame.origin)
             let offscreen = NSRect(x: controller.board.frame.minX,
                                    y: screen.visibleFrame.minY + topOffset - controller.board.frame.height,
                                    width: controller.board.frame.width, height: controller.board.frame.height)
@@ -331,7 +331,7 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
             // Interrupt a weekly collapse while it is still wider than Daily.
             // The manual drag must not leave the compact route permanently
             // stretched to an intermediate animation width.
-            state.onBoardDragStarted?()
+            state.onBoardDragStarted?(controller.board.frame.origin)
             let safeCompact = NSRect(x: screen.visibleFrame.maxX - 410,
                                      y: screen.visibleFrame.maxY - 35 - controller.board.frame.height,
                                      width: controller.board.frame.width, height: controller.board.frame.height)
@@ -348,7 +348,7 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
             let folding = controller.board.frame
             expect(folding.width > 401 && folding.width < fullWeek.width - 1,
                    "Weekly-collapse drag regression begins at an actual intermediate width")
-            state.onBoardDragStarted?()
+            state.onBoardDragStarted?(controller.board.frame.origin)
             controller.board.setFrame(folding.offsetBy(dx: 0, dy: -10), display: true)
             controller.finishBoardDragIfReleased(pressedMouseButtons: 0)
             settle()

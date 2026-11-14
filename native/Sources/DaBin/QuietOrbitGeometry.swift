@@ -116,9 +116,12 @@ struct QuietOrbitLayout: Equatable {
     /// the character layer's design coordinates are explicitly y-down.
     func robotFrame(for perch: QuietOrbitPerch, hidden: Bool = false,
                     local: Bool = false) -> CGRect {
-        let physical = visibleRobotFrame(for: perch, hidden: hidden)
+        rendererFrame(for: visibleRobotFrame(for: perch, hidden: hidden), mirrored: perch.isMirrored, local: local)
+    }
+
+    func rendererFrame(for physical: CGRect, mirrored: Bool, local: Bool) -> CGRect {
         let scale = physical.width / Self.rendererArtworkBounds.width
-        let artworkMinimumX = perch.isMirrored
+        let artworkMinimumX = mirrored
             ? Self.rendererCanvasSize.width - Self.rendererArtworkBounds.maxX
             : Self.rendererArtworkBounds.minX
         let frame = CGRect(x: physical.minX - artworkMinimumX * scale,
@@ -135,7 +138,11 @@ struct QuietOrbitLayout: Equatable {
     func interactionRegions(for perch: QuietOrbitPerch,
                             minimumTargetSize: CGFloat = Self.minimumInteractionSize,
                             local: Bool = false) -> [CGRect] {
-        let physical = visibleRobotFrame(for: perch)
+        interactionRegions(for: visibleRobotFrame(for: perch), minimumTargetSize: minimumTargetSize, local: local)
+    }
+
+    func interactionRegions(for physical: CGRect, minimumTargetSize: CGFloat = Self.minimumInteractionSize,
+                            local: Bool) -> [CGRect] {
         let minimum = minimumTargetSize.isFinite ? max(0, minimumTargetSize) : Self.minimumInteractionSize
         let size = CGSize(width: max(physical.width, minimum), height: max(physical.height, minimum))
         let target = CGRect(x: physical.midX - size.width / 2, y: physical.midY - size.height / 2,
@@ -223,5 +230,77 @@ struct QuietOrbitPerchDwell: Equatable {
     mutating func reset(to perch: QuietOrbitPerch = .bottom) {
         current = perch
         cancel()
+    }
+}
+
+/// A measured route around the exposed sides and underside of one camera.
+struct QuietOrbitEdgeRoute {
+    struct Pose {
+        let perch: QuietOrbitPerch
+        let artwork: CGRect
+        let tuckedArtwork: CGRect
+    }
+
+    private struct Stop {
+        let contact: CGPoint
+        let distance: CGFloat
+        let pose: Pose
+    }
+    private let stops: [Stop]
+
+    init(layout: QuietOrbitLayout) {
+        let camera = layout.cameraIsland
+        var result: [Stop] = []
+        for perch in QuietOrbitPerch.allCases {
+            let artwork = layout.visibleRobotFrame(for: perch)
+            let contact = CGPoint(x: min(camera.maxX, max(camera.minX, artwork.midX)),
+                                  y: min(camera.maxY, max(camera.minY, artwork.midY)))
+            // Pace the character by its visible path. A hand's short trip
+            // around a corner can sweep the torso through a much longer arc.
+            let distance = result.last.map { stop in
+                stop.distance + hypot(artwork.midX - stop.pose.artwork.midX,
+                                      artwork.midY - stop.pose.artwork.midY)
+            } ?? 0
+            result.append(Stop(contact: contact, distance: distance, pose: Pose(
+                perch: perch, artwork: artwork, tuckedArtwork: layout.visibleRobotFrame(for: perch, hidden: true))))
+        }
+        stops = result
+    }
+
+    func distance(for perch: QuietOrbitPerch) -> CGFloat {
+        stops.first(where: { $0.pose.perch == perch })!.distance
+    }
+
+    func nearestDistance(to point: CGPoint) -> CGFloat {
+        var nearest = CGFloat.infinity
+        var distance: CGFloat = 0
+        for (start, end) in zip(stops, stops.dropFirst()) {
+            let dx = end.contact.x - start.contact.x, dy = end.contact.y - start.contact.y
+            let contactLengthSquared = dx * dx + dy * dy
+            guard contactLengthSquared > 0 else { continue }
+            let projection = ((point.x - start.contact.x) * dx + (point.y - start.contact.y) * dy) / contactLengthSquared
+            let fraction = min(1, max(0, projection))
+            let gap = hypot(point.x - start.contact.x - fraction * dx, point.y - start.contact.y - fraction * dy)
+            if gap < nearest {
+                nearest = gap
+                distance = start.distance + fraction * (end.distance - start.distance)
+            }
+        }
+        return distance
+    }
+
+    func pose(at distance: CGFloat) -> Pose {
+        for (start, end) in zip(stops, stops.dropFirst()) where distance <= end.distance {
+            if distance <= start.distance { return start.pose }
+            if distance == end.distance { return end.pose }
+            let fraction = min(1, max(0, (distance - start.distance) / max(0.001, end.distance - start.distance)))
+            func interpolate(_ a: CGRect, _ b: CGRect) -> CGRect {
+                a.offsetBy(dx: (b.minX - a.minX) * fraction, dy: (b.minY - a.minY) * fraction)
+            }
+            return Pose(perch: fraction < 0.5 ? start.pose.perch : end.pose.perch,
+                        artwork: interpolate(start.pose.artwork, end.pose.artwork),
+                        tuckedArtwork: interpolate(start.pose.tuckedArtwork, end.pose.tuckedArtwork))
+        }
+        return stops[stops.count - 1].pose
     }
 }

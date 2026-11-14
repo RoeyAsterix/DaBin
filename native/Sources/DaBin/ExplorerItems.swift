@@ -118,17 +118,23 @@ struct ExplorerCaptureActionsLayout: Layout {
     @ObservedObject var workspace: WorkspaceStore
     @ObservedObject var capture: Capture
     var focus: FocusState<UUID?>.Binding
+    var showsInspector = false
     let select: () -> Void
     @Environment(\.daBinAccent) private var accent
     private var projectName: String? { ExplorerQuery.project(of: capture, in: state.store.captures) }
     private var title: String { CaptureCardPreviewPolicy.title(capture) }
 
+    private func openContent() {
+        select()
+        if !CaptureCardInteraction.previewsInInspector(showsInspector) { state.openCapture(capture.id) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
+            CaptureCardHeader(state: state, capture: capture) {
                 CaptionSelectionButton(state: state, captures: [capture])
-                Spacer(minLength: 0)
-                Menu { ExplorerCaptureActions(state: state, workspace: workspace, capture: capture) } label: {
+            } actions: {
+                DaBinMenu(.capture) { ExplorerCaptureActions(state: state, workspace: workspace, capture: capture) } label: {
                     Image(systemName: "ellipsis").font(.system(size: 14, weight: .medium))
                         .frame(width: 32, height: 32).contentShape(Rectangle())
                 }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
@@ -138,15 +144,12 @@ struct ExplorerCaptureActionsLayout: Layout {
             CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized,
                 openIdentifier: "workspace-item-\(capture.id.uuidString)",
                 previewIdentifier: "explorer-preview-\(capture.id.uuidString)",
-                open: { select(); state.openCapture(capture.id) }, select: select)
+                open: openContent, select: select)
                 .focusable().focused(focus, equals: capture.id)
                 .accessibilityAddTraits(workspace.selectedCaptureID == capture.id ? .isSelected : [])
-            HStack(alignment: .center, spacing: 6) {
+            CaptureProjectPriorityHeader(state: state, capture: capture, category: category) {
                 if capture.isTask { taskCompletion }
-                CaptureReceiptView(capture: capture, category: category)
-                    .frame(maxWidth: .infinity, alignment: .leading).allowsHitTesting(false)
             }
-            CaptureProjectPriorityHeader(state: state, capture: capture)
             if capture.parentTaskID != nil {
                 Label("Task attachment", systemImage: "paperclip")
                     .font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted).allowsHitTesting(false)
@@ -154,13 +157,14 @@ struct ExplorerCaptureActionsLayout: Layout {
             CaptureConversionUndo(state: state, capture: capture)
         }.padding(12)
             .captureCardOpenBackground(state: state, capture: capture,
-                                      open: { select(); state.openCapture(capture.id) }, select: select)
+                                      open: openContent, select: select)
             .projectCardBackground(workspace: workspace, projectName: projectName, cornerRadius: 12,
                                    baseColor: workspace.selectedCaptureID == capture.id ? Palette.soft : Palette.surface)
             .projectCardFrame(workspace: workspace, projectName: projectName, activeProject: state.libraryProject,
                               cornerRadius: 12, fallbackColor: workspace.selectedCaptureID == capture.id ? accent.opacity(0.45) : Palette.line,
                               fallbackWidth: 1)
-            .contextMenu { ExplorerCaptureActions(state: state, workspace: workspace, capture: capture) }
+            .daBinContextMenu(.capture) { ExplorerCaptureActions(state: state, workspace: workspace, capture: capture) }
+            .taskAttachmentDropTarget(state: state, task: capture)
     }
 
     private var category: String {
@@ -169,10 +173,9 @@ struct ExplorerCaptureActionsLayout: Layout {
 
     private var taskCompletion: some View {
         Button { state.toggleTaskCompletion(capture) } label: {
-            Image(systemName: capture.isCompleted ? "checkmark.square.fill" : "square")
-                .font(.system(size: 18)).foregroundStyle(capture.isCompleted ? Palette.completed : Palette.muted)
-                .frame(width: 32, height: 32).contentShape(Rectangle())
+            TaskCompletionSwitchLabel(isCompleted: capture.isCompleted)
         }.buttonStyle(.plain).accessibilityLabel(capture.isCompleted ? "Reopen task" : "Complete task")
+            .accessibilityValue(capture.isCompleted ? "Completed" : "Open")
             .accessibilityIdentifier("explorer-task-status-\(capture.id.uuidString)")
     }
 }
@@ -183,6 +186,7 @@ struct ExplorerCaptureActionsLayout: Layout {
     @ObservedObject var capture: Capture
     let height: CGFloat
     var compactHeader = false
+    var showsProjectDetails = false
     @Environment(\.daBinAccent) private var accent
 
     var body: some View {
@@ -197,7 +201,7 @@ struct ExplorerCaptureActionsLayout: Layout {
                         .buddyHelp(capture.title)
                         .captureDragSource(state: state, capture: capture)
                     Spacer(minLength: 6)
-                    Menu {
+                    DaBinMenu(.capture) {
                         ExplorerCaptureActions(state: state, workspace: workspace, capture: capture,
                                                includesInspectorButtons: false)
                     } label: {
@@ -212,17 +216,26 @@ struct ExplorerCaptureActionsLayout: Layout {
                     Text(captureClock(capture))
                 }.font(.system(size: 11)).foregroundStyle(Palette.muted)
                 if capture.isTask { TaskFocusControls(state: state, capture: capture, compact: false) }
-                if capture.attachmentRelativePath != nil {
+                if showsProjectDetails, capture.voiceMetadata != nil {
+                    VoiceCaptionDetailView(state: state, capture: capture)
+                } else if capture.attachmentRelativePath != nil {
                     if state.store.managedURL(for: capture) != nil {
-                        DetailPreview(store: state.store, capture: capture, height: max(120, min(520, height * 0.6)),
-                                      onOpenOriginal: { state.openOriginal(capture) })
-                            .captureDragSource(state: state, capture: capture)
+                        let previewHeight = max(120, min(520, height * 0.6))
+                        Group {
+                            if showsProjectDetails {
+                                TaskAttachmentPreview(store: state.store, capture: capture, height: previewHeight,
+                                                      onOpenOriginal: { state.openOriginal(capture) })
+                            } else {
+                                DetailPreview(store: state.store, capture: capture, height: previewHeight,
+                                              onOpenOriginal: { state.openOriginal(capture) })
+                            }
+                        }.captureDragSource(state: state, capture: capture)
                     } else {
                         Label("Saved file unavailable. Your capture details are still here.", systemImage: "doc.badge.ellipsis")
                             .font(.system(size: 13)).foregroundStyle(Palette.muted)
                     }
                 }
-                if let text = WorkspaceQuery.plainText(capture) {
+                if !showsProjectDetails || capture.voiceMetadata == nil, let text = WorkspaceQuery.plainText(capture) {
                     Text(text).font(.system(size: 14)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if !capture.comment.isEmpty {
@@ -230,6 +243,23 @@ struct ExplorerCaptureActionsLayout: Layout {
                         Label("Comment", systemImage: "text.bubble").font(.system(size: 11, weight: .semibold)).foregroundStyle(accent)
                         Text(capture.comment).font(.system(size: 13)).textSelection(.enabled)
                     }
+                }
+                if showsProjectDetails, let plan = capture.taskPlanning, !plan.checklist.isEmpty {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(plan.checklist) { step in
+                            Label(step.text, systemImage: step.isCompleted ? "checkmark.square" : "square")
+                        }
+                    }.font(.system(size: 13))
+                }
+                if showsProjectDetails, capture.isTask {
+                    let attachments = state.store.attachments(for: capture)
+                    if capture.attachmentRelativePath == nil,
+                       let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: attachments),
+                       media.id != capture.id {
+                        TaskAttachmentPreview(store: state.store, capture: media, height: max(120, min(520, height * 0.6)),
+                                              onOpenOriginal: { state.openOriginal(media) })
+                    }
+                    CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
                 }
                 HStack {
                     if capture.isTask { TaskStatusButton(state: state, capture: capture) }
@@ -274,6 +304,7 @@ struct ExplorerCaptureActionsLayout: Layout {
             Button("Open details", systemImage: "rectangle.and.text.magnifyingglass") { state.openCapture(capture.id) }
             Button("Copy", systemImage: "doc.on.doc") { state.copyCapturesToClipboard([capture]) }
         }
+        CaptionTitleMenuItem(state: state, capture: capture)
         if WorkspaceQuery.plainText(capture) != nil {
             Button("Copy as plain text", systemImage: "text.alignleft") {
                 do { try WorkspaceClipboard.copyPlainText(capture); state.status = AppStatusMessage(text: "Plain text copied.", severity: .success) }
@@ -306,7 +337,7 @@ struct ExplorerCaptureActionsLayout: Layout {
             Button("Turn into task", systemImage: "checkmark.circle") {
                 if let taskConversion { taskConversion() } else { state.convertToTask(capture) }
             }
-            if capture.parentTaskID == nil { Menu {
+            if capture.parentTaskID == nil { DaBinMenu(.taskChoice) {
                 ForEach(state.store.captures.filter { $0.isTask && !$0.isCompleted }) { task in
                     Button(task.title, systemImage: "paperclip") {
                         do { try state.store.attachCapture(capture, to: task) }
@@ -337,41 +368,54 @@ struct ExplorerCaptureActionsLayout: Layout {
     @State private var presented = false
     @State private var dragHovered = false
     @FocusState private var focused: Bool
-    private var title: String { state.libraryProject ?? (workspace.explorerUnfiledOnly ? "Unfiled" : "All projects") }
+    private let compact: Bool
+    private let usesSearchScope: Bool
+    private let presentationTitle: String?
+    private var selectedProject: String? { usesSearchScope ? state.searchProject : state.libraryProject }
+    private var unfiledOnly: Bool { usesSearchScope ? state.searchUnfiledOnly : workspace.explorerUnfiledOnly }
+    private var title: String { presentationTitle ?? selectedProject ?? (unfiledOnly ? "Unfiled" : "All projects") }
     private var symbol: String {
-        state.libraryProject != nil ? "folder.fill" : workspace.explorerUnfiledOnly ? "tray" : "square.stack.3d.up"
+        selectedProject != nil ? "folder.fill" : unfiledOnly ? "tray" : "square.stack.3d.up"
     }
-    init(state: AppState, workspace: WorkspaceStore) {
+    init(state: AppState, workspace: WorkspaceStore, compact: Bool = false, usesSearchScope: Bool = false,
+         presentationTitle: String? = nil) {
         self.state = state; self.workspace = workspace
+        self.compact = compact; self.usesSearchScope = usesSearchScope
+        self.presentationTitle = presentationTitle
         _summaryCache = State(initialValue: ProjectWorkspaceSummaryCache(store: state.store, workspace: workspace))
     }
     var body: some View {
-        let summary = state.libraryProject.map { summaryCache.summary(for: $0) }
+        let summary = presentationTitle == nil ? selectedProject.map { summaryCache.summary(for: $0) } : nil
         let projectColor = summary.map { ProjectColorChoice.color(for: $0.colorHex) }
         let countLabel = workspace.mode == .collection ? summary.map {
             "\($0.itemCount.formatted()) \($0.itemCount == 1 ? "item" : "items")"
         } : nil
         Button { presented.toggle() } label: {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
+            HStack(spacing: compact ? 4 : 8) {
+                if !compact { Image(systemName: symbol)
                     .font(.system(size: 14)).foregroundStyle(projectColor ?? Palette.muted)
                     .frame(width: 29, height: 29)
                     .background((projectColor ?? Palette.surface).opacity(projectColor == nil ? 1 : 0.14),
                                 in: RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder((projectColor ?? Palette.line).opacity(projectColor == nil ? 1 : 0.7)))
+                        .strokeBorder((projectColor ?? Palette.line).opacity(projectColor == nil ? 1 : 0.7))) }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
-                        Text(title).font(.system(size: 18, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.72)
+                        Text(title).font(.system(size: compact ? 12 : 18, weight: .semibold, design: .rounded))
+                            .lineLimit(1).truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(Palette.muted)
                     }
-                    if let countLabel {
+                    if !compact, let countLabel {
                         Text(countLabel).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
                     }
                 }
-            }.frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).contentShape(Rectangle())
+            }.padding(.horizontal, compact ? 6 : 0)
+                .frame(maxWidth: .infinity, minHeight: compact ? 32 : 36, alignment: .leading)
+                .background(compact ? Palette.soft : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
         }.buttonStyle(.plain).foregroundStyle(Palette.foreground).focused($focused)
-            .buddyHelp("Choose a project or drag items onto a project")
+            .buddyHelp("\(title) · Choose a project or drag items onto a project")
             .accessibilityLabel("Project, \(title)").accessibilityIdentifier("workspace-project-picker")
             .disabled(state.isNavigationBlocked)
             .accessibilityValue(countLabel ?? "")
@@ -381,14 +425,19 @@ struct ExplorerCaptureActionsLayout: Layout {
                 try? await Task.sleep(for: .milliseconds(350))
                 if !Task.isCancelled && dragHovered && !state.isNavigationBlocked { presented = true }
             }
-            .popover(isPresented: $presented, arrowEdge: .bottom) {
-                ProjectPickerPanel(state: state, selectedProject: state.libraryProject, allowsAll: true,
-                    allSelected: state.libraryProject == nil && !workspace.explorerUnfiledOnly, allowsDrop: true,
+            .daBinPopover(isPresented: $presented, arrowEdge: .bottom) {
+                ProjectPickerPanel(state: state, selectedProject: selectedProject, allowsAll: true,
+                    allSelected: selectedProject == nil && !unfiledOnly, allowsDrop: true,
                     validateSelection: {
                         guard !state.isNavigationBlocked else {
                             throw WorkspaceError.unavailable("Finish the current interaction before choosing a project.")
                         }
                     }, onSelect: { name, all in
+                        if usesSearchScope {
+                            if name == nil && !all { state.searchUnfiledProject() }
+                            else { state.selectSearchProject(name) }
+                            return
+                        }
                         guard state.navigateProject(name, unfiledOnly: name == nil && !all) else {
                             throw WorkspaceError.unavailable(workspace.error
                                 ?? "Finish the current interaction before choosing a project.")

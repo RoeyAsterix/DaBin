@@ -5,6 +5,7 @@ import Darwin
 enum CaptureStoreError: LocalizedError {
     case emptyInput, directoryNotSupported, symbolicLinkNotSupported, invalidManagedPath
     case invalidOriginal(String), importVerificationFailed, injectedInterruption
+    case invalidTitle(isTask: Bool)
     case reminderNotFuture, captureCancelled
     var errorDescription: String? {
         switch self {
@@ -13,6 +14,7 @@ enum CaptureStoreError: LocalizedError {
         case .symbolicLinkNotSupported: return "Aliases and symbolic links cannot be imported as originals. Drop the actual file."
         case .invalidManagedPath: return "An attachment path is outside DaBin’s managed storage."
         case .invalidOriginal(let reason): return "The original could not be saved: \(reason)"
+        case .invalidTitle(let isTask): return "Use a \(isTask ? "task" : "caption") title of 1–2,000 characters."
         case .importVerificationFailed: return "The copied original could not be verified. Your source file is unchanged."
         case .injectedInterruption: return "Simulated process interruption."
         case .reminderNotFuture: return "Choose a reminder time in the future."
@@ -38,6 +40,10 @@ struct ImportJournal: Codable, Sendable {
     var parentTaskID: UUID? = nil
     /// Optional so import journals written before project filing remain recoverable.
     var projectName: String? = nil
+    /// Voice metadata travels with the import journal so crash recovery cannot
+    /// turn a meeting recording into an unnamed generic file.
+    var voiceMetadata: VoiceCaptionMetadata? = nil
+    var voiceTitle: String? = nil
     var captureOriginRaw: String? = nil
     var automaticActionID: UUID? = nil
     var sourceApplicationName: String? = nil

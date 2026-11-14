@@ -19,6 +19,7 @@ struct ComposerSnapshot: Codable {
 struct DetailDraftSnapshot: Codable {
     let captureID: UUID
     var title: String?
+    var committedTitle: String? = nil
     let comment: String
     let planning: TaskPlanning
     /// Baseline for three-way recovery after an immediate timing save.

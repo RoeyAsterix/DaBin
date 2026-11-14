@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 /// AppKit lifecycle boundary. Construction and service ownership live in the
 /// coordinator; this delegate handles macOS events and user quit decisions.
@@ -6,6 +7,8 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var application: ApplicationCoordinator?
     private let reopenDailyOverride: (() -> Void)?
+    private var isFinishingVoiceForQuit = false
+    private let voiceQuit = VoiceQuitCoordinator()
 
     init(reopenDaily: (() -> Void)? = nil) {
         reopenDailyOverride = reopenDaily
@@ -36,6 +39,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let state = application?.state,
+           state.voiceRecording.hasActiveSession || state.voiceTranscription.isBusy || voiceQuit.isRunning || isFinishingVoiceForQuit {
+            guard !isFinishingVoiceForQuit else { return .terminateCancel }
+            isFinishingVoiceForQuit = true
+            let recordingWasActive = state.voiceRecording.hasActiveSession
+            Task { @MainActor [weak self] in
+                guard let self else {
+                    sender.reply(toApplicationShouldTerminate: false)
+                    return
+                }
+                let outcome = await self.voiceQuit.wait {
+                    if recordingWasActive { await state.voiceRecording.stopAndSave() }
+                    // The interruption callback may already own the save. Keep
+                    // its transaction ahead of transcription shutdown, even if
+                    // this quit attempt times out while that work continues.
+                    await VoiceQuitCoordinator.waitUntilSaved(state.voiceRecording.$isSaving)
+                    await state.voiceTranscription.shutdown()
+                    return !state.voiceRecording.hasActiveSession &&
+                        (!recordingWasActive || state.voiceRecording.savedCaptureID != nil || state.voiceRecording.phase == .idle)
+                }
+                self.isFinishingVoiceForQuit = false
+                sender.reply(toApplicationShouldTerminate: false)
+                if outcome == .completed(true), !self.voiceQuit.isRunning,
+                   !state.voiceRecording.hasActiveSession, !state.voiceTranscription.isBusy {
+                    // Re-enter normal draft/import checks only for this live
+                    // attempt. A late producer completion never auto-quits.
+                    sender.terminate(nil)
+                } else {
+                    state.showingVoiceRecording = true
+                    state.reportFailure("Keep DaBin open to finish saving this recording. Its written audio remains available for recovery.")
+                    self.application?.corners.openDaily()
+                }
+            }
+            return .terminateLater
+        }
         if let message = application?.terminationBlock {
             let alert = NSAlert()
             alert.messageText = "DaBin is finishing a removal"
@@ -66,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         application?.state.persistDrafts()
+        application?.state.voiceTranscription.cancel()
         application?.shutdown()
         application = nil
     }

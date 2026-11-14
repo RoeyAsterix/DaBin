@@ -424,65 +424,6 @@ struct TimelineModeControl: View {
 }
 
 @MainActor
-struct AutoCaptureHeaderButton: View {
-    @ObservedObject private var service: AutoCaptureService
-    @ObservedObject private var settings: AutoCaptureSettings
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.timelineTooltipController) private var tooltipController
-    let weekly: Bool
-    let statusText: String
-    let isVisible: Bool
-    let action: () -> Void
-    @State private var hovered = false
-    @FocusState private var focused: Bool
-
-    init(service: AutoCaptureService, weekly: Bool, statusText: String, isVisible: Bool = true,
-         action: @escaping () -> Void) {
-        self.service = service
-        settings = service.settings
-        self.weekly = weekly
-        self.statusText = statusText
-        self.isVisible = isVisible
-        self.action = action
-    }
-
-    private var isOn: Bool { settings.isEnabled && !settings.isPaused }
-    private var presentation: AutoRecordPresentation {
-        AutoRecordPresentation(runtimeIsRunning: service.isRunning,
-                               isEnabled: settings.isEnabled, isPaused: settings.isPaused,
-                               isVisible: isVisible, reduceMotion: reduceMotion)
-    }
-    private var label: String {
-        isOn ? "Pause Auto Capture" : (settings.isEnabled ? "Resume Auto Capture" : "Set up Auto Capture")
-    }
-    private let tooltipID = "timeline-auto-capture-tooltip"
-
-    var body: some View {
-        Button {
-            tooltipController?.activate(id: tooltipID)
-            action()
-        } label: {
-            AutoRecordIndicator(presentation: presentation)
-                .frame(width: 28, height: 28)
-                .accessibilityHidden(true)
-                .frame(width: TimelineIconRowMetrics.controlWidth,
-                       height: TimelineIconRowMetrics.controlHeight)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(AccentIconButtonStyle(accent: .red, selected: false,
-                                           emphasized: false, hovered: hovered, focused: focused))
-        .buddyHelp(statusText, id: tooltipID, isFocused: focused)
-        .focused($focused)
-        .onHover { hovered = $0 }
-        .accessibilityLabel(label)
-        .accessibilityIdentifier("timeline-auto-capture")
-        .accessibilityValue(presentation.isRecording ? "Recording · \(statusText)" : statusText)
-        .accessibilityAddTraits(presentation.isRecording ? .isSelected : [])
-        .accessibilityRemoveTraits(presentation.isRecording ? [] : .isSelected)
-    }
-}
-
-@MainActor
 struct EmptyMessage: View {
     @Environment(\.daBinAccent) private var accent
     let symbol: String

@@ -79,6 +79,7 @@ final class AutoCaptureService: ObservableObject {
     private let input: InputService
     private let pasteboardProvider: () -> NSPasteboard
     private let sourceApplicationProvider: () -> AutoCaptureSourceApplication?
+    private let ownsClipboardInteraction: @MainActor () -> Bool
     private let screenshotMonitorFactory: ScreenshotMonitorFactory
     private let bookmarkCreator: BookmarkCreator
     private let bookmarkResolver: BookmarkResolver
@@ -89,6 +90,7 @@ final class AutoCaptureService: ObservableObject {
 
     private var pollTimer: Timer?
     private var applicationActivationObserver: NSObjectProtocol?
+    private var clipboardWindowObserver: NSObjectProtocol?
     private var screenshotMonitor: ScreenshotFolderMonitoring?
     private var authorizedFolder: URL?
     private var securityScopeStarted = false
@@ -110,6 +112,9 @@ final class AutoCaptureService: ObservableObject {
              return AutoCaptureSourceApplication(name: application.localizedName,
                                                  bundleIdentifier: application.bundleIdentifier)
          },
+         ownsClipboardInteraction: @escaping @MainActor () -> Bool = {
+             @MainActor in NSApp?.keyWindow?.isKeyWindow == true
+         },
          screenshotMonitorFactory: ScreenshotMonitorFactory? = nil,
          bookmarkCreator: @escaping BookmarkCreator = AutoCaptureService.createBookmark,
          bookmarkResolver: @escaping BookmarkResolver = AutoCaptureService.resolveBookmark,
@@ -122,6 +127,7 @@ final class AutoCaptureService: ObservableObject {
         self.input = input
         self.pasteboardProvider = pasteboardProvider
         self.sourceApplicationProvider = sourceApplicationProvider
+        self.ownsClipboardInteraction = ownsClipboardInteraction
         self.screenshotMonitorFactory = screenshotMonitorFactory ?? { ScreenshotFolderMonitor(folder: $0) }
         self.bookmarkCreator = bookmarkCreator
         self.bookmarkResolver = bookmarkResolver
@@ -328,6 +334,14 @@ final class AutoCaptureService: ObservableObject {
               isSessionGenerationCurrent(sessionGeneration) else { return }
         let pasteboard = pasteboardProvider()
         let currentCount = pasteboard.changeCount
+        // A nonactivating DaBin panel can own Copy/Cut while Workspace still
+        // reports the previous app. Native text/PDF selection bypasses our
+        // explicit clipboard writers, so consume these changes without data.
+        if ownsClipboardInteraction() {
+            lastPasteboardChangeCount = currentCount
+            settings.setStatus(.sourceApplicationExcluded("DaBin"))
+            return
+        }
         let application = sourceApplicationProvider()
         if settings.isExcluded(bundleIdentifier: application?.bundleIdentifier) {
             // Changes made in an excluded app are consumed without loading data,
@@ -351,6 +365,9 @@ final class AutoCaptureService: ObservableObject {
         }
         guard currentCount != lastPasteboardChangeCount else { return }
         lastPasteboardChangeCount = currentCount
+        // Copy buttons also work without keyboard focus. Their origin remains
+        // on the clipboard after an immediate switch to another application.
+        guard !AppClipboard.isFromDaBin(pasteboard) else { return }
         // These advertised markers ask clipboard-history consumers not to keep
         // this action. Check types before any lazy payload or native URL reader;
         // one marked item protects the complete multi-item clipboard action.
@@ -387,6 +404,22 @@ final class AutoCaptureService: ObservableObject {
         }
         activeSourceIsExcluded = isExcluded
         updateRuntimeStatus(excludedApplication: isExcluded ? application : nil)
+    }
+
+    /// Consume native Copy/Cut before a nonactivating panel hands keyboard
+    /// ownership back. Waiting for the timer could misattribute the last copy;
+    /// waiting for a later task could discard the next external copy instead.
+    func clipboardInteractionDidEnd() {
+        guard isClipboardRunning, settings.isClipboardEnabled,
+              isSessionGenerationCurrent(sessionGeneration) else { return }
+        lastPasteboardChangeCount = pasteboardProvider().changeCount
+        // DaBin's interaction is already consumed, so its exclusion must not
+        // swallow the next external copy. An excluded app may still be active
+        // behind this nonactivating panel: keep that exclusion through a later
+        // copy-then-switch even when no clipboard timer runs in between.
+        let bundleIdentifier = sourceApplicationProvider()?.bundleIdentifier
+        activeSourceIsExcluded = settings.isExcluded(bundleIdentifier: bundleIdentifier)
+            && !settings.isOwnApplication(bundleIdentifier: bundleIdentifier)
     }
 
     private func receiveScreenshot(_ url: URL, application: AutoCaptureSourceApplication?,
@@ -538,6 +571,16 @@ final class AutoCaptureService: ObservableObject {
     }
 
     private func installApplicationActivationObserver() {
+        if clipboardWindowObserver == nil {
+            clipboardWindowObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification, object: nil, queue: .main
+            ) { [weak self] notification in
+                guard notification.object is NSWindow else { return }
+                // AppKit posts this for this process's own windows on main.
+                // Keep counter consumption synchronous with focus handoff.
+                MainActor.assumeIsolated { self?.clipboardInteractionDidEnd() }
+            }
+        }
         guard applicationActivationObserver == nil else { return }
         applicationActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
@@ -546,7 +589,7 @@ final class AutoCaptureService: ObservableObject {
         ) { [weak self] notification in
             guard let running = notification.userInfo?[NSWorkspace.applicationUserInfoKey]
                     as? NSRunningApplication else { return }
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.applicationDidActivate(AutoCaptureSourceApplication(
                     name: running.localizedName,
                     bundleIdentifier: running.bundleIdentifier
@@ -567,6 +610,10 @@ final class AutoCaptureService: ObservableObject {
     }
 
     private func removeApplicationActivationObserver() {
+        if let observer = clipboardWindowObserver {
+            NotificationCenter.default.removeObserver(observer)
+            clipboardWindowObserver = nil
+        }
         if let observer = applicationActivationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
             applicationActivationObserver = nil

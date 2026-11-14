@@ -1,13 +1,15 @@
 import Foundation
 import Darwin
 
-/// Text is normalized once per immutable revision. A single packed string is
-/// cheap to restore after cache eviction; fixed-width ranges retain exact
-/// snippet spelling and ranking without recreating hundreds of objects.
+/// An immutable revision first prepares searchable body text. Snippet rows are
+/// added only when requested. Packed strings and fixed-width ranges restore
+/// exact matching and original spelling within the shared cache budgets.
 final class SearchTextIndex {
     private let source: String
     private let key = UUID()
     private var backing: SearchTextBacking?
+    /// Diagnostic count of expensive preparation, excluding cache/backing reads.
+    private(set) var preparationCount = 0
 
     init(_ source: String) { self.source = source }
     deinit { SearchTextCache.shared.remove(key) }
@@ -20,14 +22,27 @@ final class SearchTextIndex {
     }
 
     func bestLine(matching words: [String]) -> String? {
-        prepared().bestLine(in: source, matching: words.map(CanonicalSearchNeedle.init))
+        prepared(needsSnippets: true).bestLine(in: source, matching: words.map(CanonicalSearchNeedle.init))
     }
 
-    private func prepared() -> PreparedSearchText {
-        if let value = SearchTextCache.shared.value(for: key) { return value }
+    private func prepared(needsSnippets: Bool = false) -> PreparedSearchText {
+        let cached = SearchTextCache.shared.value(for: key)
+        if let cached, !needsSnippets || cached.includesSnippetRows { return cached }
+        // A small body can remain cached when its upgraded snippet index is
+        // too large for the expanded budget. Prefer a compatible backing over
+        // that incomplete cache entry before considering another preparation.
         let restored = backing?.read()
-        if backing != nil && restored == nil { backing = nil }
-        let value = restored ?? PreparedSearchText(source: source)
+        if let restored, !needsSnippets || restored.includesSnippetRows { return retain(restored) }
+        let available = cached ?? restored
+        // Search visits every body, while excerpts are needed only for matches.
+        // Defer original-line scanning and ranking until an excerpt is requested.
+        // A body-only backing cannot stand in for the upgraded snippet index.
+        backing = nil
+        preparationCount += 1
+        return retain(PreparedSearchText(source: source, includeSnippetRows: needsSnippets, reusingBody: available))
+    }
+
+    private func retain(_ value: PreparedSearchText) -> PreparedSearchText {
         let retained = SearchTextCache.shared.insert(value, for: key) { [weak self] evicted in
             if let self, self.backing == nil { self.backing = SearchTextBacking(evicted) }
         }
@@ -61,8 +76,12 @@ struct PreparedSearchText {
     private static let headerBytes = 4 + 3 * MemoryLayout<UInt64>.size
     let text: String
     private let bodyEnd: Int
+    // A leading empty folded line can be interned without appearing in the
+    // packed body. Preserve its exact position for byte-identical snippet upgrades.
+    private let emptyBodyLineOffset: Int?
     private let rows: Data
     private let ascii: Bool
+    let includesSnippetRows: Bool
 
     private struct Row {
         let sourceLocation: Int
@@ -72,7 +91,8 @@ struct PreparedSearchText {
         let count: Int
     }
 
-    init(source: String) {
+    init(source: String, includeSnippetRows: Bool = true, reusingBody preparedBody: PreparedSearchText? = nil) {
+        includesSnippetRows = includeSnippetRows
         var packed = ""
         var ranges: [String: (Int, Int)] = [:]
         func append(_ value: String) -> (Int, Int) {
@@ -88,10 +108,24 @@ struct PreparedSearchText {
         }
         // Whole-body folding preserves newline/orphan-mark normalization. A
         // query word has no whitespace, so it cannot span the separating LF.
-        let foldedBody = canonical(CaptureSearch.normalized(source))
+        let reusable = preparedBody.flatMap { $0.includesSnippetRows ? nil : $0 }
+        let foldedBody = reusable?.text ?? canonical(CaptureSearch.normalized(source))
         for line in foldedBody.components(separatedBy: .newlines) { _ = append(line) }
+        if let reusable {
+            // Re-intern the already normalized unique body lines, not the full
+            // original document. Restore the possibly invisible empty-line entry.
+            ranges.removeValue(forKey: "")
+            if let offset = reusable.emptyBodyLineOffset { ranges[""] = (offset, 0) }
+        }
         bodyEnd = packed.utf8.count
+        emptyBodyLineOffset = ranges[""]?.0
         packed.makeContiguousUTF8()
+        guard includeSnippetRows else {
+            text = packed
+            rows = Data()
+            ascii = packed.utf8.allSatisfy { $0 < 0x80 }
+            return
+        }
         // Reuse padded body lines for snippet matching when trimming leaves an
         // exact, complete-grapheme slice. Keep the full body prefix unchanged;
         // independently folded snippet exceptions still append below.
@@ -167,13 +201,15 @@ struct PreparedSearchText {
         return (trimmed, location, length)
     }
 
-    private init(text: String, bodyEnd: Int, rows: Data) {
+    private init(text: String, bodyEnd: Int, rows: Data, includesSnippetRows: Bool, emptyBodyLineOffset: Int?) {
         self.text = text; self.bodyEnd = bodyEnd; self.rows = rows
+        self.includesSnippetRows = includesSnippetRows
+        self.emptyBodyLineOffset = emptyBodyLineOffset
         ascii = text.utf8.allSatisfy { $0 < 0x80 }
     }
 
     var cost: Int { 256 + rows.count + text.utf8.count * (ascii ? 1 : 2) }
-    var serializedByteCount: Int { Self.headerBytes + rows.count + text.utf8.count }
+    var serializedByteCount: Int { Self.headerBytes + (includesSnippetRows ? 0 : 8) + rows.count + text.utf8.count }
 
     private func range(_ location: Int, _ length: Int) -> Range<String.Index> {
         let start = text.utf8.index(text.utf8.startIndex, offsetBy: location)
@@ -211,23 +247,37 @@ struct PreparedSearchText {
 
     func serialized() -> Data {
         var data = Data(capacity: serializedByteCount)
-        data.append(contentsOf: [0x44, 0x53, 0x58, 0x32]) // DSX2
+        // Preserve the complete DSX2 representation; DSXB carries only its body.
+        data.append(contentsOf: [0x44, 0x53, 0x58, includesSnippetRows ? 0x32 : 0x42])
         Self.append(text.utf8.count, to: &data)
         Self.append(bodyEnd, to: &data)
         Self.append(rows.count, to: &data)
+        if !includesSnippetRows { Self.append(emptyBodyLineOffset.map { $0 + 1 } ?? 0, to: &data) }
         data.append(contentsOf: text.utf8)
         data.append(rows)
         return data
     }
 
     static func decode(_ data: Data) -> PreparedSearchText? {
-        guard data.count >= headerBytes, data.prefix(4).elementsEqual([0x44, 0x53, 0x58, 0x32]) else { return nil }
+        guard data.count >= Self.headerBytes, data.prefix(3).elementsEqual([0x44, 0x53, 0x58]),
+              data[3] == 0x32 || data[3] == 0x42 else { return nil }
+        let includesSnippetRows = data[3] == 0x32
+        let headerBytes = Self.headerBytes + (includesSnippetRows ? 0 : 8)
+        guard data.count >= headerBytes else { return nil }
         let fields = data.withUnsafeBytes { bytes in
             (integer(bytes, at: 4), integer(bytes, at: 12), integer(bytes, at: 20))
         }
         guard let textLength = fields.0, let bodyEnd = fields.1, let rowLength = fields.2,
               textLength <= data.count - headerBytes, bodyEnd <= textLength,
-              rowLength == data.count - headerBytes - textLength, rowLength % rowBytes == 0 else { return nil }
+              rowLength == data.count - headerBytes - textLength, rowLength % rowBytes == 0,
+              includesSnippetRows || (rowLength == 0 && bodyEnd == textLength) else { return nil }
+        let emptyBodyLineOffset: Int?
+        if includesSnippetRows { emptyBodyLineOffset = nil }
+        else {
+            guard let encoded = data.withUnsafeBytes({ integer($0, at: Self.headerBytes) }),
+                  encoded == 0 || encoded - 1 <= bodyEnd else { return nil }
+            emptyBodyLineOffset = encoded == 0 ? nil : encoded - 1
+        }
         let encodedText = data[headerBytes..<(headerBytes + textLength)]
         // Foundation's data decoder consumes a leading BOM. The BOM is source
         // content here, and every stored range is relative to its exact bytes.
@@ -255,8 +305,9 @@ struct PreparedSearchText {
             }
             return true
         }
-        guard valid, isBoundary(bodyEnd) else { return nil }
-        return PreparedSearchText(text: text, bodyEnd: bodyEnd, rows: rows)
+        guard valid, isBoundary(bodyEnd), emptyBodyLineOffset.map(isBoundary) ?? true else { return nil }
+        return PreparedSearchText(text: text, bodyEnd: bodyEnd, rows: rows, includesSnippetRows: includesSnippetRows,
+                                  emptyBodyLineOffset: emptyBodyLineOffset)
     }
 
     private static func append(_ value: Int, to data: inout Data) {

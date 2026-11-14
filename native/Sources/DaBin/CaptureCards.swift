@@ -11,7 +11,7 @@ extension View {
 
     @MainActor
     func captureDragSource(state: AppState, captures: [Capture], label: String) -> some View {
-        nativeContentDrag(label: label, items: {
+        nativeContentDrag(identity: captures.map(\.id), label: label, items: {
             try ExplorerTransfer.pasteboardWriters(for: captures, store: state.store)
         }, onError: { state.reportFailure($0.localizedDescription) })
     }
@@ -20,7 +20,7 @@ extension View {
     /// capture. Resolving a drag does not replace the general clipboard.
     @MainActor
     func readableTextDragSource(text: String, label: String, state: AppState) -> some View {
-        nativeContentDrag(label: label, items: {
+        nativeContentDrag(identity: text, label: label, items: {
             text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [text as NSString]
         }, onError: { state.reportFailure($0.localizedDescription) })
     }
@@ -45,15 +45,14 @@ struct CaptureRow: View {
     var navigationItemID: String? = nil
     /// A receipt summary for Today; it never changes saved minimization state.
     var compactReceipt = false
-    @State private var dropTargeted = false
 
     private var projectName: String? { ExplorerQuery.project(of: capture, in: state.store.captures) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
+            CaptureCardHeader(state: state, capture: capture) {
                 CaptionSelectionButton(state: state, captures: [capture])
-                Spacer(minLength: 0)
+            } actions: {
                 CaptureControls(state: state, capture: capture, includesRemoval: true)
             }
             CaptureCardContent(state: state, capture: capture,
@@ -70,13 +69,10 @@ struct CaptureRow: View {
                 Label(isMatch ? "Match" : "Nearby capture", systemImage: isMatch ? "magnifyingglass" : "clock")
                     .font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted).allowsHitTesting(false)
             }
-            HStack(alignment: .center, spacing: 6) {
+            CaptureProjectPriorityHeader(state: state, capture: capture,
+                                        category: captureTypeLabel(capture.kind), showsProject: showsProject) {
                 if capture.isTask { TaskStatusButton(state: state, capture: capture) }
-                CaptureReceiptView(capture: capture, category: captureTypeLabel(capture.kind))
-                    .frame(maxWidth: .infinity, alignment: .leading).allowsHitTesting(false)
             }
-            if showsProject { CaptureProjectPriorityHeader(state: state, capture: capture) }
-            else { CaptureTaskPriorityTag(capture: capture) }
             CaptureConversionUndo(state: state, capture: capture)
         }
         .padding(embeddedInCard ? 2 : compactReceipt ? 8 : 12)
@@ -86,19 +82,106 @@ struct CaptureRow: View {
                                cornerRadius: 12, enabled: !embeddedInCard)
         .projectCardFrame(workspace: state.workspace, projectName: projectName, activeProject: nil,
                           cornerRadius: 12,
-                          fallbackColor: embeddedInCard ? .clear : dropTargeted ? accent : taskAtTop ? accent.opacity(0.55) : Palette.line,
-                          fallbackWidth: embeddedInCard ? 0 : dropTargeted ? 1.5 : 0.7)
+                          fallbackColor: embeddedInCard ? .clear : taskAtTop ? accent.opacity(0.55) : Palette.line,
+                          fallbackWidth: embeddedInCard ? 0 : 0.7)
         .padding(.vertical, embeddedInCard ? 0 : 2)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("capture-card-\(capture.id.uuidString)")
-        .contextMenu { CaptureActionMenuItems(state: state, capture: capture, includesRemoval: true, allowsMinimization: !compactReceipt, showsParentTask: compactReceipt) }
-        .onDrop(of: TaskAttachmentTypes.identifiers, isTargeted: $dropTargeted) { providers in
-            guard capture.isTask else { return false }
-            return state.receiveTaskAttachments(providers, to: capture)
-        }
+        .daBinContextMenu(.capture) { CaptureActionMenuItems(state: state, capture: capture, includesRemoval: true, allowsMinimization: !compactReceipt, showsParentTask: compactReceipt) }
+        .taskAttachmentDropTarget(state: state, task: capture)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: capture.isTask)
     }
 
+}
+
+/// Each card supplies its own selection and menu actions. Their positions stay
+/// fixed when a title is added, wraps to a second line, or is removed.
+@MainActor struct CaptureCardHeader<Selection: View, Actions: View>: View {
+    let state: AppState?
+    let capture: Capture?
+    var spacing: CGFloat = 6
+    @ViewBuilder let selection: () -> Selection
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        HStack(alignment: .top, spacing: spacing) {
+            selection().fixedSize()
+            if let capture { CaptureCardTitle(capture: capture) }
+            Spacer(minLength: 0)
+            if let state, let capture {
+                ShelfPinButton(state: state, workspace: state.workspace, captures: [capture])
+            }
+            actions()
+        }
+    }
+}
+
+@MainActor struct CaptureCardTitle: View {
+    @Environment(\.workspaceZoom) private var zoom
+    @ObservedObject var capture: Capture
+
+    var body: some View {
+        if let title = CaptureCardPreviewPolicy.cardTitle(capture) {
+            Text(title)
+                .font(.system(size: min(22, zoom.fontSize(14)), weight: .semibold))
+                .strikethrough(capture.isTask && capture.isCompleted)
+                .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
+                .lineLimit(2).truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 32, alignment: .leading)
+                .accessibilityIdentifier("capture-card-title-\(capture.id.uuidString)")
+                .buddyHelp(title)
+        }
+    }
+}
+
+/// Keep a readable project beside its saved date and clock. The surrounding
+/// flow can move type and actions to another line before squeezing this pair.
+struct ProjectReceiptLayout: Layout {
+    private let spacing: CGFloat = 6
+
+    private struct Arrangement {
+        let size: CGSize
+        let project: CGRect
+        let receipt: CGRect
+    }
+
+    private func arrangement(width proposedWidth: CGFloat?, views: Subviews) -> Arrangement {
+        guard views.count == 2 else { return Arrangement(size: .zero, project: .zero, receipt: .zero) }
+        let project = views[0].sizeThatFits(.unspecified)
+        let receipt = views[1].sizeThatFits(.unspecified)
+        let idealWidth = project.width + spacing + receipt.width
+        let width = min(max(0, proposedWidth ?? idealWidth), idealWidth)
+        // A normal name can use its full width alongside a two-line receipt.
+        // Long names still leave room for the date and retain their full AX value.
+        let projectWidth = min(project.width, max(width * 0.62, width - spacing - receipt.width))
+        let receiptWidth = max(0, width - spacing - projectWidth)
+        let beside = receiptWidth >= min(70, receipt.width) && projectWidth >= min(84, project.width)
+        let leftWidth = beside ? projectWidth : width
+        let rightWidth = beside ? receiptWidth : width
+        let left = views[0].sizeThatFits(.init(width: leftWidth, height: nil))
+        let right = views[1].sizeThatFits(.init(width: rightWidth, height: nil))
+        let height = beside ? max(left.height, right.height) : left.height + 2 + right.height
+        let leftY = beside ? (height - left.height) / 2 : 0
+        let rightY = beside ? (height - right.height) / 2 : left.height + 2
+        return Arrangement(size: .init(width: width, height: height),
+            project: CGRect(x: 0, y: leftY, width: leftWidth, height: left.height),
+            receipt: CGRect(x: beside ? leftWidth + spacing : 0, y: rightY, width: rightWidth, height: right.height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrangement(width: proposal.width, views: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let layout = arrangement(width: bounds.width, views: subviews)
+        // Place with the width measured above, including the spare space at the
+        // end of short lines. Shrinking the proposal again can wrap the date twice.
+        for (view, frame) in zip(subviews, [layout.project, layout.receipt]) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
+    }
 }
 
 /// Keep the capture date and time to the left of its category on every card.
@@ -110,6 +193,7 @@ struct CaptureReceiptView: View {
     @ObservedObject var capture: Capture
     let category: String
     var fontSize: CGFloat = 11
+    var showsCategory = true
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -138,10 +222,24 @@ struct CaptureReceiptView: View {
             }
                 .monospacedDigit().layoutPriority(1)
                 .accessibilityIdentifier("capture-receipt-time-\(capture.id.uuidString)")
-            Text("·").accessibilityHidden(true)
-            Text(category).lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                .accessibilityIdentifier("capture-receipt-category-\(capture.id.uuidString)")
+            if showsCategory {
+                Text("·").accessibilityHidden(true)
+                CaptureReceiptCategory(capture: capture, category: category, fontSize: fontSize)
+            }
         }
+    }
+}
+
+@MainActor struct CaptureReceiptCategory: View {
+    @Environment(\.workspaceZoom) private var zoom
+    let capture: Capture
+    let category: String
+    var fontSize: CGFloat = 11
+
+    var body: some View {
+        Text(category).font(.system(size: zoom.fontSize(fontSize))).foregroundStyle(Palette.muted)
+            .lineLimit(1).fixedSize()
+            .accessibilityIdentifier("capture-receipt-category-\(capture.id.uuidString)")
     }
 }
 
@@ -192,7 +290,7 @@ struct CaptureControls: View {
     var includesRemoval = false
 
     var body: some View {
-        Menu { CaptureActionMenuItems(state: state, capture: capture, includesRemoval: includesRemoval) } label: {
+        DaBinMenu(.capture) { CaptureActionMenuItems(state: state, capture: capture, includesRemoval: includesRemoval) } label: {
             Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold))
                 .frame(width: 32, height: 32).contentShape(Rectangle())
         // The borderless native menu shrinks its hit target to the ellipsis
@@ -202,7 +300,7 @@ struct CaptureControls: View {
             .accessibilityLabel("More actions for \(capture.title)")
             .accessibilityIdentifier("capture-more-\(capture.id.uuidString)")
             .disabled(state.removingCaptureID == capture.id)
-            .daBinTutorialAnchor(.captureActions)
+            .daBinTutorialAnchor(.captureActions, when: !capture.isTask)
     }
 }
 
@@ -210,28 +308,34 @@ struct CaptureControls: View {
 struct CaptureProjectMenu: View {
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
-    @ObservedObject private var workspace: WorkspaceStore
-
-    init(state: AppState, capture: Capture) {
-        self.state = state
-        self.capture = capture
-        _workspace = ObservedObject(wrappedValue: state.workspace)
-    }
 
     var body: some View {
         if capture.parentTaskID == nil {
-            Menu {
+            DaBinMenu(.projectChoice) {
                 Button("Unfiled", systemImage: capture.projectName == nil ? "checkmark" : "tray") {
                     state.assignProject(capture, name: nil)
                 }
-                ForEach(Set(state.projectNames + workspace.projectNames).sorted {
-                    $0.localizedStandardCompare($1) == .orderedAscending
-                }, id: \.self) { project in
+                ForEach(state.projectNames, id: \.self) { project in
                     Button(project, systemImage: capture.projectName == project ? "checkmark" : "folder") {
                         state.assignProject(capture, name: project)
                     }
                 }
             } label: { Label("File to project", systemImage: "folder") }
+        }
+    }
+}
+
+@MainActor
+struct CaptionTitleMenuItem: View {
+    let state: AppState
+    @ObservedObject var capture: Capture
+
+    var body: some View {
+        if !capture.isTask {
+            Button("Edit caption title…", systemImage: "pencil") {
+                state.openCapture(capture.id, focus: "caption-title")
+            }
+            .accessibilityIdentifier("capture-edit-title-\(capture.id.uuidString)")
         }
     }
 }
@@ -247,6 +351,7 @@ struct CaptureActionMenuItems: View {
     var includesCopy = true
     var body: some View {
         Button(openingLabel, systemImage: "arrow.up.forward.square") { state.openCapture(capture.id) }
+        CaptionTitleMenuItem(state: state, capture: capture)
         if includesCopy {
             Button("Copy", systemImage: "doc.on.doc") { state.copyCapturesToClipboard([capture]) }
                 .accessibilityIdentifier(CaptureCopyButton.accessibilityIdentifier(for: [capture]))
@@ -358,17 +463,10 @@ struct CaptureTaskConversionMenu: View {
 struct TaskStatusButton: View {
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
-    @Environment(\.daBinAccent) private var accent
     private var label: String { capture.isCompleted ? "Completed" : "Task" }
     var body: some View {
         Button { state.toggleTaskCompletion(capture) } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 6).fill(capture.isCompleted ? Palette.foreground : Color.clear)
-                RoundedRectangle(cornerRadius: 6).strokeBorder(capture.isCompleted ? Palette.foreground : Palette.muted, lineWidth: 1.3)
-                if capture.isCompleted {
-                    Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.surface)
-                }
-            }.frame(width: 21, height: 21).frame(width: 32, height: 32).contentShape(Rectangle())
+            TaskCompletionSwitchLabel(isCompleted: capture.isCompleted)
         }.buttonStyle(.plain).buddyHelp(capture.isCompleted ? "Mark incomplete" : "Mark completed")
             .accessibilityLabel("\(label): \(capture.title)")
             .accessibilityHint(capture.isCompleted ? "Mark this task incomplete" : "Mark this task completed")

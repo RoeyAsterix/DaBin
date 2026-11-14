@@ -254,8 +254,7 @@ enum ProjectWorkspaceExport {
             objects[noteID] = try notePasteboardWriter(text: includedNotes, richTextRTFD: richNotes?.richTextRTFD)
         }
         guard !objects.isEmpty else { throw CaptureClipboardError.noContent }
-        pasteboard.clearContents()
-        guard pasteboard.writeObjects(order.compactMap { objects[$0] }) else { throw CaptureClipboardError.writeFailed }
+        guard AppClipboard.writeObjects(order.compactMap { objects[$0] }, to: pasteboard) else { throw CaptureClipboardError.writeFailed }
     }
 
     static func export(_ document: ProjectWorkspaceExportDocument, to destination: URL) async throws {

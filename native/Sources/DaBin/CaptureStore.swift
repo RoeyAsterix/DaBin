@@ -61,7 +61,9 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         try refresh()
         try recoverPendingRemovals()
         try recoverInterruptedImports()
+        try recoverReMarkableReplacements()
         try refresh()
+        recoverInterruptedVoiceTranscriptions()
         if repairArchiveOnOpen {
             synchronizeArchive(captures + trashedCaptures)
         } else {
@@ -69,6 +71,23 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             archiveRepairIDs = Array(Self.groupedStartupArchiveRepairIDs(records).reversed())
             pendingArchiveRepairIDs = Set(archiveRepairIDs)
         }
+    }
+
+    /// No speech worker survives a new archive owner. Normalize only at launch,
+    /// never during a live refresh/organization transaction. Originals and any
+    /// earlier completed transcript remain intact and available for retry.
+    private func recoverInterruptedVoiceTranscriptions() {
+        var changed: [Capture] = []
+        for capture in captures + trashedCaptures {
+            guard var voice = capture.voiceMetadata, voice.transcriptState == .transcribing else { continue }
+            voice.transcriptState = voice.transcript.isEmpty ? .notTranscribed : .ready
+            voice.transcriptionError = "Transcription was interrupted. Your recording is saved; you can transcribe it again."
+            capture.setVoiceMetadata(voice)
+            changed.append(capture)
+        }
+        guard !changed.isEmpty else { return }
+        do { try repository.save(changed) }
+        catch { self.error = "Your recordings are kept. The interrupted transcription status could not be saved: \(error.localizedDescription)" }
     }
 
     /// Startup resolves a small queued batch repeatedly. Cache only the current
@@ -214,6 +233,262 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         insertCommittedCaptures(newCaptures)
         synchronizeArchive(newCaptures)
         return newCaptures
+    }
+
+    /// Advance one imported notebook using a fresh owned PDF and an atomic
+    /// metadata pointer change. A crash leaves either the old or new complete
+    /// file reachable; startup retires the other file through a bounded journal.
+    func replaceReMarkablePDF(_ source: URL, for capture: Capture, title: String,
+                              commitGuard: @escaping () -> Bool = { true }) async throws {
+        try recoverReMarkableReplacements()
+        try requireCurrent(capture)
+        guard capture.sourceURL?.hasPrefix("dabin-remarkable://") == true,
+              capture.kind == .pdf, let oldFilename = capture.originalFilename,
+              oldFilename.lowercased().hasSuffix(".pdf"),
+              let oldPath = capture.attachmentRelativePath,
+              let oldURL = managedURL(for: capture) else { throw CaptureStoreError.invalidManagedPath }
+        try OriginalFileStorage.validateRegularFile(source)
+        let sizeLimit = 128 * 1_024 * 1_024
+        guard (try source.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max) <= sizeLimit,
+              (try oldURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max) <= sizeLimit else {
+            throw CaptureStoreError.invalidOriginal("This notebook exceeds the 128 MiB mirror limit.")
+        }
+        let oldVerificationTask = Task.detached(priority: .utility) { try OriginalFileStorage.verify(oldURL) }
+        let oldVerification = try await withTaskCancellationHandler(
+            operation: { try await oldVerificationTask.value }, onCancel: { oldVerificationTask.cancel() })
+        guard commitGuard(), !Task.isCancelled else { throw CaptureStoreError.captureCancelled }
+        try requireCurrent(capture)
+        guard capture.attachmentRelativePath == oldPath else { throw CaptureStoreError.captureCancelled }
+        let token = UUID()
+        let filename = "Notebook-\(token.uuidString).pdf"
+        let newPath = try ProjectFileArchive.originalRelativePath(id: capture.id, project: capture.projectName,
+            day: capture.captureDay, kind: capture.kind, filename: filename)
+        let stagingPath = "Staging/\(token.uuidString)/Notebook.pdf"
+        let staging = try safeURL(stagingPath)
+        let destination = try safeURL(newPath)
+        let journalFolder = root.appendingPathComponent("ReMarkable/Replacements", isDirectory: true)
+        try OriginalFileStorage.ensurePrivateDirectory(journalFolder)
+        let journalURL = journalFolder.appendingPathComponent(token.uuidString + ".json")
+        var journal = ReMarkableReplacementReceipt(id: token, captureID: capture.id,
+            capturedAt: capture.capturedAt, captureDay: capture.captureDay, utcOffset: capture.captureUTCOffsetSeconds,
+            oldPath: oldPath, oldFilename: oldFilename, newPath: newPath, newFilename: filename,
+            stagingPath: stagingPath, oldSHA256: oldVerification.sha256)
+        try JSONEncoder().encode(journal).write(to: journalURL, options: .atomic)
+        var rollbackModel: (() -> Void)?
+        var committed = false
+        do {
+            try OriginalFileStorage.ensurePrivateDirectory(staging.deletingLastPathComponent(), withIntermediateDirectories: false)
+            try failureInjector?(.beforeCopy)
+            let copyTask = Task.detached(priority: .utility) {
+                try Task.checkCancellation()
+                try FileManager.default.copyItem(at: source, to: staging)
+                try Task.checkCancellation()
+                return try OriginalFileStorage.verify(staging)
+            }
+            let verification = try await withTaskCancellationHandler(
+                operation: { try await copyTask.value }, onCancel: { copyTask.cancel() })
+            journal.newSHA256 = verification.sha256
+            try JSONEncoder().encode(journal).write(to: journalURL, options: .atomic)
+            try failureInjector?(.afterCopy)
+            guard commitGuard() else { throw CaptureStoreError.captureCancelled }
+            try requireCurrent(capture)
+            // A project move while copying invalidates the prepared destination.
+            guard capture.attachmentRelativePath == oldPath else { throw CaptureStoreError.captureCancelled }
+            try archive.ensureDirectory((newPath as NSString).deletingLastPathComponent)
+            try FileManager.default.moveItem(at: staging, to: destination)
+            try failureInjector?(.afterMove)
+            let previous = (capture.attachmentRelativePath!, oldFilename, capture.byteCount,
+            capture.title, capture.previewState, capture.previewError, capture.thumbnailRelativePath,
+            capture.previewDescription, capture.indexedText, capture.contentIndexState,
+            capture.contentIndexError, capture.contentIndexVersion, capture.contentIndexCanRetry, capture.updatedAt)
+            rollbackModel = {
+                capture.setReMarkableOriginal(path: previous.0, filename: previous.1, byteCount: previous.2)
+                capture.title = previous.3; capture.previewState = previous.4; capture.previewError = previous.5
+                capture.thumbnailRelativePath = previous.6; capture.previewDescription = previous.7
+                capture.indexedText = previous.8; capture.contentIndexState = previous.9
+                capture.contentIndexError = previous.10; capture.contentIndexVersion = previous.11
+                capture.contentIndexCanRetry = previous.12; capture.updatedAt = previous.13
+            }
+            capture.setReMarkableOriginal(path: newPath, filename: filename, byteCount: verification.byteCount)
+            if !capture.hasCustomTitle { capture.title = String(title.prefix(2_000)) }
+            capture.previewState = "idle"; capture.previewError = nil
+            capture.thumbnailRelativePath = nil; capture.previewDescription = ""
+            capture.indexedText = ""; capture.contentIndexState = "idle"
+            capture.contentIndexError = nil; capture.contentIndexVersion = 0; capture.contentIndexCanRetry = false
+            capture.updatedAt = Date()
+            try failureInjector?(.beforeMetadataSave)
+            try requireManagementReady()
+            try repository.save([capture])
+            committed = true
+            try failureInjector?(.afterMetadataSave)
+            try await finishReMarkableReplacementOffMain(journal, committed: true)
+            try FileManager.default.removeItem(at: journalURL)
+            synchronizeLiveReMarkableCapture(id: capture.id)
+            objectWillChange.send()
+        } catch {
+            if !committed { rollbackModel?() }
+            if case CaptureStoreError.injectedInterruption = error { throw error }
+            if committed {
+                self.error = "The notebook is updated. Temporary file cleanup will be retried on launch."
+                synchronizeLiveReMarkableCapture(id: capture.id); objectWillChange.send()
+            } else {
+                try? await finishReMarkableReplacementOffMain(journal, committed: false)
+                try? FileManager.default.removeItem(at: journalURL)
+                throw error
+            }
+        }
+    }
+
+    private func recoverReMarkableReplacements() throws {
+        let folder = root.appendingPathComponent("ReMarkable/Replacements", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        try OriginalFileStorage.ensurePrivateDirectory(folder)
+        let journals = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }
+        guard !journals.isEmpty else { return }
+        let snapshots = try repository.load()
+        let records = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.id, $0) })
+        for url in journals {
+            try OriginalFileStorage.validateRegularFile(url)
+            guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) < 16_384 else {
+                throw CaptureStoreError.invalidManagedPath
+            }
+            let receipt = try JSONDecoder().decode(ReMarkableReplacementReceipt.self, from: LocalMetadataReader.read(url, maximumBytes: 16_384))
+            guard url.lastPathComponent == receipt.id.uuidString + ".json",
+                  receipt.stagingPath == "Staging/\(receipt.id.uuidString)/Notebook.pdf",
+                  receipt.newFilename == "Notebook-\(receipt.id.uuidString).pdf",
+                  ProjectFileArchive.ownsOriginal(receipt.newPath, id: receipt.captureID, day: receipt.captureDay,
+                    kind: .pdf, filename: receipt.newFilename),
+                  isOwnedOriginalPath(receipt.oldPath, id: receipt.captureID, capturedAt: receipt.capturedAt,
+                    captureDay: receipt.captureDay, utcOffset: receipt.utcOffset,
+                    filename: receipt.oldFilename, kind: .pdf) else {
+                throw CaptureStoreError.invalidManagedPath
+            }
+            guard let record = records[receipt.captureID] else {
+                // Permanent removal owns the live original's deletion. Retire
+                // any obsolete pre-update copy without resurrecting its card.
+                do { try finishReMarkableReplacement(receipt, committed: true) }
+                catch CaptureStoreError.importVerificationFailed {
+                    self.error = "An earlier notebook PDF changed outside DaBin and was preserved in its folder."
+                }
+                do { try finishReMarkableReplacement(receipt, committed: false) }
+                catch CaptureStoreError.importVerificationFailed {
+                    self.error = "An earlier notebook PDF changed outside DaBin and was preserved in its folder."
+                }
+                try FileManager.default.removeItem(at: url)
+                continue
+            }
+            guard record.sourceURL?.hasPrefix("dabin-remarkable://") == true else { throw CaptureStoreError.invalidManagedPath }
+            let committed = record.originalFilename == receipt.newFilename
+            guard committed || record.originalFilename == receipt.oldFilename else { throw CaptureStoreError.invalidManagedPath }
+            if committed {
+                guard let currentPath = record.attachmentRelativePath,
+                      isOwnedOriginalPath(currentPath, id: record.id, capturedAt: record.capturedAt,
+                        captureDay: record.captureDay, utcOffset: record.captureUTCOffsetSeconds,
+                        filename: receipt.newFilename, kind: .pdf), let expected = receipt.newSHA256,
+                      try OriginalFileStorage.verify(safeURL(currentPath)).sha256 == expected else {
+                    throw CaptureStoreError.importVerificationFailed
+                }
+            }
+            do { try finishReMarkableReplacement(receipt, committed: committed) }
+            catch CaptureStoreError.importVerificationFailed where committed {
+                // The live PDF was verified above. An obsolete file edited by
+                // another app is user work: keep it, retire only its receipt,
+                // and let the remaining archive open normally.
+                self.error = "An earlier notebook PDF changed outside DaBin and was preserved in its folder."
+            }
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+
+    private func synchronizeLiveReMarkableCapture(id: UUID) {
+        // File verification suspends after commit. Resolve the current model
+        // so concurrent trash/project management never receives a stale object.
+        if let live = currentCapture(id: id) ?? trashedCaptures.first(where: { $0.id == id }) {
+            synchronizeArchive([live])
+        }
+    }
+
+    private func finishReMarkableReplacementOffMain(_ receipt: ReMarkableReplacementReceipt, committed: Bool) async throws {
+        let obsolete = try safeURL(committed ? receipt.oldPath : receipt.newPath)
+        let task = Task.detached(priority: .utility) { () throws -> OriginalVerification? in
+            guard FileManager.default.fileExists(atPath: obsolete.path) else { return nil }
+            return try OriginalFileStorage.verify(obsolete)
+        }
+        let verification = try await withTaskCancellationHandler(
+            operation: { try await task.value }, onCancel: { task.cancel() })
+        try finishReMarkableReplacement(receipt, committed: committed, verifiedObsolete: verification)
+    }
+
+    private func finishReMarkableReplacement(_ receipt: ReMarkableReplacementReceipt, committed: Bool,
+                                             verifiedObsolete: OriginalVerification? = nil) throws {
+        let obsoletePath = committed ? receipt.oldPath : receipt.newPath
+        let obsolete = try safeURL(obsoletePath)
+        if FileManager.default.fileExists(atPath: obsolete.path) {
+            let expected = committed ? receipt.oldSHA256 : receipt.newSHA256
+            guard let expected, try (verifiedObsolete ?? OriginalFileStorage.verify(obsolete)).sha256 == expected else {
+                throw CaptureStoreError.importVerificationFailed
+            }
+            try FileManager.default.removeItem(at: obsolete)
+        }
+        let staging = try safeURL(receipt.stagingPath)
+        if FileManager.default.fileExists(atPath: staging.path) {
+            try OriginalFileStorage.validateRegularFile(staging)
+            try FileManager.default.removeItem(at: staging)
+        }
+        let directory = staging.deletingLastPathComponent()
+        if FileManager.default.fileExists(atPath: directory.path),
+           try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty {
+            try FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    /// Recording date belongs to the start of the meeting, even when saving or
+    /// transcription finishes after midnight. The audio and initial metadata
+    /// share the normal journalled import transaction.
+    func importVoiceCaption(_ source: URL, metadata: VoiceCaptionMetadata, title: String,
+                            at: Date, timeZone: TimeZone, projectName: String?,
+                            parentTask: Capture? = nil) async throws -> Capture {
+        guard metadata.isValid else { throw CaptureStoreError.invalidOriginal("The voice caption metadata is invalid.") }
+        if let existing = (captures + trashedCaptures).first(where: {
+            $0.voiceMetadata?.recordingID == metadata.recordingID
+        }) {
+            guard existing.capturedAt == at, existing.voiceMetadata?.duration == metadata.duration else {
+                throw CaptureStoreError.invalidOriginal("A different voice caption already owns this recording receipt.")
+            }
+            return existing
+        }
+        try OriginalFileStorage.validateRegularFile(source)
+        return try await importOriginal(filename: "Voice recording.m4a", contentType: .mpeg4Audio,
+            at: at, timeZone: timeZone, source: .unknown, receipt: .manual,
+            projectName: projectName, parentTask: parentTask, voiceMetadata: metadata,
+            voiceTitle: String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500)),
+            commitGuard: { true }) { destination in
+                try FileManager.default.copyItem(at: source, to: destination)
+            }
+    }
+
+    func updateVoiceMetadata(_ metadata: VoiceCaptionMetadata, for capture: Capture) throws {
+        try requireCurrent(capture)
+        guard let original = capture.voiceMetadata, metadata.isValid,
+              metadata.recordingID == original.recordingID, metadata.duration == original.duration,
+              metadata.sources == original.sources else {
+            throw CaptureStoreError.invalidOriginal("The voice caption could not be updated.")
+        }
+        let old = (capture.voiceMetadata, capture.indexedText, capture.updatedAt)
+        capture.setVoiceMetadata(metadata)
+        capture.indexedText = metadata.searchableText
+        capture.updatedAt = Date()
+        do {
+            try failureInjector?(.beforeMetadataSave)
+            try persist(capture)
+            objectWillChange.send()
+        } catch {
+            capture.setVoiceMetadata(old.0)
+            capture.indexedText = old.1
+            capture.updatedAt = old.2
+            throw error
+        }
     }
 
     func importFile(_ source: URL, at: Date = Date(), timeZone: TimeZone = .current,
@@ -947,6 +1222,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     private func importOriginal(filename: String, contentType: UTType?, at: Date, timeZone: TimeZone,
                                 source: CaptureSource, receipt: CaptureReceiptContext, projectName: String?,
                                 parentTask: Capture?,
+                                voiceMetadata: VoiceCaptionMetadata? = nil, voiceTitle: String? = nil,
                                 commitGuard: @escaping () -> Bool,
                                 copy: @escaping @Sendable (URL) throws -> Void) async throws -> Capture {
         try requireAttachmentParent(parentTask)
@@ -960,6 +1236,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                                     originalFilename: filename, sourceFilePath: source.filePath, sourceURL: source.url,
                                     parentTaskID: parentTask?.id,
                                     projectName: effectiveProject,
+                                    voiceMetadata: voiceMetadata, voiceTitle: voiceTitle,
                                     captureOriginRaw: receipt.origin.rawValue,
                                     automaticActionID: receipt.origin.isAutomatic ? receipt.automaticActionID : nil,
                                     sourceApplicationName: receipt.sourceApplicationName,
@@ -1180,19 +1457,22 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         try acknowledgeReminders(records.compactMap(\.reminderOccurrence), at: date)
     }
 
+    func renameCaption(_ capture: Capture, to title: String) throws {
+        try update(capture, comment: capture.comment, reminderAt: capture.reminderAt,
+                   reminderTimeZoneID: capture.reminderTimeZoneID, title: title)
+    }
+
     func update(_ capture: Capture, comment: String, reminderAt: Date?, reminderTimeZoneID: String?,
                 planning: TaskPlanning? = nil, title: String? = nil) throws {
         try requireCurrent(capture)
-        let editedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let editedTitle, (!capture.isTask || editedTitle.isEmpty || editedTitle.count > 2000) {
-            throw CaptureStoreError.invalidOriginal("Use a task title of 1–2,000 characters.")
-        }
+        let editedTitle = try title.map(capture.validatedTitle)
         guard planning == nil || (capture.isTask && planning!.isValid) else {
             throw CaptureStoreError.invalidOriginal("Check the task dates, estimate, and checklist before saving.")
         }
         let old = (capture.comment, capture.reminderAt, capture.reminderTimeZoneID,
                    capture.reminderRevision, capture.notificationState, capture.updatedAt, capture.taskPlanning, capture.title)
         let oldCommentEntries = capture.commentEntries
+        let previouslyCustomTitle = capture.hasCustomTitle
         let zone = reminderAt == nil ? nil : reminderTimeZoneID
         if capture.reminderAt != reminderAt || capture.reminderTimeZoneID != zone {
             capture.reminderRevision += 1
@@ -1214,7 +1494,10 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             capture.setCommentEntries(replacement)
             capture.comment = comment
         }
-        if let editedTitle { capture.title = editedTitle }
+        if let editedTitle {
+            capture.title = editedTitle
+            capture.hasCustomTitle = true
+        }
         capture.reminderAt = reminderAt
         capture.reminderTimeZoneID = zone
         if var planning {
@@ -1234,6 +1517,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             capture.reminderRevision = old.3; capture.notificationState = old.4; capture.updatedAt = old.5
             capture.setTaskPlanning(old.6)
             capture.title = old.7
+            capture.hasCustomTitle = previouslyCustomTitle
             capture.setCommentEntries(oldCommentEntries)
             throw error
         }
@@ -1382,6 +1666,18 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     }
 
     private func safeURL(_ relative: String) throws -> URL { try archive.safeURL(relative) }
+
+    /// Hover admission is memory-only. The actual drop revalidates the durable
+    /// archive state before importing or changing an existing receipt.
+    func canAttach(to task: Capture) -> Bool {
+        task.isTask && task.parentTaskID == nil && task.deletedAt == nil
+            && !hasPendingManagementRecovery && !requiresRestoreRecovery
+            && !pendingRemovalIDs.contains(task.id) && containsCurrentCapture(task)
+    }
+
+    func validateAttachmentDestination(_ task: Capture) throws {
+        try requireAttachmentParent(task)
+    }
 
     /// Excludes the task's original: that content stays on the task itself.
     func attachments(for task: Capture, includingTrashed: Bool = false) -> [Capture] {
@@ -1567,6 +1863,12 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                                 sourceApplicationBundleIdentifier: journal.sourceApplicationBundleIdentifier),
                               parentTaskID: journal.parentTaskID)
         capture.projectName = normalizedProjectName(journal.projectName)
+        if let voice = journal.voiceMetadata {
+            capture.setVoiceMetadata(voice)
+            capture.title = journal.voiceTitle?.isEmpty == false ? journal.voiceTitle! : "Voice caption"
+            capture.indexedText = voice.searchableText
+            capture.previewState = "ready"
+        }
         return capture
     }
 

@@ -57,6 +57,9 @@ final class PreviewService {
     /// link when it previously had a thumbnail and that disposable file is gone,
     /// and only while website contact is still enabled.
     func needsPreview(for capture: Capture) -> Bool {
+        // Voice cards render their saved duration and transcript directly.
+        // Quick Look cannot improve this preview and would retry every launch.
+        if capture.voiceMetadata != nil { return false }
         guard capture.previewState == "ready" else { return true }
         if capture.kind == .text || capture.kind == .task { return capture.previewError != nil }
         let thumbnailReadable = store.previewURL(for: capture).map {
@@ -72,6 +75,7 @@ final class PreviewService {
         guard !hasShutDown else { return }
         var changed: [Capture] = []
         for capture in captures {
+            if capture.voiceMetadata != nil { continue }
             // Text already is its preview. This common startup case needs no
             // membership scan or filesystem check when its metadata is ready.
             if (capture.kind == .text || capture.kind == .task),
@@ -253,9 +257,9 @@ final class PreviewService {
             if !store.captures.contains(where: { $0.id == job.id }) { removeThumbnail(for: job.id) }
             return
         }
-        // Conversion makes the current title authored task content, including
-        // its initial title. A late website result only owns preview metadata.
-        if !capture.isTask, let title = result.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+        // A rename or task conversion can happen while the preview is loading.
+        if !capture.isTask, !capture.hasCustomTitle,
+           let title = result.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
             capture.title = String(title.prefix(500))
         }
         if let description = result.description { capture.previewDescription = description }

@@ -17,7 +17,9 @@ struct WeeklyDateSelection: Equatable {
 
     static func trailingWeek(ending day: Date, calendar: Calendar = .current, now: Date = Date()) -> [Date] {
         let end = calendar.startOfDay(for: min(day, now))
+        // Midnight can be skipped or occur twice. Use the same day identities as the picker.
         return (-6...0).compactMap { calendar.date(byAdding: .day, value: $0, to: end) }
+            .map { calendar.startOfDay(for: $0) }
     }
 
     /// Shift the whole selection without filling gaps or collapsing dates at

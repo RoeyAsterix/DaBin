@@ -13,6 +13,7 @@ import sys
 import tempfile
 from project_inventory import ROOT, TARGET, sources, resources, build_inventory, fingerprint
 from run_qa import input_snapshot, compilation_conditions
+from stage_voice_helper import stage_voice_helper
 
 SEARCH_INPUT_SUITE = "SearchInputTests"
 
@@ -169,7 +170,9 @@ def main():
     compiler_version = output(["xcrun", "swiftc", "--version"])
     flags = ["-O", "-whole-module-optimization"] if configuration == "Release" else ["-Onone", "-D", "DEBUG"]
     with tempfile.TemporaryDirectory(prefix="dabin-build-") as temporary:
-        stage = Path(temporary)
+        # macOS may return /var (a system alias). Canonicalize only our newly
+        # owned root; helper staging still rejects symlinks inside the bundle.
+        stage = Path(temporary).resolve()
         app = stage / "DaBin.app"
         executable = app / "Contents/MacOS/DaBin"
         executable.parent.mkdir(parents=True)
@@ -195,6 +198,7 @@ def main():
             copy_permissions(resource, resource_directory / resource.name)
         identity = os.environ.get("DABIN_SIGNING_IDENTITY", "-")
         helper = build_update_helper(app, sdk, identity, info["CFBundleShortVersionString"], info["CFBundleVersion"])
+        voice_helper = stage_voice_helper(app, configuration, identity)
         sign_arguments = ["codesign", "--force", "--sign", identity]
         if identity != "-":
             sign_arguments += ["--options", "runtime", "--timestamp"]
@@ -227,6 +231,8 @@ def main():
             "executableSHA256": hashlib.sha256(executable.read_bytes()).hexdigest(),
             "updaterExecutableSHA256": hashlib.sha256(
                 (helper / "Contents/MacOS/DaBinUpdate").read_bytes()).hexdigest(),
+            "voiceHelperExecutableSHA256": voice_helper["stagedSHA256"],
+            "voiceHelperSDKRevision": voice_helper["sdkRevision"],
             "strictSignatureVerifiedOnCleanCopy": True,
             "distributionChannel": "github",
             "embeddedUpdateHelper": True,

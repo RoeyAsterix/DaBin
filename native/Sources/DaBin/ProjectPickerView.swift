@@ -23,9 +23,7 @@ enum ProjectNamePolicy {
     }
 }
 
-/// A deliberately small palette keeps project identity recognizable in both
-/// appearances. WorkspaceStore persists only the canonical six-digit RGB value;
-/// the display name is intentionally localizable presentation, not stored data.
+/// The suggested colors and custom picks share the same six-digit sRGB storage.
 struct ProjectColorChoice: Identifiable, Hashable {
     let name: String
     let hex: String
@@ -53,6 +51,8 @@ struct ProjectColorChoice: Identifiable, Hashable {
     }
 
     static func color(for hex: String) -> Color { Color(nsColor: nsColor(for: hex)) }
+
+    static func hex(for color: NSColor) -> String? { color.opaqueSRGBHex }
 }
 
 @MainActor
@@ -174,11 +174,13 @@ struct ProjectPickerPanel: View {
     @State private var creating: Bool
     @State private var name = ""
     @State private var colorHex = WorkspaceStore.defaultProjectColorHex
+    @State private var editingColor: ColorTarget?
     @State private var error: String?
     @State private var highlighted: String?
     @FocusState private var field: Field?
     @Environment(\.daBinAccent) private var accent
     private enum Field: Hashable { case search, name }
+    private enum ColorTarget: Hashable { case newProject, existing(String) }
     private struct Choice: Identifiable {
         let id: String
         let name: String
@@ -199,7 +201,7 @@ struct ProjectPickerPanel: View {
     }
 
     private var projects: [String] {
-        Set(state.projectNames + workspace.projectNames).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        state.projectNames
     }
     private var choices: [Choice] {
         var values = allowsAll ? [Choice(id: "all", name: "All projects", project: nil, all: true)] : []
@@ -209,20 +211,22 @@ struct ProjectPickerPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if creating { creation }
+        let visibleChoices = creating || editingColor != nil ? [] : choices
+        return VStack(alignment: .leading, spacing: 8) {
+            if let editingColor { colorEditor(for: editingColor) }
+            else if creating { creation }
             else {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
                     ProjectSearchField(text: $query, wantsFocus: true,
                         move: moveHighlight, submit: selectHighlighted, cancel: onDismiss)
                         .frame(height: 22)
-                }.padding(8)
-                Divider()
+                }.padding(.horizontal, 9).padding(.vertical, 6)
+                .background(Palette.soft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 3) {
-                            ForEach(choices) { choice in
+                            ForEach(visibleChoices) { choice in
                                 ProjectPickerChoice(name: choice.name,
                                     selected: choice.all ? allSelected : !allSelected && choice.project == selectedProject,
                                     highlighted: highlighted == choice.id,
@@ -230,41 +234,41 @@ struct ProjectPickerPanel: View {
                                     colorHex: choice.project.flatMap { workspace.projectColorHex(for: $0) }
                                         ?? choice.project.map { _ in WorkspaceStore.defaultProjectColorHex },
                                     select: { select(choice) },
-                                    setColor: choice.project.map { project in
-                                        { hex in
-                                            do { try workspace.setProjectColor(hex: hex, for: project) }
-                                            catch { self.error = error.localizedDescription }
-                                        }
+                                    editColor: choice.project.map { project in
+                                        { beginEditingColor(.existing(project)) }
                                     },
                                     receive: allowsDrop && !choice.all ? { state.explorerInput.receive($0, project: choice.project) } : nil)
                                     .id(choice.id)
                             }
-                            if choices.isEmpty {
+                            if visibleChoices.isEmpty {
                                 Text("No matching projects").foregroundStyle(Palette.muted)
                                     .frame(maxWidth: .infinity).padding(.vertical, 18)
                             }
                         }
-                    }.frame(maxHeight: 238)
+                    }
+                    // A popover asks its replacement content for an ideal height.
+                    // Give the lazy list room to show its rows when returning from color editing.
+                    .frame(height: min(238, CGFloat(max(1, visibleChoices.count)) * 51 - 3))
                         .onChange(of: highlighted) { _, id in if let id { proxy.scrollTo(id) } }
                 }
                 Divider()
                 Button { name = query; creating = true; error = nil; field = .name } label: {
                     Label("New project", systemImage: "folder.badge.plus")
                         .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                }.buttonStyle(.plain).accessibilityIdentifier("project-picker-new")
+                }.buttonStyle(DaBinMenuRowButtonStyle()).accessibilityIdentifier("project-picker-new")
                 Button {
                     onDismiss()
                     state.presentProjectManagement(project: selectedProject)
                 } label: {
                     Label("Manage projects…", systemImage: "folder.badge.gearshape")
                         .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                }.buttonStyle(.plain).accessibilityIdentifier("project-picker-manage")
+                }.buttonStyle(DaBinMenuRowButtonStyle()).accessibilityIdentifier("project-picker-manage")
                 Button {
                     onDismiss(); state.presentArchivedCards()
                 } label: {
                     Label("Archived cards…", systemImage: "archivebox")
                         .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                }.buttonStyle(.plain).accessibilityIdentifier("project-picker-archived")
+                }.buttonStyle(DaBinMenuRowButtonStyle()).accessibilityIdentifier("project-picker-archived")
             }
             if let error {
                 Text(error).font(.system(size: 12)).foregroundStyle(Palette.task)
@@ -275,10 +279,14 @@ struct ProjectPickerPanel: View {
             .onAppear { field = creating ? .name : .search; highlighted = choices.first(where: { $0.all ? allSelected : !allSelected && $0.project == selectedProject })?.id ?? choices.first?.id }
             .onChange(of: query) { _, _ in highlighted = choices.first?.id }
             .onMoveCommand { direction in
-                guard !creating, direction == .up || direction == .down, !choices.isEmpty else { return }
+                guard editingColor == nil, !creating, direction == .up || direction == .down, !choices.isEmpty else { return }
                 moveHighlight(direction == .down ? 1 : -1)
             }
-            .onExitCommand { if creating { creating = false; error = nil; field = .search } else { onDismiss() } }
+            .onExitCommand {
+                if editingColor != nil { finishEditingColor() }
+                else if creating { creating = false; error = nil; field = .search }
+                else { onDismiss() }
+            }
             .accessibilityElement(children: .contain).accessibilityLabel("Choose project")
     }
 
@@ -290,21 +298,21 @@ struct ProjectPickerPanel: View {
                 .accessibilityLabel("New project name").accessibilityIdentifier("project-picker-name")
             VStack(alignment: .leading, spacing: 7) {
                 Text("Project color").font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted)
-                HStack(spacing: 4) {
-                    ForEach(ProjectColorChoice.palette) { choice in
-                        Button { colorHex = choice.hex } label: {
-                            Circle().fill(ProjectColorChoice.color(for: choice.hex)).frame(width: 22, height: 22)
-                                .overlay {
-                                    if colorHex == choice.hex {
-                                        Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                                    }
-                                }
-                                .frame(width: 28, height: 28).contentShape(Circle())
-                        }.buttonStyle(.plain)
-                            .accessibilityLabel("\(choice.name) project color")
-                            .accessibilityAddTraits(colorHex == choice.hex ? .isSelected : [])
-                    }
-                }.accessibilityElement(children: .contain)
+                ProjectColorPresets(selectedHex: colorHex) { colorHex = $0 }
+                Button { beginEditingColor(.newProject) } label: {
+                    HStack(spacing: 7) {
+                        Circle().fill(ProjectColorChoice.color(for: colorHex))
+                            .overlay(Circle().strokeBorder(.secondary.opacity(0.65)))
+                            .frame(width: 14, height: 14)
+                        Text("Custom color…")
+                        Spacer()
+                        Text("#\(colorHex)").font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Palette.muted)
+                    }.frame(minHeight: 28).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel("Custom project color")
+                    .accessibilityValue("#\(colorHex)")
+                    .accessibilityIdentifier("project-color-custom")
             }
             HStack {
                 Button("Cancel") { creating = false; error = nil; field = .search }
@@ -314,6 +322,46 @@ struct ProjectPickerPanel: View {
             }
         }.padding(4)
     }
+    private func beginEditingColor(_ target: ColorTarget) {
+        error = nil
+        field = nil
+        editingColor = target
+    }
+
+    private func finishEditingColor() {
+        error = nil
+        editingColor = nil
+        field = creating ? .name : .search
+    }
+
+    private func colorEditor(for target: ColorTarget) -> some View {
+        let initialHex: String
+        switch target {
+        case .newProject: initialHex = colorHex
+        case let .existing(project):
+            initialHex = workspace.projectColorHex(for: project) ?? WorkspaceStore.defaultProjectColorHex
+        }
+        return ProjectColorEditor(initialHex: initialHex, onApply: { hex in
+            switch target {
+            case .newProject:
+                colorHex = hex
+            case let .existing(project):
+                do {
+                    try validateSelection()
+                    guard state.projectNames.contains(project) else {
+                        throw WorkspaceError.unavailable("This project is no longer available in the picker.")
+                    }
+                    try workspace.setProjectColor(hex: hex, for: project)
+                } catch {
+                    self.error = error.localizedDescription
+                    return
+                }
+            }
+            finishEditingColor()
+        }, onCancel: finishEditingColor)
+        .id(target)
+    }
+
     private func moveHighlight(_ step: Int) {
         guard !creating, !choices.isEmpty else { return }
         let index = choices.firstIndex(where: { $0.id == highlighted }) ?? 0
@@ -427,7 +475,7 @@ struct ProjectPickerPanel: View {
     let symbol: String
     let colorHex: String?
     let select: () -> Void
-    let setColor: ((String) -> Void)?
+    let editColor: (() -> Void)?
     let receive: (([NSItemProvider]) -> Bool)?
     @State private var targeted = false
     @Environment(\.daBinAccent) private var accent
@@ -442,22 +490,19 @@ struct ProjectPickerPanel: View {
                 Text(name).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 if selected { Image(systemName: "checkmark").foregroundStyle(accent) }
                 }.frame(maxWidth: .infinity, minHeight: 36).padding(6).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(DaBinMenuRowButtonStyle())
                 .accessibilityLabel("Project \(name)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
-            if let setColor, let colorHex {
-                Menu {
-                    ForEach(ProjectColorChoice.palette) { choice in
-                        Button { setColor(choice.hex) } label: {
-                            Label(choice.name, systemImage: choice.hex == colorHex ? "checkmark.circle.fill" : "circle.fill")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "paintpalette").font(.system(size: 12, weight: .medium))
-                        .frame(width: 28, height: 32).contentShape(Rectangle())
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .foregroundStyle(ProjectColorChoice.color(for: colorHex))
+            if let editColor, let colorHex {
+                Button(action: editColor) {
+                    Image(systemName: "paintpalette").font(.system(size: 13, weight: .medium))
+                        .frame(width: 32, height: 32).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .foregroundStyle(Palette.muted)
                     .accessibilityLabel("Change color for project \(name)")
+                    .accessibilityValue("#\(colorHex)")
+                    .accessibilityIdentifier("project-color-edit-\(name)")
+                    .buddyHelp("Change project color")
             }
         }
             .background(targeted ? accent.opacity(0.12) : selected || highlighted ? Palette.soft : Color.clear,
@@ -466,24 +511,33 @@ struct ProjectPickerPanel: View {
     }
 }
 
-/// Project and priority form one identity row. The project can truncate while
-/// the priority keeps its readable label, including in narrow task cards.
-@MainActor struct CaptureProjectPriorityHeader: View {
+/// The capture type, priority and actions wrap after the project and timestamp.
+@MainActor struct CaptureProjectPriorityHeader<Status: View>: View {
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
+    let category: String
+    var showsProject = true
+    @ViewBuilder let status: () -> Status
 
     var body: some View {
-        HStack(spacing: 6) {
-            CaptureProjectPickerButton(state: state, capture: capture)
-                .layoutPriority(-1)
-                .accessibilityIdentifier("capture-project-picker-\(capture.id.uuidString)")
-            CaptureTaskPriorityTag(capture: capture).fixedSize()
-            if state.workspace.isCaptureArchived(capture, in: state.store.captures) {
+        BuddyActionFlow(spacing: 6) {
+            if showsProject {
+                ProjectReceiptLayout {
+                    CaptureProjectPickerButton(state: state, capture: capture)
+                        .accessibilityIdentifier("capture-project-picker-\(capture.id.uuidString)")
+                    CaptureReceiptView(capture: capture, category: category, showsCategory: false).allowsHitTesting(false)
+                }
+            } else {
+                CaptureReceiptView(capture: capture, category: category, showsCategory: false).allowsHitTesting(false)
+            }
+            CaptureReceiptCategory(capture: capture, category: category)
+            CaptureTaskPriorityTag(capture: capture)
+            if showsProject && state.workspace.isCaptureArchived(capture, in: state.store.captures) {
                 Label("Archived", systemImage: "archivebox")
                     .font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.muted)
-                    .fixedSize().accessibilityIdentifier("capture-archived-" + capture.id.uuidString)
+                    .accessibilityIdentifier("capture-archived-" + capture.id.uuidString)
             }
-            Spacer(minLength: 0)
+            status()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("capture-project-priority-\(capture.id.uuidString)")
@@ -522,7 +576,7 @@ struct ProjectPickerPanel: View {
             }.buttonStyle(.plain).focused($focused)
                 .accessibilityLabel("Project").accessibilityValue(projectName ?? "Unfiled")
                 .buddyHelp("File this capture to a project")
-                .popover(isPresented: $presented, arrowEdge: .bottom) {
+                .daBinPopover(isPresented: $presented, arrowEdge: .bottom) {
                     ProjectPickerPanel(state: state, selectedProject: capture.projectName, onSelect: { name, _ in
                         try state.store.setOrganization(capture, pinned: capture.isPinned, projectName: name)
                     }, onDismiss: { presented = false; focused = true })

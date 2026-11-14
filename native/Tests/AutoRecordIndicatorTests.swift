@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import QuartzCore
+import SwiftUI
 
 @MainActor private final class AutoRecordFixtureWindow: NSWindow {
     override var backingScaleFactor: CGFloat { 2 }
@@ -13,7 +14,7 @@ import QuartzCore
 /// windows. No application activation, user preferences, clipboard or input.
 @main @MainActor private final class AutoRecordIndicatorTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
-    private static var maximumMotionDistance: CGFloat = 0
+    private static let accent = ThemeSettings.accentNSColor(for: ThemeSettings.defaultHex)
     private var result: Int32 = 1
 
     static func main() {
@@ -71,6 +72,8 @@ import QuartzCore
                             let context = "runtime=\(running), enabled=\(enabled), paused=\(paused), visible=\(visible), reduced=\(reduced)"
                             try expect(value.isRecording == (running && enabled && !paused),
                                        "Recording represents a running, enabled, unpaused channel: \(context)")
+                            let expected: AutoRecordPresentation.State = enabled && paused ? .paused : value.isRecording ? .recording : .idle
+                            try expect(value.state == expected, "Paused requires an enabled channel: \(context)")
                             try expect(value.animates == (value.isRecording && visible && !reduced),
                                        "Motion requires recording, visibility and unrestricted motion: \(context)")
                         }
@@ -83,10 +86,8 @@ import QuartzCore
         try expect(presentation().isRecording,
                    "A running clipboard channel still records while screenshot access is unavailable")
         try expect(presentation() == presentation(), "Equivalent presentations compare equal")
-        try expect(AutoRecordIndicatorView.idleDotDiameter == 8
-                   && AutoRecordIndicatorView.recordingDotDiameter == 16
-                   && AutoRecordIndicatorView.recordingDotDiameter == 2 * AutoRecordIndicatorView.idleDotDiameter,
-                   "Recording doubles the dot diameter from eight to sixteen points")
+        try expect(RecordingIndicatorMode.autoCapture.symbol == "eye" && RecordingIndicatorMode.audio.symbol == "ear",
+                   "Auto Capture and audio have distinct visual symbols")
     }
 
     private static func window(containing view: NSView) -> AutoRecordFixtureWindow {
@@ -109,25 +110,21 @@ import QuartzCore
         CATransaction.flush()
     }
 
-    private static func distance(_ first: CGPoint, _ second: CGPoint) -> CGFloat {
-        hypot(first.x - second.x, first.y - second.y)
-    }
-
     private static func expectStopped(_ indicator: AutoRecordIndicatorView, label: String) async throws {
         try await settle(indicator)
-        let center = CGPoint(x: indicator.bounds.midX, y: indicator.bounds.midY)
-        try expect(!indicator.hasActiveAnimations, "\(label) removes the native dance animation")
+        let baseline = indicator.haloPresentationOpacity
+        try expect(!indicator.hasActiveAnimations, "\(label) removes the recording pulse")
         for _ in 0..<3 {
             try await Task.sleep(for: .milliseconds(55))
-            try expect(distance(indicator.dotPresentationPosition, center) < 0.05,
-                       "\(label) resets and retains the centered dot; actual=\(indicator.dotPresentationPosition), center=\(center)")
+            try expect(abs(indicator.haloPresentationOpacity - baseline) < 0.01,
+                       "\(label) keeps the recording halo stationary")
         }
     }
 
     private static func nativeChecks() async throws {
         let host = NSView(frame: NSRect(x: 0, y: 0, width: 80, height: 80))
         let indicator = AutoRecordIndicatorView(frame: NSRect(x: 26, y: 26, width: 28, height: 28))
-        indicator.configure(presentation())
+        indicator.configure(mode: .autoCapture, presentation: presentation(), accent: accent)
         try expect(!indicator.hasActiveAnimations && indicator.window == nil,
                    "An unattached recording indicator does not start compositor work")
         host.addSubview(indicator)
@@ -140,60 +137,49 @@ import QuartzCore
         }
         try await settle(host)
         try expect(fixtureWindow.isVisible && !fixtureWindow.isKeyWindow && !fixtureWindow.canBecomeKey,
-                   "The private offscreen fixture is visible to AppKit without taking keyboard focus")
-        try expect(indicator.presentation == presentation() && indicator.dotDiameter == 16,
-                   "The attached recording view retains its presentation and real sixteen-point layer bounds")
+                   "The private offscreen fixture is visible without taking keyboard focus")
         try expect(indicator.bounds.size == NSSize(width: 28, height: 28)
-                   && indicator.intrinsicContentSize == NSSize(width: 28, height: 28),
-                   "Recording remains inside the fixed twenty-eight-point canvas")
+                   && indicator.intrinsicContentSize == indicator.bounds.size,
+                   "Every presentation uses the same fixed indicator canvas")
         try expect(indicator.hitTest(CGPoint(x: 14, y: 14)) == nil
-                   && indicator.hitTest(CGPoint(x: 1, y: 1)) == nil
-                   && !indicator.isAccessibilityElement(),
-                   "The decorative native indicator adds no input target or accessibility element")
-        try expect(indicator.hasActiveAnimations, "Attachment starts the real Core Animation dance")
-
-        let center = CGPoint(x: indicator.bounds.midX, y: indicator.bounds.midY)
-        var samples: [CGPoint] = []
-        for _ in 0..<20 {
-            try await Task.sleep(for: .milliseconds(90))
-            CATransaction.flush()
-            samples.append(indicator.dotPresentationPosition)
+                   && indicator.hitTest(CGPoint(x: 1, y: 1)) == nil && !indicator.isAccessibilityElement(),
+                   "The SwiftUI button remains the only input target and accessibility element")
+        for mode in RecordingIndicatorMode.allCases {
+            indicator.configure(mode: mode, presentation: presentation(), accent: accent)
+            try await settle(host)
+            try expect(indicator.hasModeGlyph && indicator.mode == mode && !indicator.hasPauseBadge,
+                       "The actual \(mode.symbol) symbol loads and recording removes the pause badge")
+            try expect(indicator.hasActiveAnimations, "Visible recording starts the compositor pulse")
+            var samples: [Float] = []
+            for _ in 0..<14 {
+                try await Task.sleep(for: .milliseconds(90))
+                CATransaction.flush()
+                samples.append(indicator.haloPresentationOpacity)
+            }
+            let range = (samples.max() ?? 0) - (samples.min() ?? 0)
+            try expect(range > 0.2, "Recording halo opacity changes over time: \(samples)")
+            for (label, value, badge) in [
+                ("Disabled", presentation(enabled: false), false),
+                ("Paused", presentation(paused: true), true),
+                ("Ready or permission blocked", presentation(running: false), false),
+                ("Reduced motion", presentation(reduceMotion: true), false),
+                ("Hidden board", presentation(visible: false), false)
+            ] {
+                indicator.configure(mode: mode, presentation: presentation(), accent: accent)
+                indicator.configure(mode: mode, presentation: value, accent: accent)
+                try expect(indicator.hasPauseBadge == badge && indicator.hasModeGlyph && indicator.presentation == value,
+                           "\(mode.symbol), \(label): the mode and proper status are still visible")
+                try await expectStopped(indicator, label: label)
+            }
         }
-        maximumMotionDistance = samples.map { distance($0, center) }.max() ?? 0
-        let spread = samples.flatMap { first in samples.map { distance(first, $0) } }.max() ?? 0
-        try expect(maximumMotionDistance > 0.5 && spread > 0.5,
-                   "Native presentation positions visibly change over real elapsed time; maxDistance=\(maximumMotionDistance), spread=\(spread), samples=\(samples)")
-        let allowedCenters = indicator.bounds.insetBy(dx: indicator.dotDiameter / 2, dy: indicator.dotDiameter / 2)
-        try expect(samples.allSatisfy { allowedCenters.contains($0) },
-                   "Every sampled dancing dot remains inside its native canvas")
-
-        for (label, value, diameter) in [
-            ("Disabled", presentation(enabled: false), CGFloat(8)),
-            ("Paused", presentation(paused: true), CGFloat(8)),
-            ("Ready or permission blocked", presentation(running: false), CGFloat(8)),
-            ("Reduced motion", presentation(reduceMotion: true), CGFloat(16)),
-            ("Hidden presentation", presentation(visible: false), CGFloat(16))
-        ] {
-            indicator.configure(presentation())
-            try await settle(indicator)
-            try expect(indicator.hasActiveAnimations, "Recording resumes before the \(label) transition")
-            indicator.configure(value)
-            try expect(indicator.dotDiameter == diameter && indicator.bounds.size == NSSize(width: 28, height: 28),
-                       "\(label) has the correct dot diameter without resizing its canvas")
-            try await expectStopped(indicator, label: label)
-        }
-
-        indicator.configure(presentation())
-        try await settle(indicator)
-        try expect(indicator.hasActiveAnimations, "Recording restarts before detachment")
+        indicator.configure(mode: .audio, presentation: presentation(), accent: accent)
         indicator.removeFromSuperview()
-        try expect(indicator.window == nil && indicator.dotDiameter == 16,
-                   "Detachment retains the recording size while releasing its window")
+        try expect(indicator.window == nil && indicator.hasModeGlyph, "Detachment retains the audio symbol")
         try await expectStopped(indicator, label: "Detached indicator")
         host.addSubview(indicator)
         try await settle(host)
         try expect(indicator.window === fixtureWindow && indicator.hasActiveAnimations,
-                   "Reattachment restarts a still-visible recording presentation")
+                   "Reattachment restarts a visible recording presentation")
         indicator.stopAnimation()
         try await expectStopped(indicator, label: "Explicit representable teardown")
     }
@@ -202,26 +188,36 @@ import QuartzCore
         guard let path = ProcessInfo.processInfo.environment["DABIN_AUTO_RECORD_RENDER_DIR"], !path.isEmpty else { return }
         let output = URL(fileURLWithPath: path, isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        var records: [[String: Any]] = []
+        let states = [("Idle", presentation(running: false)), ("Paused", presentation(paused: true)),
+                      ("Recording", presentation(reduceMotion: true))]
         for dark in [false, true] {
             let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
-            let canvas = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 100))
+            let canvas = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 184))
             canvas.appearance = appearance
             canvas.wantsLayer = true
             appearance.performAsCurrentDrawingAppearance {
-                canvas.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+                canvas.layer?.backgroundColor = NSColor(Palette.surface).cgColor
             }
-            for (index, recording) in [false, true].enumerated() {
-                let x = CGFloat(index) * 120
-                let indicator = AutoRecordIndicatorView(frame: NSRect(x: x + 46, y: 47, width: 28, height: 28))
-                indicator.configure(presentation(running: recording, enabled: recording, reduceMotion: true))
-                canvas.addSubview(indicator)
-                let label = NSTextField(labelWithString: recording ? "Recording" : "Off")
-                label.frame = NSRect(x: x + 8, y: 19, width: 104, height: 19)
-                label.alignment = .center
+            func addLabel(_ text: String, x: CGFloat, y: CGFloat, width: CGFloat, alignment: NSTextAlignment) {
+                let label = NSTextField(labelWithString: text)
+                label.frame = NSRect(x: x, y: y, width: width, height: 18)
                 label.font = .systemFont(ofSize: 12, weight: .medium)
                 label.textColor = .labelColor
+                label.alignment = alignment
                 canvas.addSubview(label)
+            }
+            for (column, state) in states.enumerated() {
+                let centerX = CGFloat(130 + 72 * column)
+                addLabel(state.0, x: centerX - 36, y: 148, width: 72, alignment: .center)
+                for (row, mode) in RecordingIndicatorMode.allCases.enumerated() {
+                    let centerY = CGFloat(106 - row * 58)
+                    if column == 0 {
+                        addLabel(mode == .audio ? "Voice" : "Auto Capture", x: 12, y: centerY - 9, width: 85, alignment: .left)
+                    }
+                    let indicator = AutoRecordIndicatorView(frame: NSRect(x: centerX - 14, y: centerY - 14, width: 28, height: 28))
+                    indicator.configure(mode: mode, presentation: state.1, accent: accent)
+                    canvas.addSubview(indicator)
+                }
             }
             let fixtureWindow = window(containing: canvas)
             defer {
@@ -231,27 +227,20 @@ import QuartzCore
             }
             fixtureWindow.appearance = appearance
             try await settle(canvas)
-            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 200,
+            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: 368,
                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                 colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
-                throw failure("Could not allocate the native indicator render strip")
+                throw failure("Could not allocate the record control render")
             }
             bitmap.size = canvas.bounds.size
             appearance.performAsCurrentDrawingAppearance { canvas.cacheDisplay(in: canvas.bounds, to: bitmap) }
             guard let png = bitmap.representation(using: .png, properties: [:]) else {
-                throw failure("Could not encode the native indicator render strip")
+                throw failure("Could not encode the record control render")
             }
-            let filename = "auto-record-\(dark ? "dark" : "light")-idle-recording@2x.png"
-            try png.write(to: output.appendingPathComponent(filename), options: .atomic)
-            records.append(["filename": filename, "appearance": dark ? "dark" : "light",
-                            "idleDotDiameter": 8, "recordingDotDiameter": 16, "scale": 2])
+            let name = "record-controls-\(dark ? "dark" : "light")@2x.png"
+            try png.write(to: output.appendingPathComponent(name), options: .atomic)
         }
-        let manifest: [String: Any] = ["checks": checks, "motionMaxDistance": maximumMotionDistance,
-            "privacy": "Own-process native indicator, private offscreen non-key windows; no user settings, clipboard or input.",
-            "renders": records]
-        try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
-            .write(to: output.appendingPathComponent("manifest.json"), options: .atomic)
-        print("Auto Record native render strips: \(output.path)")
+        print("Record control renders: \(output.path)")
     }
 
     private static func run() async throws {

@@ -13,35 +13,37 @@ struct TodayTaskCard: View {
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dropTargeted = false
     @State private var copied = false
 
     private var plannedToday: Bool { capture.taskPlanning?.plannedDay == state.currentDayKey }
     private var running: Bool { capture.taskPlanning?.focusSession?.isRunning == true && !capture.isCompleted }
     private var checklist: [TaskChecklistItem] { capture.taskPlanning?.checklist ?? [] }
     private var attachments: [Capture] { state.store.attachments(for: capture) }
+    private var hasMedia: Bool { CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: attachments) != nil }
     private var title: String { CaptureCardPreviewPolicy.title(capture) }
     private var hasSummary: Bool {
-        capture.taskPlanning?.deadline != nil || capture.reminderAt != nil || !checklist.isEmpty
-            || !attachments.isEmpty || capture.taskPlanning?.plannedTime != nil
+        capture.taskPlanning?.deadline != nil || capture.reminderAt != nil || (hasMedia && !checklist.isEmpty)
+            || capture.taskPlanning?.plannedTime != nil
             || (capture.taskPlanning?.plannedDay != nil && !plannedToday)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
+            CaptureCardHeader(state: state, capture: capture) {
                 CaptionSelectionButton(state: state, captures: [capture])
-                Spacer(minLength: 0)
+            } actions: {
                 more
             }
-            CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized,
-                openIdentifier: "\(capture.isTask ? "today-plan-task" : "today-follow-up-open")-\(capture.id.uuidString)")
-            HStack(alignment: .center, spacing: 6) {
+            CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized, attachments: attachments)
+            HStack(alignment: .top, spacing: 6) {
                 completion
-                CaptureReceiptView(capture: capture, category: capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind))
-                    .frame(maxWidth: .infinity, alignment: .leading).allowsHitTesting(false)
+                CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized,
+                    showsMedia: false, showsAttachments: false,
+                    openIdentifier: "\(capture.isTask ? "today-plan-task" : "today-follow-up-open")-\(capture.id.uuidString)")
             }
-            CaptureProjectPriorityHeader(state: state, capture: capture)
+            CaptureProjectPriorityHeader(state: state, capture: capture,
+                category: capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind)) {}
+            CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
             if !capture.isMinimized && hasSummary { summary }
             CaptureConversionUndo(state: state, capture: capture)
         }
@@ -50,17 +52,14 @@ struct TodayTaskCard: View {
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(dropTargeted ? accent : running ? accent.opacity(0.55) : Palette.line,
-                              lineWidth: dropTargeted ? 1.5 : running ? 1 : 0.7)
+                .strokeBorder(running ? accent.opacity(0.55) : Palette.line,
+                              lineWidth: running ? 1 : 0.7)
         }
         .workspaceZoomItem("capture:" + capture.id.uuidString)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today-task-card-\(capture.id.uuidString)")
-        .contextMenu { menuItems }
-        .onDrop(of: TaskAttachmentTypes.identifiers, isTargeted: $dropTargeted) { providers in
-            guard capture.isTask else { return false }
-            return state.receiveTaskAttachments(providers, to: capture)
-        }
+        .daBinContextMenu(.task) { menuItems }
+        .taskAttachmentDropTarget(state: state, task: capture)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: capture.isCompleted)
     }
 
@@ -69,14 +68,15 @@ struct TodayTaskCard: View {
             if capture.isTask { state.toggleTaskCompletion(capture) }
             else { state.completeFollowUp(capture) }
         } label: {
-            ZStack {
-                Circle().fill(capture.isCompleted ? accent : Color.clear)
-                Circle().strokeBorder(capture.isCompleted ? accent : Palette.muted.opacity(0.7), lineWidth: 1.4)
-                if capture.isCompleted || !capture.isTask {
+            if capture.isTask {
+                TaskCompletionSwitchLabel(isCompleted: capture.isCompleted)
+            } else {
+                ZStack {
+                    Circle().strokeBorder(Palette.muted.opacity(0.7), lineWidth: 1.4)
                     Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(capture.isCompleted ? Palette.surface : Palette.muted)
-                }
-            }.frame(width: 21, height: 21).frame(width: 32, height: 32).contentShape(Rectangle())
+                        .foregroundStyle(Palette.muted)
+                }.frame(width: 21, height: 21).frame(width: 32, height: 32).contentShape(Rectangle())
+            }
         }.buttonStyle(.plain)
             .accessibilityLabel(capture.isTask ? "\(capture.isCompleted ? "Completed" : "Task"): \(title)" : "Complete follow-up: \(title)")
             .accessibilityHint(capture.isTask ? (capture.isCompleted ? "Mark incomplete" : "Mark completed") : "Clear this reminder")
@@ -107,13 +107,18 @@ struct TodayTaskCard: View {
                 Label(reminder.formatted(date: .abbreviated, time: .shortened), systemImage: "bell")
                     .lineLimit(1).accessibilityLabel("Reminder, \(reminder.formatted(date: .complete, time: .shortened))")
             }
+            if hasMedia && !checklist.isEmpty {
+                Label("\(checklist.filter(\.isCompleted).count) of \(checklist.count) steps", systemImage: "checklist")
+                    .lineLimit(1).fixedSize().frame(minHeight: 32)
+                    .accessibilityIdentifier("today-task-checklist-summary-\(capture.id.uuidString)")
+            }
         }.font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("today-planning-metadata-\(capture.id.uuidString)")
     }
 
     private var more: some View {
-        Menu { menuItems } label: {
+        DaBinMenu(.task) { menuItems } label: {
             Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
                 .frame(width: 32, height: 32).contentShape(Rectangle())
         }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()

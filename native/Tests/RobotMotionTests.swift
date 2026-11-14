@@ -170,6 +170,101 @@ struct RobotMotionTests {
         }
     }
 
+    @MainActor private static func verifyFollowingTheIslandEdge() throws {
+        let camera = CGRect(x: 590, y: 868, width: 185, height: 32)
+        let display = CGRect(x: -200, y: 0, width: 1800, height: 900)
+        let layout = QuietOrbitLayout(cameraIsland: camera, displayFrame: display)!
+        let route = QuietOrbitEdgeRoute(layout: layout)
+        for perch in QuietOrbitPerch.allCases {
+            let actual = route.pose(at: route.distance(for: perch))
+            try expect(actual.perch == perch && actual.artwork == layout.visibleRobotFrame(for: perch),
+                       "The housing route passes exactly through the native \(perch) perch")
+        }
+
+        var reduced = false
+        let robot = RobotView(frame: CGRect(origin: .zero, size: layout.panelFrame.size), reduceMotion: { reduced })
+        robot.presentCompanion(from: .left, orbit: layout, perch: .left)
+        let target = CGPoint(x: camera.maxX, y: camera.midY)
+        let snapshot = RobotCompanionEncounter.Snapshot(phase: .reaching, progress: 1, pointer: CGPoint(x: 1, y: 0))
+        let initial = robot.bodyBounds
+        var previous = initial
+        var crossedMiddle = false
+        for tick in 0...38 {
+            robot.updateCompanion(snapshot, following: target, at: Double(tick) * 0.1)
+            let actual = robot.bodyBounds
+            try expect(actual.size == initial.size && actual.midX >= previous.midX,
+                       "Tracing clockwise moves around the housing at the installed size")
+            try expect(hypot(actual.midX - previous.midX, actual.midY - previous.midY) <= 12.501,
+                       "Artwork travel stays within 125 points/second even around a housing corner")
+            if abs(actual.midX - layout.cameraFrameInPanel.midX) < 16 {
+                crossedMiddle = true
+                try expect(actual.midY < layout.cameraFrameInPanel.minY, "The crossing takes the exposed underside")
+            }
+            previous = actual
+        }
+        try expect(crossedMiddle && robot.bodyBounds.midX > layout.cameraFrameInPanel.maxX,
+                   "The same encounter travels from the left edge to the right")
+        try expect(!robot.containsInteraction(CGPoint(x: layout.cameraFrameInPanel.midX, y: layout.cameraFrameInPanel.midY)),
+                   "The camera remains pass-through during travel")
+        let held = robot.bodyBounds
+        robot.updateCompanion(snapshot, at: 4)
+        try expect(robot.bodyBounds == held, "A pointer on the robot pins the click destination")
+        let reverse = CGPoint(x: camera.minX, y: camera.midY)
+        for tick in 41...50 { robot.updateCompanion(snapshot, following: reverse, at: Double(tick) * 0.1) }
+        try expect(robot.bodyBounds.midX < held.midX - 20, "A reversal follows the same lip back")
+        reduced = true
+        robot.refreshMotionPreference()
+        let quiet = robot.bodyBounds
+        robot.updateCompanion(snapshot, following: reverse, at: 5.2)
+        try expect(quiet == robot.bodyBounds, "Reduce Motion retains a stationary, accessible perch")
+        robot.stopFeedback()
+    }
+
+    @MainActor private static func verifyIslandHandoff() throws {
+        let housing = CGRect(x: 88, y: 186, width: 144, height: 34)
+        let display = CGRect(x: 0, y: 0, width: 320, height: 220)
+        let orbit = QuietOrbitLayout(cameraIsland: housing, displayFrame: display)!
+        for perch in QuietOrbitPerch.allCases {
+            let robot = RobotView(frame: CGRect(origin: .zero, size: orbit.panelFrame.size),
+                                  reduceMotion: { false })
+            robot.presentCompanion(from: .top, orbit: orbit, perch: perch)
+            let renderer = robot.subviews.compactMap { $0 as? RobotCharacterView }.first!
+            let tucked = orbit.robotFrame(for: perch, hidden: true, local: true)
+            let origin = renderer.currentCompanionPose!.body.translation
+            let scale = renderer.frame.width / 64
+            let dx = origin.x * scale * (perch.isMirrored ? -1 : 1)
+            try expect(abs(renderer.frame.midX + dx - tucked.midX) < 0.001
+                       && abs(renderer.frame.midY - origin.y * scale - tucked.midY) < 0.001,
+                       "\(perch) starts at the camera's measured tucked position")
+            try expect(!renderer.hasActiveCompanionAnimations,
+                       "\(perch) installs the concealed pose before the first visible frame")
+            let target = robot.interactionBounds
+            func sample(_ progress: CGFloat, _ phase: RobotCompanionEncounter.Phase) -> CGRect {
+                robot.updateCompanion(.init(phase: phase, progress: progress, pointer: .zero))
+                return robot.transitionBodyBounds
+            }
+            let peek = sample(0.18, .peeking)
+            let eyes = layers(in: renderer.layer).compactMap { $0 as? CAShapeLayer }
+                .filter { $0.name?.hasPrefix("robot.companion.peek-eye") == true }
+                .reduce(CGRect.null) { $0.union($1.convert($1.path!.boundingBoxOfPath, to: robot.layer)) }
+            try expect(peek.width > 0 && abs(peek.midX - eyes.midX) < 0.001
+                       && abs(peek.midY - eyes.midY) < 0.001,
+                       "\(perch) clicking an eyes-only peek starts from the actual eyes")
+            let open = sample(1, .reaching)
+            let actual = RobotCharacterView.transitionArtworkFrame(in: renderer.frame, mirrored: perch.isMirrored)
+            try expect(abs(open.midX - actual.midX) < 0.001 && abs(open.midY - actual.midY) < 0.001
+                       && abs(open.width - actual.width) < 0.001 && abs(open.height - actual.height) < 0.001,
+                       "\(perch) fully emerged handoff matches the artwork, including its mirror")
+            let retreat = sample(0.47, .retreating)
+            _ = sample(0.30, .retreating)
+            let reversed = sample(0.47, .climbing)
+            try expect(retreat == reversed && retreat.width > peek.width && retreat != open
+                       && robot.interactionBounds == target,
+                       "\(perch) reversal follows the same visible path without moving the click target")
+            robot.stopFeedback()
+        }
+    }
+
     /// Offscreen synthetic stages exercise the production renderer and mask.
     /// They never read the desktop, clipboard, capture archive or installed app.
     @MainActor private static func renderCompanionFixtures() throws {
@@ -508,6 +603,8 @@ struct RobotMotionTests {
 
         try verifyInteractionAnimationOwnership()
         try verifyIslandRetreatMirroring()
+        try verifyFollowingTheIslandEdge()
+        try verifyIslandHandoff()
         try renderCompanionFixtures()
 
         print("PASS: \(checks) robot motion and personality checks")

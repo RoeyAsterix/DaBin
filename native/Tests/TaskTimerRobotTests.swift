@@ -117,8 +117,9 @@ import QuartzCore
         for screen in [display, external] {
             let frame = TaskTimerRobotGeometry.panelFrame(on: screen)
             try expect(TaskTimerRobotView.stageSize == CGSize(width: 320, height: 160)
-                && frame.size == CGSize(width: 960, height: 480) && screen.frame.contains(frame),
-                       "Clock/sign stage reclaims the removed bottom panel and still fits island/external displays at 3×")
+                && frame.size == (screen.isBuiltIn ? TaskTimerRobotView.stageSize : CGSize(width: 960, height: 480))
+                && screen.frame.contains(frame),
+                       "The island reserves its fixed stage while the external corner has room for its three growth stages")
             try expect(frame.maxX < 0 && frame.maxY < 0, "Every presenter fixture remains away from the user's desktop")
         }
         for (seconds, expected) in [(0.0, 0), (7.99, 0), (8, 1), (15.99, 1), (16, 2), (24, 3), (100000, 3)] {
@@ -193,7 +194,8 @@ import QuartzCore
                    "Top-right reminder growth is attached to the top-right stage edge; actual \(String(describing: stage?.anchorPoint))")
         target = .cameraIsland
         presenter.placementDidChange()
-        try expect(presenter.content.islandPlacement && presenter.presentationCount == starts,
+        try expect(presenter.content.islandPlacement && presenter.content.displayedScale == 1
+                   && presenter.presentationCount == starts,
                    "Changing to the island moves the same alarm without restarting its action")
         presenter.suspendForBoard()
         presenter.suspendForInteraction()
@@ -202,9 +204,9 @@ import QuartzCore
                    && presenter.outstandingReceipts == [receipt],
                    "Ending hover or drag cannot reveal a second robot while the board owns the surface")
         presenter.resumeAfterBoard()
-        try expect(presenter.panel.isVisible && presenter.escalationLevel == 2
+        try expect(presenter.panel.isVisible && presenter.content.displayedScale == 1
                    && presenter.outstandingReceipts == [receipt] && !presenter.content.hasActiveEntryMotion,
-                   "Closing the board resumes the outstanding reminder at its previous stage")
+                   "Closing the board resumes the outstanding island reminder at its fixed size")
         screen = nil
         presenter.placementDidChange()
         try expect(!presenter.panel.isVisible && presenter.outstandingReceipts == [receipt],
@@ -307,10 +309,11 @@ import QuartzCore
         screen = nil; presenter.displayConfigurationChanged()
         try expect(!presenter.panel.isVisible && presenter.current == restarted, "Disconnecting during escalation preserves its receipt")
         screen = display; presenter.displayConfigurationChanged()
-        try expect(presenter.escalationLevel == 3 && presenter.content.displayedScale == 3,
-                   "Display reconnection preserves escalation progress instead of restarting the alarm")
+        try expect(presenter.content.displayedScale == 1 && presenter.current == restarted,
+                   "Reconnecting to an island keeps the outstanding receipt and restores the compact character")
         presenter.suspendForInteraction(); presenter.resumeAfterInteraction()
-        try expect(presenter.escalationLevel == 3, "Manual board interaction preserves the alarm stage")
+        try expect(presenter.current == restarted && presenter.content.displayedScale == 1,
+                   "Manual interaction preserves the compact island reminder")
         reduced = true; presenter.refreshMotionPreference()
         let reducedTracks = layers(presenter.content.layer).flatMap { layer in (layer.animationKeys() ?? []).map { "\(layer.name ?? "unnamed"):\($0)" } }
         try expect(reducedTracks.isEmpty && presenter.content.displayedScale == 1,
@@ -465,7 +468,9 @@ import QuartzCore
                    "A failed coordinator save neither loses the reminder nor opens Extended View")
         store.failureInjector = nil
         try expect(robot.content.accessibilityPerformPress(), "Persistence failure permits a real user retry")
-        try expect(first.isReminderAcknowledged && coordinator.extendedView.window.isVisible
+        try expect(first.isReminderAcknowledged, "The receipt is persisted at click time")
+        try await until({ coordinator.extendedView.window.isVisible }, message: "The saved task opens after the robot returns")
+        try expect(coordinator.extendedView.window.isVisible
             && coordinator.extendedView.captureID == first.id && coordinator.state.selectedCapture?.id == first.id,
                    "Successful robot click durably acknowledges then opens that capture in Extended View")
         coordinator.extendedView.window.setFrameOrigin(CGPoint(x: -9000, y: -9000))
@@ -491,6 +496,7 @@ import QuartzCore
                    "Closing the workspace presents exactly the two queued reminders as one accurate alarm")
         try expect(robot.content.accessibilityPerformPress(), "The combined alarm is acknowledged with one explicit click")
         let extended = coordinator.extendedView
+        try await until({ extended.window.isVisible }, message: "The combined reminder opens after the return")
         try expect(second.isReminderAcknowledged && third.isReminderAcknowledged && !third.isCompleted
             && extended.window.isVisible && extended.captureID == nil,
                    "Acknowledged burst opens one complete-reminder list and never completes a task")
@@ -580,7 +586,7 @@ import QuartzCore
         guard view.responds(to: selector) else { return "" }
         return view.perform(selector)?.takeUnretainedValue() as? String ?? ""
     }
-    private static func nativePNG(_ view: TaskTimerRobotView, dark: Bool, to url: URL) throws {
+    private static func nativePNG(_ view: NSView, dark: Bool, to url: URL) throws {
         view.layoutSubtreeIfNeeded()
         CATransaction.flush()
         guard let presentation = view.layer?.presentation(),
@@ -602,7 +608,7 @@ import QuartzCore
     private static func visualAndNativeAcknowledgment(output: URL) async throws {
         for dark in [false, true] {
             for reduced in [false, true] {
-                let presenter = TaskTimerRobotPresenter(primaryScreen: { display }, reduceMotion: { reduced }, returnDelay: 0.06)
+                let presenter = TaskTimerRobotPresenter(primaryScreen: { external }, reduceMotion: { reduced }, returnDelay: 0.06)
                 let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 presenter.panel.appearance = appearance; presenter.content.appearance = appearance
                 defer { presenter.shutdown() }
@@ -680,7 +686,7 @@ import QuartzCore
             }
         }
         var reduced = false
-        let clicked = TaskTimerRobotPresenter(primaryScreen: { display }, reduceMotion: { reduced })
+        let clicked = TaskTimerRobotPresenter(primaryScreen: { external }, reduceMotion: { reduced })
         defer { clicked.shutdown() }
         var dismissals = 0
         let original = clicked.content.onDismiss
@@ -710,6 +716,141 @@ import QuartzCore
                    "Reduced mid-return animation is only the permitted opacity fade")
         try await until({ !clicked.panel.isVisible }, message: "Early acknowledgment returns without focus theft")
         try expect(!clicked.panel.isKeyWindow && !clicked.panel.isMainWindow && dismissals == 1, "Neither entry click nor return takes foreground focus")
+    }
+
+    /// Exercise the production rig at deterministic points in the toss, including the moving
+    /// hit regions, without sleeping on the exact animation frame or using the global mouse.
+    private static func compactIslandArtwork() throws {
+        let art = IslandReminderArtworkView(frame: CGRect(origin: .zero, size: TaskTimerRobotView.stageSize))
+        let title = "Send print proof"
+        art.setSign(title: title)
+        let centerX = art.bounds.midX
+        func center(_ rect: CGRect) -> CGPoint { CGPoint(x: rect.midX, y: rect.midY) }
+        func check(_ age: TimeInterval) throws -> CGRect {
+            art.display(age: age, reducedMotion: false)
+            let clock = art.clockBounds, robot = art.robotBounds, sign = art.signBounds
+            // The bell may briefly disappear under the physical camera edge at the apex.
+            try expect(!clock.isEmpty && art.bounds.contains(center(clock)) && art.bounds.contains(robot)
+                       && abs(robot.width - 34) < 0.01,
+                       "The clock stays reachable and the robot keeps its native width at age \(age)")
+            try expect(abs(sign.minX - centerX - 22) < 1 && art.bounds.contains(sign),
+                       "The hinged title stays at the shoulder throughout the clock toss")
+            try expect(art.containsActor(at: center(clock)) && art.containsActor(at: center(robot)),
+                       "Either visible actor acknowledges the reminder at age \(age)")
+            try expect(!art.containsActor(at: center(sign)) && !art.containsActor(at: .zero),
+                       "The title and transparent desktop pass clicks through at age \(age)")
+            return clock
+        }
+        let lift = try check(1.6)
+        let release = try check(2.92)
+        let toss = try check(3.36)
+        let catchPosition = try check(3.84)
+        let tap = try check(5.8)
+        try expect(lift.midX > centerX && release.midX > centerX && catchPosition.midX < centerX
+                   && toss.midY < release.midY - 15 && toss.midY < catchPosition.midY - 15
+                   && tap.midX < centerX,
+                   "The clock leaves the right palm, travels above the hands and lands in the left palm")
+        art.display(age: 0, reducedMotion: true)
+        let reducedClock = art.clockBounds, reducedRobot = art.robotBounds
+        art.display(age: 3.36, reducedMotion: true)
+        try expect(art.clockBounds == reducedClock && art.robotBounds == reducedRobot,
+                   "Reduce Motion holds the resting pose even at the apex of the ordinary toss")
+    }
+
+    private static func interruptedIslandNavigation() async throws {
+        enum Interruption: CaseIterable { case none, board, screenLost }
+        for interruption in Interruption.allCases {
+            var activeDisplay: AutoCaptureRobotScreen? = display
+            let presenter = TaskTimerRobotPresenter(primaryScreen: { activeDisplay },
+                                                    reduceMotion: { false }, returnDelay: 0.06)
+            defer { presenter.shutdown() }
+            let receipt = TaskTimerCompletion(taskID: UUID(), title: "Interrupted return")
+            var saves = 0
+            var opened: [[TaskTimerCompletion]] = []
+            presenter.onAcknowledge = { receipts in saves += 1; return receipts == [receipt] }
+            presenter.onAcknowledged = { opened.append($0) }
+            _ = presenter.present(task: receipt)
+            presenter.acknowledge()
+            try expect(saves == 1 && opened.isEmpty && presenter.isReturning,
+                       "A moving island robot saves immediately and waits to navigate")
+            switch interruption {
+            case .none: break
+            case .board: presenter.suspendForBoard()
+            case .screenLost:
+                activeDisplay = nil
+                presenter.displayConfigurationChanged()
+            }
+            try await until({ opened == [[receipt]] }, message: "Every return path opens the exact saved reminder")
+            await wait(0.10)
+            presenter.resumeAfterBoard()
+            activeDisplay = display
+            presenter.displayConfigurationChanged()
+            try expect(saves == 1 && opened == [[receipt]] && !presenter.isReturning
+                       && !presenter.panel.isVisible && presenter.outstandingReceipts.isEmpty,
+                       "Interruption, delayed callback and display recovery never duplicate or resurrect the receipt")
+        }
+    }
+
+    private static func compactIslandPresenter(output: URL) async throws {
+        var reduced = false
+        let presenter = TaskTimerRobotPresenter(primaryScreen: { display }, reduceMotion: { reduced })
+        defer { presenter.shutdown() }
+        let receipt = TaskTimerCompletion(taskID: UUID(), title: "Send print proof")
+        var acknowledged: [TaskTimerCompletion] = []
+        presenter.onAcknowledged = { acknowledged.append(contentsOf: $0) }
+        try expect(presenter.present(task: receipt), "A fictional reminder presents on the native island")
+        let view = presenter.content
+        await wait(TaskTimerRobotView.entryDuration + 0.20)
+        try expect(presenter.panel.frame.size == TaskTimerRobotView.stageSize && view.displayedScale == 1,
+                   "The native island reserves only the compact stage")
+        try assertMinimalSign(view, title: receipt.title, count: 1)
+        try expect(view.hasActiveRingMotion, "The normal island clock is playing its finite routine")
+        let screenshot = output.appendingPathComponent("island-clock-and-sign@2x.png")
+        try nativePNG(view, dark: true, to: screenshot)
+        // The plaque renders independently. Scan only the robot side to catch a missing
+        // packaged sprite atlas even when a plausible title and hit geometry remain.
+        guard let bitmap = NSBitmapImageRep(data: try Data(contentsOf: screenshot)) else {
+            throw failure("Cannot read the native island artwork")
+        }
+        var coloredPixels = 0
+        for x in Int(view.characterFrame.minX * 2)..<Int(view.characterFrame.maxX * 2) {
+            for y in 0..<bitmap.pixelsHigh {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if max(color.redComponent, color.greenComponent, color.blueComponent) > 0.32 { coloredPixels += 1 }
+            }
+        }
+        try expect(coloredPixels > 300, "The packaged native robot is visibly drawn next to its plaque")
+        for elapsed in [8.0, 16, 24, 120] {
+            presenter.advanceEscalation(elapsed: elapsed)
+            try expect(view.displayedScale == 1 && presenter.panel.frame.size == TaskTimerRobotView.stageSize,
+                       "An unacknowledged island reminder never grows")
+        }
+        try await Task.sleep(for: .milliseconds(7300))
+        try expect(!view.hasActiveRingMotion && presenter.current == receipt && presenter.panel.isVisible,
+                   "The clock settles and stops animating while its reminder is still available")
+        reduced = true
+        presenter.refreshMotionPreference()
+        try expect(!view.hasActiveEntryMotion && !view.hasActiveRingMotion && liveAnimations(view.layer).isEmpty,
+                   "Switching to Reduce Motion installs the static alarm")
+        let signCenter = CGPoint(x: view.signFrame.midX, y: view.signFrame.midY)
+        let clockCenter = CGPoint(x: view.clockFrame.midX, y: view.clockFrame.midY)
+        func click(_ local: CGPoint) throws {
+            let position = view.convert(local, to: nil)
+            guard let event = NSEvent.mouseEvent(with: .leftMouseDown, location: position, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: presenter.panel.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else {
+                throw failure("Cannot create fixture-window mouse down")
+            }
+            presenter.updatePointerAcceptance(at: presenter.panel.convertPoint(toScreen: position))
+            view.mouseDown(with: event)
+        }
+        try click(signCenter)
+        try expect(acknowledged.isEmpty && presenter.panel.ignoresMouseEvents,
+                   "A press on the actual title neither acknowledges nor intercepts another app's click")
+        try click(clockCenter)
+        try expect(acknowledged == [receipt] && presenter.isReturning, "Pressing the clock acknowledges the exact receipt")
+        try await until({ presenter.current == nil && !presenter.panel.isVisible },
+                        message: "Acknowledging the island clock releases its window and animation")
     }
 
     private static func signVariants(output: URL) async throws {
@@ -765,7 +906,7 @@ import QuartzCore
     /// pending count and save failure. Sample actual presentation frames during
     /// every spring/balance transition; endpoint-only checks missed edge clips.
     private static func combinedSignGrowth(output: URL) async throws {
-        let presenter = TaskTimerRobotPresenter(primaryScreen: { display }, reduceMotion: { false }, returnDelay: 0.04)
+        let presenter = TaskTimerRobotPresenter(primaryScreen: { external }, reduceMotion: { false }, returnDelay: 0.04)
         defer { presenter.shutdown() }
         presenter.panel.appearance = NSAppearance(named: .darkAqua)
         presenter.content.appearance = NSAppearance(named: .darkAqua)
@@ -946,6 +1087,9 @@ import QuartzCore
             .appendingPathComponent("build/qa/task-timer-robot", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        try compactIslandArtwork()
+        try await interruptedIslandNavigation()
+        try await compactIslandPresenter(output: output)
         try await visualAndNativeAcknowledgment(output: output)
         try await signVariants(output: output)
         try await combinedSignGrowth(output: output)

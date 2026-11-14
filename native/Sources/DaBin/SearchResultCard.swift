@@ -68,11 +68,12 @@ struct SearchResultCard: View {
         let project = ExplorerQuery.project(of: capture, in: state.store.captures)
         let excerpt = SearchResultExcerpt.make(entry: entry, query: state.query)
         let selected = state.searchSelectedResultID == item.id
+        let category = capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind)
         return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
+            CaptureCardHeader(state: state, capture: capture) {
                 CaptionSelectionButton(state: state, captures: [capture])
-                Spacer(minLength: 0)
-                Menu { captureActions(capture) } label: { moreLabel }
+            } actions: {
+                DaBinMenu(.capture) { captureActions(capture) } label: { moreLabel }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .foregroundStyle(accent).accessibilityLabel("More actions for \(capture.title.isEmpty ? "Untitled capture" : capture.title)")
                     .accessibilityIdentifier("search-more-\(item.id)")
@@ -92,15 +93,16 @@ struct SearchResultCard: View {
                         .lineLimit(3).foregroundStyle(Palette.muted)
                 }.allowsHitTesting(false)
             }
-            HStack(alignment: .center, spacing: 6) {
-                if capture.isTask { TaskStatusButton(state: state, capture: capture) }
-                CaptureReceiptView(capture: capture,
-                    category: capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind), fontSize: 10)
-                    .frame(maxWidth: .infinity, alignment: .leading).allowsHitTesting(false)
-            }
             BuddyActionFlow(spacing: 6) {
-                ProjectChipLabel(name: project, colorHex: project.flatMap { state.workspace.projectColorHex(for: $0) }, inherited: capture.parentTaskID != nil)
+                ProjectReceiptLayout {
+                    ProjectChipLabel(name: project, colorHex: project.flatMap { state.workspace.projectColorHex(for: $0) }, inherited: capture.parentTaskID != nil)
+                        .accessibilityIdentifier("capture-project-picker-\(capture.id.uuidString)")
+                    CaptureReceiptView(capture: capture, category: category, fontSize: 10, showsCategory: false)
+                        .allowsHitTesting(false)
+                }
+                CaptureReceiptCategory(capture: capture, category: category, fontSize: 10)
                 CaptureTaskPriorityTag(capture: capture)
+                if capture.isTask { TaskStatusButton(state: state, capture: capture) }
                 if state.workspace.isCaptureArchived(capture, in: state.store.captures) {
                     Label("Archived", systemImage: "archivebox").font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted)
                 }
@@ -111,8 +113,9 @@ struct SearchResultCard: View {
             .projectCardBackground(workspace: state.workspace, projectName: project, cornerRadius: 12,
                                    baseColor: selected ? Palette.soft : Palette.surface)
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? accent.opacity(0.7) : Palette.line, lineWidth: selected ? 1.2 : 0.7))
-            .contextMenu { captureActions(capture) }
-            .popover(isPresented: $nearbyPresented, arrowEdge: .trailing) {
+            .daBinContextMenu(.capture) { captureActions(capture) }
+            .taskAttachmentDropTarget(state: state, task: capture)
+            .daBinPopover(isPresented: $nearbyPresented, arrowEdge: .trailing) {
                 SearchNearbyCaptures(state: state, capture: capture).hoverTooltips()
             }
     }
@@ -158,11 +161,11 @@ struct SearchResultCard: View {
                 .accessibilityIdentifier("search-select-\(item.id)")
                 .accessibilityLabel("Open \(note.projectName ?? "Unfiled") notes, edited \(note.updatedAt.formatted(date: .complete, time: .shortened))")
                 .accessibilityValue(SearchResultExcerpt.excerpt(note.text, words: state.query.split(whereSeparator: \.isWhitespace).map(String.init), requiresMatch: false) ?? "")
-                .nativeContentDrag(label: "Project notes", items: { [note.text as NSString] },
+                .nativeContentDrag(identity: item.id, label: "Project notes", items: { [note.text as NSString] },
                                    onError: { state.reportFailure($0.localizedDescription) })
             BuddyActionFlow(spacing: 6) {
                 ProjectChipLabel(name: note.projectName, colorHex: note.projectName.flatMap { state.workspace.projectColorHex(for: $0) })
-                Menu { noteRemovalItem(note) } label: { moreLabel }
+                DaBinMenu(.note) { noteRemovalItem(note) } label: { moreLabel }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .foregroundStyle(accent).accessibilityLabel("More actions for \(note.projectName ?? "Unfiled") notes")
                     .accessibilityIdentifier("search-more-\(item.id)")
@@ -175,7 +178,7 @@ struct SearchResultCard: View {
             }
             .projectCardBackground(workspace: state.workspace, projectName: note.projectName, cornerRadius: 12)
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.7))
-            .contextMenu { noteRemovalItem(note) }
+            .daBinContextMenu(.note) { noteRemovalItem(note) }
             .task(id: copiedNote) {
                 guard copiedNote else { return }
                 try? await Task.sleep(for: .seconds(1.25))

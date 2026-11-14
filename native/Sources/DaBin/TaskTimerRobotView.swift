@@ -39,6 +39,9 @@ final class TaskTimerRobotView: NSView {
     private(set) var escalationLevel = 0
     private(set) var islandPlacement = true
     private(set) var placementTarget: RobotRevealTarget = .cameraIsland
+    private let islandScene = IslandReminderScene(frame: CGRect(origin: .zero, size: stageSize))
+    var onIslandPoseChange: (() -> Void)? { didSet { islandScene.onPoseChange = onIslandPoseChange } }
+    func setIslandHome(_ point: CGPoint) { islandScene.setHome(point) }
     private var entersFromTop = true
     private(set) var displayedScale: CGFloat = 1
     private var reducedMotion = false
@@ -49,12 +52,12 @@ final class TaskTimerRobotView: NSView {
     private(set) var isReturning = false
     let characterView: RobotCharacterView
 
-    var characterFrame: CGRect { visibleFrame(of: characterView.layer) }
-    var clockFrame: CGRect { visibleFrame(of: clockLayer) }
-    var signFrame: CGRect { visibleFrame(of: signView.layer) }
-    var hasActiveEntryMotion: Bool { rigView.layer?.animation(forKey: Self.entryKey) != nil }
-    var hasActiveRingMotion: Bool { clockLayer.animation(forKey: Self.ringKey) != nil }
-    var hasActiveReturnMotion: Bool { rigView.layer?.animation(forKey: Self.returnKey) != nil }
+    var characterFrame: CGRect { islandPlacement ? convert(islandScene.robotFrame, from: islandScene) : visibleFrame(of: characterView.layer) }
+    var clockFrame: CGRect { islandPlacement ? convert(islandScene.clockFrame, from: islandScene) : visibleFrame(of: clockLayer) }
+    var signFrame: CGRect { islandPlacement ? convert(islandScene.signFrame, from: islandScene) : visibleFrame(of: signView.layer) }
+    var hasActiveEntryMotion: Bool { islandPlacement ? islandScene.isEntering : rigView.layer?.animation(forKey: Self.entryKey) != nil }
+    var hasActiveRingMotion: Bool { islandPlacement ? islandScene.isPlaying : clockLayer.animation(forKey: Self.ringKey) != nil }
+    var hasActiveReturnMotion: Bool { islandPlacement ? islandScene.isReturning : rigView.layer?.animation(forKey: Self.returnKey) != nil }
 
     private static let entryKey = "taskTimer.entry.transform"
     private static let returnKey = "taskTimer.return.transform"
@@ -96,6 +99,8 @@ final class TaskTimerRobotView: NSView {
         setAccessibilityIdentifier("task-timer-robot")
         setAccessibilityHelp("Press the robot or clock to acknowledge and open the reminders.")
         configureScene()
+        islandScene.autoresizingMask = [.width, .height]
+        addSubview(islandScene)
         reset()
     }
 
@@ -105,6 +110,10 @@ final class TaskTimerRobotView: NSView {
 
     override func layout() {
         super.layout()
+        if islandPlacement {
+            displayedScale = 1
+            return
+        }
         displayedScale = TaskTimerAlarmMotion.scale(for: reducedMotion ? 0 : escalationLevel,
             availableSize: bounds.size, baseSize: Self.stageSize)
         withoutActions {
@@ -141,6 +150,15 @@ final class TaskTimerRobotView: NSView {
         entersFromTop = target == nil || island
         escalationLevel = reducedMotion ? 0 : min(max(level, 0), 3)
         updateReminder(taskTitle: taskTitle, fullTitle: fullTitle ?? taskTitle, count: count)
+        stageView.isHidden = islandPlacement
+        if islandPlacement {
+            isRinging = true
+            isHidden = false
+            displayedScale = 1
+            islandScene.frame = bounds
+            islandScene.show(reducedMotion: reducedMotion, animateEntrance: animateEntrance)
+            return
+        }
         characterView.configureQuietOrbit(true)
         characterView.send(.reveal(.top))
         characterView.setNativeArmsHidden(true)
@@ -174,8 +192,18 @@ final class TaskTimerRobotView: NSView {
     }
 
     func updatePlacement(target: RobotRevealTarget, usesLegacyEntrance: Bool = false) {
+        let island = target == .cameraIsland
+        if island != islandPlacement && !isHidden && !isReturning {
+            // Reuse this receipt at its destination without replaying its entrance.
+            let retry = acknowledgementFailed
+            show(taskTitle: displayedTaskTitle, reduceMotion: reducedMotion, count: reminderCount,
+                 fullTitle: fullTaskTitle, island: island, level: escalationLevel,
+                 animateEntrance: false, target: target)
+            if retry { showAcknowledgementFailure() }
+            return
+        }
         placementTarget = target
-        islandPlacement = target == .cameraIsland
+        islandPlacement = island
         entersFromTop = usesLegacyEntrance || islandPlacement
         needsLayout = true
         layoutSubtreeIfNeeded()
@@ -200,6 +228,10 @@ final class TaskTimerRobotView: NSView {
         guard !isHidden, !isReturning else { return }
         let next = reducedMotion ? 0 : min(max(level, 0), 3)
         guard next != escalationLevel else { return }
+        if islandPlacement {
+            escalationLevel = next
+            return
+        }
         let previous = stageView.layer?.presentation()?.transform ?? stageView.layer?.transform ?? CATransform3DIdentity
         escalationLevel = next
         needsLayout = true
@@ -242,6 +274,7 @@ final class TaskTimerRobotView: NSView {
     /// claim success and can be resumed if persistence fails.
     func stopAlarmMotion() {
         isRinging = false
+        if islandPlacement { islandScene.freeze(); return }
         for item in [stageView.layer, rigView.layer, clockLayer, ringMarks, arms, armHighlight].compactMap({ $0 }) {
             let pose = !isHidden ? item.presentation()?.transform : nil
             item.removeAllAnimations()
@@ -299,6 +332,13 @@ final class TaskTimerRobotView: NSView {
 
     func beginReturn(reduceMotion: Bool) {
         guard !isHidden, !isReturning || reduceMotion || reduceMotionProvider() else { return }
+        if islandPlacement {
+            isReturning = true
+            isRinging = false
+            dismissRequested = true
+            islandScene.beginReturn(reducedMotion: reduceMotion || reduceMotionProvider())
+            return
+        }
         let current = rigView.layer?.presentation()?.transform ?? rigView.layer?.transform ?? CATransform3DIdentity
         let currentOpacity = rigView.layer?.presentation()?.opacity ?? rigView.layer?.opacity ?? 1
         isReturning = true
@@ -361,6 +401,7 @@ final class TaskTimerRobotView: NSView {
         layoutSign()
         updateAccessibilityDescription()
         stopAlarmMotion()
+        islandScene.reset()
         characterView.stopMotion()
         withoutActions {
             rigView.layer?.transform = CATransform3DIdentity
@@ -392,6 +433,12 @@ final class TaskTimerRobotView: NSView {
                 ? "Couldn’t save\nRetry · \(reminderCount) reminders" : "Couldn’t save · Retry"
         } else {
             signCaption.stringValue = reminderCount > 1 ? "\(reminderCount) reminders" : ""
+        }
+        if islandPlacement {
+            let detail = signCaption.stringValue.replacingOccurrences(of: "\n", with: " · ")
+            islandScene.setSign(title: displayedTaskTitle, detail: detail.isEmpty ? nil : detail,
+                                recordingProject: recordingProjectName)
+            return
         }
         let hasCaption = !signCaption.stringValue.isEmpty
         let captionHeight: CGFloat = hasCaption ? (acknowledgementFailed ? 26 : 15) : 0
@@ -438,6 +485,9 @@ final class TaskTimerRobotView: NSView {
     /// untransformed NSView frames. The sign and all empty padding stay passive.
     func containsInteractivePoint(_ point: CGPoint) -> Bool {
         guard !isHidden, !isReturning, bounds.contains(point), let root = layer else { return false }
+        if islandPlacement {
+            return islandScene.isInteractive(at: islandScene.convert(point, from: self))
+        }
         let source = root.presentation() ?? root
         if let body = characterView.layer {
             let rendered = body.presentation() ?? body

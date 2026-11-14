@@ -646,10 +646,29 @@ private enum SearchWindowTests {
                    "Projects uses the shared header Search without a duplicate inner global Search control")
         let noteDestination = state.newNoteProject
         let taskDestination = state.newTaskDraft.destination
-        phase("entry.step press board-search from Projects")
-        try press(hosting, id: "board-search")
-        phase("entry.step board-search returned; await Search mount")
+        phase("entry.step focus the permanent Project search field")
+        let searchNode = try node(in: hosting, id: "global-search")
+        let searchFrame = searchNode.frame
+        func queryField(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.placeholderString == BoardView.searchPlaceholder { return field }
+            return view.subviews.lazy.compactMap { queryField(in: $0) }.first
+        }
+        guard let field = queryField(in: hosting) else {
+            throw NSError(domain: "SearchWindowTests", code: 37,
+                userInfo: [NSLocalizedDescriptionKey: "The shared search control must be its real native text field"])
+        }
+        window.makeKeyAndOrderFront(nil)
+        field.selectText(nil)
         try await waitForNativeUI()
+        try expect(field.currentEditor() is NSTextView, "The permanent Project search field takes native editing focus")
+        sendKey(NSApp, window: window, code: 36, characters: "\r")
+        phase("entry.step native Return submitted; await Search mount")
+        try await waitForNativeUI()
+        let activeSearch = try node(in: hosting, id: "global-search")
+        try expect(queryField(in: hosting) === field && abs(activeSearch.frame.minX - searchFrame.minX) <= 1
+            && abs(activeSearch.frame.minY - searchFrame.minY) <= 1
+            && abs(activeSearch.frame.width - searchFrame.width) <= 1,
+                   "Project Search retains the same native field and its fixed header position")
         phase("entry.step assert global Search state")
         try expect(state.route == .search && state.searchProject == nil && !state.searchUnfiledOnly
                    && state.filter == .all && state.searchSource == nil && state.searchScope == .all
@@ -675,10 +694,12 @@ private enum SearchWindowTests {
         if state.searchDateAnchor == nil { state.searchDateAnchor = newest; settle() }
         try expect(visibleColumnIDs(in: hosting, window: window) == [newest],
                    "A 380-point window presents one real date column")
-        resize(window, hosting: hosting, width: 320)
-        try expectNativeHostingWidth(320, window: window, hosting: hosting, context: "Minimum-width Search")
+        // Full BoardView follows BoardResizeGeometry's 380-point content
+        // minimum; the adjacent 400-point width checks compact reflow too.
+        resize(window, hosting: hosting, width: 400)
+        try expectNativeHostingWidth(400, window: window, hosting: hosting, context: "400-point Search")
         try expect(visibleColumnIDs(in: hosting, window: window).count == 1,
-                   "The Search content remains one bounded column at the optional 320-point stress width")
+                   "The Search content remains one bounded column at a supported 400-point width")
         resize(window, hosting: hosting, width: 380)
         try expectNativeHostingWidth(380, window: window, hosting: hosting, context: "Restored compact Search")
 
@@ -1199,7 +1220,9 @@ private enum SearchWindowTests {
         try FileManager.default.createDirectory(at: renderDirectory, withIntermediateDirectories: true)
         for dark in [false, true] {
             fixture.theme.setDarkMode(dark)
-            for width in [320, 380] {
+            // These popovers are attached to a full Board; keep its minimum
+            // content width of 380 points instead of an unsupported 320-point host.
+            for width in [380, 400] {
                 resize(window, hosting: hosting, width: CGFloat(width))
                 try await waitForNativeUI()
                 let compact = try await openFilters()
@@ -1431,7 +1454,8 @@ private enum SearchWindowTests {
             state.updateGlobalSearch(commonQuery)
             state.searchDateAnchor = state.searchDateGroups.first?.day
             state.searchSelectedResultID = nil
-            for width in [320, 380, 736, 1_060] {
+            // Full Board screenshots start at the actual 380-point content minimum.
+            for width in [380, 400, 736, 1_060] {
                 resize(window, hosting: hosting, width: CGFloat(width))
                 try await waitForNativeUI()
                 try expectNativeHostingWidth(CGFloat(width), window: window, hosting: hosting,

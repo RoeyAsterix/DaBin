@@ -69,7 +69,9 @@ enum ProjectManagementError: LocalizedError {
             var workspace = deleted.workspace
             let key = WorkspaceSnapshot.projectKey(name)
             workspace.scratchpads.removeValue(forKey: key)
+            workspace.projectShortcuts?.removeValue(forKey: name)
             workspace.projectColors?.removeValue(forKey: name)
+            workspace.projectOrder?.removeAll { $0 == name }
             workspace.archivedProjects?.removeAll { $0 == name }
             workspace.projectSelections?.removeValue(forKey: key)
             workspace.projectItemOrders?.removeValue(forKey: key)
@@ -142,6 +144,38 @@ enum ProjectManagementError: LocalizedError {
     }
 }
 
+@MainActor extension AppState {
+    /// Replace only the positions shown in Manage Projects. Filtered and archived
+    /// rows keep their slots, even when a visible project moves across them.
+    func reorderProject(_ project: String, relativeTo target: String, after: Bool, visibleProjects: [String]) throws {
+        guard !isArchiveOperationRunning else { throw ArchiveBackupError.busy }
+        let allNames = allProjectNames
+        let visible = Set(visibleProjects)
+        let current = allNames.filter { visible.contains($0) }
+        let archived = Set(workspace.snapshot.archivedProjects ?? [])
+        let movingArchivedProject = archived.contains(project)
+        guard current == visibleProjects, current.contains(project), let targetIndex = current.firstIndex(of: target),
+              current.allSatisfy({ archived.contains($0) == movingArchivedProject }) else {
+            throw ProjectManagementError.invalid("The project list changed. Try moving the project again.")
+        }
+        guard project != target else { return }
+        let insertion = after ? current.index(after: targetIndex) : targetIndex
+        let before = insertion == current.endIndex ? nil : current[insertion]
+        let moved = ProjectWorkspaceOrdering.moving(current, selected: [project], before: before)
+        guard moved != current else { return }
+
+        var next = workspace.snapshot
+        var reordered = allNames
+        var movedIndex = moved.startIndex
+        for index in reordered.indices where visible.contains(reordered[index]) {
+            reordered[index] = moved[movedIndex]
+            moved.formIndex(after: &movedIndex)
+        }
+        next.projectOrder = reordered
+        try workspace.save(next)
+    }
+}
+
 @MainActor extension WorkspaceSnapshot {
     /// Rename is an identity change. Move keeps an empty source project;
     /// removal keeps all content under Unfiled. Authored text is never replaced.
@@ -171,6 +205,12 @@ enum ProjectManagementError: LocalizedError {
             value.scratchpads.removeValue(forKey: sourceKey)
             value.scratchpads[destinationKey] = WorkspaceScratchpad(text: sourceNote.text, projectName: destination,
                 updatedAt: sourceNote.updatedAt, richTextRTFD: sourceNote.richTextRTFD)
+            if let destination, let order = value.projectOrder {
+                value.projectOrder = order.filter { $0 != destination }.map { $0 == name ? destination : $0 }
+            }
+            if let shortcut = value.projectShortcuts?.removeValue(forKey: name), let destination {
+                value.projectShortcuts?[destination] = shortcut
+            }
             if let color = value.projectColors?.removeValue(forKey: name), let destination {
                 value.projectColors?[destination] = color
             }
@@ -201,7 +241,9 @@ enum ProjectManagementError: LocalizedError {
                 value.scratchpads[sourceKey] = WorkspaceScratchpad(text: "", projectName: name, updatedAt: now)
             } else {
                 value.scratchpads.removeValue(forKey: sourceKey)
+                value.projectShortcuts?.removeValue(forKey: name)
                 value.projectColors?.removeValue(forKey: name)
+                value.projectOrder?.removeAll { $0 == name }
                 archived.remove(name)
             }
             value = value.rehomingProjectReferences(from: name, to: destination, keepSource: keepSource)

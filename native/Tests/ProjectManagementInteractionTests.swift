@@ -197,14 +197,88 @@ private final class ManagementLatePromise: InputFilePromise {
             userInfo: [NSLocalizedDescriptionKey: "Missing owned native control \(id ?? label ?? "unknown"); \(allNodes().compactMap { $0.identifier ?? $0.label }.joined(separator: "; "))"])
     }
     @MainActor private static func press(id: String? = nil, label: String? = nil) async throws {
-        let node = try await find(id: id, label: label)
+        let node = try await revealManagementControl(id: id, label: label)
         try expect(node.isEnabled && node.press(), "Enabled real native action activates: \(id ?? label ?? "")")
         await settle()
     }
     @MainActor private static func type(_ text: String, placeholder: String) async throws {
-        let field = try await find(label: placeholder)
+        let field = try await revealManagementControl(label: placeholder)
         try expect(field.object is NSTextField && field.setText(text), "Native field editor accepts \(placeholder)")
         await settle()
+    }
+    /// The embedded manager scrolls inside the board. Reveal real controls
+    /// through their native ancestors instead of invoking clipped AX actions.
+    @MainActor private static func revealManagementControl(id: String? = nil, label: String? = nil) async throws -> ProjectManagementAXNode {
+        let target = try await find(id: id, label: label)
+        guard let window = NSApp.windows.first(where: { candidate in
+            candidate.isVisible && candidate.contentView.map {
+                nodes($0).contains { $0.identifier == "project-management-screen" }
+            } == true
+        }), let host = window.contentView else { return target }
+        let direct = (target.object as? NSView) ?? (target.object as? NSCell)?.controlView
+        var nativeTarget: NSView?
+        if let direct, direct.window === window, direct.isDescendant(of: host) {
+            nativeTarget = direct
+        } else {
+            var seen = Set<ObjectIdentifier>()
+            let candidates = nodes(host).compactMap { $0.object as? NSScrollView }.filter {
+                $0.window === window && !$0.isHiddenOrHasHiddenAncestor
+                    && seen.insert(ObjectIdentifier($0)).inserted
+            }.compactMap { scroll -> (NSView, CGFloat)? in
+                guard let document = scroll.documentView,
+                      nodes(document).contains(where: { node in
+                          if let id { return node.identifier == id }
+                          return node.object === target.object || node.label == label
+                      }) else { return nil }
+                let rect = document.convert(window.convertFromScreen(target.frame), from: nil)
+                guard document.bounds.insetBy(dx: -1, dy: -1).contains(rect) else { return nil }
+                return (document, document.bounds.width * document.bounds.height)
+            }
+            nativeTarget = candidates.min(by: { $0.1 < $1.1 })?.0
+        }
+        var scrolls: [NSScrollView] = []
+        var ancestor = nativeTarget?.superview
+        while let current = ancestor {
+            if let scroll = current as? NSScrollView { scrolls.append(scroll) }
+            ancestor = current.superview
+        }
+        for scroll in scrolls {
+            guard let document = scroll.documentView, document.window === window else { continue }
+            let current = try await find(id: id, label: label)
+            let rect = document.convert(window.convertFromScreen(current.frame), from: nil)
+            _ = document.scrollToVisible(rect)
+            await settle()
+        }
+        let revealed = try await find(id: id, label: label)
+        let viewport = window.convertToScreen(window.contentLayoutRect).insetBy(dx: -1, dy: -1)
+        try expect(revealed.frame.width > 0 && revealed.frame.height > 0 && viewport.contains(revealed.frame),
+            "Management control \(id ?? label ?? "unknown") is visible in its own board after native scrolling; control=\(revealed.frame), viewport=\(viewport)")
+        for scroll in scrolls {
+            let clip = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil)).insetBy(dx: -1, dy: -1)
+            try expect(clip.contains(revealed.frame),
+                "Management control \(id ?? label ?? "unknown") is visible inside every ancestor clip; control=\(revealed.frame), clip=\(clip)")
+        }
+        return revealed
+    }
+    @MainActor private static func assertEmbeddedManager(_ state: AppState, window: NSWindow,
+                                                         origin: BoardRoute, context: String) async throws {
+        _ = try await find(id: "project-management-screen")
+        guard let content = window.contentView,
+              let manager = nodes(content).first(where: { $0.identifier == "project-management-screen" }) else {
+            throw NSError(domain: "ProjectManagementInteractionTests", code: 15,
+                userInfo: [NSLocalizedDescriptionKey: "Management must be in the originating board's content view"])
+        }
+        let owners = NSApp.windows.filter { candidate in
+            candidate.isVisible && candidate.contentView.map {
+                nodes($0).contains { $0.identifier == "project-management-screen" }
+            } == true
+        }
+        let viewport = window.convertToScreen(window.contentLayoutRect).insetBy(dx: -1, dy: -1)
+        try expect(state.showingProjectManagement && state.route == origin && window.attachedSheet == nil
+            && owners.count == 1 && owners.first === window && viewport.contains(manager.frame),
+            "\(context): management uses the same board window and route, with no sheet or separate manager window; manager=\(manager.frame), viewport=\(viewport)")
+        let done = try await find(id: "project-management-done")
+        try expect(viewport.contains(done.frame), "\(context): Done remains visible without scrolling")
     }
     @MainActor private static func install(_ view: AnyView, in window: NSWindow) async {
         let hosting = NSHostingView(rootView: view)
@@ -227,8 +301,42 @@ private final class ManagementLatePromise: InputFilePromise {
         throw NSError(domain: "ProjectManagementInteractionTests", code: 3,
                       userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for \(reason)"])
     }
+    @MainActor private static func exerciseProjectShortcut(_ state: AppState, in window: NSWindow) async throws {
+        let name = "Fictional Alpha"
+        try expect(state.workspace.snapshot.projectShortcuts?[name] == nil, "The manager opens with the shortcut disabled")
+        let control = try await revealManagementControl(id: "project-management-shortcut")
+        guard let recorder = (control.object as? ShortcutRecorderButton)
+                ?? (control.object as? NSCell)?.controlView as? ShortcutRecorderButton else {
+            throw ProjectManagementError.invalid("The manager must expose the native project shortcut recorder.")
+        }
+        try expect(recorder.window === window && window.isKeyWindow && recorder.isEnabled
+            && !recorder.isHiddenOrHasHiddenAncestor && !recorder.visibleRect.isEmpty,
+                   "The visible, enabled project recorder belongs to the key board window")
+        // AppKit can execute the press while returning false on the raw view.
+        // The focused recorder and the published editing state are the result.
+        _ = control.press()
+        await settle()
+        try expect(window.firstResponder === recorder && recorder.isRecording && state.quickAccessSettings.isEditingShortcut,
+                   "Pressing the manager control starts key capture and suspends DaBin's shortcuts")
+        let modifiers: NSEvent.ModifierFlags = [.control, .option, .shift]
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "j", charactersIgnoringModifiers: "j", isARepeat: false, keyCode: 38) else {
+                throw ProjectManagementError.invalid("The fixture could not construct its local key event.")
+            }
+            NSApp.sendEvent(event)
+        }
+        await settle()
+        try expect(state.workspace.snapshot.projectShortcuts?[name]?.label == "⌃⌥⇧J"
+            && !state.quickAccessSettings.isEditingShortcut, "The recorded chord persists on key release")
+        try await press(id: "project-management-disable-shortcut")
+        try expect(state.workspace.snapshot.projectShortcuts?[name] == nil, "The manager clears the chord with its disable control")
+    }
+
     @MainActor private static func key(_ characters: String, code: UInt16, in window: NSWindow) async throws {
-        let target = window.attachedSheet ?? window
+        let target = window
+        try expect(window.attachedSheet == nil, "Management keyboard actions stay in the board instead of a sheet")
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber, context: nil,
             characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else {
@@ -245,7 +353,7 @@ private final class ManagementLatePromise: InputFilePromise {
         await settle()
     }
     @MainActor private static func snapshot(_ window: NSWindow, name: String) throws {
-        guard let view = (window.attachedSheet ?? window).contentView else {
+        guard let view = window.contentView else {
             throw NSError(domain: "ProjectManagementInteractionTests", code: 7)
         }
         view.layoutSubtreeIfNeeded()
@@ -259,6 +367,83 @@ private final class ManagementLatePromise: InputFilePromise {
         let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/qa")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: directory.appendingPathComponent("project-management-" + name + ".png"), options: .atomic)
+    }
+
+    /// Post a complete press/drag/release sequence to this process's fixture window.
+    /// The tracking run loop can consume the queued mouse-up even while a row owns the drag.
+    private static func dragProject(from start: NSPoint, through waypoint: NSPoint? = nil,
+                                    to end: NSPoint, in window: NSWindow) async throws {
+        let viewport = window.convertToScreen(window.contentLayoutRect)
+        let path = [start] + (waypoint.map { [$0] } ?? []) + [end]
+        try expect(window.isVisible && window.isKeyWindow && path.allSatisfy(viewport.contains(_:)),
+                   "The reorder gesture begins and ends inside the owned management window")
+        let baseTime = ProcessInfo.processInfo.systemUptime
+        var events: [NSEvent] = []
+        let segments = path.count - 1, release = 12 * segments + 1
+        for step in 0...release {
+            let segment = min(step / 12, segments - 1)
+            let from = path[segment], to = path[segment + 1]
+            let progress = CGFloat(min(step - segment * 12, 12)) / 12
+            let screenPoint = NSPoint(x: from.x + (to.x - from.x) * progress,
+                                      y: from.y + (to.y - from.y) * progress)
+            let type: NSEvent.EventType = step == 0 ? .leftMouseDown : (step == release ? .leftMouseUp : .leftMouseDragged)
+            guard let event = NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: screenPoint),
+                modifierFlags: [], timestamp: baseTime + Double(step) * 0.04, windowNumber: window.windowNumber,
+                context: nil, eventNumber: step + 1, clickCount: 1, pressure: step == release ? 0 : 1) else {
+                throw NSError(domain: "ProjectManagementInteractionTests", code: 19)
+            }
+            events.append(event)
+        }
+        for (index, event) in events.enumerated() {
+            // Common run-loop modes include AppKit's event-tracking mode.
+            let post: @MainActor @Sendable () -> Void = { NSApp.postEvent(event, atStart: false) }
+            let timer = Timer(timeInterval: 0, repeats: false) { _ in MainActor.assumeIsolated { post() } }
+            timer.fireDate = Date().addingTimeInterval(Double(index) * 0.04)
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        try await Task.sleep(for: .milliseconds(40 * release + 300))
+        await settle()
+    }
+
+    private static func reorderRows(_ state: AppState, window: NSWindow) async throws {
+        let alpha = "Fictional Alpha", beta = "Fictional Beta"
+        let rowID = "project-management-row-"
+        let initial = state.projectNames
+        try expect(initial == [alpha, beta], "The fixture has two active rows and a separate archived project")
+        let gripID = "project-reorder-grip-"
+        let a = try await revealManagementControl(id: gripID + alpha).interactionFrame
+        let b = try await revealManagementControl(id: rowID + beta).interactionFrame
+        let origin = NSPoint(x: a.midX, y: a.midY)
+        let afterBeta = NSPoint(x: b.midX, y: b.midY - min(7, b.height / 4))
+        let done = try await find(id: "project-management-done").frame
+        try await dragProject(from: origin, through: afterBeta, to: NSPoint(x: done.midX, y: done.midY), in: window)
+        try expect(state.showingProjectManagement && state.projectNames == initial,
+                   "Crossing a valid target and releasing outside the project list cancels the reorder")
+        try await dragProject(from: origin, to: afterBeta, in: window)
+        try await waitUntil("dropping Alpha below Beta updates the active project list") {
+            state.projectNames == [beta, alpha]
+        }
+        let first = try await find(id: rowID + beta)
+        let last = try await find(id: rowID + alpha)
+        try expect(first.frame.midY > last.frame.midY, "Rendered rows follow the order committed by the drop")
+        let selected = try await find(id: "project-management-selected-name")
+        try expect(selected.label == alpha, "Dragging retains the selected project's details")
+        let actions = last.value("accessibilityCustomActions") as? [NSAccessibilityCustomAction] ?? []
+        try expect(!actions.contains { $0.name == "Move down" } &&
+                   actions.first(where: { $0.name == "Move up" })?.handler?() == true,
+                   "VoiceOver can move the final row up and offers no move beyond the list boundary")
+        try await waitUntil("VoiceOver Move up updates the order") { state.projectNames == initial }
+        let top = try await find(id: rowID + alpha)
+        let topActions = top.value("accessibilityCustomActions") as? [NSAccessibilityCustomAction] ?? []
+        try expect(topActions.first(where: { $0.name == "Move down" })?.handler?() == true,
+                   "VoiceOver can move the top row down")
+        try await waitUntil("VoiceOver Move down updates the order") { state.projectNames == [beta, alpha] }
+        let grip = try await find(id: gripID + alpha).interactionFrame
+        let target = try await find(id: rowID + beta).interactionFrame
+        try await dragProject(from: NSPoint(x: grip.midX, y: grip.midY),
+                              to: NSPoint(x: target.midX, y: target.midY + min(7, target.height / 4)),
+                              in: window)
+        try await waitUntil("dropping Alpha above Beta restores the initial order") { state.projectNames == initial }
     }
 
     @MainActor private static func managerFlows(_ state: AppState, window: NSWindow, defaults: UserDefaults,
@@ -297,8 +482,11 @@ private final class ManagementLatePromise: InputFilePromise {
             && gap >= -0.5 && createFrame.midY - manageFrame.midY <= 48
             && abs(createFrame.minX - manageFrame.minX) < 4,
             "Manage projects is visible directly below New project in the real picker")
+        let originalFrame = window.frame, originalContent = window.contentView
         try await press(id: "project-picker-manage")
-        _ = try await find(id: "project-management-sheet")
+        try await assertEmbeddedManager(state, window: window, origin: .library, context: "Project picker entry")
+        try expect(window.frame == originalFrame && window.contentView === originalContent,
+            "Opening management preserves the existing board frame and content host")
         try expect(state.showingProjectManagement && state.managedProjectName == "Fictional Alpha",
                    "The picker opens the board-owned manager for its current project")
         try expect(!allNodes().contains { $0.identifier == "project-picker-search" },
@@ -306,7 +494,22 @@ private final class ManagementLatePromise: InputFilePromise {
         _ = try await find(id: "project-management-row-Fictional Alpha")
         try expect(!allNodes().contains { $0.identifier == "project-management-row-Fictional Dormant" },
                    "The Active management list excludes archived projects")
+        try await exerciseProjectShortcut(state, in: window)
+        try await reorderRows(state, window: window)
         try snapshot(window, name: "active")
+        for size in [NSSize(width: 380, height: 430), NSSize(width: 760, height: 760), NSSize(width: 420, height: 700)] {
+            window.setContentSize(size)
+            await settle()
+            let context = "embedded-\(Int(size.width))x\(Int(size.height))"
+            try await assertEmbeddedManager(state, window: window, origin: .library, context: context)
+            let fixedDone = try await find(id: "project-management-done").frame
+            _ = try await revealManagementControl(id: "project-management-search")
+            _ = try await revealManagementControl(id: "project-management-archive")
+            let afterScroll = try await find(id: "project-management-done").frame
+            try expect(afterScroll == fixedDone && window.contentView === originalContent,
+                "\(context): scrolling to management options preserves Done and the original content host")
+            try snapshot(window, name: context)
+        }
 
         try await type("Alpha", placeholder: "Find a project")
         try expect(allNodes().contains { $0.identifier == "project-management-row-Fictional Alpha" }
@@ -381,6 +584,14 @@ private final class ManagementLatePromise: InputFilePromise {
         try expect(state.store.captures.first(where: { $0.id == captureID })?.projectName == "Fictional Alpha revised",
                    "Canceling a move keeps source content unchanged")
         try await press(id: "project-management-move")
+        let blockedDone = try await find(id: "project-management-done")
+        try expect(!blockedDone.isEnabled, "Done cannot bypass a pending move confirmation")
+        try await press(id: "board-back")
+        try expect(state.showingProjectManagement && state.route == .library
+            && !allNodes().contains { $0.identifier == "project-management-move-summary" }
+            && state.store.captures.first(where: { $0.id == captureID })?.projectName == "Fictional Alpha revised",
+            "Back cancels the inner move form and retains the manager and source content")
+        try await press(id: "project-management-move")
         try await press(id: "project-management-confirm")
         try await waitUntil("content moved") {
             state.store.captures.first(where: { $0.id == captureID })?.projectName == "Fictional Beta"
@@ -450,7 +661,7 @@ private final class ManagementLatePromise: InputFilePromise {
         try expect(savedBytes == original, "Native project deletion preserves the saved attachment bytes")
         try snapshot(window, name: "deleted")
         try await press(id: "project-management-done")
-        try await waitUntil("management sheet dismissed") { !state.showingProjectManagement && window.attachedSheet == nil }
+        try await waitUntil("embedded management dismissed") { !state.showingProjectManagement && window.attachedSheet == nil }
         let reopened = WorkspaceStore(root: state.store.root)
         try expect(reopened.scratchpad(project: nil) == unfiled
             && reopened.projectNames.contains("Fictional Alpha revised") && !reopened.allProjectNames.contains("Fictional Beta"),
@@ -509,33 +720,65 @@ private final class ManagementLatePromise: InputFilePromise {
         return (menu, owner, index)
     }
 
-    @MainActor private static func taskMenuEntry(_ state: AppState, window: NSWindow) async throws {
+    @MainActor private static func taskMenuEntry(_ state: AppState, window: NSWindow,
+                                                defaults: UserDefaults) async throws {
         state.navigate(to: .reminders)
         try expect(state.navigateProject(nil, unfiledOnly: true), "Tasks fixture starts with an explicit Unfiled scope")
-        await install(AnyView(TodayPlanningScreen(state: state)), in: window)
-        let (menu, owner, index) = try await projectManagementMenu(id: "today-project-picker", window: window, context: "Tasks")
-        try expect(index > 0 && owner.items[index - 1].title == "New project…",
-            "The actual Tasks menu places Manage directly below New project")
-        guard let all = menuItems(menu).first(where: { $0.title == "All projects" }), let allOwner = all.menu,
-              let named = menuItems(menu).first(where: { $0.title == "Fictional Alpha revised" }), let namedOwner = named.menu else {
-            throw NSError(domain: "ProjectManagementInteractionTests", code: 10)
-        }
-        allOwner.performActionForItem(at: allOwner.index(of: all)); await settle()
+        // Project management now belongs to the shared Board header, above
+        // the task-specific options. Mount the actual integrated presentation.
+        window.setContentSize(NSSize(width: 400, height: 700))
+        await install(AnyView(BoardView(state: state, theme: ThemeSettings(defaults: defaults))), in: window)
+        let project = try await find(id: "workspace-project-picker")
+        let projectFrame = project.frame
+        let taskScope = try await find(id: "task-view-today")
+        try expect(project.frame.minY >= taskScope.frame.maxY
+            && window.frame.insetBy(dx: -1, dy: -1).contains(project.frame),
+                   "The shared Tasks project choice stays above the tab options in the 400-point Board")
+        try expect(!allNodes().contains { $0.identifier == "today-project-picker" },
+                   "Tasks exposes only the shared project chooser")
+        try await press(id: "workspace-project-picker")
+        let create = try await find(id: "project-picker-new")
+        let manage = try await find(id: "project-picker-manage")
+        try expect(create.isEnabled && manage.isEnabled && create.interactionFrame.minY >= manage.interactionFrame.maxY - 1
+            && create.interactionFrame.midY - manage.interactionFrame.midY <= 48,
+                   "The shared Tasks picker places Manage directly below New project")
+        try await press(label: "Project All projects")
         try expect(state.libraryProject == nil && !state.workspace.explorerUnfiledOnly && state.route == .reminders,
                    "Tasks All projects clears a prior Unfiled scope without leaving Tasks")
+        try await press(id: "workspace-project-picker")
+        let named = try await find(label: "Project Fictional Alpha revised")
         state.navigationWindowInteractionBlocked = true
-        namedOwner.performActionForItem(at: namedOwner.index(of: named)); await settle()
+        try expect(named.press(), "The already-presented project choice dispatches through its native action")
+        await settle()
         try expect(state.libraryProject == nil && state.route == .reminders,
-                   "A late navigation blocker prevents a stale Tasks menu selection")
+                   "A late navigation blocker prevents a stale Tasks picker selection")
+        _ = try await find(id: "project-picker-error")
         state.navigationWindowInteractionBlocked = false
-        namedOwner.performActionForItem(at: namedOwner.index(of: named)); await settle()
+        try await press(label: "Project Fictional Alpha revised")
         try expect(state.libraryProject == "Fictional Alpha revised" && !state.workspace.explorerUnfiledOnly
             && state.route == .reminders, "Named project selection also preserves the Tasks route")
-        owner.performActionForItem(at: index)
-        await settle()
+        let selected = try await find(id: "workspace-project-picker")
+        try expect(abs(selected.frame.minX - projectFrame.minX) <= 1 && abs(selected.frame.minY - projectFrame.minY) <= 1
+            && abs(selected.frame.width - projectFrame.width) <= 1,
+                   "Switching from Unfiled to a named project keeps the shared header slot fixed")
+        try await press(id: "workspace-project-picker")
+        try await press(id: "project-picker-manage")
         try expect(state.showingProjectManagement && state.managedProjectName == "Fictional Alpha revised",
                    "Tasks invokes the same management presentation with its selected project")
-        state.showingProjectManagement = false
+        try await assertEmbeddedManager(state, window: window, origin: .reminders, context: "Tasks entry")
+        try await press(id: "board-back")
+        try await waitUntil("Tasks management dismissed") {
+            !state.showingProjectManagement && window.attachedSheet == nil
+        }
+        try expect(state.route == .reminders && state.libraryProject == "Fictional Alpha revised",
+            "Back closes management without changing the originating Tasks route or project")
+        try await press(id: "workspace-project-picker")
+        try await press(id: "project-picker-manage")
+        try await assertEmbeddedManager(state, window: window, origin: .reminders, context: "Tasks reentry")
+        try await key("\u{1b}", code: 53, in: window)
+        try await waitUntil("Escape closes embedded management") { !state.showingProjectManagement }
+        try expect(state.route == .reminders && state.libraryProject == "Fictional Alpha revised"
+            && window.attachedSheet == nil, "Escape without a form returns to the same Tasks view")
     }
 
     @MainActor private static func newTaskMenuArchive(_ state: AppState, window: NSWindow, defaults: UserDefaults) async throws {
@@ -568,12 +811,53 @@ private final class ManagementLatePromise: InputFilePromise {
                 && state.store.captures.count == originalCount,
                 "\(context): The invalid new-task draft, destination, validation and live editor remain exact without saving a task")
         }
+        let editorNode = try await find(label: "Task text")
+        guard let editor = editorNode.object as? NSTextView, editor.isEditable, editor.window === window else {
+            throw NSError(domain: "ProjectManagementInteractionTests", code: 16,
+                userInfo: [NSLocalizedDescriptionKey: "The originating task must retain a native editor"])
+        }
+        try expect(window.makeFirstResponder(editor), "The originating task editor accepts its native focus")
+        let selection = NSRange(location: 1, length: 1)
+        editor.setSelectedRange(selection)
+        let editorIdentity = ObjectIdentifier(editor), originalFrame = window.frame, originalContent = window.contentView
         let (_, owner, index) = try await projectManagementMenu(id: "new-task-project-menu", window: window, context: "New Task")
         owner.performActionForItem(at: index)
-        _ = try await find(id: "project-management-sheet")
+        try await assertEmbeddedManager(state, window: window, origin: .newTask, context: "Unfinished task entry")
+        func presentationDiagnostic() -> String {
+            "frameUnchanged=\(window.frame == originalFrame), frame=\(window.frame), originalFrame=\(originalFrame), "
+                + "contentUnchanged=\(window.contentView === originalContent), "
+                + "content=\(String(describing: window.contentView.map(ObjectIdentifier.init))), "
+                + "originalContent=\(String(describing: originalContent.map(ObjectIdentifier.init))), "
+                + "hiddenEditorHasFocus=\(window.firstResponder === editor), "
+                + "responder=\(String(describing: window.firstResponder)), editor=\(editorIdentity), "
+                + "editorEditable=\(editor.isEditable), selection=\(NSStringFromRange(editor.selectedRange())), "
+                + "windowKey=\(window.isKeyWindow), manager=\(state.showingProjectManagement)"
+        }
+        fputs("Management presentation before focus settlement: \(presentationDiagnostic())\n", stderr)
+        // Native menu dispatch returns before SwiftUI's queued FocusState
+        // handoff. Observe that handoff without assigning focus ourselves.
+        for _ in 0..<12 where window.firstResponder === editor { await settle() }
+        let settledPresentation = presentationDiagnostic()
+        fputs("Management presentation after focus settlement: \(settledPresentation)\n", stderr)
+        try expect(window.frame == originalFrame && window.contentView === originalContent
+            && window.firstResponder !== editor,
+            "Embedded management retains the task host while releasing its hidden editor's keyboard focus; \(settledPresentation)")
         try expect(state.showingProjectManagement && state.managedProjectName == source,
             "The actual New Task footer menu opens the board-owned manager for the draft's destination")
         try assertDraft("Manager opened from the native footer")
+        let managementSearch = try await find(id: "project-management-search")
+        guard let search = managementSearch.object as? NSTextField else {
+            throw NSError(domain: "ProjectManagementInteractionTests", code: 17)
+        }
+        try expect(search.currentEditor() === window.firstResponder,
+            "The manager search owns the native field editor after menu dismissal")
+        try await key("u", code: 32, in: window)
+        try expect(search.stringValue == "u" && editor.string == text,
+            "Immediate native typing edits the visible project search and never the hidden task")
+        try await key("\u{7f}", code: 51, in: window)
+        try expect(search.stringValue.isEmpty && editor.string == text,
+            "Native Backspace clears only the management search")
+        try assertDraft("After typing in management")
         try await press(id: "project-management-archive")
         try await waitUntil("native new-task destination archived") {
             state.workspace.isProjectArchived(source) && !state.isArchiveOperationRunning
@@ -588,8 +872,13 @@ private final class ManagementLatePromise: InputFilePromise {
         }
         try assertDraft("After native Restore")
         try await press(id: "project-management-done")
-        try await waitUntil("new-task management sheet dismissed") { !state.showingProjectManagement && window.attachedSheet == nil }
+        try await waitUntil("new-task management dismissed") { !state.showingProjectManagement && window.attachedSheet == nil }
         try assertDraft("After returning to the untouched editor")
+        let restored = try await find(label: "Task text")
+        try expect((restored.object as? NSTextView).map(ObjectIdentifier.init) == editorIdentity
+            && editor.isEditable && editor.string == text && editor.selectedRange() == selection
+            && window.frame == originalFrame && window.contentView === originalContent,
+            "Done restores the same editable task text view, selection and window without recreating the draft")
         state.cancelNewTask()
     }
 
@@ -896,6 +1185,7 @@ private final class ManagementLatePromise: InputFilePromise {
         let state = AppState(store: store, previews: previews,
             reminders: ReminderService(store: store, client: ProjectManagementReminderClient()), autoCapture: auto,
             captureClipboard: CaptureClipboardService(writer: { _ in fatalError("Project management QA never writes user clipboard") }),
+            quickAccessSettings: QuickAccessSettings(defaults: defaults, systemShortcuts: { [] }),
             folderOpener: { _ in fatalError("Project management QA never opens Finder") })
         defer {
             state.shutdownNotificationPresentation(); state.focusSessions.shutdown(); store.cancelArchiveRepair()
@@ -916,7 +1206,7 @@ private final class ManagementLatePromise: InputFilePromise {
         defer { window.orderOut(nil); window.contentView = nil; window.close() }
         application.activate(ignoringOtherApps: true)
         try await managerFlows(state, window: window, defaults: defaults, captureID: capture.id)
-        try await taskMenuEntry(state, window: window)
+        try await taskMenuEntry(state, window: window, defaults: defaults)
         try await newTaskMenuArchive(state, window: window, defaults: defaults)
         try await archivedCreationGuard(state, window: window)
         await install(AnyView(EmptyView()), in: window)

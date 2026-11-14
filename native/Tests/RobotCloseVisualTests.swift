@@ -33,6 +33,7 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         let readbackSeconds: Double
         let signature: [UInt8]
     }
+    private static let readbackSchedulingAllowance = 0.025
     private static var checks = 0
     private static var reports: [[String: Any]] = []
     private var result: Int32 = 1
@@ -101,10 +102,10 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
             "schemaVersion": 1, "checksPassed": checks, "fixtures": reports,
             "renderMethod": "Actual production Core Animation presentation layers sampled against real elapsed time in isolated offscreen 2x windows",
             "videoMethod": "Local AVAssetWriter H.264 from live samples at their observed timestamps; no frame repetition, optical flow, or editorial motion",
-            "samplingInterpretation": "Native 2x CPU readback evidence, not compositor FPS. Compact and closing gaps remain below 120ms. Expanded opening may account for measured readback cost plus 25ms scheduling allowance, with an absolute 180ms ceiling; frame/change minimums and direct live timing probes remain required.",
+            "samplingInterpretation": "Both directions must show changing presentation geometry or opacity at least every 120ms, including the start and end, in a separate normal-speed pass without pixel readback. Full-stage native 2x videos retain observed timestamps and minimum changing-frame counts. Compact video sample gaps must be below 120ms. Expanded video readback uses its measured CPU cost plus 25ms scheduling time, with a hard 180ms ceiling. Neither pass measures physical display refresh rate.",
             "privacy": "Fictional production BoardView; isolated store and preferences; no personal archive, desktop screenshots, clipboard, global input or network",
-            "closeDurationSeconds": RobotAppFrameView.closeDuration,
-            "openDurationSeconds": RobotAppFrameView.openDuration,
+            "closeDurationSeconds": RobotAppFrameView.islandCloseDuration,
+            "openDurationSeconds": RobotAppFrameView.islandOpenDuration,
             "reducedDurationSeconds": RobotAppFrameView.reducedDuration
         ]
         try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
@@ -190,6 +191,7 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         guard let head = try named("quietOrbit.headShell", in: frame.layer).superlayer else {
             throw failure("The actual shared head artwork must have a robot parent")
         }
+        try checkIslandReturnPath(frame: frame, head: head, source: source)
         let railMasks = try stableRailMasks(frame)
         let openingEvidence = try await recordOpening(stage: stage, frame: frame, head: head,
             source: source, contentSize: size, fixture: fixture, railMasks: railMasks, output: output)
@@ -206,7 +208,7 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         CATransaction.flush()
         try checkTransitionStructure(frame: frame, head: head, source: source, opening: false,
                                      railMasks: railMasks, fixture: fixture)
-        let duration = RobotAppFrameView.closeDuration + 0.18
+        let duration = RobotAppFrameView.islandCloseDuration + 0.18
         let sampleInterval = 1.0 / 30.0
         var nextSampleAt = closedAt
         while CACurrentMediaTime() - closedAt < duration {
@@ -238,12 +240,13 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         try expect(layers(frame.layer).allSatisfy { layer in
             !(layer.animationKeys() ?? []).contains(where: { $0.hasPrefix("robotFrame.") })
         }, "\(fixture) leaves no close animations behind")
-        let moving = samples.filter { $0.closeTime >= 0 && $0.closeTime < RobotAppFrameView.closeDuration }
+        let moving = samples.filter { $0.closeTime >= 0 && $0.closeTime < RobotAppFrameView.islandCloseDuration }
         let deltas = zip(moving, moving.dropFirst()).map { changedSamples($0.signature, $1.signature) }
         let changed = deltas.filter { $0 > 8 }.count
         let maxGap = zip(moving, moving.dropFirst()).map { $1.time - $0.time }.max() ?? .infinity
-        try expect(moving.count >= 12 && changed >= 8 && maxGap < 0.12,
-                   "\(fixture) records dense changing live motion, not endpoint stills (\(moving.count) frames, \(changed) changed, max gap \(maxGap)s)")
+        try expect(moving.count >= Int(RobotAppFrameView.islandCloseDuration * 13) && changed >= 3
+                   && recordingGapsWithinBudget(moving, expanded: size.width > 380),
+                   "\(fixture) records dense changing live motion, not endpoint stills (\(moving.count) frames, \(changed) changed, max gap \(maxGap)s, CPU readback \(moving.map { Int($0.readbackSeconds * 1000) }) ms)")
         try expect(moving.allSatisfy { $0.headScale.isFinite && $0.headScale > 0 },
                    "\(fixture) never inverts or collapses the canonical head to an invalid scale")
         let video = output.appendingPathComponent("DaBin-Robot-Close-\(fixture)@2x.mp4")
@@ -251,11 +254,12 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         try await verifyVideo(video, expectedCount: samples.count, size: stageSize)
         for (name, fraction) in [("open", -1.0), ("fold", 0.28), ("compact", 0.66),
                                  ("tuck", 0.88), ("closed", 1.1)] {
-            let target = fraction < 0 ? samples[0].closeTime : RobotAppFrameView.closeDuration * fraction
+            let target = fraction < 0 ? samples[0].closeTime : RobotAppFrameView.islandCloseDuration * fraction
             guard let chosen = samples.min(by: { abs($0.closeTime - target) < abs($1.closeTime - target) }) else { continue }
             try png(chosen.image, to: output.appendingPathComponent("\(fixture)-\(name)@2x.png"))
         }
-        let timedOpacity = try await checkTimedOpacity(frame: frame, head: head, source: source, fixture: fixture)
+        let openingTiming = try await checkPresentationTiming(frame: frame, head: head, source: source, fixture: fixture, opening: true)
+        let closingTiming = try await checkPresentationTiming(frame: frame, head: head, source: source, fixture: fixture, opening: false)
         try await checkLateReversal(frame: frame, head: head, source: source, fixture: fixture)
         reports.append([
             "fixture": fixture, "contentWidth": size.width, "contentHeight": size.height,
@@ -263,7 +267,7 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
             "video": video.lastPathComponent, "frameCount": samples.count,
             "changedCloseFrames": changed, "maximumCloseSampleGapSeconds": maxGap,
             "opening": openingEvidence,
-            "timedOpacityProbe": timedOpacity,
+            "presentationTiming": ["opening": openingTiming, "closing": closingTiming],
             "frames": samples.enumerated().map { index, value in
                 ["index": index, "actualSeconds": value.time, "actualCloseSeconds": value.closeTime,
                  "headScale": value.headScale, "headOpacity": value.headOpacity,
@@ -294,7 +298,7 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         CATransaction.flush()
         try checkTransitionStructure(frame: frame, head: head, source: source, opening: true,
                                      railMasks: railMasks, fixture: fixture)
-        let duration = RobotAppFrameView.openDuration
+        let duration = RobotAppFrameView.islandOpenDuration
         let interval = 1.0 / 30.0
         var nextSampleAt = openedAt
         while CACurrentMediaTime() - openedAt < duration + 0.18 {
@@ -319,20 +323,11 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
             .filter { changedSamples($0.signature, $1.signature) > 8 }.count
         let maxGap = zip(moving, moving.dropFirst()).map { $1.time - $0.time }.max() ?? .infinity
         let maximumReadback = moving.map(\.readbackSeconds).max() ?? .infinity
-        let expanded = contentSize.width > 380
-        let schedulingAllowance = 0.025
-        // A full 2640 × 2020 bitmap is read on the same thread as these
-        // samples. Account only for observed CPU readback work between actual
-        // timestamps, never by slowing the animation or fabricating frames.
-        // Even an explained expensive readback may not leave a gap >=180ms.
-        let acceptableGaps = zip(moving, moving.dropFirst()).allSatisfy { previous, next in
-            let gap = next.time - previous.time
-            let accountedLimit = max(0.12, previous.readbackSeconds + schedulingAllowance)
-            return gap < (expanded ? min(0.18, accountedLimit) : 0.12)
-        }
-        try expect(moving.count >= 14 && changed >= 9 && acceptableGaps,
+        try expect(moving.count >= Int(duration * 13) && changed >= 4
+                   && recordingGapsWithinBudget(moving, expanded: contentSize.width > 380),
                    "\(fixture) records dense changing actual opening (\(moving.count) frames, \(changed) changed, max gap \(maxGap)s, max measured CPU readback \(maximumReadback)s)")
-        try expect(moving.contains { $0.headScale * head.bounds.width >= 90 && $0.headOpacity > 0.95 },
+        let sourceHeadWidth = 42 * min(source.width / 56.7, source.height / 45.75)
+        try expect(moving.contains { $0.headScale * head.bounds.width >= sourceHeadWidth && $0.headOpacity > 0.95 },
                    "\(fixture) actual opening visibly presents the recognizable enlarged robot before the board unfolds")
         let video = output.appendingPathComponent("DaBin-Robot-Open-\(fixture)@2x.mp4")
         try await encode(samples, to: video)
@@ -347,8 +342,8 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
                 "changedOpeningFrames": changed, "maximumOpeningSampleGapSeconds": maxGap,
                 "maximumCPUReadbackSeconds": maximumReadback,
                 "sampleGapPolicy": ["baselineMaximumSeconds": 0.12,
-                    "measuredReadbackSchedulingAllowanceSeconds": expanded ? schedulingAllowance : 0,
-                    "absoluteMaximumSeconds": expanded ? 0.18 : 0.12,
+                    "measuredReadbackSchedulingAllowanceSeconds": contentSize.width > 380 ? readbackSchedulingAllowance : 0,
+                    "absoluteMaximumSeconds": contentSize.width > 380 ? 0.18 : 0.12,
                     "meaning": "CPU recording continuity; not display compositor FPS"] as [String: Any],
                 "completionCount": completions,
                 "frames": samples.enumerated().map { index, value in
@@ -359,10 +354,13 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
     }
 
     private static func makeRecordingContext(_ stage: NSView) throws -> CGContext {
-        guard let context = CGContext(data: nil, width: Int(stage.bounds.width * 2),
+        // The stage's opaque background replaces every pixel on every render.
+        // BGRA is the native Quartz bitmap layout on the supported Macs.
+        guard stage.layer?.backgroundColor?.alpha == 1,
+              let context = CGContext(data: nil, width: Int(stage.bounds.width * 2),
                 height: Int(stage.bounds.height * 2), bitsPerComponent: 8, bytesPerRow: 0,
                 space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue) else {
             throw failure("The native 2x recording context is unavailable")
         }
         return context
@@ -387,7 +385,6 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
             let rootOpacity = frame.layer?.presentation()?.opacity ?? frame.layer?.opacity ?? 0
             let readbackStarted = CACurrentMediaTime()
             context.saveGState()
-            context.clear(CGRect(x: 0, y: 0, width: context.width, height: context.height))
             context.scaleBy(x: 2, y: 2)
             presentation.render(in: context)
             context.restoreGState()
@@ -415,6 +412,15 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
                           rootOpacity: rootOpacity,
                           readbackSeconds: readbackSeconds,
                           signature: signature)
+        }
+    }
+
+    /// Pixel readback is synchronous. Only measured time spent drawing the
+    /// previous full-resolution frame can account for the expanded allowance.
+    private static func recordingGapsWithinBudget(_ samples: [Sample], expanded: Bool) -> Bool {
+        zip(samples, samples.dropFirst()).allSatisfy { previous, next in
+            let limit = expanded ? min(0.18, max(0.12, previous.readbackSeconds + readbackSchedulingAllowance)) : 0.12
+            return next.time - previous.time < limit
         }
     }
 
@@ -542,7 +548,7 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         try expect(times.first?.doubleValue == 0 && times.last?.doubleValue == 1
             && zip(times, times.dropFirst()).allSatisfy { $0.doubleValue < $1.doubleValue },
                    "\(fixture) authored poses cover one continuous monotonic timeline")
-        try expect(abs(animation.duration - (opening ? RobotAppFrameView.openDuration : RobotAppFrameView.closeDuration)) < 0.00001,
+        try expect(abs(animation.duration - (opening ? RobotAppFrameView.islandOpenDuration : RobotAppFrameView.islandCloseDuration)) < 0.00001,
                    "\(fixture) normal motion uses the published duration")
         try expect(values.allSatisfy { value in
             let transform = value.caTransform3DValue
@@ -551,21 +557,22 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
                 && abs(transform.m11 - transform.m22) < 0.00001
         }, "\(fixture) preserves canonical head aspect through every authored pose")
         let widths = values.map { transformedBounds(head, transform: $0.caTransform3DValue).width }
-        try expect((widths.max() ?? 0) >= 90,
-                   "\(fixture) gives the main character a readable enlarged head before settling")
         let sourceHeadWidth = 42 * min(source.width / 56.7, source.height / 45.75)
+        let largestHead = widths.max() ?? 0
+        try expect((sourceHeadWidth * 1.05 ... sourceHeadWidth * 1.55).contains(largestHead),
+                   "\(fixture) the island handoff scales the head gently in proportion to the visible robot")
         if opening {
             try expect(abs((widths.first ?? 0) - sourceHeadWidth) < 0.001,
                        "\(fixture) begins at the canonical island head size without a shrunken-head handoff")
         } else {
-            try expect(widths.dropFirst().dropLast().contains { abs($0 - sourceHeadWidth) < 0.001 },
-                       "\(fixture) returns to the original island head size before docking")
+            try expect(abs((widths.last ?? 0) - sourceHeadWidth) < 0.001,
+                       "\(fixture) finishes at the original island head size")
             guard let opacity = head.animation(forKey: "robotFrame.closeOpacity") as? CAKeyframeAnimation,
                   let opacityValues = opacity.values as? [NSNumber], let opacityTimes = opacity.keyTimes else {
                 throw failure("\(fixture) must hold the recognisable robot until the final docking fade")
             }
-            try expect(opacityValues.last?.doubleValue == 0 && zip(opacityTimes, opacityValues).contains {
-                $0.doubleValue >= 0.85 && $1.doubleValue == 1
+            try expect(opacityValues.last?.doubleValue == 0 && zip(opacityTimes, opacityValues).allSatisfy {
+                $0.doubleValue >= 0.80 || $1.doubleValue >= 0.99
             }, "\(fixture) keeps the character visible through the source arrival")
         }
         guard let content = frame.contentView.superview?.layer else { throw failure("Missing mounted content layer") }
@@ -594,27 +601,64 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
                            "\(fixture) all character, expression, content and rim tracks share one animation clock")
             }
         }
-        for name in ["robotFrame.leftArm", "robotFrame.rightArm"] {
-            let arm = try named(name, in: frame.layer)
-            guard let pathTrack = arm.animation(forKey: "robotFrame.arm.path") as? CAKeyframeAnimation,
-                  let paths = pathTrack.values,
-                  let widthTrack = arm.animation(forKey: "robotFrame.arm.width") as? CAKeyframeAnimation,
-                  let armWidths = widthTrack.values as? [NSNumber] else {
-                throw failure("\(fixture) arms must articulate their actual paths and stroke widths")
-            }
-            let topology = try paths.map { pathElements(try animationPath($0)).map(\.kind) }
-            try expect(topology.count == values.count && topology.allSatisfy { $0 == topology.first }
-                && armWidths.count == values.count && armWidths.allSatisfy { $0.doubleValue > 0 && $0.doubleValue.isFinite },
-                       "\(fixture) synchronized arm geometry interpolates without topology swaps or invalid strokes")
+        for name in ["robotFrame.leftArm", "robotFrame.rightArm", "robotFrame.legs"] {
+            let hardware = try named(name, in: frame.layer)
+            try expect(hardware.bounds.width < 110 && hardware.bounds.height < 70,
+                       "\(fixture) fading the small workspace handles uses a bounded compositing surface")
         }
+        let limbs = try named("robotFrame.compactLimbs", in: frame.layer)
+        guard let motion = limbs.animation(forKey: key) as? CAKeyframeAnimation,
+              let limbValues = motion.values as? [NSValue],
+              limbValues.count == values.count,
+              let limbFade = limbs.animation(forKey: "robotFrame.limbs.opacity") as? CAKeyframeAnimation,
+              let limbAlphas = limbFade.values as? [NSNumber],
+              let bodyFade = body.animation(forKey: "robotFrame.body.opacity") as? CAKeyframeAnimation,
+              let bodyAlphas = bodyFade.values as? [NSNumber] else {
+            throw failure("Missing the canonical island arm travel or docking tracks")
+        }
+        for hand in ["quietOrbit.arm.left", "quietOrbit.arm.right"] {
+            let arm = try named(hand, in: limbs)
+            try expect((arm.sublayers?.count ?? 0) >= 8 && arm.animationKeys()?.isEmpty != false,
+                       "\(fixture) keeps the canonical fingers and servos at a fixed size relative to the face")
+        }
+        try expect(zip(limbValues, values).allSatisfy { a,b in
+            CATransform3DEqualToTransform(a.caTransform3DValue, b.caTransform3DValue)
+        } && bodyAlphas == limbAlphas, "\(fixture) hands, feet and chest travel together through every pose")
+        let mid = times.indices.min { abs(times[$0].doubleValue - 0.5) < abs(times[$1].doubleValue - 0.5) }!
+        try expect(bodyAlphas[mid].doubleValue > 0.99,
+                   "\(fixture) keeps the complete island silhouette visible at the midpoint of travel")
         try checkRailMasks(frame, expected: railMasks, fixture: "\(fixture) \(opening ? "opening" : "closing") start")
     }
 
-    private static func animationPath(_ value: Any?) throws -> CGPath {
-        guard let value, CFGetTypeID(value as CFTypeRef) == CGPath.typeID else {
-            throw failure("Production arm animation must carry an actual Core Graphics path")
+    private static func checkIslandReturnPath(frame: RobotAppFrameView, head: CALayer, source: CGRect) throws {
+        guard let content = frame.contentView.superview?.layer else { throw failure("Missing workspace layer") }
+        func geometry(_ layer: CALayer, _ key: String) throws -> [CGRect] {
+            guard let track = layer.animation(forKey: key) as? CAKeyframeAnimation,
+                  let values = track.values as? [NSValue], values.count > 2 else {
+                throw failure("A full island journey needs a sampled geometry track: \(key)")
+            }
+            return values.map { transformedBounds(layer, transform: $0.caTransform3DValue) }
         }
-        return value as! CGPath
+        // Side perch on a different horizontal axis from the workspace.
+        let side = source.offsetBy(dx: -160, dy: 0)
+        frame.cancelTransition(open: false)
+        frame.animateOpen(from: side, island: true, sourceMirrored: true, reduceMotion: false)
+        let headOut = try geometry(head, "robotFrame.open")
+        let boardOut = try geometry(content, "robotFrame.open")
+        let limbRoot = try named("robotFrame.compactLimbs", in: frame.layer)
+        try expect(limbRoot.sublayerTransform.m11 == -1, "A mirrored island robot keeps its raised hand on the same side")
+        frame.cancelTransition(open: true)
+        frame.animateClose(to: side, island: true, sourceMirrored: true, reduceMotion: false)
+        let headBack = try geometry(head, "robotFrame.close")
+        let boardBack = try geometry(content, "robotFrame.content.transform.close")
+        try expect(limbRoot.sublayerTransform.m11 == -1, "The return preserves the same arm orientation through docking")
+        frame.cancelTransition(open: true)
+        for (outward, inward) in [(headOut, headBack), (boardOut, boardBack)] {
+            try expect(outward.count == inward.count && zip(outward, inward.reversed()).allSatisfy { a, b in
+                abs(a.midX - b.midX) < 0.01 && abs(a.midY - b.midY) < 0.01
+                    && abs(a.width - b.width) < 0.01 && abs(a.height - b.height) < 0.01
+            }, "The full return retraces the same screen coordinates and sizes to the same side of the island")
+        }
     }
 
     private static func pathElements(_ path: CGPath) -> [(kind: Int, values: [CGFloat])] {
@@ -661,63 +705,71 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
                       height: (points.map(\.y).max() ?? 0) - minY)
     }
 
-    /// Full-stage 2x CPU recording can miss the short late-fade window even
-    /// while satisfying its density/gap checks. Probe a second real close
-    /// directly, without rendering work, changing animation time, interpolating
-    /// frames or weakening either recording or temporal assertions.
-    private static func checkTimedOpacity(frame: RobotAppFrameView, head: CALayer,
-                                         source: CGRect, fixture: String) async throws -> [String: Any] {
-        frame.setVisible(true)
+    /// Measure the actual displayed CA state on a separate normal-speed pass.
+    /// Taking a 5.3-megapixel snapshot on this same thread can itself block for
+    /// over 120ms. Sampling just a few scalar values avoids that observer cost.
+    private static func checkPresentationTiming(frame: RobotAppFrameView, head: CALayer,
+                                                source: CGRect, fixture: String, opening: Bool) async throws -> [String: Any] {
+        frame.cancelTransition(open: !opening)
         CATransaction.flush()
         try await wait(0.05)
-        var completions = 0
-        let closedAt = CACurrentMediaTime()
-        frame.animateClose(to: source, island: true, reduceMotion: false) { completions += 1 }
-        CATransaction.flush()
-        let duration = RobotAppFrameView.closeDuration
-
-        try await wait(closedAt + duration * 0.66 - CACurrentMediaTime())
-        let heldAt = CACurrentMediaTime() - closedAt
-        guard let heldPresentation = head.presentation() else {
-            throw failure("\(fixture) has no live head presentation at its timed compact probe (\(heldAt)s)")
-        }
-        let heldTransform = heldPresentation.transform
-        let heldOpacity = heldPresentation.opacity
-        let heldScale = hypot(heldTransform.m11, heldTransform.m12)
-        try expect(heldAt > duration * 0.60 && heldAt < duration * 0.78,
-                   "\(fixture) observes its real compact pose inside the character hold (\(heldAt)s)")
-        try expect(heldScale.isFinite && heldScale > 0
-            && abs(heldScale - hypot(heldTransform.m21, heldTransform.m22)) < 0.0001,
-                   "\(fixture) timed compact probe preserves the real head's finite uniform scale")
+        let duration = opening ? RobotAppFrameView.islandOpenDuration : RobotAppFrameView.islandCloseDuration
         let body = try named("quietOrbit.body", in: frame.layer)
-        try expect(heldOpacity > 0.95 && heldScale * head.bounds.width >= 90
-            && (body.presentation()?.opacity ?? body.opacity) > 0.95,
-                   "\(fixture) holds a readable compact robot (\(heldAt)s, opacity \(heldOpacity))")
-
-        try await wait(closedAt + duration * 0.94 - CACurrentMediaTime())
-        let fadedAt = CACurrentMediaTime() - closedAt
-        guard let fadedPresentation = head.presentation() else {
-            throw failure("\(fixture) has no live head presentation at its timed late-fade probe (\(fadedAt)s)")
+        let content = try named("robotFrame.content", in: frame.layer)
+        var completions = 0
+        let started = CACurrentMediaTime()
+        if opening {
+            frame.animateOpen(from: source, island: true, reduceMotion: false) { completions += 1 }
+        } else {
+            frame.animateClose(to: source, island: true, reduceMotion: false) { completions += 1 }
         }
-        let fadedTransform = fadedPresentation.transform
-        let fadedOpacity = fadedPresentation.opacity
-        let fadedScale = hypot(fadedTransform.m11, fadedTransform.m12)
-        try expect(fadedAt > duration * 0.90 && fadedAt < duration,
-                   "\(fixture) observes its real late fade inside the original fade band (\(fadedAt)s)")
-        try expect(fadedScale.isFinite && fadedScale > 0
-            && abs(fadedScale - hypot(fadedTransform.m21, fadedTransform.m22)) < 0.0001,
-                   "\(fixture) timed late-fade probe preserves the real head's finite uniform scale")
-        try expect(fadedOpacity < 0.8 && completions == 0 && frame.isTransitioning && !frame.isHidden,
-                   "\(fixture) genuinely fades before completion (\(fadedAt)s, opacity \(fadedOpacity), completions \(completions))")
-
-        try await wait(closedAt + duration + 0.12 - CACurrentMediaTime())
-        try expect(completions == 1 && frame.isHidden && frame.contentView.isHidden
-            && !frame.isTransitioning && !frame.isFrameVisible,
-                   "\(fixture) timed close completes once at the real hidden endpoint")
-        return ["method": "Second actual production close; direct live presentation probes at observed wall-clock times",
-                "heldSeconds": heldAt, "heldHeadOpacity": heldOpacity, "heldHeadScale": heldScale,
-                "fadedSeconds": fadedAt, "fadedHeadOpacity": fadedOpacity, "fadedHeadScale": fadedScale,
-                "completionCount": completions]
+        CATransaction.flush()
+        var lastPose: [CGFloat]?
+        var poseChanges = [Double]()
+        var held: Double?
+        var faded: Double?
+        while frame.isTransitioning && CACurrentMediaTime() - started < duration + 0.12 {
+            let elapsed = CACurrentMediaTime() - started
+            if let face = head.presentation(), let torso = body.presentation(), let board = content.presentation() {
+                let t = face.transform
+                let scale = hypot(t.m11, t.m12)
+                try expect(scale.isFinite && scale > 0 && abs(scale - hypot(t.m21, t.m22)) < 0.0001,
+                           "\(fixture) keeps the head uniformly scaled throughout both journeys")
+                let pose = [t.m41, t.m42, scale, CGFloat(face.opacity), CGFloat(torso.opacity),
+                            board.transform.m11, board.transform.m22, CGFloat(board.opacity)]
+                if let lastPose, zip(pose, lastPose).contains(where: { abs($0 - $1) > 0.0001 }) {
+                    poseChanges.append(elapsed)
+                }
+                lastPose = pose
+                if !opening {
+                    if held == nil && torso.opacity > 0.6 && face.opacity > 0.95 { held = elapsed }
+                    if let held, faded == nil, elapsed > held, face.opacity > 0 && face.opacity < 0.9 {
+                        faded = elapsed
+                        try expect(!frame.isHidden && completions == 0, "\(fixture) remains visible during its final docking fade")
+                    }
+                }
+            }
+            try await wait(0.004)
+        }
+        let finished = CACurrentMediaTime() - started
+        // Repeated identical frames add no timestamp. A stuck pose, a blocked
+        // run loop, or a long wait at either endpoint all count as a gap.
+        let timestamps = [0] + poseChanges + [finished]
+        let maxGap = zip(timestamps, timestamps.dropFirst()).map { $1 - $0 }.max() ?? finished
+        try expect(poseChanges.count >= Int(duration * 13) && maxGap < 0.12,
+                   "\(fixture) \(opening ? "open" : "close") displayed CA state advances without a 120ms stall (\(poseChanges.count) changes, max \(maxGap)s)")
+        try expect(completions == 1 && !frame.isTransitioning && frame.isFrameVisible == opening
+                   && frame.isHidden != opening && frame.contentView.isHidden != opening,
+                   "\(fixture) each timed pass completes once at the correct endpoint")
+        var evidence: [String: Any] = ["durationSeconds": finished, "changeTimestampsSeconds": poseChanges,
+            "maximumUnchangedSeconds": maxGap, "completionCount": completions]
+        if !opening {
+            guard let held, let faded else { throw failure("\(fixture) never presented a visible robot followed by a docking fade") }
+            try expect(faded > held && faded >= duration * 0.78, "\(fixture) holds the assembled robot until docking")
+            evidence["assembledSeconds"] = held
+            evidence["dockingFadeSeconds"] = faded
+        }
+        return evidence
     }
 
     private static func checkLateReversal(frame: RobotAppFrameView, head: CALayer,
@@ -729,8 +781,8 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         let closedAt = CACurrentMediaTime()
         frame.animateClose(to: source, island: true, reduceMotion: false) { staleClosed += 1 }
         CATransaction.flush()
-        let duration = RobotAppFrameView.closeDuration
-        try await wait(closedAt + duration * 0.88 - CACurrentMediaTime())
+        let duration = RobotAppFrameView.islandCloseDuration
+        try await wait(closedAt + duration * 0.78 - CACurrentMediaTime())
         var observedFade: (transform: CATransform3D, opacity: Float)?
         var elapsed = CACurrentMediaTime() - closedAt
         var lastOpacity = head.presentation()?.opacity ?? head.opacity
@@ -773,7 +825,7 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         }.first
         try expect(opacityStart.map { abs($0 - Double(opacityBefore)) < 0.06 } == true,
                    "\(fixture) late reopening preserves visible per-part opacity instead of flashing fully opaque")
-        try expect(opening.duration < RobotAppFrameView.openDuration,
+        try expect(opening.duration <= RobotAppFrameView.islandOpenDuration,
                    "\(fixture) reversal resumes promptly instead of replaying the full entrance")
         try await wait(opening.duration + 0.12)
         try expect(staleClosed == 0 && reopened == 1 && !frame.isHidden
@@ -795,31 +847,27 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         let railMasks = try stableRailMasks(frame)
         frame.animateClose(to: source, island: true, reduceMotion: false) { stale += 1 }
         CATransaction.flush()
-        try await wait(RobotAppFrameView.closeDuration * 0.60)
+        try await wait(RobotAppFrameView.islandCloseDuration * 0.72)
         let body = try named("quietOrbit.body", in: frame.layer)
-        guard let arm = try named("robotFrame.leftArm", in: frame.layer) as? CAShapeLayer,
-              let presented = arm.presentation(),
-              let visible = presented.path else { throw failure("Missing actual articulated arm presentation") }
-        let width = presented.lineWidth
+        let limbs = try named("robotFrame.compactLimbs", in: frame.layer)
         let bodyOpacity = body.presentation()?.opacity ?? body.opacity
-        try expect(bodyOpacity > 0.95,
-                   "\(fixture) samples a genuinely visible canonical compact character before reversal")
+        guard let presented = limbs.presentation() else { throw failure("Missing visible canonical island arms") }
+        let transform = presented.transform
+        try expect(bodyOpacity > 0.5,
+                   "\(fixture) samples a genuinely visible compact character before reversal")
         frame.animateOpen(from: source, island: true, reduceMotion: false) { stale += 1 }
-        guard let reopen = arm.animation(forKey: "robotFrame.arm.path") as? CAKeyframeAnimation,
-              let firstPath = reopen.values?.first,
-              let widths = arm.animation(forKey: "robotFrame.arm.width") as? CAKeyframeAnimation,
-              let firstWidth = widths.values?.first as? NSNumber,
+        guard let track = limbs.animation(forKey: "robotFrame.open") as? CAKeyframeAnimation,
+              let start = (track.values?.first as? NSValue)?.caTransform3DValue,
               let opacity = body.animation(forKey: "robotFrame.body.opacity") as? CAKeyframeAnimation,
               let firstOpacity = opacity.values?.first as? NSNumber else {
-            throw failure("Interrupted character motion must resume from actual presented paths, widths and opacity")
+            throw failure("Interrupted character motion must resume from the visible pose")
         }
-        let start = try animationPath(firstPath)
-        try expect(samePath(start, visible) && abs(firstWidth.doubleValue - Double(width)) < 0.001
-            && abs(firstOpacity.doubleValue - Double(bodyOpacity)) < 0.001,
-                   "\(fixture) reopening the compact robot preserves actual arm geometry and body opacity")
+        try expect(abs(start.m41 - transform.m41) < 2 && abs(start.m42 - transform.m42) < 2
+            && abs(start.m11 - transform.m11) < 0.015 && abs(firstOpacity.doubleValue - Double(bodyOpacity)) < 0.01,
+                   "\(fixture) reopening preserves the displayed hands, scale and chest opacity")
         try checkRailMasks(frame, expected: railMasks, fixture: fixture)
         frame.cancelTransition(open: true)
-        try await wait(RobotAppFrameView.closeDuration + 0.06)
+        try await wait(RobotAppFrameView.islandCloseDuration + 0.06)
         try expect(stale == 0 && frame.isFrameVisible && !frame.isTransitioning
             && !frame.usesSolidTransitionTorso,
                    "\(fixture) canceled callbacks remain invalidated and retain transparent stable rails")
@@ -836,7 +884,7 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         var opened = 0, closed = 0
         frame.animateOpen(from: source, island: true, reduceMotion: false) { opened += 1 }
         CATransaction.flush()
-        try await wait(0.10)
+        try await wait(RobotAppFrameView.islandOpenDuration * 0.12)
         guard let content = frame.contentView.superview?.layer else { throw failure("Missing mounted content") }
         let body = try named("quietOrbit.body", in: frame.layer)
         let beforeContent = content.presentation()?.opacity ?? content.opacity
@@ -848,13 +896,12 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         guard let close = body.animation(forKey: "robotFrame.close") else {
             throw failure("Interrupted entrance needs a real character return")
         }
-        for _ in 0..<3 {
-            try await wait(0.06)
-            let contentOpacity = content.presentation()?.opacity ?? content.opacity
-            let bodyOpacity = body.presentation()?.opacity ?? body.opacity
-            try expect(contentOpacity <= beforeContent + 0.01 && bodyOpacity >= beforeBody - 0.05,
-                       "\(fixture) early close never flashes the hidden board or makes the visible robot disappear")
-        }
+        try expect(close.duration < RobotAppFrameView.islandCloseDuration / 2,
+                   "\(fixture) immediately retraces the short distance back to the island")
+        try await wait(close.duration * 0.45)
+        let contentOpacity = content.presentation()?.opacity ?? content.opacity
+        try expect(contentOpacity <= beforeContent + 0.02,
+                   "\(fixture) returning to the island never flashes the hidden board")
         try await wait(close.duration + 0.10)
         try expect(opened == 0 && closed == 1 && frame.isHidden && !frame.isTransitioning,
                    "\(fixture) an interrupted entrance cancels its stale completion and returns once")

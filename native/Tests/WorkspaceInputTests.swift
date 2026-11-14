@@ -126,6 +126,121 @@ private final class WorkspaceTestEvent: NSEvent {
             characters: text, charactersIgnoringModifiers: text, isARepeat: repeatKey, keyCode: 42)!
     }
 
+    private static func checkProjectManagementInput(state: AppState, input: WorkspaceInputController,
+                                                     window: NSWindow, host: InputHost) async throws {
+        input.cancel()
+        try expect(window.makeFirstResponder(host), "Manager input starts with its own native background responder")
+        let project = "Fictional manager input"
+        try state.workspace.createProject(name: project, colorHex: "556677")
+        state.openNewTask()
+        let draft = state.newTaskDraft
+        draft.text = "An unfinished manager input task"
+        draft.reminderEnabled = true; draft.reminderMode = .countdown
+        draft.countdownHours = 0; draft.countdownMinutes = 0; draft.validationFailed = true
+        try expect(draft.hasUnresolvedValidation, "Manager input retains an actually invalid task draft")
+        state.presentProjectManagement(project: project)
+        let historyIndex = state.navigationHistory.index
+        let factor = state.workspaceZoom.factor
+        let editor = InputEditor(frame: NSRect(x: 20, y: 20, width: 100, height: 80))
+        defer {
+            state.workspace.failureInjector = nil
+            state.navigationWindowInteractionBlocked = false
+            editor.hasComposition = false
+            window.makeFirstResponder(host); editor.removeFromSuperview()
+            state.showingProjectManagement = false
+            state.cancelNewTask()
+            input.cancel()
+        }
+        func unchanged(_ context: String) throws {
+            try expect(state.showingProjectManagement && state.route == .newTask
+                && state.newTaskDraft === draft && draft.hasUnresolvedValidation
+                && draft.text == "An unfinished manager input task"
+                && state.navigationHistory.index == historyIndex && state.workspaceZoom.factor == factor,
+                "\(context): management retains the exact invalid task, route, history and zoom")
+        }
+        try expect(input.blocked && input.enabled(.back) && input.enabled(.back, target: .workspace),
+            "Embedded management exposes only its own Back despite the underlying invalid task")
+        var request = state.projectManagementBackRequest
+        let back = key("[", window: window)
+        try expect(input.key(back) && input.key(back) && input.perform(.back, event: back)
+            && state.projectManagementBackRequest == request + 1,
+            "Native manager Back and duplicate key/menu dispatch request exactly one return")
+        request = state.projectManagementBackRequest
+        try expect(input.perform(.back, target: .workspace) && state.projectManagementBackRequest == request + 1,
+            "The explicit View Back command uses the manager's return request")
+        request = state.projectManagementBackRequest
+        let mouseDown = WorkspaceTestEvent(.otherMouseDown, window: window, button: 3)
+        try expect(input.handle(mouseDown) && input.handle(mouseDown)
+            && input.handle(WorkspaceTestEvent(.otherMouseUp, window: window, button: 3))
+            && state.projectManagementBackRequest == request + 1,
+            "Manager mouse Back consumes its paired release without another return")
+        request = state.projectManagementBackRequest
+        let swipe = WorkspaceTestEvent(.swipe, window: window, phase: .ended, x: -1)
+        try expect(input.handle(swipe) && input.handle(swipe)
+            && state.projectManagementBackRequest == request + 1 && input.owner == nil,
+            "A completed native manager Back swipe requests one return and releases its owner")
+        for (command, text) in [(WorkspaceCommand.forward, "]"), (.zoomIn, "+"), (.zoomOut, "-"), (.resetZoom, "0")] {
+            try expect(!input.enabled(command) && !input.perform(command) && !input.key(key(text, window: window)),
+                "The manager keeps \(command) blocked rather than dispatching behind its screen")
+        }
+        try expect(!input.handle(WorkspaceTestEvent(.magnify, window: window, phase: .began, magnification: 0.2))
+            && !input.handle(WorkspaceTestEvent(.scrollWheel, window: window, flags: .command, y: 20))
+            && !state.workspaceZoom.isInteracting && input.owner == nil,
+            "The manager cannot start a hidden workspace zoom through pinch or modified wheel")
+        try unchanged("Ordinary manager commands")
+
+        func rejectsBack(_ context: String) throws {
+            let before = state.projectManagementBackRequest
+            try expect(!input.enabled(.back) && !input.perform(.back)
+                && !input.key(key("[", window: window))
+                && !input.handle(WorkspaceTestEvent(.otherMouseUp, window: window, button: 3))
+                && state.projectManagementBackRequest == before,
+                "\(context): native manager Back cannot bypass its admission guard")
+            try unchanged(context)
+        }
+        state.navigationWindowInteractionBlocked = true
+        try rejectsBack("Active window interaction")
+        state.navigationWindowInteractionBlocked = false
+        host.addSubview(editor); editor.hasComposition = true
+        try expect(window.makeFirstResponder(editor), "Manager IME fixture owns a real native editor")
+        try rejectsBack("Marked-text composition")
+        try expect(editor.equivalents == 0, "Blocked manager Back leaves the composing editor's key-equivalent path untouched")
+        editor.hasComposition = false; window.makeFirstResponder(host); editor.removeFromSuperview()
+
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 150, height: 100),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.isReleasedWhenClosed = false
+        window.beginSheet(sheet, completionHandler: { _ in })
+        await settle()
+        try expect(window.attachedSheet === sheet, "The manager modal fixture uses an actual attached native sheet")
+        try rejectsBack("Attached modal sheet")
+        window.endSheet(sheet); sheet.orderOut(nil); sheet.close()
+        window.makeKeyAndOrderFront(nil)
+        let active = await waitForActivation(window)
+        try expect(active, "Manager input regains its real key window after the sheet; \(activationDiagnostic(window))")
+
+        var checkedBusy = false
+        state.workspace.failureInjector = {
+            guard !checkedBusy else { return }
+            checkedBusy = true
+            let before = state.projectManagementBackRequest
+            try expect(state.isArchiveOperationRunning && !input.enabled(.back),
+                "A real archive transaction disables the manager's Back command")
+            try expect(input.perform(.back) && input.key(key("[", window: window))
+                && input.handle(WorkspaceTestEvent(.otherMouseUp, window: window, button: 3)),
+                "Busy manager Back is consumed through menu, key and mouse paths")
+            state.back()
+            try expect(state.projectManagementBackRequest == before,
+                "Busy native and direct Back never enqueue a dismissal for after the transaction")
+            try unchanged("Archive transaction owns management")
+        }
+        _ = try await state.manageProject(name: project, action: .archive)
+        state.workspace.failureInjector = nil
+        try expect(checkedBusy && !state.isArchiveOperationRunning && input.enabled(.back),
+            "The real archive transaction exercises and then releases busy manager Back admission")
+        try unchanged("Archive transaction completed")
+    }
+
     private static func checkZoomAvailability(state: AppState, input: WorkspaceInputController,
                                               window: NSWindow, host: InputHost) async throws {
         input.cancel()
@@ -821,6 +936,7 @@ private final class WorkspaceTestEvent: NSEvent {
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
         try expect(!state.workspaceZoom.isInteracting && input.owner == nil, "Focus loss resolves active interaction")
         input.cancel()
+        try await checkProjectManagementInput(state: state, input: input, window: window, host: host)
         try await checkZoomAvailability(state: state, input: input, window: window, host: host)
         print("PASS: \(checks) native workspace command, owner, cancellation, child precedence, IME, modal and dedup checks; synthetic device coverage only")
     }

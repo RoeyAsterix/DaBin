@@ -216,6 +216,54 @@ let other = object.files.temporaryDirectory
         self.assertNotIn("actualRootVerified", suite["fixtureAdapter"])
 
 
+class ReportedSummaryTests(unittest.TestCase):
+    def test_extended_media_final_pass_wins_over_negative_case_name(self):
+        final = "Extended media interaction QA passed (245 checks); renders: /private/tmp/dabin-extended-media-qa"
+        output = ("Extended media QA: failed local video\nExtended media QA: Quick Look\n"
+                  + final + "\nCOMPLETE: ExtendedMediaInteractionTests finished every fixture and cleanup\n")
+        self.assertEqual(run_qa.reported_summary(output, "passed"), final)
+
+    def test_preview_reading_profile_is_a_summary_only_after_status_passes(self):
+        profile = "Preview reading profile: 225 checks, 30 inputs, 15 private-board arrivals; input p95 33.132 ms, zoom runloop p95 29.451 ms; report: /private/tmp/fictional"
+        output = profile + "\nCOMPLETE: PreviewReadingPerformanceTests finished every fixture and cleanup\n"
+        self.assertEqual(run_qa.reported_summary(output, "passed"), profile)
+        for status in ["failed", "timed_out", "native_completion_unverified"]:
+            with self.subTest(status=status):
+                self.assertEqual(run_qa.reported_summary(output, status), "")
+
+    def test_actual_failure_overrides_earlier_passing_progress(self):
+        failure = 'Preview reading performance QA failed: Error Domain=PreviewReadingPerformance Code=18 "Runloop budget exceeded"'
+        output = "PASS: 5 setup checks\n" + failure + "\nCleanup finished\n"
+        self.assertEqual(run_qa.reported_summary(output, "failed"), failure)
+
+    def test_native_fail_marker_and_suite_named_failure_are_retained(self):
+        for failure in ["FAIL: Rich note input: missing control", "HeaderInteractionTests failed: unavailable native target"]:
+            with self.subTest(failure=failure):
+                self.assertEqual(run_qa.reported_summary("Setup\n" + failure + "\n", "failed"), failure)
+
+    def test_passing_syntax_handles_existing_noncolon_and_qa_formats(self):
+        for final in ["PASS 372 robot window transition checks", "PASS NavigationGestureTests 40 checks; native input",
+                      "Card deletion interaction QA passed 25 checks.", "Timeline calendar 62 checks passed"]:
+            with self.subTest(final=final):
+                self.assertEqual(run_qa.reported_summary(final + "\nCOMPLETE: cleanup\n", "passed"), final)
+
+    def test_progress_and_framework_warning_are_not_result_summaries(self):
+        output = "Extended media QA: failed local video\n2026-11-03 system sandbox_extension_consume failed\n"
+        self.assertEqual(run_qa.reported_summary(output, "passed"), "")
+        self.assertEqual(run_qa.reported_summary(output, "failed"), "")
+
+    def test_failure_word_inside_passing_description_does_not_reclassify_it(self):
+        final = "PASS: 80 outgoing snapshot checks; failed-publication and recovery covered"
+        self.assertEqual(run_qa.reported_summary(final, "passed"), final)
+        self.assertEqual(run_qa.reported_summary(final, "failed"), "")
+
+    def test_latest_explicit_success_is_reported_without_completion_marker(self):
+        # This helper does not qualify completion. The unchanged caller has
+        # already checked the process result and required native receipt.
+        self.assertEqual(run_qa.reported_summary("PASS: 2 setup checks\nPASS: 4 final checks", "passed"),
+                         "PASS: 4 final checks")
+
+
 class ReportCheckpointTests(unittest.TestCase):
     def test_partial_checkpoint_retains_pending_scope_and_cannot_be_pass(self):
         with tempfile.TemporaryDirectory(prefix="DaBinQACheckpointControl-", dir="/private/tmp") as directory:

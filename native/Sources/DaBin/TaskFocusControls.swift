@@ -96,7 +96,7 @@ struct TaskFocusControls: View {
                     }.buttonStyle(.plain).accessibilityLabel("Set focus duration")
                         .accessibilityIdentifier("task-focus-duration-\(capture.id.uuidString)")
                         .buddyHelp("Set hours and minutes")
-                        .popover(isPresented: $showDuration, arrowEdge: .bottom) { durationForm.hoverTooltips() }
+                        .daBinPopover(isPresented: $showDuration, arrowEdge: .bottom) { durationForm.hoverTooltips() }
                     Button {
                         if capture.taskPlanning?.effortMinutes == nil { openDuration() }
                         else { _ = state.toggleTaskFocus(capture) }
@@ -144,7 +144,7 @@ struct TaskFocusControls: View {
                 .accessibilityLabel(capture.taskPlanning?.effortMinutes == nil ? "Set focus time" : "Set focus duration")
                 .accessibilityIdentifier("task-focus-duration-\(capture.id.uuidString)")
                 .buddyHelp("Set hours and minutes")
-                .popover(isPresented: $showDuration, arrowEdge: .bottom) { durationForm.hoverTooltips() }
+                .daBinPopover(isPresented: $showDuration, arrowEdge: .bottom) { durationForm.hoverTooltips() }
             if capture.taskPlanning?.effortMinutes != nil {
                 Button {
                     if capture.taskPlanning?.effortMinutes == nil { openDuration() }
@@ -175,7 +175,7 @@ struct TaskFocusControls: View {
                     .accessibilityLabel("Schedule task: \(scheduleLabel)")
                     .accessibilityIdentifier("task-focus-schedule-\(capture.id.uuidString)")
                     .buddyHelp("Choose when to work, separate from a reminder")
-                    .popover(isPresented: $showSchedule, arrowEdge: .bottom) { scheduleForm.hoverTooltips() }
+                    .daBinPopover(isPresented: $showSchedule, arrowEdge: .bottom) { scheduleForm.hoverTooltips() }
     }
 
     private func countdown(large: Bool) -> some View {
@@ -249,7 +249,7 @@ struct TaskFocusControls: View {
                     else { error = "Could not save. Try again." }
                 }.buttonStyle(.bordered)
             }.controlSize(.small)
-            DatePicker("Work on", selection: $scheduleDate, displayedComponents: .date).datePickerStyle(.field)
+            DaBinDateField(title: "Work on", selection: $scheduleDate, id: "task-focus-schedule-date")
             HStack {
                 Text("Local time").font(.system(size: 12))
                 Spacer()

@@ -1,0 +1,128 @@
+import SwiftUI
+
+/// Month navigation and date states are shared by the timeline, project filters and editable dates.
+struct CalendarMonthHeader: View {
+    let month: Date
+    let previousID: String
+    let nextID: String
+    var canAdvance = true
+    let move: (Int) -> Void
+    @Environment(\.daBinAccent) private var accent
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "calendar")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(accent)
+                .frame(width: 30, height: 30)
+                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            Text(month.formatted(.dateTime.month(.wide).year()))
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 2)
+            HStack(spacing: 1) {
+                arrow(-1, id: previousID)
+                arrow(1, id: nextID).disabled(!canAdvance).opacity(canAdvance ? 1 : 0.42)
+            }
+            .background(Palette.soft, in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private func arrow(_ offset: Int, id: String) -> some View {
+        Button { move(offset) } label: {
+            Image(systemName: offset < 0 ? "chevron.left" : "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 28, height: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(offset < 0 ? "Previous month" : "Next month")
+        .accessibilityIdentifier(id)
+    }
+}
+
+struct CalendarWeekdayHeader: View {
+    var spacing: CGFloat = 0
+    var body: some View {
+        HStack(spacing: spacing) {
+            ForEach(Array(TimelineCalendarLayout.weekdays().enumerated()), id: \.offset) { _, name in
+                Text(name).font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .foregroundStyle(Palette.muted).frame(width: 36, height: 22)
+            }
+        }
+        .background(Palette.soft, in: RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
+    }
+}
+
+struct CalendarDayLabel: View {
+    let day: Date
+    var selected = false
+    var today = false
+    var focused = false
+    var hovered = false
+    var activity = false
+    var adjacentMonth = false
+    var highlightsCell = true
+    @Environment(\.daBinAccent) private var accent
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Text(day.formatted(.dateTime.day()))
+            .font(.system(size: 13, weight: selected || today ? .bold : .medium, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(adjacentMonth && !selected ? Palette.muted : Palette.foreground)
+            .frame(width: 36, height: 36)
+            .background(highlightsCell && selected ? accent.opacity(0.23)
+                        : highlightsCell && hovered ? accent.opacity(0.10) : Color.clear, in: shape)
+            .overlay {
+                shape.strokeBorder(focused ? accent : today ? accent.opacity(0.65) : Color.clear,
+                                   lineWidth: focused ? 2 : 1)
+            }
+            .overlay(alignment: .bottom) {
+                if activity { Circle().fill(accent).frame(width: 4, height: 4).padding(.bottom, 3) }
+            }
+            .contentShape(shape)
+    }
+}
+
+/// Keep the native keyboard-editable date/time segments and offer the same calendar as the project browser.
+struct DaBinDateField: View {
+    let title: String
+    @Binding var selection: Date
+    let id: String
+    var includesTime = false
+    var hidesLabel = false
+    @State private var presented = false
+    @Environment(\.daBinAccent) private var accent
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if !hidesLabel { Text(title).foregroundStyle(Palette.muted) }
+            DatePicker(title, selection: $selection, displayedComponents: includesTime ? [.date, .hourAndMinute] : .date)
+                .datePickerStyle(.field).controlSize(.small).labelsHidden()
+                .accessibilityLabel(title).accessibilityIdentifier(id)
+            Button { presented.toggle() } label: {
+                Image(systemName: "calendar").font(.system(size: 13, weight: .medium))
+                    .frame(width: 28, height: 30).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(accent)
+            .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+            .accessibilityLabel("Choose date for \(title)").accessibilityIdentifier(id + "-calendar")
+            .daBinPopover(isPresented: $presented, arrowEdge: .bottom) {
+                WorkspaceCalendarPicker(date: selection, fieldTitle: title) { day in
+                    selection = Self.replacingDay(in: selection, with: day)
+                } dismiss: { presented = false }
+                .environment(\.daBinAccent, accent)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    static func replacingDay(in date: Date, with day: Date, calendar: Calendar = .current) -> Date {
+        if calendar.isDate(date, inSameDayAs: day) { return date }
+        let time = calendar.dateComponents([.hour, .minute, .second], from: date)
+        return calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0,
+                             second: time.second ?? 0, of: day) ?? calendar.startOfDay(for: day)
+    }
+}

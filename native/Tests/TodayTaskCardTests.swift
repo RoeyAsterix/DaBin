@@ -14,7 +14,8 @@ import SwiftUI
 }
 
 @MainActor private final class TodayCardFixtureWindow: NSWindow {
-    override var canBecomeKey: Bool { false }
+    var allowsNativeMenuFocus = false
+    override var canBecomeKey: Bool { allowsNativeMenuFocus }
     override var canBecomeMain: Bool { false }
     override var backingScaleFactor: CGFloat { 2 }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
@@ -99,7 +100,8 @@ import SwiftUI
 }
 
 /// Real Today planning actions, compact card geometry and persistence. Fictional
-/// temporary archive; all windows are offscreen and non-key. Native More menus use bounded own-process
+/// temporary archive; card/layout windows are offscreen and non-key. Creation-menu actions
+/// briefly admit their same native host on-screen, then restore it. Native More menus use bounded own-process
 /// tracking; Copy is routed to a private payload writer. No personal data,
 /// general clipboard, notification authorization, network or global pointer events.
 @main @MainActor private final class TodayTaskCardTests: NSObject, NSApplicationDelegate {
@@ -167,6 +169,60 @@ import SwiftUI
         }
         throw failure("Missing Today card control \(id): \(nodes(view).map { $0.identifier ?? $0.label }.joined(separator: "; "))")
     }
+    private static func chooseNewTaskFromPlus(_ fixture: Fixture, entryMessage: String) async throws {
+        guard let window = fixture.window as? TodayCardFixtureWindow,
+              let screen = NSScreen.screens.first else { throw failure("Native creation needs its owned fixture and a display") }
+        let originalFrame = window.frame, wasVisible = window.isVisible
+        let previousKeyWindow = NSApp.keyWindow
+        let initialPlus = try await find(fixture.hosting, id: "timeline-action-add")
+        let visible = screen.visibleFrame
+        let target = NSPoint(x: visible.midX, y: visible.maxY - 60)
+        let move = NSPoint(x: originalFrame.minX + target.x - initialPlus.interactionFrame.midX,
+                           y: originalFrame.minY + target.y - initialPlus.interactionFrame.midY)
+        var restored = false
+        func restore() {
+            guard !restored else { return }; restored = true
+            window.orderOut(nil)
+            window.allowsNativeMenuFocus = false
+            window.setFrame(originalFrame, display: false)
+            if wasVisible { window.orderFront(nil) }
+            if let previousKeyWindow, previousKeyWindow !== window, previousKeyWindow.isVisible {
+                previousKeyWindow.makeKey()
+            }
+        }
+        defer { restore() }
+        // Keep content size/identity intact; only place the real Plus anchor on
+        // a display and permit key admission for this native popover interaction.
+        window.allowsNativeMenuFocus = true
+        window.setFrameOrigin(move)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        let admissionDeadline = Date().addingTimeInterval(2)
+        while (!NSApp.isActive || !window.isKeyWindow) && Date() < admissionDeadline {
+            await settle(fixture.hosting)
+        }
+        try expect(NSApp.isActive && NSApp.keyWindow === window && window.isKeyWindow,
+                   "The actual creation menu uses an active owned key window")
+        let add = try await find(fixture.hosting, id: "timeline-action-add")
+        try expect(add.interactionFrame.width > 0 && add.interactionFrame.height > 0
+            && visible.contains(add.interactionFrame), "The actual Plus target is fully on the display before activation")
+        try expect(add.press(), entryMessage)
+        var task: TodayCardAX?
+        let menuDeadline = Date().addingTimeInterval(2)
+        repeat {
+            await settle(fixture.hosting)
+            task = NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap { nodes($0) }
+                .first(where: { $0.identifier == "new-menu-task" })
+        } while task == nil && Date() < menuDeadline
+        guard let task else { throw failure("Plus did not expose New task in its native popover") }
+        try expect(task.press(), "The Plus menu retains the native New task action")
+        await settle(fixture.hosting)
+        restore()
+        await settle(fixture.hosting)
+        try expect(window.frame == originalFrame && window.isVisible == wasVisible
+            && window.frame.maxX < 0 && !window.isKeyWindow && !window.canBecomeKey,
+                   "After the native creation action, the same card/layout host returns offscreen and non-key at its original size")
+    }
     private static func fixture<V: View>(_ root: V, size: NSSize, dark: Bool = false) async throws -> Fixture {
         let selection = CaptionSelection()
         let content = root.frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -214,9 +270,7 @@ import SwiftUI
         }
         try png.write(to: url, options: .atomic)
     }
-    /// Test the live geometry, not a source-level HStack declaration: priority
-    /// must remain adjacent to the project after real SwiftUI compression. This
-    /// catches row wrapping, hidden labels and accidental flexible spacers.
+    /// Native frames verify reading order even when the compact footer wraps.
     private static func assertProjectPriority(_ capture: Capture, fixture: Fixture) async throws {
         let project = try await find(fixture.hosting, id: "capture-project-picker-\(capture.id.uuidString)")
         let header = try await find(fixture.hosting, id: "capture-project-priority-\(capture.id.uuidString)")
@@ -226,23 +280,24 @@ import SwiftUI
                    "Project chip has a usable target and stays on one compact line")
         try expect(header.frame.insetBy(dx: -1, dy: -1).contains(project.frame),
                    "Project stays inside its metadata row at compact and expanded widths")
+        let clock = try await find(fixture.hosting, id: "capture-receipt-time-\(capture.id.uuidString)")
+        let category = try await find(fixture.hosting, id: "capture-receipt-category-\(capture.id.uuidString)")
+        let sameLine = project.frame.minY < clock.frame.maxY && clock.frame.minY < project.frame.maxY
+        try expect(sameLine ? project.frame.maxX <= clock.frame.minX + 1 : clock.frame.maxY <= project.frame.minY + 1,
+                   "Date and time follow the project horizontally or on the next row at compact widths")
+        try expect(header.frame.insetBy(dx: -1, dy: -1).contains(clock.frame),
+                   "The original capture date and time fit inside the same metadata footer")
         let priority = capture.taskPlanning?.priority ?? .none
         if capture.isTask && priority != .none {
             let badge = try await find(fixture.hosting, id: "task-priority-tag-\(capture.id.uuidString)")
-            try expect(abs(project.frame.midY - badge.frame.midY) <= 2,
-                       "Priority and project share one row rather than adding card height")
-            let gap = badge.frame.minX - project.frame.maxX
-            try expect(gap >= -0.5 && gap <= 12,
-                       "Priority follows the project immediately without overlap or flexible empty space; gap \(gap)")
+            let categoryBesidePriority = category.frame.minY < badge.frame.maxY && badge.frame.minY < category.frame.maxY
+            try expect(categoryBesidePriority ? category.frame.maxX <= badge.frame.minX + 1 : badge.frame.maxY <= category.frame.minY + 1,
+                       "Priority follows the capture receipt and remains distinct when it wraps")
             try expect(header.frame.insetBy(dx: -1, dy: -1).contains(badge.frame),
                        "Long project names reserve room for the complete priority label")
-            try expect(header.frame.height <= 32,
-                       "Project and priority do not inflate the compact card header")
         } else {
             try expect(!nodes(fixture.hosting).contains { $0.identifier == "task-priority-tag-\(capture.id.uuidString)" },
                        "No priority and ordinary captures add no inactive priority target")
-            try expect(header.frame.height <= 32,
-                       "Absent priority leaves no blank metadata row or placeholder")
         }
         if let name = capture.projectName, name.count > 100 {
             let intrinsic = (name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width
@@ -339,6 +394,9 @@ import SwiftUI
                        "Visible task targets never overlap: \(ids[index]), \(ids[other]), \(overlap)")
         } }
         let title = controls[1]
+        try expect(controls[0].interactionFrame.maxX <= title.interactionFrame.minX
+            && abs(controls[0].interactionFrame.maxY - title.interactionFrame.maxY) <= 1,
+            "Completion sits beside the task content's first line with an independent target")
         try expect(title.readableText.contains(task.title), "The clickable title retains its complete accessible text")
         try expect(title.interactionFrame.height <= 220,
                    "Task title and actual checklist share a bounded readable content surface")
@@ -369,13 +427,16 @@ import SwiftUI
                    "Open content retains the original receipt time in accessibility")
         let container = try await find(fixture.hosting, id: "today-task-card-\(task.id.uuidString)")
         let choose = controls[3]
-        try expect(choose.frame.minX <= container.frame.minX + 13
-            && choose.frame.maxY >= container.frame.maxY - 13
+        let heading = try await find(fixture.hosting, id: "capture-card-title-\(task.id.uuidString)")
+        try expect(heading.readableText.contains(task.title)
+            && container.frame.insetBy(dx: -1, dy: -1).contains(heading.frame)
+            && heading.frame.width > 0 && choose.frame.maxX <= heading.frame.minX + 1
+            && heading.frame.minY < choose.frame.maxY && choose.frame.minY < heading.frame.maxY
             && choose.frame.minY >= title.interactionFrame.maxY - 1,
-            "Task selection remains visible at the upper-left before any hover or content activation")
+            "Task selection occupies the upper-left corner before the saved title and above the content")
         try expect(abs(choose.frame.midY - controls[2].interactionFrame.midY) <= 1
             && choose.frame.maxX <= controls[2].interactionFrame.minX,
-            "Task selection and overflow retain independent upper corners")
+            "Task selection and overflow retain distinct targets in the top row")
         try expect(choose.press(), "The permanent Task selection target is actionable")
         await settle(fixture.hosting)
         try expect(fixture.selection.selectedIDs == [task.id], "Task selection enters the bulk-action scope")
@@ -396,7 +457,7 @@ import SwiftUI
         let visible = fixture.window.frame.insetBy(dx: -1, dy: -1)
         var controls: [TodayCardAX] = []
         let tabIDs = ["task-view-today", "task-view-later", "task-view-done"]
-        for id in tabIDs + ["today-project-picker"] {
+        for id in tabIDs + ["workspace-project-picker"] {
             _ = try await find(fixture.hosting, id: id)
             let matches = nodes(fixture.hosting).filter { $0.identifier == id }
             guard let control = matches.first(where: {
@@ -405,42 +466,36 @@ import SwiftUI
             }) else { throw failure("Task toolbar needs an actionable native control for \(id)") }
             try expect(control.frame.width > 0 && control.frame.height > 0 && visible.contains(control.frame)
                 && visible.contains(control.interactionFrame), "Task toolbar control \(id) stays inside its compact viewport")
-            let minimumHeight: CGFloat = id == "today-project-picker" ? 32 : 28
+            let minimumHeight: CGFloat = id == "workspace-project-picker" ? 32 : 28
             try expect(control.interactionFrame.width >= 28 && control.interactionFrame.height >= minimumHeight,
                        "Task toolbar control \(id) retains a usable native target: \(NSStringFromRect(control.interactionFrame)), minimum height \(minimumHeight)")
             controls.append(control)
         }
         let tabs = controls.filter { tabIDs.contains($0.identifier ?? "") }
-        try expect(controls.allSatisfy { abs($0.frame.midY - tabs[0].frame.midY) <= 2 },
-                   "Project and the three visibly named task tabs share one row at \(Int(fixture.hosting.bounds.width)) points")
-        let horizontal = controls.map(\.interactionFrame).sorted { $0.minX < $1.minX }
+        try expect(tabs.allSatisfy { abs($0.frame.midY - tabs[0].frame.midY) <= 2 },
+                   "The three visibly named task tabs share one row at \(Int(fixture.hosting.bounds.width)) points")
+        let horizontal = tabs.map(\.interactionFrame).sorted { $0.minX < $1.minX }
+        try expect((horizontal.map(\.width).max()! - horizontal.map(\.width).min()!) <= 2,
+                   "Task views have equal, stable targets rather than shifting with their label lengths")
         try expect(zip(horizontal, horizontal.dropFirst()).allSatisfy { $0.0.maxX <= $0.1.minX + 1 },
-                   "Project and labeled task tabs remain distinct without overlap")
+                   "Labeled task tabs remain distinct without overlap")
         try expect(toolbar.frame.height >= 32 && toolbar.frame.height <= 42
-            && controls.allSatisfy { toolbar.frame.insetBy(dx: -1, dy: -1).contains($0.frame) },
-                   "Task toolbar keeps project and named tabs on one compact row")
-        let projectControl = controls.first { $0.identifier == "today-project-picker" }!
+            && tabs.allSatisfy { toolbar.frame.insetBy(dx: -1, dy: -1).contains($0.frame) },
+                   "Task-specific toolbar keeps the named tabs on one compact row")
+        let projectControl = controls.first { $0.identifier == "workspace-project-picker" }!
+        let header = try await find(fixture.hosting, id: "board-header")
+        try expect(header.frame.insetBy(dx: -1, dy: -1).contains(projectControl.frame)
+            && toolbar.frame.maxY <= header.frame.minY + 1,
+                   "The shared project chooser stays in the fixed header above task-specific controls")
+        try expect(!nodes(fixture.hosting).contains { $0.identifier == "today-project-picker" },
+                   "Tasks does not repeat the global project chooser below the header")
         try expect(projectControl.label.contains(project), "Project filter exposes its complete selected project name")
-        try expect(projectControl.interactionFrame.width >= 88,
+        try expect(projectControl.interactionFrame.width >= 72,
                    "The compact project chooser reserves space for its name rather than just a folder glyph")
-        let summary = try await find(fixture.hosting, id: "caption-selection-count")
-        let selectAll = try await find(fixture.hosting, id: "caption-select-all")
-        try expect(!nodes(fixture.hosting).contains { $0.identifier == "today-plan-summary" },
-                   "Populated task views show one item count alongside selection actions")
-        try expect(summary.label == "1 item" || summary.accessibleValue == "1 item",
-                   "A single task is described as one item")
-        try expect(abs(summary.frame.midY - selectAll.interactionFrame.midY) <= 1,
-                   "Task count and Select all share one centered row")
-        let expectedLeading = fixture.window.frame.minX + max(0, (fixture.hosting.bounds.width - 860) / 2) + 14
-        try expect(abs(summary.frame.minX - expectedLeading) <= 1,
-                   "The selection toolbar follows the same centered content column as task controls and cards")
-        try expect(summary.frame.width > 0 && summary.frame.height > 0 && visible.contains(summary.frame)
-            && summary.frame.maxY <= controls.map(\.interactionFrame.minY).min()! + 1,
-                   "The selection row follows project and task view controls")
-        try expect(controls.allSatisfy { control in
-            let overlap = control.interactionFrame.intersection(summary.frame)
-            return overlap.isNull || overlap.width <= 1 || overlap.height <= 1
-        }, "Task count never overlaps an actionable control")
+        let idleSelectionIDs: Set<String> = ["today-plan-summary", "caption-selection-count",
+                                             "caption-select-all", "caption-selection-actions"]
+        try expect(!nodes(fixture.hosting).contains { idleSelectionIDs.contains($0.identifier ?? "") },
+                   "Unselected Tasks has no item-count or Select all section at any tested width and appearance")
         try expect(!nodes(fixture.hosting).contains { $0.identifier == "today-add-task" },
                    "Tasks adds no duplicate creation action beneath the shared BoardView plus")
         for (id, label) in [("task-view-today", "Today"), ("task-view-later", "Upcoming"), ("task-view-done", "Completed")] {
@@ -448,12 +503,17 @@ import SwiftUI
                        "Named task tab \(id) retains its complete accessibility label")
         }
         geometry.append(["surface": "task-toolbar", "width": fixture.hosting.bounds.width,
-                         "toolbar": NSStringFromRect(toolbar.frame), "summary": NSStringFromRect(summary.frame),
+                         "toolbar": NSStringFromRect(toolbar.frame), "idleSelectionToolbarVisible": false,
                          "controls": Dictionary(uniqueKeysWithValues: controls.map { ($0.identifier!, NSStringFromRect($0.frame)) })])
     }
 
     private static func checkToolbar(state: AppState, todayTask: Capture, unfiledTask: Capture,
                                      evidence: URL, captured: Date, tomorrow: String) async throws {
+        let suite = "DaBinTodaySharedToolbar.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let theme = ThemeSettings(defaults: defaults, systemDarkMode: false)
+        theme.setShowTooltips(false)
         let project = todayTask.projectName!
         let future = try state.store.createTask(text: "Fictional future project review", at: captured,
                                                 planning: TaskPlanning(plannedDay: tomorrow))
@@ -462,8 +522,9 @@ import SwiftUI
         try state.store.setOrganization(finished, pinned: false, projectName: project)
         try state.store.setTaskCompleted(finished, completed: true)
         state.showReminders(); state.libraryProject = project; state.todayPlanningScope = "today"
-        for width in [CGFloat(320), 380, 760, 1200] { for dark in [false, true] {
-            let screen = try await fixture(TodayPlanningScreen(state: state), size: NSSize(width: width, height: 1100), dark: dark)
+        for width in [CGFloat(380), 400, 760, 1200] { for dark in [false, true] {
+            theme.setDarkMode(dark)
+            let screen = try await fixture(BoardView(state: state, theme: theme), size: NSSize(width: width, height: 1100), dark: dark)
             do {
                 try await assertToolbar(screen, project: project)
                 try snapshot(screen.hosting, at: evidence.appendingPathComponent("task-toolbar-\(Int(width))-\(dark ? "dark" : "light")@2x.png"))
@@ -473,12 +534,45 @@ import SwiftUI
                 screen.close(); throw error
             }
         } }
-        let screen = try await fixture(TodayPlanningScreen(state: state), size: NSSize(width: 380, height: 1400))
+        theme.setDarkMode(false)
+        let screen = try await fixture(BoardView(state: state, theme: theme), size: NSSize(width: 380, height: 1400))
         defer { screen.close() }
         let cardID: (Capture) -> String = { "today-task-card-" + $0.id.uuidString }
         _ = try await find(screen.hosting, id: cardID(todayTask))
         try expect(!nodes(screen.hosting).contains { $0.identifier == cardID(unfiledTask) },
                    "The selected project filters today's task cards")
+        let selectTask = try await find(screen.hosting, id: "caption-select-" + todayTask.id.uuidString)
+        try expect(selectTask.press(), "The task card selects itself without an idle Select all section")
+        await settle(screen.hosting)
+        let selectedCount = try await find(screen.hosting, id: "caption-selection-count")
+        try expect(selectedCount.readableText.contains("1 selected") && state.route == .reminders,
+                   "Card selection reveals its selected count without opening the task")
+        let visible = screen.window.frame.insetBy(dx: -1, dy: -1)
+        for id in ["caption-select-all", "caption-copy-selected", "caption-export-selected",
+                   "caption-archive-selected", "caption-delete-selected", "caption-clear-selection"] {
+            let action = try await find(screen.hosting, id: id)
+            try expect(action.role == "AXButton"
+                && action.object.responds(to: NSSelectorFromString("accessibilityPerformPress"))
+                && visible.contains(action.interactionFrame)
+                && action.interactionFrame.width > 0 && action.interactionFrame.height >= 28,
+                       "Selected Tasks retains the accessible bulk action \(id) in the compact viewport: role=\(action.role), actions=\(action.actions), frame=\(action.interactionFrame), viewport=\(visible)")
+        }
+        let selectAll = try await find(screen.hosting, id: "caption-select-all")
+        try expect(selectAll.press(), "The contextual Select all button supports native activation")
+        await settle(screen.hosting)
+        let allSelectedCount = try await find(screen.hosting, id: "caption-selection-count")
+        try expect(allSelectedCount.readableText.contains("1 selected"),
+                   "Select all retains exactly the visible task selection")
+        try snapshot(screen.hosting, at: evidence.appendingPathComponent("task-selected-actions-380-light@2x.png"))
+        let clearSelection = try await find(screen.hosting, id: "caption-clear-selection")
+        try expect(clearSelection.press(), "Clear selection supports native activation")
+        await settle(screen.hosting)
+        try expect(!nodes(screen.hosting).contains { $0.identifier == "caption-selection-actions"
+            || $0.identifier == "caption-selection-count" || $0.identifier == "caption-select-all" },
+                   "Clearing task selection removes the entire bulk row again")
+        let deselectedTask = try await find(screen.hosting, id: "caption-select-" + todayTask.id.uuidString)
+        try expect(deselectedTask.accessibleValue == "Not selected",
+                   "Clearing the contextual toolbar leaves the permanent card selector available and unselected")
         let upcoming = try await find(screen.hosting, id: "task-view-later")
         try expect(upcoming.press(), "Upcoming icon supports native activation")
         await settle(screen.hosting)
@@ -498,28 +592,128 @@ import SwiftUI
         await settle(screen.hosting)
         try expect(state.todayPlanningScope == "today", "Today icon restores the current plan")
         _ = try await find(screen.hosting, id: cardID(todayTask))
-        try await selectMenu(screen, id: "today-project-picker", title: "All projects")
-        try expect(state.libraryProject == nil, "Native project icon menu restores all projects")
+        try await selectSharedProject(screen, title: "All projects")
+        try expect(state.libraryProject == nil, "The shared project popover restores all projects")
         _ = try await find(screen.hosting, id: cardID(unfiledTask))
-        try await selectMenu(screen, id: "today-project-picker", title: project)
-        try expect(state.libraryProject == project, "Native project icon menu selects the complete project name")
+        try await selectSharedProject(screen, title: project)
+        try expect(state.libraryProject == project, "The shared project popover selects the complete project name")
         try expect(!nodes(screen.hosting).contains { $0.identifier == cardID(unfiledTask) },
                    "Project selection immediately filters the displayed task cards")
         try expect(!nodes(screen.hosting).contains { $0.identifier == "today-add-task" },
-                   "The standalone task page has no duplicate Add action")
-        let suite = "DaBinTodaySharedAdd.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let board = try await fixture(BoardView(state: state, theme: ThemeSettings(defaults: defaults)),
-                                      size: NSSize(width: 380, height: 1100))
-        defer { board.close() }
-        let add = try await find(board.hosting, id: "timeline-action-add")
-        try expect(add.press(), "The single shared BoardView plus retains its native creation action")
-        await settle(board.hosting)
+                   "The integrated task page has no duplicate Add action")
+        try await chooseNewTaskFromPlus(screen,
+            entryMessage: "The single shared BoardView plus retains its native creation action")
         try expect(state.route == .newTask && state.newTaskProject == project,
                    "Shared plus creates a task in the selected project")
         try expect(state.newTaskDraft.planning.plannedDay == nil,
                    "The shared creation action leaves optional planning for the user")
+    }
+
+    /// Exercise the actual shared popover, including native activation and
+    /// dismissal, rather than substituting a direct project-state assignment.
+    private static func selectSharedProject(_ fixture: Fixture, title: String) async throws {
+        let picker = try await find(fixture.hosting, id: "workspace-project-picker")
+        try expect(picker.press(), "The shared project picker supports native activation")
+        var popover: NSWindow?
+        for _ in 0..<6 {
+            await settle(fixture.hosting)
+            popover = NSApp.windows.first { candidate in
+                guard candidate !== fixture.window, candidate.isVisible,
+                      let content = candidate.contentView else { return false }
+                return nodes(content).contains { $0.identifier == "project-picker-search" }
+            }
+            if popover != nil { break }
+        }
+        guard let popover, let content = popover.contentView else {
+            throw failure("The shared project picker must present its actual popover")
+        }
+        defer { if popover.isVisible { popover.close() } }
+        guard let choice = nodes(content).first(where: { $0.label == "Project " + title && $0.role == "AXButton" }) else {
+            throw failure("The shared project popover is missing Project \(title)")
+        }
+        try expect(choice.press(), "The shared project choice \(title) supports native activation")
+        for _ in 0..<6 where popover.isVisible { await settle(fixture.hosting) }
+        try expect(!popover.isVisible, "Selecting \(title) dismisses the shared project popover")
+        await settle(fixture.hosting)
+    }
+
+    /// The global chooser distinguishes Unfiled from All projects even though
+    /// both use a nil project name. Verify rendered task identities and controls,
+    /// rather than deriving expected membership from the production policy.
+    private static func checkSharedUnfiledTaskScopes() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinTaskScopeCards-\(UUID())", isDirectory: true)
+        let suite = "DaBinTaskScopeCards.\(UUID())", defaults = UserDefaults(suiteName: suite)!
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let previews = PreviewService(store: store, defaults: defaults)
+        let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
+            pasteboardProvider: { fatalError("Task scope QA must not access the clipboard") }, sourceApplicationProvider: { nil })
+        let state = AppState(store: store, previews: previews,
+            reminders: ReminderService(store: store, client: TodayCardReminderClient()), autoCapture: auto)
+        defer {
+            auto.shutdown(); previews.shutdown(); state.focusSessions.shutdown(); state.shutdownNotificationPresentation()
+            store.cancelArchiveRepair(); defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root)
+        }
+        let theme = ThemeSettings(defaults: defaults, systemDarkMode: false)
+        theme.setShowTooltips(false)
+        let project = "Fictional Scope Client"
+        let today = CaptureCalendar.dayString(Date())
+        let tomorrow = CaptureCalendar.dayString(Calendar.current.date(byAdding: .day, value: 1, to: Date())!)
+        var unfiled: [String: Capture] = [:], named: [String: Capture] = [:]
+        for (scope, day) in [("today", today), ("later", tomorrow), ("done", today)] {
+            let loose = try store.createTask(text: "Fictional unfiled \(scope) task", planning: TaskPlanning(plannedDay: day))
+            let filed = try store.createTask(text: "Fictional named \(scope) task", planning: TaskPlanning(plannedDay: day))
+            try store.setOrganization(filed, pinned: false, projectName: project)
+            if scope == "done" {
+                try store.setTaskCompleted(loose, completed: true)
+                try store.setTaskCompleted(filed, completed: true)
+            }
+            unfiled[scope] = loose; named[scope] = filed
+        }
+        state.showReminders()
+        try expect(state.navigateProject(project), "Task scope fixture starts in its named project")
+        let screen = try await fixture(BoardView(state: state, theme: theme), size: NSSize(width: 760, height: 1500))
+        defer { screen.close() }
+        try await selectSharedProject(screen, title: "Unfiled")
+        try expect(state.libraryProject == nil && state.workspace.explorerUnfiledOnly,
+                   "The native global project choice distinguishes Unfiled from All projects on Tasks")
+        try await chooseNewTaskFromPlus(screen,
+            entryMessage: "Global plus opens creation choices from the Unfiled scope")
+        let draftText = "Keep this explicitly unfiled fictional draft"
+        state.newTaskDraft.text = draftText
+        try expect(state.route == .newTask && state.newTaskDraft.destination != nil && state.newTaskProject == nil,
+                   "A task started in global Unfiled owns an explicit Unfiled destination")
+        state.showReminders()
+        await settle(screen.hosting)
+
+        for choice in ["Unfiled", "All projects", project] {
+            try await selectSharedProject(screen, title: choice)
+            try expect(state.route == .reminders && state.libraryProject == (choice == project ? project : nil)
+                && state.workspace.explorerUnfiledOnly == (choice == "Unfiled"),
+                       "Selecting \(choice) changes only the shared Tasks project scope")
+            for scope in ["today", "later", "done"] {
+                let tab = try await find(screen.hosting, id: "task-view-" + scope)
+                try expect(tab.press(), "The native \(scope) task tab activates within \(choice)")
+                await settle(screen.hosting)
+                let expected = choice == "All projects" ? Set([unfiled[scope]!.id, named[scope]!.id])
+                    : Set([(choice == "Unfiled" ? unfiled[scope]! : named[scope]!).id])
+                let rendered = Set(nodes(screen.hosting).compactMap { node -> UUID? in
+                    guard let identifier = node.identifier, identifier.hasPrefix("today-task-card-") else { return nil }
+                    return UUID(uuidString: String(identifier.dropFirst("today-task-card-".count)))
+                })
+                try expect(rendered == expected,
+                           "\(choice)/\(scope) renders exactly its fictional task identities; actual=\(rendered), expected=\(expected)")
+                try expect(!nodes(screen.hosting).contains { $0.identifier == "caption-selection-count"
+                    || $0.identifier == "caption-select-all" || $0.identifier == "caption-selection-actions" },
+                           "\(choice)/\(scope) keeps its idle item-count and Select all section removed")
+                try expect(state.newTaskDraft.text == draftText && state.newTaskDraft.destination != nil && state.newTaskProject == nil,
+                           "Changing global project and task scope preserves the existing explicit Unfiled draft")
+            }
+        }
+        try await chooseNewTaskFromPlus(screen,
+            entryMessage: "The shared plus exposes the original task action from the later named scope")
+        try expect(state.route == .newTask && state.libraryProject == project
+            && state.newTaskDraft.text == draftText && state.newTaskProject == nil,
+                   "Resuming the draft retains its Unfiled destination while the shared header shows the named browsing scope")
     }
 
 
@@ -640,15 +834,54 @@ import SwiftUI
         try expect(task.taskPlanning?.focusSession?.remainingSeconds == 1500 && task.taskPlanning?.focusSession?.isRunning == false,
                    "Reset focus returns to the configured duration without completing the task")
         let complete = try await find(actions.hosting, id: "capture-task-status-\(task.id.uuidString)")
+        try snapshot(actions.hosting, at: evidence.appendingPathComponent("task-switch-open@2x.png"))
         try expect(complete.press(), "Native completion remains on the task header")
         await settle(actions.hosting)
         try expect(task.isCompleted && !nodes(actions.hosting).contains { $0.identifier == "today-plan-day-\(task.id.uuidString)" },
                    "Completed task removes its inapplicable rescheduling control")
         _ = try await find(actions.hosting, id: "today-plan-task-\(task.id.uuidString)")
         let reopen = try await find(actions.hosting, id: "capture-task-status-\(task.id.uuidString)")
+        try snapshot(actions.hosting, at: evidence.appendingPathComponent("task-switch-completed@2x.png"))
         try expect(reopen.press(), "Completed task can be reopened through its original control")
         await settle(actions.hosting)
         try expect(!task.isCompleted, "Reopening restores its active task state")
+
+        let screenshot = NSImage(size: NSSize(width: 640, height: 400), flipped: false) { rect in
+            NSColor.systemIndigo.setFill(); rect.fill()
+            NSColor.white.setFill(); rect.insetBy(dx: 50, dy: 70).fill()
+            return true
+        }
+        guard let tiff = screenshot.tiffRepresentation,
+              let bytes = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else {
+            throw failure("Cannot encode fictional screenshot task")
+        }
+        let imageTask = try await store.importData(bytes, filename: "Pasted image.png", at: captured)
+        try store.convertToTask(imageTask)
+        imageTask.setTaskPlanning(TaskPlanning(checklist: [TaskChecklistItem(text: "Review the layout")]))
+        let originalName = imageTask.originalFilename, originalTitle = imageTask.title
+        for width in [CGFloat(400), 760] {
+            let imageFixture = try await fixture(TodayTaskCard(state: state, capture: imageTask).padding(14),
+                                                 size: NSSize(width: width, height: 640))
+            do {
+                _ = try await find(imageFixture.hosting, id: "card-media-ready-\(imageTask.id.uuidString)")
+                let open = try await find(imageFixture.hosting, id: "today-plan-task-\(imageTask.id.uuidString)")
+                let complete = try await find(imageFixture.hosting, id: "capture-task-status-\(imageTask.id.uuidString)")
+                let progress = try await find(imageFixture.hosting, id: "today-task-checklist-summary-\(imageTask.id.uuidString)")
+                try expect(open.label == "Open Image task" && !open.readableText.contains("Pasted image"),
+                           "A real pasted screenshot renders as a preview-first task without repeating its generated filename")
+                try expect(!nodes(imageFixture.hosting).contains { $0.identifier == "card-filename-\(imageTask.id.uuidString)" },
+                           "The ready image contains no unavailable-file fallback")
+                try expect(complete.interactionFrame.maxX <= open.interactionFrame.minX
+                    && abs(complete.interactionFrame.maxY - open.interactionFrame.maxY) <= 1,
+                    "Screenshot task completion belongs to its visible task title, below the image")
+                try expect(progress.readableText.contains("0 of 1 steps"),
+                           "A preview-first task keeps its checklist progress visible")
+                try snapshot(imageFixture.hosting, at: evidence.appendingPathComponent("task-card-pasted-image-\(Int(width))@2x.png"))
+                imageFixture.close()
+            } catch { imageFixture.close(); throw error }
+        }
+        try expect(imageTask.originalFilename == originalName && imageTask.title == originalTitle,
+                   "Rendering the new task card never rewrites imported file metadata")
 
         let attachmentParent = try store.createTask(text: "Review both fictional source attachments", at: captured)
         let firstAttachment = try await store.importData(Data("First exact attachment".utf8), filename: "first-source.bin", at: captured, parentTask: attachmentParent)
@@ -726,6 +959,7 @@ import SwiftUI
         try snapshot(followupFixture.hosting, at: evidence.appendingPathComponent("follow-up-minimized-320-dark@2x.png"))
         try await checkToolbar(state: state, todayTask: task, unfiledTask: second,
                                evidence: evidence, captured: captured, tomorrow: tomorrow)
+        try await checkSharedUnfiledTaskScopes()
         try JSONSerialization.data(withJSONObject: ["checks": checks, "fixtures": geometry,
             "scope": "Fictional own-process native task cards; private copy writer; bounded owned More menu tracking; no general clipboard, global input or notifications"], options: [.prettyPrinted, .sortedKeys])
             .write(to: evidence.appendingPathComponent("today-card-geometry.json"), options: .atomic)

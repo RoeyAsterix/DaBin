@@ -66,13 +66,13 @@ import SwiftUI
         return unsafeBitCast(object.method(for: selector), to: Action.self)(object, selector)
     }
     var actions: [String] { (value("accessibilityActionNames") as? [String]) ?? [] }
-    var children: [Any] {
+    func children(includeSubviews: Bool) -> [Any] {
         var result: [Any] = []
         for name in ["accessibilityChildren", "accessibilityChildrenInNavigationOrder", "accessibilityContents"] {
             if let values = value(name) as? [Any] { result += values }
         }
         if let values = attribute("AXChildren") as? [Any] { result += values }
-        if let view = object as? NSView { result += view.subviews }
+        if includeSubviews, let view = object as? NSView { result += view.subviews }
         return result
     }
 }
@@ -168,7 +168,7 @@ import SwiftUI
 
     /// A table's complete accessibility children can materialize offscreen rows.
     /// Enumerate only native views that AppKit has already made, never force one.
-    private static func nodes(in view: NSView) -> [DeletionAX] {
+    private static func nodes(in view: NSView, includeSubviews: Bool = true) -> [DeletionAX] {
         var result: [DeletionAX] = [], seen = Set<ObjectIdentifier>()
         func visit(_ candidate: Any, depth: Int) {
             guard depth < 45, let object = candidate as? NSObject,
@@ -182,7 +182,7 @@ import SwiftUI
             // Inspect its already-materialized row views separately below.
             if ["AXTable", "AXOutline", "AXList"].contains(node.role) { return }
             result.append(node)
-            node.children.forEach { visit($0, depth: depth + 1) }
+            node.children(includeSubviews: includeSubviews).forEach { visit($0, depth: depth + 1) }
         }
         visit(view, depth: 0)
         NSAccessibility.unignoredChildren(from: [view]).forEach { visit($0, depth: 0) }
@@ -259,6 +259,34 @@ import SwiftUI
         let node = try await find(id, in: host)
         try expect(node.press(), "Actual card control \(id) performs its action")
         try await settle(host)
+    }
+
+    private static func revealTaskControl(_ id: String, in host: NSView) async throws {
+        guard let window = host.window,
+              let title = nodes(in: host).compactMap({ $0.object as? NSTextField })
+                .first(where: { $0.accessibilityIdentifier() == "detail-title" }) else {
+            throw failure("Task recovery controls require the owned native title and window")
+        }
+        var ancestor = title.superview, scroll: NSScrollView?
+        while let view = ancestor {
+            if let candidate = view as? NSScrollView { scroll = candidate; break }
+            ancestor = view.superview
+        }
+        guard let scroll, let document = scroll.documentView else {
+            throw failure("Task recovery controls require the real outer page scroll")
+        }
+        for _ in 0..<4 {
+            let target = try await find(id, in: host)
+            let rect = document.convert(window.convertFromScreen(target.frame), from: nil)
+            _ = document.scrollToVisible(rect.insetBy(dx: 0, dy: -4))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            try await settle(host)
+            let current = try await find(id, in: host)
+            let viewport = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
+            if current.frame.width > 0 && current.frame.height > 0
+                && viewport.insetBy(dx: -1, dy: -1).contains(current.frame) { return }
+        }
+        throw failure("Task recovery control \(id) is not reachable through ordinary page scrolling")
     }
     private static func alertButton(_ title: String, window: NSWindow) async throws -> DeletionAX {
         for _ in 0..<12 {
@@ -490,6 +518,7 @@ import SwiftUI
         state.pendingRemoval = nil
 
         try await commentChecks(state: state, host: host, capture: capture)
+        try await taskCommentUndoChecks(state: state, host: host)
         try await groupChecks(state: state, host: host)
         print("Card deletion interaction QA passed \(checks) checks.")
     }
@@ -525,6 +554,42 @@ import SwiftUI
         try await settle(host)
         try expect(draft.editingCommentID == nil && draft.commentComposer == "Unsent edit to deleted comment",
             "Deleting edited comment keeps typed content as a new unsent comment")
+    }
+
+    private static func taskCommentUndoChecks(state: AppState, host: NSHostingView<AnyView>) async throws {
+        let task = try state.store.createTask(text: "Fictional task comment recovery")
+        let entry = try state.store.appendComment(task, text: "Saved task reply to restore exactly")
+        state.openCapture(task.id, focus: "comment")
+        guard let draft = state.selectedDraft else { throw failure("Task comment fixture requires its owned draft") }
+        draft.title = "Uncommitted task title stays local"
+        draft.commentComposer = "Unposted task reply survives hiding and Undo"
+        try await mount(TaskDetailContent(state: state, capture: task, draft: draft), in: host)
+        try await press("delete-comment-" + entry.id.uuidString, in: host)
+        try await answer("Delete comment", host: host)
+        try expect(!task.commentThread.contains { $0.id == entry.id },
+            "Real task comment confirmation deletes only its exact saved reply")
+        _ = try await find("capture-undo-comment-delete", in: host)
+        try await press("capture-close-comment-composer", in: host)
+        try expect(!nodes(in: host, includeSubviews: false).contains { $0.identifier == "capture-comment-composer" }
+            && nodes(in: host, includeSubviews: false).contains { $0.identifier == "detail-pane-comments" }
+            && nodes(in: host, includeSubviews: false).contains { $0.identifier == "capture-undo-comment-delete" },
+            "Closing the task composer hides its editor while inline Comments and deletion Undo remain accessible")
+        try await press("detail-section-reminder", in: host)
+        try await press("detail-section-comments", in: host)
+        let reminder = try await find("detail-section-reminder", in: host)
+        try expect(reminder.valueText.hasPrefix("Expanded."),
+            "Continuing the task comment leaves the independent Reminder expanded")
+        try await revealTaskControl("reminder-preset-15", in: host)
+        try await revealTaskControl("capture-undo-comment-delete", in: host)
+        try await press("capture-undo-comment-delete", in: host)
+        try expect(task.commentThread == [entry] && task.title == "Fictional task comment recovery"
+            && draft.title == "Uncommitted task title stays local"
+            && draft.commentComposer == "Unposted task reply survives hiding and Undo",
+            "Task Comments retains its Undo receipt across hiding/continuing the composer and restores the exact reply without committing drafts")
+        _ = try await find("capture-comment-card-" + entry.id.uuidString, in: host)
+        try expect(!nodes(in: host).contains { $0.identifier == "capture-undo-comment-delete" },
+            "Successful task comment Undo removes the consumed receipt")
+        try snapshot(host, name: "task-comment-undo-after-composer-hide")
     }
 
     private static func groupChecks(state: AppState, host: NSHostingView<AnyView>) async throws {
@@ -593,9 +658,16 @@ import SwiftUI
         }, "Automatic action Delete keeps other actions in the hour")
         await state.undoLastRemoval()
         visible = visible.map { value in state.store.captures.first { $0.id == value.id }! }
+        // Weekly honors the shared project selector. Earlier deletion fixtures
+        // intentionally selected a project; these automatic receipts are Unfiled.
+        try expect(state.navigateProject(nil, unfiledOnly: false),
+            "Weekly deletion fixture explicitly selects All projects through the real project action")
         state.filter = .text
         state.selectedDay = at
-        state.selectTimelineMode(.weekly)
+        state.openWeekly()
+        let expectedWeeklyIDs = Set((visible + [arriving]).map(\.id))
+        try expect(state.route == .weekly && expectedWeeklyIDs.isSubset(of: Set(state.weeklyCaptureSnapshot.visibleCaptures.map(\.id))),
+            "The real Weekly route includes all four intended receipts before opening their deletion menu")
         state.toggleHourlyGroup(key)
         try await mount(WeeklyScreen(state: state), in: host)
         try await selectMenu(host, id: id, title: "Delete 4 visible captures…")

@@ -17,7 +17,6 @@ enum WorkspaceClipboard {
     }
 
     static func write(_ text: String, to pasteboard: NSPasteboard = .general) throws {
-        pasteboard.clearContents()
-        guard pasteboard.setString(text, forType: .string) else { throw CaptureClipboardError.writeFailed }
+        guard AppClipboard.writeString(text, to: pasteboard) else { throw CaptureClipboardError.writeFailed }
     }
 }

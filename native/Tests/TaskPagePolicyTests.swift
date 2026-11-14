@@ -46,8 +46,18 @@ import Foundation
         try expect(Set(ids(page.upcoming)) == Set([future, futureDeadline, dueBeforeWork, upcomingFollowUp].map(\.id)),
             "Upcoming retains future work, deadlines and reminders even when work is also actionable today")
         try expect(ids(page.completed) == [completed.id], "Completed shows only finished tasks in the selected project")
-        try expect(page.today.first?.items.map(\.id) == [planned.id] && page.today.first?.reorderable == true,
-            "The planned section retains its existing manual reorder contract")
+        try expect(page.today.first?.items.filter { TaskPlanningPolicy.isPlanned($0, for: "2026-10-12") }.map(\.id) == [planned.id]
+            && page.today.first?.reorderable == true,
+            "Today retains the explicit planned order independently of undated tasks")
+        try expect(page.today.first?.title == "Today"
+            && Set(page.today.first?.items.map(\.id) ?? []) == Set([planned.id, unplanned.id, futureDeadline.id])
+            && !page.today.contains { $0.id == "unplanned" },
+            "Undated tasks join Today without a separate Unplanned tasks section")
+        try expect(unplanned.taskPlanning?.plannedDay == nil && unplanned.taskPlanning?.order == nil,
+            "Displaying an undated task in Today does not schedule or reorder it")
+        let undatedOnly = TaskPageSections(captures: [unplanned], project: "Studio", todayKey: "2026-10-12", now: now, calendar: calendar)
+        try expect(undatedOnly.today.count == 1 && undatedOnly.today.first?.title == "Today"
+            && ids(undatedOnly.today) == [unplanned.id], "Today remains populated when there are only undated tasks")
         for scope in ["today", "later", "done"] {
             let shown = ids(page.sections(for: scope))
             try expect(Set(shown).count == shown.count && page.count(for: scope) == shown.count,

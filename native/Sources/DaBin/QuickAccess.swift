@@ -135,6 +135,12 @@ final class QuickAccessSettings: ObservableObject {
     @Published private(set) var shortcutStyle: GlobalShortcutStyle
     @Published private(set) var quietMode: Bool
     @Published private(set) var actionShortcuts: GlobalActionShortcutBindings
+    /// Derived from the current archive. Archived projects release their keys.
+    @Published private(set) var projectBindings: [String: GlobalShortcutBinding] = [:]
+    @Published var projectRegistrationErrors: [String: String] = [:]
+    /// The live registrar can probe an exclusive chord while recording has
+    /// suspended DaBin's own hotkeys. It never monitors ordinary key events.
+    var projectChordAvailable: ((GlobalShortcutBinding) -> Bool)?
     @Published var isEditingShortcut = false
     @Published var shortcutEditError: String?
     @Published var registrationError: String?
@@ -166,6 +172,33 @@ final class QuickAccessSettings: ObservableObject {
             shortcutEditError = error
         }
     }
+    func updateProjectBindings(_ active: [String: GlobalShortcutBinding]) {
+        if projectBindings != active { projectBindings = active }
+    }
+
+    func projectShortcutError(_ binding: GlobalShortcutBinding, project: String,
+                              configured: [String: GlobalShortcutBinding]) -> String? {
+        if let reason = binding.validationError { return reason }
+        if let action = ConfigurableShortcutAction.allCases.first(where: {
+            self.binding(for: $0)?.conflicts(with: binding) == true
+        }) { return "\(binding.label) is already assigned to \(action.title)." }
+        if let name = configured.keys.sorted().first(where: {
+            $0 != project && configured[$0]?.conflicts(with: binding) == true
+        }) { return "\(binding.label) is already assigned to the project “\(name)”." }
+        if binding.modifiers == shortcutStyle.modifiers {
+            if binding.keyCode == UInt32(kVK_ANSI_K) { return "\(binding.label) is already assigned to Search." }
+            if binding.keyCode == UInt32(kVK_ANSI_V) { return "\(binding.label) is already assigned to Save clipboard." }
+        }
+        guard let reserved = systemShortcuts() else { return "macOS shortcuts could not be checked. Try again." }
+        if reserved.contains(where: { $0.isEnabled && $0.keyCode == binding.keyCode && $0.modifiers == binding.modifiers }) {
+            return "\(binding.label) is used by macOS. Choose a different shortcut."
+        }
+        if isEnabled && isEditingShortcut, projectChordAvailable?(binding) == false {
+            return "\(binding.label) is already registered by another app. Choose a different shortcut."
+        }
+        return nil
+    }
+
     func setEnabled(_ enabled: Bool) { isEnabled = enabled; defaults?.set(enabled, forKey: Self.enabledKey) }
     func setShortcutStyle(_ style: GlobalShortcutStyle) {
         if let error = validationError(actionShortcuts, style: style) { shortcutEditError = error; return }
@@ -191,7 +224,9 @@ final class QuickAccessSettings: ObservableObject {
         let bindings: [(ConfigurableShortcutAction, GlobalShortcutBinding)] = [
             (.fullScreen, .fullScreenDefault), (.recording, .recordingDefault)
         ]
-        if let error = reservationError(bindings) { shortcutEditError = error; return }
+        if let error = validationError(proposed, style: shortcutStyle) ?? reservationError(bindings) {
+            shortcutEditError = error; return
+        }
         actionShortcuts = proposed; persistActionShortcuts(); shortcutEditError = nil
     }
     private func reservationError(_ bindings: [(ConfigurableShortcutAction, GlobalShortcutBinding)]) -> String? {
@@ -210,6 +245,13 @@ final class QuickAccessSettings: ObservableObject {
     }
     private func validationError(_ bindings: GlobalActionShortcutBindings, style: GlobalShortcutStyle) -> String? {
         let active = [bindings.fullScreen, bindings.recording].compactMap { $0 }
+        for (name, chord) in projectBindings {
+            let usesFixed = chord.modifiers == style.modifiers
+                && [UInt32(kVK_ANSI_K), UInt32(kVK_ANSI_V)].contains(chord.keyCode)
+            if usesFixed || active.contains(where: { $0.conflicts(with: chord) }) {
+                return "\(chord.label) is already assigned to the project “\(name)”."
+            }
+        }
         if let error = active.compactMap({ $0.validationError }).first { return error }
         if active.count == 2 && active[0].conflicts(with: active[1]) {
             return "Full screen and recording need different shortcuts."
@@ -254,6 +296,7 @@ struct SystemGlobalShortcut: Equatable {
 protocol ShortcutRegistering: AnyObject {
     func install(_ onPress: @escaping (UInt32) -> Void) -> Bool
     func register(id: UInt32, keyCode: UInt32, modifiers: UInt32) -> Bool
+    func canReserveProjectChord(_ binding: GlobalShortcutBinding) -> Bool
     func removeAll()
     func uninstall()
 }
@@ -302,11 +345,21 @@ final class CarbonShortcutRegistrar: ShortcutRegistering {
     func register(id: UInt32, keyCode: UInt32, modifiers: UInt32) -> Bool {
         var reference: EventHotKeyRef?
         let status = RegisterEventHotKey(keyCode, modifiers, EventHotKeyID(signature: Self.signature, id: id),
-                                         GetApplicationEventTarget(), 0, &reference)
+                                         GetApplicationEventTarget(), id >= GlobalShortcutService.firstProjectID ? UInt32(kEventHotKeyExclusive) : 0, &reference)
         guard status == noErr, let reference else { return false }
         keys.append(reference); registeredIDs.insert(id)
         return true
     }
+    func canReserveProjectChord(_ binding: GlobalShortcutBinding) -> Bool {
+        var reference: EventHotKeyRef?
+        let status = RegisterEventHotKey(binding.keyCode, binding.modifiers,
+            EventHotKeyID(signature: Self.signature, id: 0), GetApplicationEventTarget(),
+            UInt32(kEventHotKeyExclusive), &reference)
+        guard status == noErr, let reference else { return false }
+        UnregisterEventHotKey(reference)
+        return true
+    }
+
     func removeAll() {
         epoch &+= 1; pressLatch.reset(); registeredIDs.removeAll()
         keys.forEach { UnregisterEventHotKey($0) }; keys.removeAll()
@@ -327,6 +380,10 @@ final class GlobalShortcutService {
     private let capture: () -> Void
     private let fullScreen: () -> Void
     private let recording: () -> Void
+    private let fileToProject: (String) -> Void
+    nonisolated static let firstProjectID: UInt32 = 5
+    private var registeredProjects: [UInt32: String] = [:]
+    private var nextProjectID: UInt32 = firstProjectID
     private var subscription: AnyCancellable?
     private var registeredIDs = Set<UInt32>()
     private(set) var isStarted = false
@@ -335,12 +392,14 @@ final class GlobalShortcutService {
     init(settings: QuickAccessSettings, registrar: ShortcutRegistering? = nil,
          systemShortcuts: @escaping @MainActor () -> [SystemGlobalShortcut]? = { SystemGlobalShortcut.current() },
          search: @escaping () -> Void, capture: @escaping () -> Void,
-         fullScreen: @escaping () -> Void = {}, recording: @escaping () -> Void = {}) {
+         fullScreen: @escaping () -> Void = {}, recording: @escaping () -> Void = {},
+         fileToProject: @escaping (String) -> Void = { _ in }) {
         self.settings = settings
         self.registrar = registrar ?? CarbonShortcutRegistrar()
         self.systemShortcuts = systemShortcuts
         self.search = search; self.capture = capture
         self.fullScreen = fullScreen; self.recording = recording
+        self.fileToProject = fileToProject
     }
     func start() {
         guard !isStarted else { return }
@@ -349,15 +408,21 @@ final class GlobalShortcutService {
             settings.registrationError = "macOS could not register DaBin’s shortcuts. Menu bar access still works."
             isStarted = false; registrar.uninstall(); return
         }
+        settings.projectChordAvailable = { [weak self] binding in
+            self?.registrar.canReserveProjectChord(binding) == true
+        }
         subscription = Publishers.CombineLatest4(settings.$isEnabled, settings.$shortcutStyle,
             settings.$actionShortcuts, settings.$isEditingShortcut)
-            .sink { [weak self] enabled, style, actions, editing in
-                self?.configure(enabled: enabled, style: style, actions: actions, editing: editing)
+            .combineLatest(settings.$projectBindings)
+            .sink { [weak self] configuration, projects in
+                let (enabled, style, actions, editing) = configuration
+                self?.configure(enabled: enabled, style: style, actions: actions, editing: editing, projects: projects)
             }
     }
     private func configure(enabled: Bool, style: GlobalShortcutStyle,
-                           actions: GlobalActionShortcutBindings, editing: Bool) {
-        registrar.removeAll(); registeredIDs.removeAll()
+                           actions: GlobalActionShortcutBindings, editing: Bool, projects: [String: GlobalShortcutBinding]) {
+        registrar.removeAll(); registeredIDs.removeAll(); registeredProjects.removeAll()
+        if !settings.projectRegistrationErrors.isEmpty { settings.projectRegistrationErrors = [:] }
         isRegistered = false; settings.registrationError = nil
         guard isStarted, enabled, !editing else { return }
         var chords: [(id: UInt32, title: String, binding: GlobalShortcutBinding)] = [
@@ -394,6 +459,22 @@ final class GlobalShortcutService {
             }
         }
         registeredIDs = Set(chords.map { $0.id }); isRegistered = true
+        var errors: [String: String] = [:]
+        for (name, binding) in projects.sorted(by: { $0.key < $1.key }) {
+            let id = nextProjectID
+            nextProjectID &+= 1
+            if nextProjectID < Self.firstProjectID { nextProjectID = Self.firstProjectID }
+            let conflict = reserved.contains { $0.isEnabled && $0.keyCode == binding.keyCode && $0.modifiers == binding.modifiers }
+            if binding.validationError != nil || conflict
+                || !signatures.insert("\(binding.keyCode):\(binding.modifiers)").inserted
+                || !registrar.register(id: id, keyCode: binding.keyCode, modifiers: binding.modifiers) {
+                errors[name] = "\(binding.label) is unavailable for “\(name)”. Choose another shortcut."
+                continue
+            }
+            registeredProjects[id] = name
+            registeredIDs.insert(id)
+        }
+        if !errors.isEmpty { settings.projectRegistrationErrors = errors }
     }
     private func handle(_ identifier: UInt32) {
         guard isStarted, isRegistered, settings.isEnabled, !settings.isEditingShortcut,
@@ -403,12 +484,14 @@ final class GlobalShortcutService {
         case 2: capture()
         case 3: fullScreen()
         case 4: recording()
-        default: break
+        default:
+            if let name = registeredProjects[identifier] { fileToProject(name) }
         }
     }
     func stop() {
         subscription?.cancel(); subscription = nil
-        isStarted = false; isRegistered = false; registeredIDs.removeAll()
+        settings.projectChordAvailable = nil
+        isStarted = false; isRegistered = false; registeredIDs.removeAll(); registeredProjects.removeAll()
         registrar.uninstall()
     }
 }

@@ -454,6 +454,16 @@ def sign_notarize_and_validate_app(
     # its final Developer ID signature must exist before the enclosing DaBin
     # application receives its final signature.
     sign_bundle(runner, embedded_updater, identity, team_identifier)
+    for resource in sorted((app / "Contents/Helpers").glob("*.bundle")):
+        if resource.is_symlink() or not resource.is_dir():
+            raise DistributionError("Voice helper resource bundles must be regular directories")
+        sign_bundle(runner, resource, identity, team_identifier)
+    voice_helper = app / "Contents/Helpers/DaBinVoiceHelper"
+    if voice_helper.exists():
+        if voice_helper.is_symlink() or not voice_helper.is_file():
+            raise DistributionError("The embedded voice helper must be a regular executable")
+        sign_bundle(runner, voice_helper, identity, team_identifier,
+                    ROOT / "Resources/DaBinVoiceHelper.entitlements")
     sign_bundle(
         runner,
         app,

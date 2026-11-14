@@ -2,148 +2,187 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
-/// Enabled capture can still be waiting for permission or its runtime to start.
-/// Only a running channel should tell the user that recording is taking place.
+enum RecordingIndicatorMode: CaseIterable {
+    case autoCapture
+    case audio
+
+    var symbol: String {
+        switch self {
+        case .autoCapture: return "eye"
+        case .audio: return "ear"
+        }
+    }
+}
+
+/// Waiting for permission and preparing a voice session both stay idle until capture starts.
 struct AutoRecordPresentation: Equatable {
-    let isRecording: Bool
+    enum State { case idle, recording, paused }
+    let state: State
     let animates: Bool
+    var isRecording: Bool { state == .recording }
 
     init(runtimeIsRunning: Bool, isEnabled: Bool, isPaused: Bool,
          isVisible: Bool, reduceMotion: Bool) {
-        isRecording = runtimeIsRunning && isEnabled && !isPaused
-        animates = isRecording && isVisible && !reduceMotion
+        if isEnabled && isPaused { state = .paused }
+        else if isEnabled && runtimeIsRunning { state = .recording }
+        else { state = .idle }
+        animates = state == .recording && isVisible && !reduceMotion
     }
 }
 
 @MainActor
 struct AutoRecordIndicator: NSViewRepresentable {
+    @Environment(\.daBinAccent) private var accent
+    let mode: RecordingIndicatorMode
     let presentation: AutoRecordPresentation
 
     func makeNSView(context: Context) -> AutoRecordIndicatorView {
-        let view = AutoRecordIndicatorView(frame: NSRect(x: 0, y: 0, width: 28, height: 28))
-        view.configure(presentation)
-        return view
+        AutoRecordIndicatorView(frame: NSRect(x: 0, y: 0, width: 28, height: 28))
     }
 
     func updateNSView(_ view: AutoRecordIndicatorView, context: Context) {
-        view.configure(presentation)
+        view.configure(mode: mode, presentation: presentation, accent: NSColor(accent))
     }
 
-    static func dismantleNSView(_ view: AutoRecordIndicatorView, coordinator: ()) {
-        view.stopAnimation()
-    }
+    static func dismantleNSView(_ view: AutoRecordIndicatorView, coordinator: ()) { view.stopAnimation() }
 }
 
-/// Compositor motion avoids a repeating SwiftUI task invalidating the timeline.
-/// This view draws only; the surrounding SwiftUI button owns input and focus.
+/// The outer stroke breathes while recording. The mode symbol stays still and legible.
+/// The SwiftUI button owns all input and accessibility for this decorative view.
 @MainActor
 final class AutoRecordIndicatorView: NSView {
-    static let idleDotDiameter: CGFloat = 8
-    static let recordingDotDiameter: CGFloat = 16
-    private static let danceKey = "auto-record-dance"
-    private let ring = CAShapeLayer()
-    private let dot = CAGradientLayer()
+    private static let pulseKey = "recording-halo"
+    private let tile = CALayer()
+    private let halo = CALayer()
+    private let glyph = NSImageView()
+    private let pauseBadge = CAShapeLayer()
+    private let pauseBars = CAShapeLayer()
+    private var accent: NSColor = ThemeSettings.accentNSColor(for: ThemeSettings.defaultHex)
+    private(set) var mode: RecordingIndicatorMode = .autoCapture
     private(set) var presentation = AutoRecordPresentation(
-        runtimeIsRunning: false, isEnabled: false, isPaused: false,
-        isVisible: true, reduceMotion: false)
+        runtimeIsRunning: false, isEnabled: false, isPaused: false, isVisible: false, reduceMotion: false)
 
-    var dotDiameter: CGFloat { dot.bounds.width }
-    var hasActiveAnimations: Bool { dot.animation(forKey: Self.danceKey) != nil }
-    var dotPresentationPosition: CGPoint { dot.presentation()?.position ?? dot.position }
+    var hasActiveAnimations: Bool { halo.animation(forKey: Self.pulseKey) != nil }
+    var haloPresentationOpacity: Float { halo.presentation()?.opacity ?? halo.opacity }
+    var hasPauseBadge: Bool { !pauseBadge.isHidden }
+    var hasModeGlyph: Bool { glyph.image != nil }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
         setAccessibilityElement(false)
-        ring.fillColor = NSColor.clear.cgColor
-        ring.lineWidth = 1.25
-        dot.startPoint = CGPoint(x: 0.3, y: 1)
-        dot.endPoint = CGPoint(x: 0.7, y: 0)
-        dot.masksToBounds = true
-        layer?.addSublayer(ring)
-        layer?.addSublayer(dot)
-        updateLayers()
+        tile.cornerRadius = 7
+        tile.cornerCurve = .continuous
+        tile.borderWidth = 1
+        halo.cornerRadius = 9
+        halo.cornerCurve = .continuous
+        halo.borderWidth = 1
+        layer?.addSublayer(halo)
+        layer?.addSublayer(tile)
+
+        glyph.wantsLayer = true
+        glyph.imageScaling = .scaleProportionallyUpOrDown
+        glyph.setAccessibilityElement(false)
+        addSubview(glyph)
+        pauseBadge.addSublayer(pauseBars)
+        pauseBadge.zPosition = 1
+        layer?.addSublayer(pauseBadge)
+        updateGlyph()
+        updateAppearance()
     }
 
     required init?(coder: NSCoder) { nil }
     override var intrinsicContentSize: NSSize { NSSize(width: 28, height: 28) }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func configure(_ presentation: AutoRecordPresentation) {
-        guard self.presentation != presentation else { return }
+    func configure(mode: RecordingIndicatorMode, presentation: AutoRecordPresentation, accent: NSColor) {
+        guard self.mode != mode || self.presentation != presentation || self.accent != accent else { return }
+        let modeChanged = self.mode != mode
+        self.mode = mode
         self.presentation = presentation
-        updateLayers()
+        self.accent = accent
+        if modeChanged { updateGlyph() }
+        updateAppearance()
         updateAnimation()
+    }
+
+    private func updateGlyph() {
+        glyph.image = NSImage(systemSymbolName: mode.symbol, accessibilityDescription: nil)
+        glyph.symbolConfiguration = .init(pointSize: 15, weight: .semibold)
     }
 
     override func layout() {
         super.layout()
-        updateLayers()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        tile.frame = bounds.insetBy(dx: 2.5, dy: 2.5)
+        halo.frame = bounds.insetBy(dx: 0.5, dy: 0.5)
+        glyph.frame = bounds.insetBy(dx: 5.5, dy: 5.5)
+        let badgeSize: CGFloat = 10
+        pauseBadge.frame = CGRect(x: bounds.maxX - badgeSize, y: bounds.minY, width: badgeSize, height: badgeSize)
+        pauseBadge.path = CGPath(ellipseIn: pauseBadge.bounds.insetBy(dx: 0.5, dy: 0.5), transform: nil)
+        pauseBars.frame = pauseBadge.bounds
+        let bars = CGMutablePath()
+        for x in [CGFloat(3), CGFloat(6)] {
+            bars.addRoundedRect(in: CGRect(x: x, y: 3, width: 1.4, height: 4), cornerWidth: 0.5, cornerHeight: 0.5)
+        }
+        pauseBars.path = bars
+        CATransaction.commit()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        updateLayers()
+        updateAppearance()
         updateAnimation()
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateLayers()
+        updateScale()
     }
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        updateLayers()
+        updateScale()
     }
 
-    func stopAnimation() { dot.removeAnimation(forKey: Self.danceKey) }
-
-    private func updateLayers() {
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let diameter = presentation.isRecording ? Self.recordingDotDiameter : Self.idleDotDiameter
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+    private func updateScale() {
         let scale = window?.backingScaleFactor ?? 2
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        ring.contentsScale = scale
-        ring.frame = bounds
-        ring.path = CGPath(ellipseIn: CGRect(x: center.x - 12, y: center.y - 12,
-                                            width: 24, height: 24), transform: nil)
-        ring.strokeColor = (presentation.isRecording
-            ? NSColor(srgbRed: 1, green: 0.24, blue: 0.28, alpha: dark ? 0.60 : 0.42)
-            : NSColor(calibratedWhite: dark ? 0.70 : 0.38, alpha: 0.60)).cgColor
-        ring.shadowColor = NSColor.systemRed.cgColor
-        ring.shadowOpacity = presentation.isRecording ? 0.20 : 0
-        ring.shadowRadius = 2
-        ring.shadowOffset = .zero
-        dot.contentsScale = scale
-        dot.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
-        dot.position = center
-        dot.cornerRadius = diameter / 2
-        dot.colors = [
-            NSColor(srgbRed: 1, green: 0.30, blue: 0.34, alpha: 1).cgColor,
-            NSColor(srgbRed: 0.88, green: 0.10, blue: 0.16, alpha: 1).cgColor,
-        ]
-        CATransaction.commit()
+        pauseBadge.contentsScale = scale
+        pauseBars.contentsScale = scale
     }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let ink = presentation.isRecording ? NSColor(Palette.task) : accent
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            tile.backgroundColor = (presentation.isRecording ? ink : ink.withAlphaComponent(0.09)).cgColor
+            tile.borderColor = ink.withAlphaComponent(presentation.isRecording ? 1 : 0.29).cgColor
+            glyph.contentTintColor = presentation.isRecording ? NSColor(Palette.surface) : ink
+            halo.borderColor = ink.cgColor
+            halo.opacity = presentation.isRecording ? 0.35 : 0
+            pauseBadge.fillColor = NSColor(Palette.surface).cgColor
+            pauseBadge.strokeColor = ink.withAlphaComponent(0.55).cgColor
+            pauseBars.fillColor = ink.cgColor
+            pauseBadge.isHidden = presentation.state != .paused
+            CATransaction.commit()
+        }
+    }
+
+    func stopAnimation() { halo.removeAnimation(forKey: Self.pulseKey) }
 
     private func updateAnimation() {
-        guard presentation.animates, window != nil else {
-            stopAnimation()
-            return
-        }
+        guard presentation.animates, window != nil else { stopAnimation(); return }
         guard !hasActiveAnimations else { return }
-        let dance = CAKeyframeAnimation(keyPath: "position")
-        // Two small alternating hops, with a short landing at the center.
-        dance.values = [CGPoint.zero, CGPoint(x: -1.6, y: 2), .zero,
-                        .zero, CGPoint(x: 1.6, y: 2), .zero, .zero]
-            .map { NSValue(point: $0) }
-        dance.keyTimes = [0, 0.18, 0.34, 0.50, 0.68, 0.84, 1]
-        dance.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 6)
-        dance.duration = 1.6
-        dance.repeatCount = .infinity
-        dance.isAdditive = true
-        dot.add(dance, forKey: Self.danceKey)
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 0.15
+        pulse.toValue = 0.75
+        pulse.duration = 0.95
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        halo.add(pulse, forKey: Self.pulseKey)
     }
 }

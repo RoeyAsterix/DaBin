@@ -2,7 +2,7 @@ import AppKit
 import QuartzCore
 
 /// A finite, privacy-safe success receipt. The presenter owns its window and
-/// lifecycle; this decorative view cannot receive input or initiate a capture.
+/// lifecycle; an optional open action makes the robot and visible plaque usable.
 @MainActor
 final class AutoCaptureSignView: NSView {
     var onOpen: (() -> Void)? {
@@ -16,7 +16,8 @@ final class AutoCaptureSignView: NSView {
             }
         }
     }
-    /// Artwork moves; the native target is the same neutral 44-point robot.
+    /// Artwork moves; this body/peek target stays fixed. The visible plaque is
+    /// tested separately so the transparent space between them stays usable.
     var interactionBounds: CGRect {
         guard receipt != nil, !isHidden else { return .zero }
         let art = RobotCharacterView.transitionArtworkFrame(in: neutralRobotFrame)
@@ -58,6 +59,7 @@ final class AutoCaptureSignView: NSView {
     private var characterLayoutGeneration: UInt = 0
     private var characterLayoutQueued = false
     private var performanceBeginTime: CFTimeInterval?
+    private var didRequestOpen = false
 
     private(set) var performance: AutoCaptureSignPerformance?
     private(set) var receipt: AutoCaptureSignReceipt?
@@ -202,6 +204,7 @@ final class AutoCaptureSignView: NSView {
     func begin(performance: AutoCaptureSignPerformance, receipt: AutoCaptureSignReceipt,
                islandRect: CGRect?, accent: NSColor) {
         stop()
+        didRequestOpen = false
         self.performance = performance
         self.receipt = receipt
         self.islandRect = islandRect.flatMap { rectangle in
@@ -240,6 +243,7 @@ final class AutoCaptureSignView: NSView {
     /// Changes only the fixed message/icon/count, leaving the current clock and
     /// choreography intact when another successfully saved capture arrives.
     func updateReceipt(_ receipt: AutoCaptureSignReceipt) {
+        if self.receipt != receipt { didRequestOpen = false }
         self.receipt = receipt
         message.stringValue = receipt.count > 999_999 ? "Items saved" : receipt.message
         if onOpen != nil { setAccessibilityLabel(receipt.accessibilityText) }
@@ -295,19 +299,44 @@ final class AutoCaptureSignView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     func containsInteraction(_ point: CGPoint) -> Bool {
-        onOpen != nil && !interactionBounds.isEmpty && interactionBounds.contains(point)
-            && !(islandRect?.contains(point) ?? false)
+        guard onOpen != nil, receipt != nil, !isHidden,
+              point.x.isFinite, point.y.isFinite, bounds.contains(point),
+              !(islandRect?.contains(point) ?? false) else { return false }
+        return interactionBounds.contains(point) || containsVisiblePlaque(point)
+    }
+
+    private func containsVisiblePlaque(_ point: CGPoint) -> Bool {
+        guard let layer else { return false }
+        let rendered = (plaqueContainer.animationKeys() ?? []).isEmpty
+            ? plaqueContainer : (plaqueContainer.presentation() ?? plaqueContainer)
+        guard !rendered.isHidden, rendered.opacity > 0.01 else { return false }
+        // Convert into the rendered plaque, including rotation/scale. A union
+        // of body and plaque bounds would swallow clicks in transparent gaps.
+        let source = rendered === plaqueContainer ? layer : (layer.presentation() ?? layer)
+        let local = rendered.convert(point, from: source)
+        guard local.x.isFinite, local.y.isFinite else { return false }
+        return CGPath(roundedRect: rendered.bounds, cornerWidth: rendered.cornerRadius,
+                      cornerHeight: rendered.cornerRadius, transform: nil).contains(local)
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
         containsInteraction(convert(point, from: superview)) ? self : nil
     }
     override func mouseDown(with event: NSEvent) {
-        guard event.clickCount == 1, !isHidden else { return }
-        onOpen?()
+        guard event.clickCount > 0,
+              containsInteraction(convert(event.locationInWindow, from: nil)) else { return }
+        _ = requestOpen()
     }
     override func accessibilityPerformPress() -> Bool {
-        guard !isHidden, let onOpen else { return false }
-        onOpen(); return true
+        requestOpen()
+    }
+
+    @discardableResult private func requestOpen() -> Bool {
+        guard !isHidden, receipt != nil, !didRequestOpen, let onOpen else { return false }
+        // A click routed elsewhere must not make its subsequent clickCount=2
+        // retry inert. Deduplicate successful activation of this presentation.
+        didRequestOpen = true
+        onOpen()
+        return true
     }
 
     private var ledgeY: CGFloat { min(bounds.maxY - (usesIsland ? 0 : 8), islandRect?.minY ?? bounds.maxY) }

@@ -115,6 +115,7 @@ struct WorkspaceZoomItemAnchor: Equatable {
         for registration in registrations.values { registration.value?.capture(in: window, point: anchorInWindow) }
     }
     static func end(in window: NSWindow) {
+        WorkspaceZoomWindowRendering.flush(for: window)
         activeWindows.remove(window.windowNumber)
         WorkspaceZoomScrollAnchors.end(in: window)
         for registration in registrations.values { registration.value?.finish(in: window) }

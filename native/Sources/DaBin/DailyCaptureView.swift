@@ -108,7 +108,7 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
         super.init(rootView: BoardView(state: state, theme: theme, dayExportController: dayExportController))
         workspaceInput = WorkspaceInputController(state: state, host: self)
         sizingOptions = []
-        registerForDraggedTypes(InputService.dragTypes)
+        registerForDraggedTypes(InputService.dragTypes + [ExplorerTransfer.pasteboardType])
         searchFocusSubscription = state.$globalSearchFocusRequest.dropFirst()
             .receive(on: RunLoop.main).sink { [weak self] _ in
                 self?.requestSearchEditorFocus()
@@ -119,9 +119,18 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
     @MainActor required dynamic init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private var acceptsCapture: Bool {
-        state?.route == .daily || state?.route == .inbox || state?.route == .reminders
-            || (state?.route == .library && state?.workspace.mode == .collection)
-            || (state?.route == .detail && state?.selectedCapture?.isTask == true)
+        guard let state, !state.isTutorialPresented, !state.isArchiveOperationRunning,
+              !state.showingProjectManagement else { return false }
+        // Day and Tasks accept independent batches while earlier files arrive.
+        // Other destinations use consumers that reject a second active import;
+        // do not acknowledge a native drop or shortcut they cannot save.
+        switch state.route {
+        case .daily, .reminders: return true
+        case .inbox: return !state.isImporting
+        case .library: return state.workspace.mode == .collection && !state.isImporting
+        case .detail: return state.selectedCapture.map { state.canReceiveTaskAttachments(to: $0) } ?? false
+        default: return false
+        }
     }
     private var isEditingText: Bool {
         if let text = window?.firstResponder as? NSTextView { return text.isEditable }
@@ -130,7 +139,8 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
     }
     var canPasteCapture: Bool { acceptsCapture && !isEditingText && onPaste != nil }
     var canPasteSearch: Bool {
-        state?.route == .search && !isEditingText && window?.attachedSheet == nil
+        state?.route == .search && state?.showingProjectManagement == false
+            && !isEditingText && window?.attachedSheet == nil
             && searchTextField != nil
     }
 
@@ -152,7 +162,8 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
     /// this nonactivating panel is waiting for keyboard ownership. Retain the
     /// request until both are ready; do not refocus on ordinary redraws.
     private func requestSearchEditorFocus() {
-        guard state?.route == .search, state?.isTutorialPresented == false, NSApp.modalWindow == nil else { return }
+        guard state?.route == .search, state?.isTutorialPresented == false,
+              state?.showingProjectManagement == false, NSApp.modalWindow == nil else { return }
         pendingSearchFocus = true
         if let window, window.isVisible, window.attachedSheet == nil {
             if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
@@ -169,7 +180,8 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
             guard let self else { return }
             self.searchFocusQueued = false
             guard self.pendingSearchFocus else { return }
-            guard self.state?.route == .search, self.state?.isTutorialPresented == false else {
+            guard self.state?.route == .search, self.state?.isTutorialPresented == false,
+                  self.state?.showingProjectManagement == false else {
                 self.pendingSearchFocus = false
                 return
             }
@@ -189,6 +201,7 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
     }
 
     override func layout() {
+        guard !WorkspaceZoomWindowRendering.deferLayoutIfResizing(self) else { return }
         super.layout()
         queueSearchEditorFocus()
     }
@@ -254,6 +267,7 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
             let focus = NativeNavigationFocus.decode(encoded)
             DispatchQueue.main.async { [weak self, weak targetWindow] in
                 guard let self, let window = self.window, window === targetWindow, window.isKeyWindow,
+                      self.state?.showingProjectManagement == false,
                       self.navigationFocusRequestRevision == requestRevision,
                       self.state?.navigationTransitionRevision == transitionRevision else { return }
                 self.layoutSubtreeIfNeeded()
@@ -281,16 +295,18 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
 
     @discardableResult
     func handlePasteShortcut(_ event: NSEvent) -> Bool {
-        guard canPasteCapture, RobotView.isPasteShortcut(event) else { return false }
+        guard RobotView.isPasteShortcut(event) else { return false }
         // AppKit may dispatch the same gesture via the panel, hosting view and
-        // Edit menu. Only the first dispatch saves a capture.
-        guard !event.isARepeat else { return true }
+        // Edit menu. A consumed event stays consumed even when its first
+        // dispatch starts an import and temporarily disables new intake.
         if let lastPasteEvent,
            lastPasteEvent === event ||
            (lastPasteEvent.timestamp == event.timestamp &&
             lastPasteEvent.windowNumber == event.windowNumber &&
             lastPasteEvent.keyCode == event.keyCode &&
             lastPasteEvent.modifierFlags == event.modifierFlags) { return true }
+        guard canPasteCapture else { return false }
+        guard !event.isARepeat else { return true }
         lastPasteEvent = event
         onPaste?()
         return true
@@ -330,9 +346,16 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
     func clearDropTarget() { setDropActive(false) }
 
     private func acceptsDrop(_ sender: NSDraggingInfo) -> Bool {
-        acceptsCapture && !isEditingText && onDrop != nil &&
-            sender.draggingSourceOperationMask.contains(.copy) &&
-            InputService.canReceive(sender.draggingPasteboard)
+        guard acceptsCapture, onDrop != nil, window?.attachedSheet == nil,
+              sender.draggingSourceOperationMask.contains(.copy) else { return false }
+        if state?.route == .detail {
+            // A focused title/comment must not disable the entire task. Only
+            // the editor under this drop keeps normal text-editing ownership.
+            guard !TaskAttachmentDropPolicy.isOverEditableText(at: sender.draggingLocation, in: self) else { return false }
+            return sender.draggingPasteboard.types?.contains(ExplorerTransfer.pasteboardType) == true
+                || InputService.canReceive(sender.draggingPasteboard)
+        }
+        return !isEditingText && InputService.canReceive(sender.draggingPasteboard)
     }
 
     private func updateDrop(_ sender: NSDraggingInfo) -> NSDragOperation {

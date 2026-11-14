@@ -14,11 +14,14 @@ final class RobotProjectSignView: NSView {
     }
     private let board = NSView()
     private let projectLabel = NSTextField(labelWithString: "")
+    private let voiceRecorder: VoiceRecordingRobotView
     private let statusDot = CAShapeLayer()
     private let arms = CAShapeLayer()
     private let armHighlights = CAShapeLayer()
     private let hands = CAShapeLayer()
     private(set) var projectName: String?
+    private(set) var isVoiceRecording = false
+    var recordingReelsAreSpinning: Bool { voiceRecorder.reelsAreSpinning }
     private(set) var statusText = ""
     private(set) var boardFrame = CGRect.zero
     private(set) var leftShoulder = CGPoint.zero
@@ -26,9 +29,39 @@ final class RobotProjectSignView: NSView {
     private(set) var leftGrip = CGPoint.zero
     private(set) var rightGrip = CGPoint.zero
     var fontSize: CGFloat { projectLabel.font?.pointSize ?? 0 }
+    /// Native input follows the drawn plate while its attachment animates.
+    /// `boardFrame` remains the layout destination used by other callers.
+    var visibleBoardBounds: CGRect {
+        guard let (plate, stage) = visibleBoardLayers else { return .zero }
+        return plate.convert(plate.bounds, to: stage)
+    }
+
+    func containsVisibleBoard(_ point: CGPoint) -> Bool {
+        guard point.x.isFinite, point.y.isFinite, let (plate, stage) = visibleBoardLayers else { return false }
+        let local = plate.convert(point, from: stage)
+        guard local.x.isFinite, local.y.isFinite else { return false }
+        return CGPath(roundedRect: plate.bounds, cornerWidth: plate.cornerRadius,
+                      cornerHeight: plate.cornerRadius, transform: nil).contains(local)
+    }
+
+    private var visibleBoardLayers: (CALayer, CALayer)? {
+        guard projectName != nil, !isHidden, let stage = layer, let plate = board.layer else { return nil }
+        let animating = !(plate.animationKeys() ?? []).isEmpty || !(stage.animationKeys() ?? []).isEmpty
+        let renderedPlate: CALayer, renderedStage: CALayer
+        if animating, let platePresentation = plate.presentation(), let stagePresentation = stage.presentation() {
+            renderedPlate = platePresentation; renderedStage = stagePresentation
+        } else { renderedPlate = plate; renderedStage = stage }
+        guard !renderedPlate.isHidden, !renderedStage.isHidden,
+              renderedPlate.opacity > 0.01, renderedStage.opacity > 0.01 else { return nil }
+        return (renderedPlate, renderedStage)
+    }
     var hasArmConnection: Bool { arms.path != nil && hands.path != nil && projectName != nil }
 
-    override init(frame frameRect: NSRect) {
+    init(frame frameRect: NSRect = .zero,
+         reduceMotion: @escaping RobotCharacterView.ReduceMotionProvider = {
+             NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+         }) {
+        voiceRecorder = VoiceRecordingRobotView(reduceMotion: reduceMotion)
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.name = "projectRecording.stage"
@@ -64,6 +97,8 @@ final class RobotProjectSignView: NSView {
         projectLabel.isSelectable = false
         projectLabel.setAccessibilityElement(false)
         board.addSubview(projectLabel)
+        voiceRecorder.isHidden = true
+        board.addSubview(voiceRecorder)
         projectLabel.maximumNumberOfLines = 1
         projectLabel.lineBreakMode = .byTruncatingTail
         projectLabel.cell?.wraps = false
@@ -75,13 +110,22 @@ final class RobotProjectSignView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(projectName: String?, color: NSColor?, isPaused: Bool,
-                   statusText: String? = nil) {
+                   statusText: String? = nil, isVoiceRecording: Bool = false) {
         let name = projectName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.projectName = isPaused ? nil : name.flatMap { $0.isEmpty ? nil : $0 }
+        self.projectName = isPaused && !isVoiceRecording ? nil : name.flatMap { $0.isEmpty ? nil : $0 }
+        self.isVoiceRecording = isVoiceRecording && self.projectName != nil
         projectLabel.stringValue = self.projectName ?? ""
-        self.statusText = self.projectName == nil ? "" : (statusText ?? "Recording to")
+        self.statusText = self.projectName == nil ? "" : (statusText
+            ?? (self.isVoiceRecording ? (isPaused ? "Audio recording paused for" : "Recording audio for") : "Recording to"))
         let accent = (color ?? .systemPurple).usingColorSpace(.sRGB) ?? .systemPurple
         board.layer?.borderColor = accent.cgColor
+        board.layer?.borderWidth = self.isVoiceRecording ? 0 : 1
+        board.layer?.backgroundColor = self.isVoiceRecording ? NSColor.clear.cgColor : QuietOrbitVisualStyle.color(0x342A40)
+        board.layer?.cornerRadius = self.isVoiceRecording ? 5 : 7
+        projectLabel.isHidden = self.isVoiceRecording
+        statusDot.isHidden = self.isVoiceRecording
+        voiceRecorder.isHidden = !self.isVoiceRecording
+        voiceRecorder.configure(isRecording: self.isVoiceRecording && !isPaused)
         statusDot.fillColor = (isPaused ? NSColor.systemOrange : accent).cgColor
         isHidden = self.projectName == nil
         if isPaused { cancelAttachmentMotion() }
@@ -91,6 +135,10 @@ final class RobotProjectSignView: NSView {
     /// Size the plate to the name; only long names need the stage's width cap.
     /// The recording phrase remains available to accessibility without a second row.
     func preferredSize(maximumWidth: CGFloat) -> CGSize {
+        if isVoiceRecording {
+            return CGSize(width: min(max(0, maximumWidth), VoiceRecordingRobotView.preferredSize.width),
+                          height: VoiceRecordingRobotView.preferredSize.height)
+        }
         // AppKit's cell includes its text insets. NSString alone understates
         // the width and can truncate even an ordinary short project name.
         let textWidth = ceil(projectLabel.cell?.cellSize.width ?? projectLabel.intrinsicContentSize.width)
@@ -111,6 +159,8 @@ final class RobotProjectSignView: NSView {
         if projectLabel.frame != labelFrame { projectLabel.frame = labelFrame }
         statusDot.path = CGPath(ellipseIn: CGRect(x: 6, y: (height - 4) / 2,
                                                 width: 4, height: 4), transform: nil)
+        if voiceRecorder.frame != board.bounds { voiceRecorder.frame = board.bounds }
+        voiceRecorder.needsLayout = true
     }
 
     /// Attachment points are in this view's unmirrored, y-up stage coordinates.

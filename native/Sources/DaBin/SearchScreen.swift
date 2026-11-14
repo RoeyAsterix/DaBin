@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 struct SearchScreen: View {
     @ObservedObject var state: AppState
+    var example: WalkthroughExample? = nil
     @Environment(\.daBinAccent) private var accent
     @FocusState private var focusedResult: String?
     private var isBrowsing: Bool { state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -18,9 +19,44 @@ struct SearchScreen: View {
     }
 
     var body: some View {
+        if let example {
+            walkthroughResults(example)
+        } else {
+            searchBoard
+        }
+    }
+
+    // Use the same query and excerpt logic as live search. These cards are
+    // read-only and never register scroll history or selection in AppState.
+    private func walkthroughResults(_ example: WalkthroughExample) -> some View {
+        let groups = CaptureSearch.groups(captures: example.captures, query: example.query, filter: example.searchFilter,
+                                          includeContext: false, includeEmptyQuery: true)
+        let total = groups.reduce(0) { $0 + $1.entries.count }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("\(total) \(example.query.isEmpty ? "saved items" : (total == 1 ? "match" : "matches")) · \(example.searchFilter == .tasks ? "Tasks" : "All types")")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("search-scope-summary")
+                .daBinTutorialAnchor(.demonstrationDestination)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(groups, id: \.day) { group in
+                        Text(prettyDay(group.day)).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                        ForEach(group.entries) { entry in
+                            WalkthroughReceiptRow(capture: entry.capture,
+                                excerpt: SearchResultExcerpt.make(entry: entry, query: example.query)?.text) { EmptyView() }
+                                .accessibilityIdentifier("search-result-" + SearchDateItem.capture(entry).id)
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }.padding(.horizontal, 16).padding(.vertical, 9)
+            .accessibilityElement(children: .contain).accessibilityLabel("Search saved DaBin content")
+    }
+
+    private var searchBoard: some View {
         let groups = state.searchDateGroups
         let total = groups.reduce(0) { $0 + $1.matchCount }
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("\(total.formatted()) \(isBrowsing ? "saved items" : "matches") · \(groups.count.formatted()) dates")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted)
@@ -244,6 +280,7 @@ private struct SearchProjectMenu: NSViewRepresentable {
         let next = choices
         if context.coordinator.choices != next {
             let menu = NSMenu()
+            menu.identifier = DaBinMenuArtwork.pickerID
             menu.autoenablesItems = false
             for choice in next {
                 let item = NSMenuItem(title: choice.title, action: nil, keyEquivalent: "")
@@ -305,7 +342,7 @@ struct SearchFiltersControl: View {
                 .background(accent.opacity(presented ? 0.13 : 0.06), in: RoundedRectangle(cornerRadius: 9))
         }.buttonStyle(.plain).foregroundStyle(accent).fixedSize()
             .buddyHelp("Narrow by project, type, date or source app").accessibilityIdentifier("search-filters")
-            .popover(isPresented: $presented, arrowEdge: .bottom) { controls.hoverTooltips() }
+            .daBinPopover(isPresented: $presented, arrowEdge: .bottom) { controls.hoverTooltips() }
     }
 
     private var controls: some View {
@@ -326,12 +363,12 @@ struct SearchFiltersControl: View {
             }.accessibilityElement(children: .contain)
                 .accessibilityLabel("Type, \(state.filter == .all ? "no type filter" : state.filter.title)")
                 .accessibilityIdentifier("search-type-picker")
-            Picker("Source app", selection: Binding(get: { state.searchSource ?? "" }, set: { state.searchSource = $0.isEmpty ? nil : $0 })) {
+            DaBinChoiceMenu("Source app", heading: .source, selection: Binding(get: { state.searchSource ?? "" }, set: { state.searchSource = $0.isEmpty ? nil : $0 })) {
                 Label("All apps", systemImage: "app").tag("")
                 ForEach(sources, id: \.self) { Label($0, systemImage: "app").tag($0) }
             }.accessibilityIdentifier("search-source-picker")
             Divider()
-            Picker("Saved date", selection: Binding(get: { dateChoice }, set: { choice in
+            DaBinChoiceMenu("Saved date", heading: .date, selection: Binding(get: { dateChoice }, set: { choice in
                 switch choice {
                 case .all: state.searchAllDates()
                 case .day: state.setSearchDay(state.searchDay)
@@ -360,17 +397,17 @@ struct SearchFiltersControl: View {
         switch dateChoice {
         case .all: EmptyView()
         case .day:
-            DatePicker("Day", selection: Binding(get: { state.searchDay }, set: { state.setSearchDay($0) }), displayedComponents: .date)
-                .accessibilityIdentifier("search-day")
+            DaBinDateField(title: "Day", selection: Binding(get: { state.searchDay }, set: { state.setSearchDay($0) }),
+                           id: "search-day")
         case .week:
-            DatePicker("Week ending", selection: Binding(get: { state.searchWeekEndingDay }, set: { state.setSearchWeek(ending: $0) }), displayedComponents: .date)
-                .accessibilityIdentifier("search-week-ending")
+            DaBinDateField(title: "Week ending", selection: Binding(get: { state.searchWeekEndingDay }, set: { state.setSearchWeek(ending: $0) }),
+                           id: "search-week-ending")
             Text("Seven days, including the end date.").font(.system(size: 11)).foregroundStyle(Palette.muted)
         case .range:
-            DatePicker("From", selection: Binding(get: { state.searchRangeStartDay }, set: { state.setSearchRange(start: $0, end: state.searchRangeEndDay) }), displayedComponents: .date)
-                .accessibilityIdentifier("search-range-start")
-            DatePicker("Through", selection: Binding(get: { state.searchRangeEndDay }, set: { state.setSearchRange(start: state.searchRangeStartDay, end: $0) }), displayedComponents: .date)
-                .accessibilityIdentifier("search-range-end")
+            DaBinDateField(title: "From", selection: Binding(get: { state.searchRangeStartDay }, set: { state.setSearchRange(start: $0, end: state.searchRangeEndDay) }),
+                           id: "search-range-start")
+            DaBinDateField(title: "Through", selection: Binding(get: { state.searchRangeEndDay }, set: { state.setSearchRange(start: state.searchRangeStartDay, end: $0) }),
+                           id: "search-range-end")
             Text("Both dates are included.").font(.system(size: 11)).foregroundStyle(Palette.muted)
         }
     }

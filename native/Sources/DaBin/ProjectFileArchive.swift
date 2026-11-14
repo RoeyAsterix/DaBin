@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import CryptoKit
 
 struct ProjectArchiveDay: Identifiable {
@@ -24,12 +25,52 @@ struct ProjectArchiveDay: Identifiable {
     private struct DocumentManifest: Codable { let version: Int; let sha256: String }
     private let archive: DailyArchive
     private let files = FileManager.default
+    // Content-only cache for one project/day. Every replacement still uses
+    // fresh path, file-identity and outside-edit checks below.
+    private static let maximumCachedTextBytes = 1_024 * 1_024
+    private static let maximumCachedFragments = 1_024
+    private var cachedDirectory: String?
+    private var cachedFragments: [ObjectIdentifier: MarkdownFragment] = [:]
+    private(set) var cachedDayContentBytes = 0
+    private(set) var markdownFragmentGenerationCount = 0
     let root: URL
     /// Tests inject a process interruption after the new path has been committed.
     var afterMoveCommit: (() throws -> Void)?
     var beforeDocumentWrite: (() throws -> Void)?
 
     init(root: URL) { self.root = root; archive = DailyArchive(root: root) }
+
+    private final class MarkdownFragment {
+        let text: String
+        let byteCount: Int
+        private weak var capture: Capture?
+        private weak var parent: Capture?
+        private let hadParent: Bool
+        private let validity = ContentValidity()
+        private var observations: [AnyCancellable] = []
+
+        init(capture: Capture, parent: Capture?, text: String) {
+            self.capture = capture; self.parent = parent; hadParent = parent != nil
+            self.text = text; byteCount = text.utf8.count
+            let validity = self.validity
+            observations = ([capture] + [parent].compactMap { $0 }).map { model in
+                model.objectWillChange.sink { _ in validity.invalidate() }
+            }
+        }
+
+        func matches(capture: Capture, parent: Capture?) -> Bool {
+            validity.isValid && self.capture === capture && self.parent === parent && hadParent == (parent != nil)
+        }
+    }
+
+    /// Model notifications are synchronous, but do not assume their publisher
+    /// always fires on this actor. The cache only stores a thread-safe dirty bit.
+    private final class ContentValidity {
+        private let lock = NSLock()
+        private var valid = true
+        var isValid: Bool { lock.lock(); defer { lock.unlock() }; return valid }
+        func invalidate() { lock.lock(); valid = false; lock.unlock() }
+    }
 
     nonisolated static func projectRelativePath(_ project: String?) -> String {
         guard let project else { return "Unfiled" }
@@ -121,7 +162,12 @@ struct ProjectArchiveDay: Identifiable {
         var scopes: [Scope: Capture] = [:]
         var scopeIDs: [Scope: Set<UUID>] = [:]
         var failures: [UUID: String] = [:]
-        let context = Array(Dictionary((records + changed).map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest }).values)
+        let liveRecords = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let context = liveRecords.merging(changed.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        func effectiveProject(for capture: Capture) -> String? {
+            guard let parentID = capture.parentTaskID, let parent = context[parentID] else { return capture.projectName }
+            return parent.projectName
+        }
         func addScope(_ scope: Scope, capture: Capture) {
             if let owner = scopes[scope] {
                 let candidateRank = (capture.parentTaskID == nil ? 0 : 1, capture.id.uuidString)
@@ -131,14 +177,14 @@ struct ProjectArchiveDay: Identifiable {
             scopeIDs[scope, default: []].insert(capture.id)
         }
         for capture in changed {
-            let project = effectiveProject(for: capture, records: context)
+            let project = effectiveProject(for: capture)
             let current = Scope(project: project, day: capture.captureDay)
             addScope(current, capture: capture)
             do {
                 if let previous = try previousSnapshot(capture) {
                     var oldProject = previous.projectName
                     if let parentID = previous.parentTaskID,
-                       let parent = context.first(where: { $0.id == parentID }),
+                       let parent = context[parentID],
                        let oldParent = try previousSnapshot(parent) { oldProject = oldParent.projectName }
                     let old = Scope(project: oldProject, day: previous.captureDay)
                     addScope(old, capture: capture)
@@ -151,9 +197,9 @@ struct ProjectArchiveDay: Identifiable {
         for scope in scopes.keys.sorted(by: { ($0.day, $0.project ?? "") < ($1.day, $1.project ?? "") }) {
             let dayRecords = records.filter {
                 $0.deletedAt == nil && !removingIDs.contains($0.id) && $0.captureDay == scope.day
-                    && effectiveProject(for: $0, records: context) == scope.project
+                    && effectiveProject(for: $0) == scope.project
             }
-            do { try writeDay(scope, records: dayRecords, allRecords: records, editOwner: scopes[scope]!) }
+            do { try writeDay(scope, records: dayRecords, allRecords: liveRecords, editOwner: scopes[scope]!) }
             catch { for id in scopeIDs[scope] ?? [] { failures[id] = error.localizedDescription } }
         }
         return failures
@@ -251,7 +297,7 @@ struct ProjectArchiveDay: Identifiable {
         return value.byteCount == move.byteCount && value.sha256 == move.sha256
     }
 
-    private func writeDay(_ scope: Scope, records: [Capture], allRecords: [Capture], editOwner: Capture) throws {
+    private func writeDay(_ scope: Scope, records: [Capture], allRecords: [UUID: Capture], editOwner: Capture) throws {
         let directory = try Self.dayRelativePath(project: scope.project, day: scope.day)
         let relative = directory + "/\(scope.day) - Captures and Links.md"
         let manifestRelative = directory + "/.dabin-daily.json"
@@ -319,61 +365,91 @@ struct ProjectArchiveDay: Identifiable {
         return try LocalMetadataReader.read(url, maximumBytes: ArchiveBackup.maximumManifestBytes)
     }
 
-    private func markdown(project: String?, day: String, records: [Capture], allRecords: [Capture], directory: String) -> String {
+    private func markdown(project: String?, day: String, records: [Capture], allRecords: [UUID: Capture], directory: String) -> String {
         let iso = ISO8601DateFormatter()
         var lines = ["# \(day) · \(line(project ?? "Unfiled"))", "", "Generated by DaBin. Edit captures in DaBin; outside edits are preserved in Local edits.", "",
                      "\(records.count) capture\(records.count == 1 ? "" : "s")", ""]
+        // Exact model identity prevents reuse after a repository refresh. A
+        // record and its parent each invalidate only the fragments they affect.
+        if cachedDirectory?.utf8.elementsEqual(directory.utf8) != true {
+            cachedFragments.removeAll(); cachedDayContentBytes = 0
+            cachedDirectory = directory
+        }
+        let members = Set(records.map(ObjectIdentifier.init))
+        for key in Array(cachedFragments.keys) where !members.contains(key) {
+            cachedDayContentBytes -= cachedFragments.removeValue(forKey: key)!.byteCount
+        }
         for capture in records.sorted(by: { $0.capturedAt == $1.capturedAt ? $0.id.uuidString < $1.id.uuidString : $0.capturedAt < $1.capturedAt }) {
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = TimeZone(secondsFromGMT: capture.captureUTCOffsetSeconds) ?? .gmt
-            let clock = calendar.dateComponents([.hour, .minute, .second], from: capture.capturedAt)
-            let time = String(format: "%02d:%02d:%02d", clock.hour ?? 0, clock.minute ?? 0, clock.second ?? 0)
-            lines += ["## \(time) · \(line(capture.title))", "", "- Type: \(capture.kind.rawValue)\(capture.isTask ? " · Task" : "")",
-                      "- Receipt: \(iso.string(from: capture.capturedAt)) · \(capture.captureTimeZoneID)", "- ID: \(capture.id.uuidString)"]
-            if let app = capture.sourceApplicationName { lines.append("- Source application: \(line(app))") }
-            if let path = capture.sourceFilePath { lines.append("- Source path: \(line(path))") }
-            if let url = capture.sourceURL {
-                let label = url == capture.originalURL ? "Captured link" : "Source URL"
-                lines.append("- \(label): \(line(url))")
+            let key = ObjectIdentifier(capture)
+            let parent = capture.parentTaskID.flatMap { allRecords[$0] }
+            if let cached = cachedFragments[key], cached.matches(capture: capture, parent: parent) {
+                lines.append(cached.text)
+                continue
             }
-            if let parentID = capture.parentTaskID {
-                let parent = allRecords.first { $0.id == parentID }
-                lines.append("- Attached to task: \(line(parent?.title ?? parentID.uuidString)) (\(parentID.uuidString))")
+            if let old = cachedFragments.removeValue(forKey: key) { cachedDayContentBytes -= old.byteCount }
+            markdownFragmentGenerationCount += 1
+            let text = markdownFragment(capture, parent: parent, directory: directory, iso: iso)
+            if cachedFragments.count < Self.maximumCachedFragments,
+               text.utf8.count <= Self.maximumCachedTextBytes - cachedDayContentBytes {
+                let fragment = MarkdownFragment(capture: capture, parent: parent, text: text)
+                cachedFragments[key] = fragment
+                cachedDayContentBytes += fragment.byteCount
             }
-            if let relative = capture.attachmentRelativePath {
-                let components = relative.split(separator: "/").map(String.init)
-                let base = directory.split(separator: "/").map(String.init)
-                let common = zip(components, base).prefix { $0 == $1 }.count
-                let link = Array(repeating: "..", count: base.count - common) + components.dropFirst(common)
-                let encoded = link.map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "#?%()"))) ?? $0 }.joined(separator: "/")
-                lines.append("- Saved file: [\(line(capture.originalFilename ?? capture.title).replacingOccurrences(of: "]", with: "\\]"))](\(encoded))")
-            }
-            if capture.isTask {
-                lines.append("- Status: \(capture.isCompleted ? "Completed" : "Open")")
-                if let plan = capture.taskPlanning {
-                    if let day = plan.plannedDay { lines.append("- Planned day: \(day)") }
-                    if let time = plan.plannedTime { lines.append("- Planned local time: \(time)") }
-                    if let focus = plan.focusSession {
-                        lines.append("- Focus remaining at last transition: \(TaskFocusSession.clock(focus.remainingSeconds))")
-                        if let end = focus.endAt { lines.append("- Focus ends: \(iso.string(from: end))") }
-                    }
-                    if let deadline = plan.deadline { lines.append("- Deadline: \(iso.string(from: deadline))") }
-                    lines += ["- Priority: \(plan.priority.title)", "- Repeat: \(plan.recurrence.title)"]
-                    if let effort = plan.effortMinutes { lines.append("- Estimate: \(effort) minutes") }
-                    for step in plan.checklist { lines.append("- [\(step.isCompleted ? "x" : " ")] \(line(step.text))") }
-                }
-            }
-            for event in capture.pasteHistory.sorted(by: { $0.recordedAt < $1.recordedAt }) {
-                lines.append("- Paste destination: \(line(event.applicationName)) · \(iso.string(from: event.recordedAt)) · \(event.evidence.title)")
-            }
-            if let reminder = capture.reminderAt { lines.append("- Reminder: \(iso.string(from: reminder))") }
-            if let link = capture.originalURL { lines += ["", "### Link", "", fenced(link)] }
-            if let text = capture.originalText { lines += ["", "### Content", "", fenced(text)] }
-            if !capture.indexedText.isEmpty { lines += ["", "### Extracted text", "", fenced(capture.indexedText)] }
-            if !capture.comment.isEmpty { lines += ["", "### Comment", "", fenced(capture.comment)] }
-            lines += ["", "---", ""]
+            lines.append(text)
         }
         if records.isEmpty { lines += ["No captures remain in this project for this day.", ""] }
+        return lines.joined(separator: "\n")
+    }
+
+    private func markdownFragment(_ capture: Capture, parent: Capture?, directory: String,
+                                  iso: ISO8601DateFormatter) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: capture.captureUTCOffsetSeconds) ?? .gmt
+        let clock = calendar.dateComponents([.hour, .minute, .second], from: capture.capturedAt)
+        let time = String(format: "%02d:%02d:%02d", clock.hour ?? 0, clock.minute ?? 0, clock.second ?? 0)
+        var lines = ["## \(time) · \(line(capture.title))", "", "- Type: \(capture.kind.rawValue)\(capture.isTask ? " · Task" : "")",
+                  "- Receipt: \(iso.string(from: capture.capturedAt)) · \(capture.captureTimeZoneID)", "- ID: \(capture.id.uuidString)"]
+        if let app = capture.sourceApplicationName { lines.append("- Source application: \(line(app))") }
+        if let path = capture.sourceFilePath { lines.append("- Source path: \(line(path))") }
+        if let url = capture.sourceURL {
+            let label = url == capture.originalURL ? "Captured link" : "Source URL"
+            lines.append("- \(label): \(line(url))")
+        }
+        if let parentID = capture.parentTaskID {
+            lines.append("- Attached to task: \(line(parent?.title ?? parentID.uuidString)) (\(parentID.uuidString))")
+        }
+        if let relative = capture.attachmentRelativePath {
+            let components = relative.split(separator: "/").map(String.init)
+            let base = directory.split(separator: "/").map(String.init)
+            let common = zip(components, base).prefix { $0 == $1 }.count
+            let link = Array(repeating: "..", count: base.count - common) + components.dropFirst(common)
+            let encoded = link.map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "#?%()"))) ?? $0 }.joined(separator: "/")
+            lines.append("- Saved file: [\(line(capture.originalFilename ?? capture.title).replacingOccurrences(of: "]", with: "\\]"))](\(encoded))")
+        }
+        if capture.isTask {
+            lines.append("- Status: \(capture.isCompleted ? "Completed" : "Open")")
+            if let plan = capture.taskPlanning {
+                if let day = plan.plannedDay { lines.append("- Planned day: \(day)") }
+                if let time = plan.plannedTime { lines.append("- Planned local time: \(time)") }
+                if let focus = plan.focusSession {
+                    lines.append("- Focus remaining at last transition: \(TaskFocusSession.clock(focus.remainingSeconds))")
+                    if let end = focus.endAt { lines.append("- Focus ends: \(iso.string(from: end))") }
+                }
+                if let deadline = plan.deadline { lines.append("- Deadline: \(iso.string(from: deadline))") }
+                lines += ["- Priority: \(plan.priority.title)", "- Repeat: \(plan.recurrence.title)"]
+                if let effort = plan.effortMinutes { lines.append("- Estimate: \(effort) minutes") }
+                for step in plan.checklist { lines.append("- [\(step.isCompleted ? "x" : " ")] \(line(step.text))") }
+            }
+        }
+        for event in capture.pasteHistory.sorted(by: { $0.recordedAt < $1.recordedAt }) {
+            lines.append("- Paste destination: \(line(event.applicationName)) · \(iso.string(from: event.recordedAt)) · \(event.evidence.title)")
+        }
+        if let reminder = capture.reminderAt { lines.append("- Reminder: \(iso.string(from: reminder))") }
+        if let link = capture.originalURL { lines += ["", "### Link", "", fenced(link)] }
+        if let text = capture.originalText { lines += ["", "### Content", "", fenced(text)] }
+        if !capture.indexedText.isEmpty { lines += ["", "### Extracted text", "", fenced(capture.indexedText)] }
+        if !capture.comment.isEmpty { lines += ["", "### Comment", "", fenced(capture.comment)] }
+        lines += ["", "---", ""]
         return lines.joined(separator: "\n")
     }
 

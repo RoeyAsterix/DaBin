@@ -13,7 +13,7 @@ struct ClipboardRetentionSettings: View {
         VStack(alignment: .leading, spacing: 9) {
             Label("Clipboard history", systemImage: "clock.arrow.circlepath")
                 .font(.system(size: 14, weight: .medium)).accessibilityAddTraits(.isHeader)
-            Picker("Automatic cleanup", selection: Binding(get: { service.period }, set: { value in
+            DaBinChoiceMenu("Automatic cleanup", heading: .retention, selection: Binding(get: { service.period }, set: { value in
                 do {
                     try service.setPeriod(value)
                     Task { _ = await service.cleanup() }

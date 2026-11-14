@@ -139,7 +139,7 @@ import SwiftUI
         frame.onResizeStarted = { starts += 1 }
         frame.onResize = { rect in changes += 1; window.setFrame(rect, display: true) }
         frame.onResizeEnded = { ends += 1 }
-        frame.onDragStarted = {}
+        frame.onDragStarted = { _ in }
         frame.onDragEnded = { _ in dragEnds += 1 }
         frame.onToggleExpanded = { toggles += 1 }
         await settle(frame)

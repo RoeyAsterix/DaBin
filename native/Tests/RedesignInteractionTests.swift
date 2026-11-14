@@ -80,6 +80,17 @@ import SwiftUI
 }
 
 
+@MainActor private final class SettingsWindowFixture: WorkspaceWindowSizing {
+    var currentWorkspaceSize = CGSize(width: 500, height: 575)
+    var defaultWorkspaceSize: CGSize?
+    func setDefaultWorkspaceSize(_ size: CGSize) -> CGSize? {
+        currentWorkspaceSize = size
+        defaultWorkspaceSize = size
+        return size
+    }
+    func clearDefaultWorkspaceSize() { defaultWorkspaceSize = nil }
+}
+
 @MainActor private final class RedesignSelection {
     var project: String?
     var all = false
@@ -88,8 +99,33 @@ import SwiftUI
 
 /// Native, own-process controls only. This harness uses fictional captures,
 /// temporary storage and an injected clipboard writer/notification client.
-@main private enum RedesignInteractionTests {
-    @MainActor private static var checks = 0
+@main @MainActor private final class RedesignInteractionTests: NSObject, NSApplicationDelegate {
+    private static var checks = 0
+    private var result: Int32 = 1
+
+    static func main() {
+        let application = NSApplication.shared
+        let delegate = RedesignInteractionTests()
+        application.setActivationPolicy(.accessory)
+        application.delegate = delegate
+        withExtendedLifetime(delegate) { application.run() }
+        exit(delegate.result)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task {
+            do {
+                try await Self.run()
+                result = 0
+                print("COMPLETE: RedesignInteractionTests finished every fixture and cleanup")
+            } catch {
+                fputs("Redesign interaction QA failed: \(error)\n", stderr)
+            }
+            NSApp.stop(nil)
+            NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)
+        }
+    }
     @MainActor private static func expect(_ condition: Bool, _ message: String) throws {
         checks += 1
         if !condition { throw NSError(domain: "RedesignInteractionTests", code: 1,
@@ -168,6 +204,11 @@ import SwiftUI
     }
     @MainActor private static func install(_ view: AnyView, in window: NSWindow) async -> NSHostingView<AnyView> {
         let hosting = NSHostingView(rootView: view)
+        // The real workspace owns its frame. A bare host otherwise resizes
+        // the test window when the fixture swaps its Settings panel for a card.
+        hosting.sizingOptions = []
+        hosting.frame = CGRect(origin: .zero, size: window.contentLayoutRect.size)
+        hosting.autoresizingMask = [.width, .height]
         window.contentView = hosting
         window.makeKeyAndOrderFront(nil)
         await settle()
@@ -201,6 +242,30 @@ import SwiftUI
         }
     }
 
+    private static func click(_ frame: NSRect, in window: NSWindow) throws {
+        try expect(frame.width > 0 && frame.height > 0 && window.frame.insetBy(dx: -1, dy: -1).contains(frame),
+                   "The pointer target is visible in the fixture: \(frame)")
+        let location = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+        let timestamp = ProcessInfo.processInfo.systemUptime
+        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: [],
+            timestamp: timestamp, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 1),
+              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: location, modifierFlags: [],
+            timestamp: timestamp + 0.02, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 2, clickCount: 1, pressure: 0) else { throw missing("Own-window pointer click") }
+        NSApp.postEvent(up, atStart: true); window.sendEvent(down)
+        if let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
+            try expect(remaining.windowNumber == window.windowNumber, "Pointer click stays in its fictional fixture")
+            window.sendEvent(remaining)
+        }
+    }
+
+    private static func clickDuration(_ capture: Capture, in window: NSWindow) async throws {
+        let target = try await find(id: "task-focus-duration-\(capture.id.uuidString)")
+        try click(target.interactionFrame, in: window)
+        await settle()
+    }
+
     /// Materialize the real SwiftUI NSMenu through its visible label. Cancel
     /// tracking before dispatch so the assertion owns exactly one native action.
     @MainActor private static func cardMenu(_ capture: Capture, window: NSWindow) async throws -> NSMenu {
@@ -227,19 +292,7 @@ import SwiftUI
         RunLoop.main.add(timer, forMode: .common)
         RunLoop.main.add(timer, forMode: .eventTracking)
         defer { timer.invalidate(); center.removeObserver(began); center.removeObserver(ended) }
-        let location = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
-        let timestamp = ProcessInfo.processInfo.systemUptime
-        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: [],
-            timestamp: timestamp, windowNumber: window.windowNumber, context: nil,
-            eventNumber: 1, clickCount: 1, pressure: 1),
-              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: location, modifierFlags: [],
-            timestamp: timestamp + 0.02, windowNumber: window.windowNumber, context: nil,
-            eventNumber: 2, clickCount: 1, pressure: 0) else { throw missing("Own-window More click") }
-        NSApp.postEvent(up, atStart: true); window.sendEvent(down)
-        if let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
-            try expect(remaining.windowNumber == window.windowNumber, "More click stays in its fictional fixture")
-            window.sendEvent(remaining)
-        }
+        try click(frame, in: window)
         await settle()
         guard let menu = tracking.menus.first(where: { $0.items.contains { $0.title == "Source and file details" } }) else {
             throw missing("The card's real native More menu")
@@ -283,7 +336,12 @@ import SwiftUI
         guard let draft = state.selectedDraft else { throw missing("Owned detail draft") }
         let host = await install(AnyView(DetailScreen(state: state, capture: capture, draft: draft)), in: window)
         _ = try await find(id: "detail-pane-" + focus)
-        _ = try await find(id: "capture-preview-text-body")
+        if capture.isTask {
+            _ = try await find(id: "detail-title")
+            _ = try await find(id: "task-detail-scroll")
+        } else {
+            _ = try await find(id: "capture-preview-text-body")
+        }
         return host
     }
 
@@ -294,6 +352,25 @@ import SwiftUI
             onDismiss: { result.dismissals += 1 })
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(8)
             .background(Palette.background))
+    }
+
+    @MainActor private static func checkWorkspaceSizeFields(in window: NSWindow) async throws {
+        let sizing = SettingsWindowFixture()
+        _ = await install(AnyView(SettingsWorkspaceSize(sizing: sizing).padding()), in: window)
+        try await type("655", label: "Width")
+        try await type("bad", label: "Height")
+        try expect(!(try await find(id: "settings-workspace-size-apply")).isEnabled && sizing.defaultWorkspaceSize == nil,
+                   "Invalid dimensions disable Apply without changing the current preference")
+        try await type("600", label: "Height")
+        try await press(id: "settings-workspace-size-apply")
+        try expect(sizing.defaultWorkspaceSize == CGSize(width: 655, height: 600),
+                   "Native width and height fields pass both edits when Apply is clicked")
+        sizing.currentWorkspaceSize = CGSize(width: 580, height: 550)
+        try await press(id: "settings-workspace-size-use-current")
+        try expect(sizing.defaultWorkspaceSize == sizing.currentWorkspaceSize,
+                   "Use current size reads the live window after the form was opened")
+        try await press(id: "settings-workspace-size-reset")
+        try expect(sizing.defaultWorkspaceSize == nil, "Reset removes the explicit dimensions")
     }
 
     @MainActor private static func checkProjectPicker(state: AppState, window: NSWindow, evidence: URL) async throws {
@@ -367,14 +444,16 @@ import SwiftUI
         let route = state.route
         var hosting = await installCard(state: state, capture: capture, window: window)
         try checkNoManualPasteAddition(context: "The ordinary capture card")
+        let compactSize = window.contentLayoutRect.size
+        try expect(compactSize == NSSize(width: 380, height: 430), "The compact conversion fixture opens at 380 × 430; measured \(compactSize)")
         try snapshot(hosting, at: evidence.appendingPathComponent("capture-before-conversion-380.png"))
         try await cardAction(capture, title: "Turn into task",
             id: "capture-convert-to-task-menu-\(capture.id.uuidString)", window: window)
         try expect(capture.isTask && capture.id == original.id && capture.originalText == original.originalText
             && capture.captureDay == original.captureDay && state.route == route,
             "Task conversion preserves capture identity, original content, receipt and current route")
-        try expect(window.contentLayoutRect.width == 380 && window.contentLayoutRect.height == 430,
-            "In-place conversion leaves window geometry unchanged")
+        try expect(window.contentLayoutRect.size == compactSize,
+            "In-place conversion preserves the compact size \(compactSize); measured \(window.contentLayoutRect.size)")
         _ = try await find(id: "capture-conversion-undo-\(capture.id.uuidString)")
         let conversionUndo = try await find(id: "capture-conversion-undo-action-\(capture.id.uuidString)")
         try expect(conversionUndo.interactionFrame.width >= 31.5 && conversionUndo.interactionFrame.height >= 31.5,
@@ -388,7 +467,7 @@ import SwiftUI
         try expect(state.configureTaskFocus(capture, hours: 1, minutes: 30, start: false), "Saved duration fixture commits")
         hosting = try await openInspector(state: state, capture: capture, focus: "task", window: window)
         let durationDraft = state.selectedDraft
-        try await press(id: "task-focus-duration-\(capture.id.uuidString)")
+        try await clickDuration(capture, in: window)
         guard let initialHours = try await find(label: "Hours").object as? NSTextField,
               let initialMinutes = try await find(label: "Minutes").object as? NSTextField else {
             throw missing("Native duration fields")
@@ -424,7 +503,7 @@ import SwiftUI
         try await press(label: "Save", in: durationContent)
         try expect(capture.taskPlanning?.effortMinutes == 2 && capture.taskPlanning?.focusSession?.isRunning != true,
             "The actual Detail duration form saves without starting a timer")
-        try await press(id: "task-focus-duration-\(capture.id.uuidString)")
+        try await clickDuration(capture, in: window)
         try await type("3", label: "Minutes")
         guard let cancelField = try await find(label: "Minutes").object as? NSTextField,
               let cancelContent = cancelField.window?.contentView else { throw missing("Duration Cancel form") }
@@ -637,9 +716,7 @@ import SwiftUI
         window.setContentSize(NSSize(width: 380, height: 430)); await settle()
     }
 
-    @MainActor static func main() async throws {
-        let application = NSApplication.shared
-        application.setActivationPolicy(.accessory); application.finishLaunching()
+    private static func run() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("DaBin-Redesign-\(UUID())")
         let suite = "DaBinRedesign.\(UUID())"
@@ -659,7 +736,8 @@ import SwiftUI
             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.orderOut(nil); window.contentView = nil; window.close() }
-        application.activate(ignoringOtherApps: true)
+        NSApp.activate(ignoringOtherApps: true)
+        try await checkWorkspaceSizeFields(in: window)
         try await checkProjectPicker(state: state, window: window, evidence: evidence)
         try await checkCapture(state: state, window: window, evidence: evidence,
                                clipboardWrites: { clipboardPayloads })

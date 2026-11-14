@@ -150,8 +150,13 @@ import SwiftUI
 
     private static func withPreview(store: CaptureStore, capture: Capture, opener: (() -> Void)?,
                                     body: (NSView, NSWindow) async throws -> Void) async throws {
-        let hosting = NSHostingView(rootView: DetailPreview(store: store, capture: capture, height: 220,
-                                                            onOpenOriginal: opener)
+        try await withContent(DetailPreview(store: store, capture: capture, height: 220,
+                                           onOpenOriginal: opener), body: body)
+    }
+
+    private static func withContent<Content: View>(_ content: Content,
+                                    body: (NSView, NSWindow) async throws -> Void) async throws {
+        let hosting = NSHostingView(rootView: content
             .frame(width: 360, height: 240))
         hosting.frame = NSRect(x: 0, y: 0, width: 360, height: 240)
         hosting.wantsLayer = true
@@ -286,6 +291,415 @@ import SwiftUI
         }
     }
 
+    private static func readerWindows() -> [NSWindow] {
+        NSApp.windows.filter { $0.identifier?.rawValue == "dabin-task-media-full-screen" && $0.contentView != nil }
+    }
+
+    private static func readerBitmap(_ content: NSView) throws -> NSBitmapImageRep {
+        content.layoutSubtreeIfNeeded()
+        guard let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
+            throw NSError(domain: "DetailPreviewInteractionTests", code: 11,
+                userInfo: [NSLocalizedDescriptionKey: "Cannot render the actual full-screen reader"])
+        }
+        content.cacheDisplay(in: content.bounds, to: bitmap)
+        return bitmap
+    }
+
+    private static func readerLayerBitmap(_ content: NSView) throws -> NSBitmapImageRep {
+        content.layoutSubtreeIfNeeded()
+        guard let layer = content.layer?.presentation() ?? content.layer,
+              let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil,
+                pixelsWide: max(1, Int(content.bounds.width.rounded(.up))),
+                pixelsHigh: max(1, Int(content.bounds.height.rounded(.up))), bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
+            throw NSError(domain: "DetailPreviewInteractionTests", code: 18,
+                userInfo: [NSLocalizedDescriptionKey: "Cannot render the reader's actual compositing layers"])
+        }
+        bitmap.size = content.bounds.size
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
+        context.cgContext.clear(content.bounds)
+        layer.render(in: context.cgContext)
+        NSGraphicsContext.restoreGraphicsState()
+        return bitmap
+    }
+
+    private static func pixelDiagnostics(_ content: NSView, original: URL, output: URL, name: String) throws {
+        var results: [[String: Any]] = []
+        let bitmaps = [("cache-display", try readerBitmap(content)), ("layer-render", try readerLayerBitmap(content))]
+        for (mechanism, bitmap) in bitmaps {
+            if let png = bitmap.representation(using: .png, properties: [:]) {
+                try png.write(to: output.appendingPathComponent(name + "-" + mechanism + ".png"))
+            }
+            let center = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB)
+            let rgba = center.map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } ?? []
+            let result: [String: Any] = ["mechanism": mechanism, "pixelsWide": bitmap.pixelsWide,
+                "pixelsHigh": bitmap.pixelsHigh, "colorSpace": bitmap.colorSpaceName.rawValue, "centerRGBA": rgba]
+            results.append(result)
+            fputs("PROJECT_READER_PIXELS \(result)\n", stderr)
+        }
+        let originalBitmap = NSBitmapImageRep(data: try Data(contentsOf: original))
+        let sourceColor = originalBitmap.flatMap {
+            $0.colorAt(x: $0.pixelsWide / 2, y: $0.pixelsHigh / 2)?.usingColorSpace(.deviceRGB)
+        }
+        let report: [String: Any] = ["captures": results, "contentFrame": NSStringFromRect(content.frame),
+            "contentBounds": NSStringFromRect(content.bounds), "backingScale": content.window?.backingScaleFactor ?? 0,
+            "sourceCenterRGBA": sourceColor.map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } ?? [],
+            "accessibility": nodes(content).map { ["id": $0.identifier ?? "", "label": $0.label, "role": $0.role,
+                "frame": NSStringFromRect($0.frame)] }]
+        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output.appendingPathComponent(name + "-pixels.json"))
+    }
+
+    /// Optional visual evidence for PDFKit's live, tiled compositor. AppKit's
+    /// cacheDisplay omits these tiles, so capture only this fictional QA window.
+    /// Capture permissions/instrumentation failures are an unverified visual
+    /// gate, independently of the native URL, page, visibility and focus checks.
+    private static func capturePDFReaderWindow(_ reader: NSWindow, content: NSView,
+                                               original: URL, output: URL) async throws {
+        guard ProcessInfo.processInfo.environment["DABIN_DETAIL_PREVIEW_WINDOW_CAPTURE"] == "1" else { return }
+        guard let view = pdfView(in: content), let document = view.document else {
+            throw NSError(domain: "DetailPreviewInteractionTests", code: 19)
+        }
+        var receipts: [[String: Any]] = []
+        for index in 0..<2 {
+            if index == 1 {
+                let next = try await find(content, label: "Next PDF page")
+                try expect(next.press(),
+                    "The live PDF reader advances through its actual Next page button")
+            }
+            await settle(content)
+            try await Task.sleep(for: .milliseconds(600))
+            try expect(view.currentPage.map { document.index(for: $0) } == index,
+                "The actual PDF reader displays page \(index + 1) before window capture")
+            try expect(reader.isVisible && reader.isKeyWindow && NSApp.isActive
+                && document.documentURL?.resolvingSymlinksInPath() == original.resolvingSymlinksInPath(),
+                "Live PDF capture retains the correct file and visible foreground reader")
+            let filename = "project-pdf-page-\(index + 1)-window.png"
+            let destination = output.appendingPathComponent(filename)
+            let errorURL = output.appendingPathComponent("project-pdf-page-\(index + 1)-capture.stderr")
+            var receipt: [String: Any] = ["page": index + 1, "expectedColor": index == 0 ? "purple" : "blue",
+                "windowID": reader.windowNumber, "processID": ProcessInfo.processInfo.processIdentifier,
+                "frame": NSStringFromRect(reader.frame), "backingScale": reader.backingScaleFactor,
+                "visible": reader.isVisible, "key": reader.isKeyWindow, "appActive": NSApp.isActive,
+                "exactManagedURLVerified": true, "file": filename,
+                "method": "screencapture -x -o -l <this QA reader window ID>"]
+            do {
+                _ = FileManager.default.createFile(atPath: errorURL.path, contents: nil)
+                let errors = try FileHandle(forWritingTo: errorURL)
+                defer { try? errors.close() }
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                process.arguments = ["-x", "-o", "-l", String(reader.windowNumber), destination.path]
+                process.standardError = errors
+                try process.run()
+                let deadline = Date().addingTimeInterval(8)
+                while process.isRunning && Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+                if process.isRunning {
+                    process.terminate()
+                    receipt["status"] = "unverified-capture-timeout"
+                } else {
+                    receipt["exitCode"] = process.terminationStatus
+                    if process.terminationStatus == 0,
+                       let data = try? Data(contentsOf: destination),
+                       let bitmap = NSBitmapImageRep(data: data) {
+                        receipt["pixelsWide"] = bitmap.pixelsWide; receipt["pixelsHigh"] = bitmap.pixelsHigh
+                        let expectedWidth = Int((reader.frame.width * reader.backingScaleFactor).rounded())
+                        let expectedHeight = Int((reader.frame.height * reader.backingScaleFactor).rounded())
+                        receipt["dimensionsMatchWindow"] = bitmap.pixelsWide == expectedWidth && bitmap.pixelsHigh == expectedHeight
+                        let center = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB)
+                        receipt["centerRGBA"] = center.map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } ?? []
+                        receipt["status"] = "captured-pending-visual-review"
+                    } else { receipt["status"] = "unverified-capture-unavailable" }
+                }
+                receipt["captureDiagnostic"] = (try? String(contentsOf: errorURL, encoding: .utf8)) ?? ""
+            } catch {
+                receipt["status"] = "unverified-capture-error"
+                receipt["captureDiagnostic"] = String(describing: error)
+            }
+            fputs("PROJECT_PDF_WINDOW_CAPTURE \(receipt)\n", stderr)
+            receipts.append(receipt)
+        }
+        let previous = try await find(content, label: "Previous PDF page")
+        try expect(previous.press(),
+            "The live PDF capture restores page one through the actual Previous page button")
+        await settle(content)
+        try expect(view.currentPage.map { document.index(for: $0) } == 0,
+            "Optional PDF visual capture preserves the reader's initial page")
+        try JSONSerialization.data(withJSONObject: ["captures": receipts,
+            "scope": "Only the actual fictional QA PDF reader window; no desktop or user-data capture.",
+            "qualification": "Review actual page pixels before claiming a live PDF visual pass. Capture errors are instrumentation limitations, not product failures."],
+            options: [.prettyPrinted, .sortedKeys]).write(to: output.appendingPathComponent("project-pdf-window-capture.json"))
+    }
+
+    private static func snapshot(_ capture: Capture) throws -> Data {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(CaptureSnapshot(capture))
+    }
+
+    private static func awaitInactiveProjectPanel(_ origin: NSPanel, host: NSView, phase: String) async throws {
+        // Ordering a nonactivating surface does not require making it key.
+        // In particular, do not immediately undo deactivation with a key-window
+        // request: AX activation can legitimately start from a non-key panel.
+        origin.orderFrontRegardless()
+        await settle(host)
+        NSApp.deactivate()
+        await settle(host)
+        if NSApp.isActive {
+            // Accessory test processes can resign key status without relinquishing
+            // app activation through deactivate(). Hide/unhide only this app;
+            // this never chooses or launches an external focus destination.
+            NSApp.hide(nil); await settle(host)
+            NSApp.unhideWithoutActivation(); origin.orderFrontRegardless()
+        }
+        var status = ""
+        for attempt in 0..<10 {
+            await settle(host)
+            status = "phase=\(phase) attempt=\(attempt) appActive=\(NSApp.isActive) visible=\(origin.isVisible) key=\(origin.isKeyWindow) nonactivating=\(origin.styleMask.contains(.nonactivatingPanel)) style=\(origin.styleMask.rawValue) onActiveSpace=\(origin.isOnActiveSpace) appKeyWindow=\(NSApp.keyWindow?.windowNumber ?? -1) originWindow=\(origin.windowNumber)"
+            fputs("PROJECT_READER_ADMISSION \(status)\n", stderr)
+            if !NSApp.isActive && origin.isVisible && origin.styleMask.contains(.nonactivatingPanel) { return }
+        }
+        try expect(false, "Cannot establish the required inactive nonactivating project-panel fixture: " + status)
+    }
+
+    /// Unlike the offscreen preview fixtures, this phase deliberately exercises
+    /// the user's explicit open-reader action, including foreground activation.
+    /// Only the QA process is activated/deactivated; no external app is opened.
+    private static func projectPreviewReaderActions(root: URL, defaults: UserDefaults) async throws {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else {
+            throw NSError(domain: "DetailPreviewInteractionTests", code: 12,
+                userInfo: [NSLocalizedDescriptionKey: "A native display is required for reader activation QA"])
+        }
+        let repository = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).deletingLastPathComponent()
+        let output = ProcessInfo.processInfo.environment["DABIN_DETAIL_PREVIEW_QA_OUTPUT"].map { URL(fileURLWithPath: $0) }
+            ?? repository.appendingPathComponent("docs/qa/project-preview-reader-2026-11-08/native")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        var evidence: [[String: Any]] = []
+        for kind in [CaptureKind.image, .pdf] {
+            let store = try CaptureStore(root: root.appendingPathComponent("ProjectReader-" + kind.rawValue),
+                repairArchiveOnOpen: false)
+            let bytes = try (kind == .pdf ? pdf() : png())
+            let sourceBitmap = kind == .image ? NSBitmapImageRep(data: bytes) : nil
+            let expectedImageColor = sourceBitmap.flatMap {
+                $0.colorAt(x: $0.pixelsWide / 2, y: $0.pixelsHigh / 2)?.usingColorSpace(.deviceRGB)
+            }
+            let capture = try await store.importData(bytes,
+                filename: kind == .pdf ? "Fictional project brief.pdf" : "Fictional blue concept.png",
+                projectName: "Fictional preview project")
+            try store.convertToTask(capture)
+            guard let original = store.managedURL(for: capture) else {
+                throw NSError(domain: "DetailPreviewInteractionTests", code: 13,
+                    userInfo: [NSLocalizedDescriptionKey: "The project fixture needs its own managed original"])
+            }
+            let saved = try snapshot(capture)
+            defaults.set(false, forKey: PreviewService.linkPreviewPreference)
+            let previews = PreviewService(store: store, defaults: defaults)
+            let state = AppState(store: store, previews: previews,
+                reminders: ReminderService(store: store, client: DetailPreviewReminderClient()),
+                captureClipboard: CaptureClipboardService(writer: { _ in
+                    fatalError("Preview reader QA must not write the clipboard")
+                }), folderOpener: { _ in fatalError("Preview reader QA must not open Finder") })
+            defer {
+                previews.shutdown(); state.focusSessions.shutdown()
+                state.shutdownNotificationPresentation(); store.cancelArchiveRepair()
+            }
+            state.libraryProject = "Fictional preview project"
+            state.workspace.mode = .collection; state.openLibrary()
+            let theme = ThemeSettings(defaults: defaults)
+            theme.setShowTooltips(false); theme.setDarkMode(false)
+            let host = NSHostingView(rootView: BoardView(state: state, theme: theme))
+            let size = NSSize(width: 400, height: min(800, screen.visibleFrame.height - 40))
+            host.sizingOptions = []; host.frame = NSRect(origin: .zero, size: size)
+            let origin = DaBinPanel(contentRect: NSRect(x: screen.visibleFrame.minX + 20,
+                y: screen.visibleFrame.maxY - size.height - 20, width: size.width, height: size.height),
+                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            origin.isReleasedWhenClosed = false; origin.hidesOnDeactivate = false
+            origin.level = .floating; origin.contentView = host
+            defer {
+                for reader in readerWindows() { reader.close() }
+                origin.orderOut(nil); origin.contentView = nil; origin.close()
+            }
+            origin.orderFrontRegardless()
+            await settle(host)
+            let accessibility = await Task.detached {
+                let process = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+                AXUIElementSetMessagingTimeout(process, 3)
+                var windows: CFTypeRef?
+                return AXUIElementCopyAttributeValue(process, kAXWindowsAttribute as CFString, &windows)
+            }.value
+            try expect(accessibility == .success, "The project fixture exposes its own native accessibility tree")
+            await settle(host)
+            let projectCard = try await find(host, id: "project-preview-capture:" + capture.id.uuidString)
+            try expect(projectCard.press(), "The real project preview opens its saved \(kind.rawValue) task")
+            await settle(host)
+            try expect(state.selectedCapture?.id == capture.id && state.selectedCapture?.isTask == true,
+                "Project navigation reaches the chosen image/PDF task without opening another file")
+            guard let draft = state.selectedDraft else {
+                throw NSError(domain: "DetailPreviewInteractionTests", code: 14,
+                    userInfo: [NSLocalizedDescriptionKey: "Project navigation must own a recoverable detail draft"])
+            }
+            draft.commentComposer = "Unposted project reader QA reply · שלום"
+            let route = state.route, originFrame = origin.frame
+            let factor = state.workspaceZoom.factor
+            let expand = try await find(host, id: "task-preview-full-screen")
+            try await awaitInactiveProjectPanel(origin, host: host, phase: kind.rawValue + "-before-expand")
+            try expect(!NSApp.isActive && origin.isVisible && origin.styleMask.contains(.nonactivatingPanel),
+                "The preview expand action starts with an inactive app and a visible nonactivating project panel")
+            try expect(readerWindows().isEmpty, "No reader exists before pressing the image/PDF expand arrows")
+            if kind == .image { try expect(expand.press(), "Image expand accepts its actual native AX press") }
+            else { try click(expand, in: origin) }
+            await settle(host)
+            guard let reader = readerWindows().first, let content = reader.contentView else {
+                throw NSError(domain: "DetailPreviewInteractionTests", code: 15,
+                    userInfo: [NSLocalizedDescriptionKey: "The project preview expand action must mount a reader"])
+            }
+            await settle(content)
+            fputs("PROJECT_READER_OPEN kind=\(kind.rawValue) count=\(readerWindows().count) appActive=\(NSApp.isActive) visible=\(reader.isVisible) key=\(reader.isKeyWindow) originKey=\(origin.isKeyWindow) readerFrame=\(reader.frame) originScreen=\(String(describing: origin.screen?.frame))\n", stderr)
+            try expect(readerWindows().count == 1 && NSApp.isActive && reader.isVisible
+                && reader.isKeyWindow && NSApp.keyWindow === reader && !content.isHiddenOrHasHiddenAncestor,
+                "Expanding from the inactive project panel creates one visible foreground reader that receives keyboard input")
+            try expect(reader.frame == origin.screen?.frame,
+                "The reader occupies the originating project panel's display")
+            _ = try await find(content, id: "task-full-screen-reader")
+            var contentVerified = false
+            for _ in 0..<20 {
+                if kind == .pdf {
+                    let document = pdfView(in: content)?.document
+                    contentVerified = document?.pageCount == 2
+                        && document?.documentURL?.resolvingSymlinksInPath() == original.resolvingSymlinksInPath()
+                } else {
+                    let bitmap = try readerBitmap(content)
+                    // The PNG and window cache carry different color profiles.
+                    // Compare both decoded colors in the same AppKit space;
+                    // CGContext construction literals are not display RGB.
+                    if let expected = expectedImageColor,
+                       let color = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB) {
+                        contentVerified = abs(color.redComponent - expected.redComponent) < 0.08
+                            && abs(color.greenComponent - expected.greenComponent) < 0.08
+                            && abs(color.blueComponent - expected.blueComponent) < 0.08
+                            && color.alphaComponent > 0.99
+                    }
+                }
+                if contentVerified { break }
+                await settle(content)
+            }
+            if kind == .image {
+                try pixelDiagnostics(content, original: original, output: output, name: "project-image-content-check")
+            }
+            try expect(contentVerified, kind == .pdf
+                ? "The full-screen PDF is the exact managed project file with both pages loaded"
+                : "The full-screen image renders the known blue fixture pixels, rather than an empty reader")
+            try await Task.sleep(for: .milliseconds(400)); await settle(content)
+            try expect(NSApp.isActive && reader.isVisible && reader.isKeyWindow && reader.contentView === content,
+                "The reader remains visible and key after activation and SwiftUI lifecycle updates settle")
+            if kind == .pdf {
+                try await capturePDFReaderWindow(reader, content: content, original: original, output: output)
+            }
+            let bitmap = try readerBitmap(content)
+            guard let rendered = bitmap.representation(using: .png, properties: [:]) else {
+                throw NSError(domain: "DetailPreviewInteractionTests", code: 16)
+            }
+            try rendered.write(to: output.appendingPathComponent("project-" + kind.rawValue + "-full-screen.png"))
+            let initialDisplayFrame = origin.screen?.frame ?? screen.frame
+            let alternateScreen = NSScreen.screens.first { $0.frame != initialDisplayFrame }
+            if let alternateScreen {
+                var moved = origin.frame
+                moved.origin = NSPoint(x: alternateScreen.visibleFrame.minX + 20,
+                    y: alternateScreen.visibleFrame.maxY - moved.height - 20)
+                origin.setFrame(moved, display: true)
+            }
+            let retryOriginFrame = origin.frame
+            let retryDisplayFrame = origin.screen?.frame ?? screen.frame
+            let movedDisplays = retryDisplayFrame != initialDisplayFrame
+            try expect(alternateScreen == nil || movedDisplays,
+                "The cross-display retry fixture actually moves to a different physical display frame")
+            NSApp.deactivate()
+            await settle(host)
+            if NSApp.isActive {
+                NSApp.hide(nil); await settle(host)
+                NSApp.unhideWithoutActivation(); origin.orderFrontRegardless()
+            }
+            for attempt in 0..<10 {
+                await settle(host)
+                fputs("PROJECT_READER_RETRY_ADMISSION kind=\(kind.rawValue) attempt=\(attempt) active=\(NSApp.isActive) retained=\(readerWindows().first === reader) count=\(readerWindows().count) visible=\(reader.isVisible) key=\(reader.isKeyWindow) contentRetained=\(reader.contentView === content) originalDisplay=\(initialDisplayFrame) retryDisplay=\(retryDisplayFrame) originFrame=\(retryOriginFrame)\n", stderr)
+                if !NSApp.isActive { break }
+            }
+            try expect(!NSApp.isActive && readerWindows().first === reader,
+                "Deactivation retains the owned reader for the existing-window presentation path")
+            let represented = try await find(host, id: "task-preview-full-screen")
+            try expect(represented.press(), "Pressing the preview again re-presents its existing reader")
+            await settle(content)
+            try expect(readerWindows().count == 1 && readerWindows().first === reader
+                && NSApp.isActive && reader.isVisible && reader.isKeyWindow
+                && reader.frame == origin.screen?.frame && origin.frame == retryOriginFrame,
+                "An existing reader follows its current host display and becomes visible, active and key without duplicating or moving the workspace")
+            let close = try await find(content, id: "task-full-screen-close")
+            try expect(close.press(), "The visible full-screen Close button accepts its native action")
+            await settle(host)
+            try expect(readerWindows().isEmpty && !reader.isVisible && reader.contentView == nil
+                && origin.isVisible && origin.isKeyWindow,
+                "Close releases the reader and returns keyboard focus to the same project detail panel")
+            if alternateScreen != nil { origin.setFrame(originFrame, display: true) }
+
+            for (name, key, modifiers, characters) in [("Escape", UInt16(53), NSEvent.ModifierFlags(), "\u{1b}"),
+                                                        ("Command-W", UInt16(13), NSEvent.ModifierFlags.command, "w")] {
+                // AX activation need not make the source window key first.
+                // The actual preview host, not a global key-window guess,
+                // must determine reader placement and the return destination.
+                let hostDisplayFrame = origin.screen?.frame ?? screen.frame
+                let decoyScreen = NSScreen.screens.first { $0.frame != hostDisplayFrame } ?? screen
+                let decoy = DaBinPanel(contentRect: NSRect(x: decoyScreen.visibleFrame.minX + 10,
+                    y: decoyScreen.visibleFrame.minY + 10, width: 80, height: 60),
+                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+                decoy.isReleasedWhenClosed = false; decoy.hidesOnDeactivate = false
+                decoy.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 80, height: 60))
+                decoy.makeKeyAndOrderFront(nil)
+                defer { decoy.orderOut(nil); decoy.contentView = nil; decoy.close() }
+                await settle(host)
+                try expect(decoy.isKeyWindow && origin.isVisible,
+                    "An unrelated own-process window is key while the real preview remains in its project panel")
+                let reopen = try await find(host, id: "task-preview-full-screen")
+                try expect(reopen.press(), "The preview expand arrows reopen after \(name == "Escape" ? "Close" : "Escape")")
+                await settle(host)
+                guard let reopened = readerWindows().first, let reopenedContent = reopened.contentView else {
+                    throw NSError(domain: "DetailPreviewInteractionTests", code: 17)
+                }
+                await settle(reopenedContent)
+                try expect(reopened !== reader && reopened.isVisible && reopened.isKeyWindow
+                    && reopened.frame == origin.screen?.frame,
+                    "Reopening creates a live reader on the preview host's display despite an unrelated key window")
+                if let pdf = pdfView(in: reopenedContent) { _ = reopened.makeFirstResponder(pdf) }
+                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: reopened.windowNumber,
+                    context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                    isARepeat: false, keyCode: key)!
+                try expect(reopened.performKeyEquivalent(with: event), "\(name) is handled by the actual reader window")
+                await settle(host)
+                try expect(readerWindows().isEmpty && reopened.contentView == nil
+                    && origin.isVisible && origin.isKeyWindow,
+                    "\(name) closes only the reader and returns to the existing project detail")
+            }
+            let after = try snapshot(capture)
+            let originalAfter = try Data(contentsOf: original)
+            try expect(after == saved && originalAfter == bytes && state.selectedCapture?.id == capture.id
+                && state.selectedDraft === draft && draft.commentComposer == "Unposted project reader QA reply · שלום"
+                && state.route == route && state.workspaceZoom.factor == factor && origin.frame == originFrame,
+                "Reading, closing and reopening preserve the original file, task metadata, draft, route, zoom and workspace geometry")
+            evidence.append(["kind": kind.rawValue, "captureID": capture.id.uuidString,
+                "originWasInactiveNonactivatingPanel": true, "readerVisibleAndKey": true,
+                "correctContentVerified": contentVerified, "closeEscapeCommandWReopen": true,
+                "existingReaderMovedToAnotherDisplay": movedDisplays,
+                "initialDisplayFrame": NSStringFromRect(initialDisplayFrame),
+                "retryDisplayFrame": NSStringFromRect(retryDisplayFrame),
+                "initialOriginFrame": NSStringFromRect(originFrame),
+                "retryOriginFrame": NSStringFromRect(retryOriginFrame)])
+        }
+        try JSONSerialization.data(withJSONObject: ["suite": "DetailPreviewInteractionTests",
+            "projectReaderFixtures": evidence, "scope": "Actual project card and preview-arrow native actions; fictional local data. No external app or user files."],
+            options: [.prettyPrinted, .sortedKeys]).write(to: output.appendingPathComponent("project-preview-reader-report.json"))
+    }
+
     private static func run() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinDetailPreviewInteraction-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -338,6 +752,46 @@ import SwiftUI
                        "A preview without an opener callback does not expose a dead button")
         }
 
+        for capture in [image, pdfCapture] {
+            try await withContent(TaskAttachmentPreview(store: store, capture: capture, height: 220)) { hosting, _ in
+                let button = try await find(hosting, id: "task-preview-full-screen")
+                let preview = try await find(hosting, id: "task-attachment-preview")
+                try expect(button.label == "View full screen" && button.role == NSAccessibility.Role.button.rawValue,
+                           "Task \(capture.kind.rawValue) has an explicit accessible full-screen button")
+                try expect(button.frame.midX > preview.frame.midX && button.frame.midY < preview.frame.midY,
+                           "Task \(capture.kind.rawValue) keeps its full-screen button at the preview's bottom right")
+                try expect(!nodes(hosting).contains { ["Previous PDF page", "Next PDF page"].contains($0.label) },
+                           "Inline task media has no inaccessible pagination controls or competing reading toolbar")
+            }
+        }
+
+        let pdfReference = CapturePreviewFileReference.original(store: store, capture: pdfCapture)!
+        var fullScreenCloses = 0
+        try await withContent(TaskMediaFullScreenContent(file: pdfReference, kind: .pdf,
+            onClose: { fullScreenCloses += 1 })) { hosting, _ in
+            let next = try await find(hosting, label: "Next PDF page")
+            try expect(next.press(), "The separate full-screen PDF reader retains page navigation")
+            await settle(hosting)
+            let pdf = pdfView(in: hosting)
+            try expect(pdf?.currentPage.flatMap { pdf?.document?.index(for: $0) } == 1,
+                       "The full-screen reader reaches PDF page two")
+            let close = try await find(hosting, id: "task-full-screen-close")
+            try expect(close.press(), "The full-screen reader exposes an accessible Close action")
+            try expect(fullScreenCloses == 1, "Closing the reader calls its dismissal exactly once")
+        }
+
+        let corruptPDF = try fixture(store: store, kind: .pdf, filename: "Synthetic unreadable.pdf",
+                                     data: Data("This is not a PDF document".utf8))
+        let corruptReference = CapturePreviewFileReference.original(store: store, capture: corruptPDF)!
+        try await withContent(TaskMediaFullScreenContent(file: corruptReference, kind: .pdf,
+            onClose: {})) { hosting, _ in
+            let failure = try await find(hosting, id: "task-full-screen-unavailable")
+            try expect(failure.label.localizedCaseInsensitiveContains("could not be read"),
+                       "An unreadable PDF shows a useful reader error instead of a blank page")
+            try expect(pdfView(in: hosting) == nil,
+                       "An unreadable PDF does not mount an empty PDFKit reader")
+        }
+
         var invalidOpens = 0
         let note = Capture(kind: .text, originalText: "A synthetic plain note", title: "Plain note")
         let noOriginal = Capture(kind: .image, title: "Thumbnail without original")
@@ -370,6 +824,28 @@ import SwiftUI
             try expect(image.attachmentRelativePath != nil && image.title == "Synthetic preview.png",
                        "A failed open preserves the capture and its original metadata")
         }
+
+        // Start the explicit button-launch cohort before any direct presenter
+        // lifecycle call can change this process's initial activation state.
+        try await projectPreviewReaderActions(root: root, defaults: defaults)
+
+        // Exercise the actual reader lifecycle after the inactive fixtures.
+        // It owns its window but never changes an underlying task window.
+        let presenter = TaskMediaFullScreenPresenter()
+        presenter.show(store: store, capture: pdfCapture, from: nil)
+        guard let reader = presenter.window, let screen = reader.screen else {
+            throw NSError(domain: "DetailPreviewInteractionTests", code: 10,
+                          userInfo: [NSLocalizedDescriptionKey: "Full-screen reader did not open"])
+        }
+        try expect(reader.frame == screen.frame,
+                   "The full-screen reader uses the complete originating display")
+        reader.cancelOperation(nil)
+        try expect(presenter.window == nil && reader.contentView == nil,
+                   "Escape releases the reader window and its PDF content")
+        presenter.show(store: store, capture: pdfCapture, from: nil)
+        try expect(presenter.window != nil, "A closed full-screen reader can reopen cleanly")
+        presenter.close(restoreFocus: false)
+        try expect(presenter.window == nil, "Task navigation can close the reader without restoring focus")
         print("PASS: \(checks) detail-preview native open-action checks; no external app launched")
     }
 }

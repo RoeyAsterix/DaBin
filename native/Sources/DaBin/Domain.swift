@@ -102,7 +102,9 @@ final class Capture: ObservableObject, Identifiable {
     private(set) var sourceApplicationBundleIdentifier: String?
     /// A task attachment remains an independently archived receipt with immutable content.
     @Published private(set) var parentTaskID: UUID?
+    @Published private(set) var voiceMetadata: VoiceCaptionMetadata?
     @Published var title: String
+    @Published var hasCustomTitle = false
     @Published var previewDescription: String
     @Published var thumbnailRelativePath: String?
     @Published var previewState: String
@@ -142,6 +144,14 @@ final class Capture: ObservableObject, Identifiable {
     private var indexedSearchIndex: SearchTextIndex?
     private var originalSearchIndex: SearchTextIndex?
     var kind: CaptureKind { CaptureKind(rawValue: kindRaw) ?? .file }
+
+    func validatedTitle(_ proposed: String) throws -> String {
+        let trimmed = proposed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 2_000 else {
+            throw CaptureStoreError.invalidTitle(isTask: isTask)
+        }
+        return trimmed
+    }
     var isTask: Bool { kind == .task || convertedToTask }
     var captureOrigin: CaptureOrigin { CaptureOrigin(rawValue: captureOriginRaw) ?? .manual }
     // Website access requires a positively known manual receipt. The display
@@ -251,9 +261,19 @@ final class Capture: ObservableObject, Identifiable {
         attachmentRelativePath = relativePath
     }
 
+    /// Only a store-verified reMarkable mirror may advance its saved PDF. The
+    /// receipt identity/date and all user-authored work remain unchanged.
+    func setReMarkableOriginal(path: String, filename: String, byteCount: Int64?) {
+        objectWillChange.send()
+        attachmentRelativePath = path
+        originalFilename = filename
+        self.byteCount = byteCount
+    }
+
     // Store-coordinated task conversion leaves immutable receipt/content fields intact.
     func setConvertedToTask(_ value: Bool) { convertedToTask = value }
     func setParentTaskID(_ value: UUID?) { parentTaskID = value }
+    func setVoiceMetadata(_ value: VoiceCaptionMetadata?) { voiceMetadata = value }
     func setTaskPlanning(_ value: TaskPlanning?) { taskPlanning = value }
     func setPasteHistory(_ value: [CapturePasteEvent]) { pasteHistory = value }
     func setCommentEntries(_ value: [CaptureCommentEntry]) { commentEntries = value }
@@ -277,6 +297,7 @@ final class Capture: ObservableObject, Identifiable {
         // Preserve explicit future/damaged values so reopening cannot turn an
         // unknown receipt into a manual capture eligible for website requests.
         self.captureOriginRaw = snapshot.captureOriginRaw ?? CaptureOrigin.manual.rawValue
+        self.hasCustomTitle = snapshot.hasCustomTitle ?? false
         self.previewDescription = snapshot.previewDescription
         self.thumbnailRelativePath = snapshot.thumbnailRelativePath
         self.previewState = snapshot.previewState
@@ -287,6 +308,7 @@ final class Capture: ObservableObject, Identifiable {
         self.contentIndexVersion = snapshot.contentIndexVersion ?? 0
         self.contentIndexCanRetry = snapshot.contentIndexCanRetry ?? false
         self.comment = snapshot.comment
+        self.voiceMetadata = snapshot.voiceMetadata
         self.commentEntries = snapshot.commentEntries ?? []
         self.convertedToTask = snapshot.convertedToTask ?? false
         self.isCompleted = self.isTask && (snapshot.isCompleted ?? false)
@@ -331,7 +353,11 @@ struct CaptureSnapshot: Codable {
     let sourceApplicationBundleIdentifier: String?
     /// Missing before schema 8: legacy captures have no parent task.
     let parentTaskID: UUID?
+    /// Added in schema 12. Older captures keep their original representation.
+    let voiceMetadata: VoiceCaptionMetadata?
     let title: String
+    /// Older records use the title supplied by capture or preview generation.
+    let hasCustomTitle: Bool?
     let previewDescription: String
     let thumbnailRelativePath: String?
     let previewState: String
@@ -369,7 +395,7 @@ struct CaptureSnapshot: Codable {
     let updatedAt: Date
 
     init(_ capture: Capture) {
-        schemaVersion = 11
+        schemaVersion = capture.voiceMetadata == nil ? 11 : 12
         id = capture.id
         capturedAt = capture.capturedAt
         captureDay = capture.captureDay
@@ -389,7 +415,9 @@ struct CaptureSnapshot: Codable {
         sourceApplicationName = capture.sourceApplicationName
         sourceApplicationBundleIdentifier = capture.sourceApplicationBundleIdentifier
         parentTaskID = capture.parentTaskID
+        voiceMetadata = capture.voiceMetadata
         title = capture.title
+        hasCustomTitle = capture.hasCustomTitle ? true : nil
         previewDescription = capture.previewDescription
         thumbnailRelativePath = capture.thumbnailRelativePath
         previewState = capture.previewState

@@ -127,7 +127,28 @@ import SwiftUI
         guard let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
         try data.write(to: directory.appendingPathComponent(name + ".png"))
     }
+    private static func checkMidnightTransitions() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Asuncion")!
+        let october = calendar.date(from: DateComponents(year: 2023, month: 10, day: 1, hour: 12))!
+        let cells = TimelineCalendarLayout.cells(in: october, calendar: calendar).compactMap { $0 }
+        try expect(cells.map { calendar.component(.day, from: $0) } == Array(1...31),
+                   "A month that starts with a skipped midnight still contains every civil date")
+        try expect(cells.allSatisfy { $0 == calendar.startOfDay(for: $0) },
+                   "Each picker cell matches the selection even after a month starts at 01:00")
+        let week = WeeklyDateSelection.trailingWeek(ending: october, calendar: calendar, now: october)
+        try expect(week.count == 7 && Set(week).count == 7 && week.allSatisfy { $0 == calendar.startOfDay(for: $0) },
+                   "Last 7 days uses the same day keys when midnight is skipped")
+
+        calendar.timeZone = TimeZone(identifier: "America/Havana")!
+        let november = calendar.date(from: DateComponents(year: 2020, month: 11, day: 5, hour: 12))!
+        let repeatedMidnightWeek = WeeklyDateSelection.trailingWeek(ending: november, calendar: calendar, now: november)
+        try expect(repeatedMidnightWeek.allSatisfy { $0 == calendar.startOfDay(for: $0) },
+                   "A repeated midnight has one identity in both picker and board")
+    }
+
     private static func run() async throws {
+        try checkMidnightTransitions()
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York")!
         calendar.firstWeekday = 2
@@ -135,8 +156,15 @@ import SwiftUI
         let cells = TimelineCalendarLayout.cells(in: leap, calendar: calendar)
         try expect(cells.count == 35 && cells.compactMap { $0 }.count == 29, "Leap month fits its five occupied weeks without a blank row")
         try expect(cells.firstIndex(where: { $0 != nil }) == 3, "Grid honors Monday as local week start")
-        try expect(TimelineCalendarLayout.weekdays(calendar: calendar).first == calendar.veryShortStandaloneWeekdaySymbols[1],
+        try expect(TimelineCalendarLayout.weekdays(calendar: calendar).first == calendar.shortStandaloneWeekdaySymbols[1],
                    "Weekday headings follow calendar firstWeekday")
+        let clock = calendar.date(from: DateComponents(year: 2024, month: 3, day: 8, hour: 15, minute: 42))!
+        let afterDST = calendar.date(from: DateComponents(year: 2024, month: 3, day: 11))!
+        let moved = DaBinDateField.replacingDay(in: clock, with: afterDST, calendar: calendar)
+        try expect(calendar.isDate(moved, inSameDayAs: afterDST) && calendar.component(.hour, from: moved) == 15
+                   && calendar.component(.minute, from: moved) == 42, "Calendar edits keep the deadline's local time across DST")
+        try expect(DaBinDateField.replacingDay(in: clock, with: clock, calendar: calendar) == clock,
+                   "Selecting the currently edited civil day does not alter its timestamp")
         let march = calendar.date(from: DateComponents(year: 2024, month: 3, day: 1))!
         let marchDays = TimelineCalendarLayout.cells(in: march, calendar: calendar).compactMap { $0 }
         try expect(marchDays.count == 31 && Set(marchDays).count == 31,
@@ -212,6 +240,26 @@ import SwiftUI
         try render(daily, "calendar-daily-light")
         try await press(daily, "calendar-today")
         try expect(state.route == .daily && local.isDateInToday(state.selectedDay), "Daily Today opens the date immediately")
+        var deadline = local.date(bySettingHour: 16, minute: 35, second: 0, of: day(30))!
+        let input = NSHostingView(rootView: DaBinDateField(title: "Finish by", selection: Binding(
+            get: { deadline }, set: { deadline = $0 }), id: "test-deadline", includesTime: true))
+        window.contentView = input
+        input.frame = daily.frame
+        await settle()
+        _ = try await find(input, "test-deadline")
+        try await press(input, "test-deadline-calendar")
+        let popup = NSApp.windows.filter { $0 !== window && $0.isVisible }.compactMap(\.contentView).first { view in
+            nodes(view).contains { $0.identifier == "field-date-picker" }
+        }
+        guard let popup else { throw NSError(domain: "TimelineCalendarTests", code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "The native date field did not present the themed calendar"]) }
+        try expect(!nodes(popup).contains { $0.identifier == "project-date-mode-week" || $0.identifier == "project-date-any" },
+                   "A deadline calendar only offers actions valid for a single date")
+        try await press(popup, "project-calendar-next")
+        try await press(popup, "project-calendar-day-2025-04-02")
+        try expect(local.component(.day, from: deadline) == 2 && local.component(.month, from: deadline) == 4
+                   && local.component(.hour, from: deadline) == 16 && local.component(.minute, from: deadline) == 35,
+                   "Picking a day in the next month updates the bound date and retains its time")
         print("PASS: Timeline calendar \(checks) checks passed")
     }
 }

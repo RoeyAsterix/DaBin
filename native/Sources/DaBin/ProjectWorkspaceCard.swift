@@ -62,6 +62,7 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
     let compact: Bool
     let color: Color
     var focus: FocusState<String?>.Binding
+    var previewed = false
     let open: () -> Void
     let select: () -> Void
     let details: () -> Void
@@ -84,7 +85,6 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
         case .note(let note): return note.projectName
         }
     }
-    private var displayTitle: String { item.capture.map(CaptureCardPreviewPolicy.title) ?? item.title }
     private var excerpt: String {
         switch item {
         case .note(let note): return String(note.text.prefix(900)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -97,7 +97,10 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
 
     var body: some View {
         Group {
-            if let capture = item.capture { ObservedProjectCaptureCard(capture: capture, card: self) }
+            if let capture = item.capture {
+                ObservedProjectCaptureCard(capture: capture, card: self)
+                    .taskAttachmentDropTarget(state: state, task: capture)
+            }
             else { content }
         }
         .accessibilityElement(children: .contain)
@@ -105,14 +108,17 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
     }
 
     fileprivate var content: some View {
-        let receiptText = receipt
+        let dateText = item.capture.map { captureReceiptText($0) } ?? item.date.formatted(date: .abbreviated, time: .shortened)
+        let category = item.capture.map { $0.kind == .text ? "Text" : captureTypeLabel($0.kind) } ?? "Notes"
         let attachments = item.capture.flatMap { $0.isTask ? state.store.attachments(for: $0) : nil } ?? []
         let media = item.capture.flatMap { CaptureCardPreviewPolicy.primaryCapture(capture: $0, attachments: attachments) }
         let text = item.capture.map { CaptureCardPreviewPolicy.contentText($0, attachments: attachments) } ?? self.excerpt
+        let heading = item.capture.flatMap { CaptureCardPreviewPolicy.heading(for: $0, hasPreview: media != nil, excerpt: text) }
+        let primaryText = heading ?? (text.isEmpty ? item.title : text)
         return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
+            CaptureCardHeader(state: state, capture: item.capture) {
                 selectionButton
-                Spacer(minLength: 0)
+            } actions: {
                 actionsMenu
             }
             if let media { preview(media: media) }
@@ -121,17 +127,18 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
                     if case .note(let note) = item, note.richTextRTFD != nil {
                         RichNotePreview(note: note).frame(height: compact ? 104 : 168)
                             .clipped().allowsHitTesting(false)
-                    } else {
-                        Text(role != .task && media == nil && !text.isEmpty ? text : displayTitle)
-                            .modifier(ProjectWorkspaceZoomFont(size: media == nil ? 15 : 13, weight: role == .task ? .semibold : .regular))
+                    } else if item.capture.flatMap(CaptureCardPreviewPolicy.cardTitle) == nil {
+                        Text(primaryText)
+                            .modifier(ProjectWorkspaceZoomFont(size: media == nil ? 15 : 13,
+                                weight: role == .task || item.capture?.hasCustomTitle == true ? .semibold : .regular))
                             .modifier(ProjectWorkspaceZoomLineSpacing(points: 2))
                             .lineLimit(compact ? 4 : 6).strikethrough(completed)
                             .foregroundStyle(completed ? Palette.muted : Palette.foreground)
                     }
+                    if media == nil, let heading, !text.isEmpty, text != heading {
+                        Text(text).modifier(ProjectWorkspaceZoomFont(size: 12)).lineLimit(compact ? 3 : 5)
+                    }
                     if role == .task && media == nil {
-                        if !text.isEmpty, text != item.title {
-                            Text(text).modifier(ProjectWorkspaceZoomFont(size: 12)).lineLimit(compact ? 3 : 5)
-                        }
                         ForEach(checklist) { entry in
                             Label(entry.text, systemImage: entry.isCompleted ? "checkmark.square" : "square")
                                 .modifier(ProjectWorkspaceZoomFont(size: 12)).foregroundStyle(Palette.muted).lineLimit(2)
@@ -142,63 +149,58 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
             }.buttonStyle(.plain).accessibilityLabel("Open \(item.title)")
                 .accessibilityValue(text)
                 .accessibilityIdentifier("project-details-\(item.id)")
-                .nativeContentDrag(label: item.title, items: drag,
+                .nativeContentDrag(identity: item.id, label: item.title, items: drag,
                     onError: { state.reportFailure($0.localizedDescription) }, onEnd: dragEnded)
             if let capture = item.capture {
+                CaptureCardCommentPreview(state: state, capture: capture)
                 CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
             }
-            HStack(alignment: .center, spacing: 6) {
-                if let capture = item.capture, capture.isTask { taskCompletionButton(capture) }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(receiptText).modifier(ProjectWorkspaceZoomFont(size: 10)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel(receiptText).buddyHelp(receiptText)
-                        .accessibilityIdentifier("project-receipt-\(item.id)")
-                    roleBadge
-                }.frame(maxWidth: .infinity, alignment: .leading).allowsHitTesting(false)
-            }
-            if let capture = item.capture, capture.isTask { taskProjectLine(capture) }
-            else if let projectName, !projectName.isEmpty {
-                Label(projectName, systemImage: "folder.fill")
-                    .modifier(ProjectWorkspaceZoomFont(size: 10)).foregroundStyle(color)
-                    .lineLimit(1).truncationMode(.middle).buddyHelp(projectName).allowsHitTesting(false)
+            BuddyActionFlow(spacing: 6) {
+                if let projectName, !projectName.isEmpty {
+                    ProjectReceiptLayout {
+                        Label(projectName, systemImage: "folder.fill")
+                            .modifier(ProjectWorkspaceZoomFont(size: 11, weight: .medium)).foregroundStyle(color)
+                            .lineLimit(1).truncationMode(.middle).buddyHelp(projectName)
+                            .accessibilityIdentifier("project-task-project-\(item.id)")
+                        receiptLabel(dateText, category: category)
+                    }
+                } else {
+                    receiptLabel(dateText, category: category)
+                }
+                Text(category).modifier(ProjectWorkspaceZoomFont(size: 10)).foregroundStyle(Palette.muted)
+                    .lineLimit(1).fixedSize().accessibilityHidden(true)
+                if let capture = item.capture, capture.isTask {
+                    CaptureTaskPriorityTag(capture: capture)
+                    taskCompletionButton(capture)
+                }
+                roleBadge
             }
         }
         .padding(12)
         .background {
+            // Padding is a pointer target; the visible content and selection
+            // controls already provide keyboard and accessibility actions.
             Button { CaptureCardInteraction.perform(select: select, open: open) } label: {
                 Color.clear.contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityHidden(true)
+            }.buttonStyle(.plain).focusable(false).accessibilityHidden(true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(role == .task ? "project-task-content-\(item.id)" : "project-content-\(item.id)")
-        .background(selected ? color.opacity(0.055) : Palette.surface)
+        .background(selected || previewed ? color.opacity(0.055) : Palette.surface)
         .overlay(alignment: .leading) {
             if role == .task { Rectangle().fill(roleAccent).frame(width: 3).allowsHitTesting(false).accessibilityHidden(true) }
         }
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(color.opacity(selected ? 0.9 : 0.22), lineWidth: selected ? 2 : 0.8))
-        .contextMenu { itemActions }
+        .daBinContextMenu(.project) { itemActions }
     }
 
-    private var receipt: String {
-        if let capture = item.capture {
-            return captureReceiptText(capture) + " · " + (capture.kind == .text ? "Text" : captureTypeLabel(capture.kind))
-        }
-        return item.date.formatted(date: .abbreviated, time: .shortened) + " · Notes"
-    }
-
-    private func taskProjectLine(_ capture: Capture) -> some View {
-        HStack(spacing: 6) {
-            if let name = ExplorerQuery.project(of: capture, in: state.store.captures), !name.isEmpty {
-                Label(name, systemImage: "folder.fill")
-                    .modifier(ProjectWorkspaceZoomFont(size: 11, weight: .medium)).foregroundStyle(color)
-                    .lineLimit(1).truncationMode(.middle)
-                    .accessibilityIdentifier("project-task-project-\(item.id)").buddyHelp(name)
-            }
-            CaptureTaskPriorityTag(capture: capture).layoutPriority(1)
-            Spacer(minLength: 0)
-        }.accessibilityElement(children: .contain)
+    private func receiptLabel(_ dateText: String, category: String) -> some View {
+        let fullReceipt = dateText + " · " + category
+        return Text(dateText).modifier(ProjectWorkspaceZoomFont(size: 10)).foregroundStyle(Palette.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(fullReceipt).buddyHelp(fullReceipt).allowsHitTesting(false)
+            .accessibilityIdentifier("project-receipt-\(item.id)")
     }
 
     private var selectionButton: some View {
@@ -228,7 +230,7 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
             .accessibilityLabel("Open \(role.title.lowercased()), \(item.title)\(completed ? ", completed" : "")")
             .accessibilityIdentifier("project-preview-\(item.id)")
             .buddyHelp("Open content in DaBin")
-            .nativeContentDrag(label: item.title, items: drag,
+            .nativeContentDrag(identity: item.id, label: item.title, items: drag,
                 onError: { state.reportFailure($0.localizedDescription) }, onEnd: dragEnded)
     }
 
@@ -243,16 +245,16 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
 
     private func taskCompletionButton(_ capture: Capture) -> some View {
         Button { state.toggleTaskCompletion(capture) } label: {
-            Image(systemName: capture.isCompleted ? "checkmark.square.fill" : "square")
-                .font(.system(size: 18)).frame(width: 32, height: 32).contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(capture.isCompleted ? Palette.completed : color)
+            TaskCompletionSwitchLabel(isCompleted: capture.isCompleted)
+        }.buttonStyle(.plain)
             .accessibilityLabel(capture.isCompleted ? "Reopen task" : "Complete task")
+            .accessibilityValue(capture.isCompleted ? "Completed" : "Open")
             .accessibilityIdentifier("project-task-toggle-\(item.id)")
             .buddyHelp(capture.isCompleted ? "Reopen task" : "Complete task")
     }
 
     private var actionsMenu: some View {
-        Menu {
+        DaBinMenu(.project) {
             itemActions
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 14, weight: .medium))

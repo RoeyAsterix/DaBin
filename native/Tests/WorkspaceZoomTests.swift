@@ -11,6 +11,12 @@ import Foundation
     func removeDelivered(_ identifiers: [String]) { }
 }
 
+@MainActor private final class CoalescedZoomFrameWindow: NSWindow {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
 /// Isolated geometry/preferences and native panels; never imports clipboard
 /// contents, touches a user archive, or posts input to another application.
 @main private enum WorkspaceZoomTests {
@@ -194,6 +200,7 @@ import Foundation
 
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory); app.finishLaunching()
+        try checkCoalescedWindowFrames()
         guard let screen = NSScreen.screens.first else { throw NSError(domain: "WorkspaceZoomTests", code: 2,
             userInfo: [NSLocalizedDescriptionKey: "Native window checks require an active display"] ) }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBin-Zoom-\(UUID())")
@@ -280,7 +287,89 @@ import Foundation
         try expect(!nativeZoom.isInteracting && nativeZoom.factor == 1.25, "Closing retains the last valid factor and ends zoom")
         controller.showBoard(immediate: true); settle()
         try expect(nativeZoom.factor == 1.25, "Collapsing into and reopening from the robot preserves workspace zoom")
+        state.openSearch(); state.query = "Before queued layout"; settle()
+        let host = controller.captureHostingView
+        func searchField(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField,
+               field.placeholderString == "Search everything saved in DaBin" { return field }
+            return view.subviews.lazy.compactMap { searchField(in: $0) }.first
+        }
+        for reverseToCurrent in [false, true] {
+            WorkspaceZoomViewport.begin(in: controller.board)
+            let current = controller.board.frame
+            WorkspaceZoomWindowRendering.apply(frame: current.insetBy(dx: -8, dy: -8), to: controller.board)
+            try expect(WorkspaceZoomWindowRendering.deferLayoutIfResizing(host),
+                "The real hosting view defers only an already queued native resize")
+            let query = reverseToCurrent ? "After reversed resize" : "After cancelled resize"
+            state.query = query
+            host.needsLayout = true; host.layoutSubtreeIfNeeded()
+            if reverseToCurrent {
+                WorkspaceZoomWindowRendering.apply(frame: current, to: controller.board)
+            } else { WorkspaceZoomWindowRendering.cancel(for: controller.board) }
+            WorkspaceZoomViewport.end(in: controller.board)
+            settle()
+            try expect(searchField(in: host)?.stringValue == query,
+                "Cancelled or reversed geometry still renders the latest real search field content")
+            guard let field = searchField(in: host) else {
+                throw NSError(domain: "WorkspaceZoomTests", code: 3,
+                    userInfo: [NSLocalizedDescriptionKey: "Search field missing after cancelled layout"])
+            }
+            try expect(controller.board.makeFirstResponder(field) && field.currentEditor() is NSTextView,
+                "The real search field remains editable after deferred layout cancellation")
+        }
         print("Workspace zoom: \(checks) checks passed")
+    }
+
+    @MainActor private static func checkCoalescedWindowFrames() throws {
+        let original = CGRect(x: -20_000, y: -20_000, width: 420, height: 480)
+        let window = CoalescedZoomFrameWindow(contentRect: original, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let layoutView = NSView(frame: CGRect(origin: .zero, size: original.size))
+        window.contentView = layoutView
+        defer { WorkspaceZoomViewport.end(in: window); window.close() }
+        try expect(!WorkspaceZoomWindowRendering.deferLayoutIfResizing(layoutView),
+            "Ordinary content layout is never deferred without a pending native resize")
+        WorkspaceZoomViewport.begin(in: window)
+        var applications = 0
+        for step in 1...30 {
+            let target = original.insetBy(dx: -CGFloat(step), dy: -CGFloat(step))
+            WorkspaceZoomWindowRendering.apply(frame: target, to: window, didApply: { applications += 1 })
+        }
+        try expect(window.frame == original && WorkspaceZoomWindowRendering.hasPendingFrame(for: window),
+            "A native event burst queues its latest frame without recursively resizing within the event")
+        try expect(WorkspaceZoomWindowRendering.deferLayoutIfResizing(layoutView),
+            "Intermediate content layout joins the same pending native resize")
+        settle()
+        try expect(!WorkspaceZoomWindowRendering.deferLayoutIfResizing(layoutView),
+            "The final native resize releases content layout in the same main turn")
+        try expect(window.frame == original.insetBy(dx: -30, dy: -30) && applications == 1
+            && !WorkspaceZoomWindowRendering.hasPendingFrame(for: window),
+            "The next main turn applies exactly the latest frame once")
+        WorkspaceZoomWindowRendering.apply(frame: original, to: window, didApply: { applications += 1 })
+        WorkspaceZoomViewport.end(in: window)
+        try expect(window.frame == original && applications == 2
+            && !WorkspaceZoomWindowRendering.hasPendingFrame(for: window),
+            "Gesture completion flushes final geometry before releasing ownership")
+        settle()
+        try expect(applications == 2, "The obsolete queued callback cannot apply the flushed frame twice")
+        WorkspaceZoomViewport.begin(in: window)
+        WorkspaceZoomWindowRendering.apply(frame: original.insetBy(dx: -10, dy: -10), to: window)
+        try expect(WorkspaceZoomWindowRendering.deferLayoutIfResizing(layoutView),
+            "A fresh resize owns only its own deferred content layout")
+        layoutView.needsLayout = false
+        WorkspaceZoomWindowRendering.cancel(for: window)
+        try expect(layoutView.needsLayout && !WorkspaceZoomWindowRendering.deferLayoutIfResizing(layoutView),
+            "Cancelling native geometry re-invalidates deferred content instead of dropping its update")
+        let manual = original.offsetBy(dx: 20, dy: 20)
+        window.setFrame(manual, display: false)
+        settle()
+        try expect(window.frame == manual && !WorkspaceZoomWindowRendering.hasPendingFrame(for: window),
+            "A superseding manual frame cannot be overwritten by a stale zoom callback")
+        WorkspaceZoomWindowRendering.apply(frame: original, to: window)
+        WorkspaceZoomWindowRendering.apply(frame: manual, to: window)
+        settle()
+        try expect(window.frame == manual && !WorkspaceZoomWindowRendering.hasPendingFrame(for: window),
+            "Reversing to the current frame cancels an unapplied intermediate target")
     }
 
     @MainActor private static func checkMasterZoomAvailability() throws {

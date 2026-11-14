@@ -27,6 +27,7 @@ final class ApplicationCoordinator {
     private var quietSubscription: AnyCancellable?
     private var confirmationSubscription: AnyCancellable?
     private var recordingPresentationSubscription: AnyCancellable?
+    private var voicePresentationSubscription: AnyCancellable?
     private var placementSubscription: AnyCancellable?
     private var captureToolObservers: [NSObjectProtocol] = []
     private var startupDerivativeTask: Task<Void, Never>?
@@ -46,7 +47,7 @@ final class ApplicationCoordinator {
          notificationClient: ReminderNotificationClient? = nil,
          applicationEvents: NotificationCenter = .default,
          workspaceEvents: NotificationCenter = NSWorkspace.shared.notificationCenter,
-         taskTimerPrimaryScreen: @escaping TaskTimerRobotPresenter.PrimaryScreenProvider = { AutoCaptureRobotGeometry.livePrimaryScreen() }) {
+         taskTimerPrimaryScreen: TaskTimerRobotPresenter.PrimaryScreenProvider? = nil) {
         self.store = store
         self.defaults = defaults
         self.applicationEvents = applicationEvents
@@ -69,14 +70,25 @@ final class ApplicationCoordinator {
             accent: { [weak theme] in ThemeSettings.accentNSColor(for: theme?.selectedHex ?? ThemeSettings.defaultHex) },
             appearance: { [weak theme] in NSAppearance(named: theme?.darkModeEnabled == true ? .darkAqua : .aqua) })
         let robotPlacement = RobotPlacementSettings(defaults: defaults)
-        let taskTimerRobot = TaskTimerRobotPresenter(primaryScreen: taskTimerPrimaryScreen,
+        let taskTimerRobot = TaskTimerRobotPresenter(primaryScreen: taskTimerPrimaryScreen ?? { [weak robotPlacement] in
+            AutoCaptureRobotGeometry.livePrimaryScreen(preferCameraIsland: robotPlacement?.home == .cameraIsland)
+        },
             reduceMotion: { [weak quickAccess] in
                 quickAccess?.quietMode == true || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             })
         let state = AppState(store: store, previews: previews, contentIndex: contentIndex, reminders: reminders,
                              updates: updates, robotPlacement: robotPlacement,
                              autoCapture: autoCapture, quickAccessSettings: quickAccess,
-                             workspaceZoom: WorkspaceZoomSettings(defaults: defaults))
+                             workspaceZoom: WorkspaceZoomSettings(defaults: defaults),
+                             reMarkableSync: ReMarkableSyncController(store: store, defaults: defaults))
+        state.reMarkableSync.onWillUpdate = { [weak previews, weak contentIndex] capture in
+            await previews?.cancel(for: capture.id)
+            await contentIndex?.cancel(for: capture.id)
+        }
+        state.reMarkableSync.onDidUpdate = { [weak previews, weak contentIndex] captures in
+            previews?.process(captures)
+            contentIndex?.process(captures)
+        }
         autoCapture.projectProvider = { [weak state] in
             state?.libraryProject
         }
@@ -103,11 +115,23 @@ final class ApplicationCoordinator {
         }
         autoCaptureRobot.targetProvider = targetProvider
         taskTimerRobot.targetProvider = targetProvider
-        corners.onPointerSample = { [weak autoCaptureRobot] point in autoCaptureRobot?.updatePointerAcceptance(at: point) }
+        taskTimerRobot.islandPerch = { [weak corners] in corners?.robot.orbitPerch ?? .right }
+        corners.onPointerSample = { [weak autoCaptureRobot, weak taskTimerRobot] point in
+            autoCaptureRobot?.updatePointerAcceptance(at: point)
+            if taskTimerRobot?.presentationTarget == .cameraIsland { taskTimerRobot?.updatePointerAcceptance(at: point) }
+        }
         autoCaptureRobot.setProjectRecordingActive(false)
-        corners.onProjectRecordingChanged = { [weak taskTimerRobot, weak autoCaptureRobot] project, paused in
+        corners.onProjectRecordingChanged = { [weak corners, weak taskTimerRobot, weak autoCaptureRobot] project, paused in
+            let voiceOwnsRobot = corners?.hasPersistentVoiceRecording == true
             taskTimerRobot?.content.setProjectRecording(projectName: project, isPaused: paused)
-            autoCaptureRobot?.setProjectRecordingActive(project != nil && !paused)
+            autoCaptureRobot?.setProjectRecordingActive(project != nil && !paused && !voiceOwnsRobot)
+            if voiceOwnsRobot {
+                // Success receipts are decoration, never a reason to replace
+                // an ongoing/paused voice session with a second character.
+                autoCaptureRobot?.setCapturePaused(true)
+                autoCaptureRobot?.setConfirmationEnabled(false)
+                taskTimerRobot?.setProjectRecordingActive(true)
+            }
         }
         state.onTaskCompleted = { [weak corners] in corners?.celebrateTaskCompletion() }
         state.onTaskTimerExpired = { [weak reminderAlerts] _ in reminderAlerts?.reconcile() }
@@ -229,7 +253,11 @@ final class ApplicationCoordinator {
                 state?.pasteClipboard()
             },
             fullScreen: { [weak corners] in corners?.toggleExpandedWindowFromShortcut() },
-            recording: { [weak corners] in corners?.toggleRecordingFromShortcut() })
+            recording: { [weak corners] in corners?.toggleRecordingFromShortcut() },
+            fileToProject: { [weak state, weak corners] name in
+                guard let state, let corners else { return }
+                state.fileFromProjectShortcut(to: name, source: .current(board: corners.board))
+            })
         quietSubscription = quickAccess.$quietMode.sink { [weak autoCaptureRobot, weak taskTimerRobot] quiet in
             if quiet {
                 // Published preferences announce before their stored value.
@@ -239,17 +267,29 @@ final class ApplicationCoordinator {
         }
         confirmationSubscription = Publishers.CombineLatest4(autoCaptureSettings.$isEnabled,
             autoCaptureSettings.$isPaused, autoCapture.$isRunning, quickAccess.$quietMode)
-            .sink { [weak corners, weak autoCaptureRobot, weak taskTimerRobot] enabled, paused, running, _ in
+            .sink { [weak state, weak corners, weak autoCaptureRobot, weak taskTimerRobot] enabled, paused, running, _ in
+                let voiceOwnsRobot = state?.voiceRecording.showsRecorder == true
                 corners?.setCapturePaused(paused)
-                autoCaptureRobot?.setCapturePaused(paused)
+                autoCaptureRobot?.setCapturePaused(paused || voiceOwnsRobot)
                 // Resume publishes before the capture runtime starts. Hold
                 // reminders until settled state can give the project sign
                 // ownership, so an old alarm cannot flash over Record.
                 if paused || (enabled && !running) { taskTimerRobot?.setCapturePaused(true) }
-                autoCaptureRobot?.setConfirmationEnabled(enabled && running && !paused)
+                autoCaptureRobot?.setConfirmationEnabled(enabled && running && !paused && !voiceOwnsRobot)
             }
         recordingPresentationSubscription = state.objectWillChange.receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshRecordingPresentation() }
+        voicePresentationSubscription = state.voiceRecording.$phase.removeDuplicates()
+            .sink { [weak self, weak autoCaptureRobot, weak taskTimerRobot] phase in
+                if phase == .recording || phase == .paused {
+                    // @Published emits before storage changes. Reserve the
+                    // single companion immediately, then read settled state.
+                    autoCaptureRobot?.setCapturePaused(true)
+                    autoCaptureRobot?.setConfirmationEnabled(false)
+                    taskTimerRobot?.setProjectRecordingActive(true)
+                }
+                DispatchQueue.main.async { [weak self] in self?.refreshRecordingPresentation() }
+            }
         placementSubscription = robotPlacement.objectWillChange.receive(on: RunLoop.main)
             .sink { [weak autoCaptureRobot, weak taskTimerRobot] _ in
                 // Apply both stored preferences after @Published's willSet.
@@ -276,13 +316,23 @@ final class ApplicationCoordinator {
         if showDaily { corners.openDaily() }
         prepareStartupDerivatives()
         store.startArchiveRepair()
+        state.reMarkableSync.start()
     }
 
     private func refreshRecordingPresentation() {
         guard !isStopped else { return }
+        let voiceOwnsRobot = state.voiceRecording.showsRecorder
+        if voiceOwnsRobot {
+            autoCaptureRobot.setCapturePaused(true)
+            autoCaptureRobot.setConfirmationEnabled(false)
+            taskTimerRobot.setProjectRecordingActive(true)
+        }
         corners.refreshProjectRecording()
         taskTimerRobot.setProjectRecordingActive(corners.hasPersistentProjectRecording)
         taskTimerRobot.setCapturePaused(autoCapture.settings.isPaused)
+        autoCaptureRobot.setCapturePaused(autoCapture.settings.isPaused || voiceOwnsRobot)
+        autoCaptureRobot.setConfirmationEnabled(autoCapture.settings.isEnabled && autoCapture.isRunning
+            && !autoCapture.settings.isPaused && !voiceOwnsRobot)
     }
 
     /// Showing saved metadata does not wait for thousands of derivative checks.
@@ -318,6 +368,7 @@ final class ApplicationCoordinator {
         startupDerivativeTask = nil
         pendingStartupDerivativeCount = 0
         state.clipboardRetention.shutdown()
+        state.reMarkableSync.stop()
         store.cancelArchiveRepair()
         lifecycle.stop()
         reminderAlerts.stop()
@@ -328,6 +379,7 @@ final class ApplicationCoordinator {
         quietSubscription?.cancel(); quietSubscription = nil
         confirmationSubscription?.cancel(); confirmationSubscription = nil
         recordingPresentationSubscription?.cancel(); recordingPresentationSubscription = nil
+        voicePresentationSubscription?.cancel(); voicePresentationSubscription = nil
         placementSubscription?.cancel(); placementSubscription = nil
         for observer in captureToolObservers { workspaceEvents.removeObserver(observer) }
         captureToolObservers.removeAll()

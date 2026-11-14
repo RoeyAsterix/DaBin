@@ -65,6 +65,98 @@ import Foundation
                 y: corner.isTop ? screen.frame.maxY - 1 : screen.frame.minY + 1)
     }
 
+    /// A visible recording sign is part of the destination. Bounding-box union
+    /// alone is insufficient: transparent gaps and the physical camera must
+    /// remain pass-through even when the wider sign expands hover tracking.
+    @MainActor private static func recordingSignTargets(pasteboard: NSPasteboard) throws {
+        func sample(_ rect: CGRect, matching predicate: (CGPoint) -> Bool) -> CGPoint? {
+            guard rect.width > 0, rect.height > 0 else { return nil }
+            for row in 0..<32 { for column in 0..<32 {
+                let point = CGPoint(x: rect.minX + rect.width * (CGFloat(column) + 0.5) / 32,
+                                    y: rect.minY + rect.height * (CGFloat(row) + 0.5) / 32)
+                if predicate(point) { return point }
+            } }
+            return nil
+        }
+        func verify(_ robot: RobotView, host: NSView, bodyRegions: [CGRect], camera: CGRect?, label: String) throws {
+            robot.setProjectRecording(projectName: "Fictional launch project", color: .systemPurple, isEnabled: true)
+            robot.layoutSubtreeIfNeeded()
+            let board = robot.recordingSignFrame
+            let signPoint = sample(board) { point in
+                robot.bounds.contains(point) && !bodyRegions.contains { $0.contains(point) }
+                    && camera?.contains(point) != true
+            }
+            try expect(robot.recordingSignIsVisible && board.width > 0 && signPoint != nil,
+                "\(label) fixture exposes readable sign pixels outside the robot's prior body target")
+            guard let signPoint else { return }
+            try expect(robot.containsInteraction(signPoint)
+                && robot.hitTest(robot.convert(signPoint, to: host)) === robot,
+                "\(label) visible sign outside the body reaches the real robot input destination")
+            try expect(robot.interactionBounds.contains(board) && robot.hoverBounds.contains(board),
+                "\(label) hover and pointer bounds include the entire visible project sign")
+            var drops = 0
+            robot.onDrop = { _ in drops += 1 }
+            let drag = DropFixture(pasteboard)
+            drag.draggingLocation = robot.convert(signPoint, to: nil)
+            try expect(robot.draggingEntered(drag) == .copy && robot.prepareForDragOperation(drag)
+                && robot.performDragOperation(drag) && drops == 1,
+                "\(label) native destination callbacks accept one copied item on the visible sign")
+            robot.concludeDragOperation(drag)
+
+            let margin = CGPoint(x: robot.bounds.minX + 0.5, y: robot.bounds.minY + 0.5)
+            let outside = CGPoint(x: robot.bounds.maxX + 1, y: robot.bounds.midY)
+            var rejected = [margin, outside]
+            if let camera { rejected.append(CGPoint(x: camera.midX, y: camera.midY)) }
+            let gap = sample(robot.interactionBounds.intersection(robot.bounds)) { point in
+                !bodyRegions.contains { $0.contains(point) } && !board.contains(point)
+                    && camera?.contains(point) != true
+            }
+            if let gap { rejected.append(gap) }
+            if camera == nil {
+                try expect(gap != nil, "The corner sign fixture includes a transparent gap inside the combined bounding box")
+            }
+            for point in rejected {
+                try expect(!robot.containsInteraction(point)
+                    && robot.hitTest(robot.convert(point, to: host)) == nil,
+                    "\(label) excludes transparent gaps, panel margins, outside coordinates and camera hardware")
+                drag.draggingLocation = robot.convert(point, to: nil)
+                try expect(robot.draggingUpdated(drag).isEmpty && !robot.prepareForDragOperation(drag)
+                    && !robot.performDragOperation(drag) && drops == 1,
+                    "\(label) cannot receive a drop on excluded pixels")
+            }
+            robot.setProjectRecording(projectName: nil, color: nil, isEnabled: false)
+            try expect(!robot.recordingSignIsVisible && !robot.containsInteraction(signPoint)
+                && robot.hitTest(robot.convert(signPoint, to: host)) == nil,
+                "\(label) removes the sign-only input area as soon as recording is disabled")
+        }
+
+        let cornerHost = NSView(frame: CGRect(x: 0, y: 0, width: 144, height: 112))
+        let corner = RobotView(frame: cornerHost.bounds, reduceMotion: { true })
+        cornerHost.addSubview(corner)
+        defer { corner.stopFeedback() }
+        corner.cornerCharacterFrame = CGRect(x: 36, y: 20, width: 72, height: 88)
+        corner.present(from: .right)
+        try verify(corner, host: cornerHost, bodyRegions: [corner.cornerCharacterFrame!], camera: nil, label: "Corner")
+
+        let layout = QuietOrbitLayout(cameraIsland: CGRect(x: 690, y: 950, width: 132, height: 32),
+            displayFrame: CGRect(x: 0, y: 0, width: 1512, height: 982))!
+        let offset = CGPoint(x: 0, y: RobotProjectSignView.preferredSize.height)
+        let orbitHost = NSView(frame: CGRect(origin: .zero,
+            size: CGSize(width: layout.panelFrame.width, height: layout.panelFrame.height + offset.y)))
+        let orbit = RobotView(frame: orbitHost.bounds, reduceMotion: { true })
+        orbitHost.addSubview(orbit)
+        defer { orbit.stopFeedback() }
+        for perch in QuietOrbitPerch.allCases {
+            orbit.present(from: .top)
+            orbit.orbitContentOffset = offset
+            orbit.configureOrbit(layout, perch: perch)
+            let regions = layout.interactionRegions(for: perch, local: true)
+                .map { $0.offsetBy(dx: offset.x, dy: offset.y) }
+            let camera = layout.cameraFrameInPanel.offsetBy(dx: offset.x, dy: offset.y)
+            try verify(orbit, host: orbitHost, bodyRegions: regions, camera: camera, label: "Island \(perch.rawValue)")
+        }
+    }
+
     @MainActor static func main() async throws {
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
@@ -328,6 +420,8 @@ import Foundation
         try checkSteadyTarget("Renewed approach")
         movingRobot.stopFeedback()
 
+        try recordingSignTargets(pasteboard: textBoard)
+
         // A first-open board has no saved placement yet. Revealing its robot at
         // another corner must not re-anchor the board when the import resizes it.
         if let initialScreen = NSScreen.main {
@@ -413,7 +507,7 @@ import Foundation
             try expect(controller.bin.isVisible, "Digestion feedback survives immediate cursor exit")
             controller.pollPointer(at: away, now: Date().addingTimeInterval(5), pressedMouseButtons: 0)
             try expect(!controller.bin.isVisible && controller.board.isVisible, "Robot retreats after digestion without closing Daily")
-            state.onBoardDragStarted?()
+            state.onBoardDragStarted?(controller.board.frame.origin)
             controller.pollPointer(at: point(.topLeft, screen: screen), pressedMouseButtons: 1)
             try expect(!controller.bin.isVisible, "Moving DaBin's own header to a corner does not summon robot")
         }

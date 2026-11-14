@@ -3,7 +3,7 @@ import Carbon
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum SettingsCategory: String, CaseIterable, Identifiable {
+enum SettingsCategory: String, CaseIterable, Identifiable {
     case capture, buddy, appearance, access, storage, privacy
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
@@ -20,8 +20,10 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
     static func category(for target: DaBinTutorialTarget?) -> Self? {
         switch target {
         case .settingsTutorial: return .access
-        case .automaticCapture: return .capture
-        case .boardMore: return .storage
+        case .robotHome: return .buddy
+        case .recordControl, .automaticCapture: return .capture
+        case .appearance: return .appearance
+        case .notebookImport, .storageActions: return .storage
         default: return nil
         }
     }
@@ -44,7 +46,16 @@ struct SettingsScreen: View {
     private let exportContextIsWeekly: Bool
     private let exportContextAllowsTimelineActions: Bool
     private let tutorialTarget: DaBinTutorialTarget?
-    @State private var selectedCategory: SettingsCategory
+    private let tutorialBeat: WalkthroughBeat
+    private let userCategory: Binding<SettingsCategory>?
+    @State private var localCategory = SettingsCategory.capture
+    private var selectedCategory: SettingsCategory {
+        get { SettingsCategory.category(for: tutorialTarget) ?? userCategory?.wrappedValue ?? localCategory }
+        nonmutating set {
+            if let userCategory { userCategory.wrappedValue = newValue }
+            else { localCategory = newValue }
+        }
+    }
     private let quitApplication: @MainActor () -> Void
     private let runTutorial: @MainActor () -> Void
     @State private var showPrivacyPolicy = false
@@ -59,7 +70,9 @@ struct SettingsScreen: View {
          exportDay: Date? = nil,
          exportContextIsWeekly: Bool = false,
          exportContextAllowsTimelineActions: Bool = true,
-         tutorialTarget: DaBinTutorialTarget? = nil) {
+         tutorialTarget: DaBinTutorialTarget? = nil,
+         tutorialBeat: WalkthroughBeat = .before,
+         userCategory: Binding<SettingsCategory>? = nil) {
         self.state = state
         self.theme = theme
         self.quitApplication = quitApplication
@@ -69,7 +82,8 @@ struct SettingsScreen: View {
         self.exportContextIsWeekly = exportContextIsWeekly
         self.exportContextAllowsTimelineActions = exportContextAllowsTimelineActions
         self.tutorialTarget = tutorialTarget
-        _selectedCategory = State(initialValue: SettingsCategory.category(for: tutorialTarget) ?? .capture)
+        self.tutorialBeat = tutorialBeat
+        self.userCategory = userCategory
         updates = state.updates
         robotPlacement = state.robotPlacement
         autoCapture = state.autoCapture
@@ -95,11 +109,16 @@ struct SettingsScreen: View {
                 .frame(maxWidth: .infinity, alignment: .top)
             }
             .onChange(of: selectedCategory) { _, _ in
+                // When the tour changes category it scrolls to a specific control below.
+                guard tutorialTarget == nil else { return }
                 scroll.scrollTo("settings-top", anchor: .top)
             }
+            .onChange(of: tutorialBeat) { _, beat in
+                guard tutorialTarget == .appearance, state.workspaceWindowSizing != nil else { return }
+                scroll.scrollTo(beat == .before ? "settings-appearance" : "settings-workspace-size", anchor: .top)
+            }
             .onChange(of: tutorialTarget, initial: true) { _, target in
-                guard let category = SettingsCategory.category(for: target) else { return }
-                selectedCategory = category
+                guard SettingsCategory.category(for: target) != nil else { return }
                 Task { @MainActor in
                     await Task.yield()
                     scroll.scrollTo(tutorialScrollID(for: target), anchor: .top)
@@ -189,6 +208,7 @@ struct SettingsScreen: View {
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityRemoveTraits(selected ? [] : .isSelected)
                     .accessibilityIdentifier("settings-tab-" + category.rawValue)
+                    .daBinTutorialAnchor(.storageCategory, when: category == .storage)
             }
         }.accessibilityElement(children: .contain)
     }
@@ -200,7 +220,7 @@ struct SettingsScreen: View {
                 settingsCard { automaticCaptureSection }.id("settings-capture-content")
                 settingsCard { ClipboardRetentionSettings(service: state.clipboardRetention, store: state.store) }
             case .buddy:
-                settingsCard { robotHomeSection }
+                settingsCard { robotHomeSection.daBinTutorialAnchor(.robotHome) }.id("settings-robot-home")
                 settingsCard {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Quiet mode").font(.system(size: 22, weight: .semibold, design: .rounded))
@@ -214,7 +234,10 @@ struct SettingsScreen: View {
                     }
                 }
             case .appearance:
-                settingsCard { appearanceSection }
+                settingsCard { appearanceSection }.id("settings-appearance")
+                if let sizing = state.workspaceWindowSizing {
+                    settingsCard { SettingsWorkspaceSize(sizing: sizing) }.id("settings-workspace-size")
+                }
                 settingsCard { themeColorSection }
             case .access:
                 settingsCard { navigationSection }
@@ -224,8 +247,20 @@ struct SettingsScreen: View {
                 SettingsTutorialSection(runTutorial: runTutorial).id("settings-tutorial-content")
                 settingsCard { SettingsQuitSection(quitApplication: quitApplication) }
             case .storage:
-                settingsCard { storageActions }.id("settings-storage-actions")
+                settingsCard { storageActions }
                 settingsCard { localArchiveSection }
+                settingsCard {
+                    if tutorialTarget == .notebookImport {
+                        WalkthroughNotebookImport(beat: tutorialBeat)
+                    } else {
+                        ReMarkableSettingsSection(sync: state.reMarkableSync, workspace: state.workspace,
+                                                  projectNames: state.projectNames, showNotes: {
+                            state.searchEverything()
+                            state.query = ""
+                            state.searchSource = "reMarkable"
+                        })
+                    }
+                }.id("settings-notebooks")
             case .privacy:
                 settingsCard { linkPreviewSection }
                 settingsCard { privacySection }
@@ -253,8 +288,11 @@ struct SettingsScreen: View {
     private func tutorialScrollID(for target: DaBinTutorialTarget?) -> String {
         switch target {
         case .settingsTutorial: return "settings-tutorial-content"
-        case .automaticCapture: return "settings-capture-content"
-        case .boardMore: return "settings-storage-actions"
+        case .robotHome: return "settings-robot-home"
+        case .recordControl, .automaticCapture: return "settings-capture-content"
+        case .appearance: return "settings-appearance"
+        case .notebookImport: return "settings-notebooks"
+        case .storageActions: return "settings-storage-actions"
         default: return "settings-top"
         }
     }
@@ -294,10 +332,11 @@ struct SettingsScreen: View {
             settingsAction("Archived cards…", symbol: "archivebox", id: "settings-archived-cards") { state.presentArchivedCards() }
             settingsAction("Recently Deleted", symbol: "trash", id: "settings-recently-deleted") { state.showTrash() }
             settingsAction("Back up archive…", symbol: "externaldrive", id: "settings-backup-archive", disabled: archiveBusy) { state.exportArchiveBackup() }
+                .daBinTutorialAnchor(.storageActions)
+                .id("settings-storage-actions")
             settingsAction("Restore archive backup…", symbol: "tray.and.arrow.up", id: "settings-restore-archive", disabled: archiveBusy) { state.restoreArchiveBackup() }
         }
         .disabled(state.isNavigationBlocked)
-        .daBinTutorialAnchor(.boardMore)
     }
 
     private func settingsAction(_ title: String, symbol: String, id: String, disabled: Bool = false,
@@ -372,10 +411,22 @@ struct SettingsScreen: View {
             Label("Auto capture", systemImage: "tray")
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .accessibilityAddTraits(.isHeader)
+            if tutorialTarget == .recordControl, tutorialBeat == .result {
+                let example = WalkthroughExample(step: .automation, beat: .result)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Sample captures").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Label(example.copiedFile.title, systemImage: "doc.richtext")
+                    Label(example.screenshot.title, systemImage: "photo")
+                }
+                .font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                .background(Palette.soft, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityElement(children: .combine).accessibilityIdentifier("tutorial-automatic-receipts")
+                .daBinTutorialAnchor(.demonstrationDestination)
+            }
             informationBanner("Optional sources. Existing content is never imported when enabling or resuming.")
             Toggle(isOn: Binding(
-                get: { autoCaptureSettings.isClipboardEnabled },
-                set: { requestCapture(.clipboard, enabled: $0) }
+                get: { tutorialTarget == .recordControl ? tutorialBeat != .before : autoCaptureSettings.isClipboardEnabled },
+                set: { if tutorialTarget == nil { requestCapture(.clipboard, enabled: $0) } }
             )) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Clipboard").font(.system(size: 14, weight: .semibold))
@@ -389,9 +440,10 @@ struct SettingsScreen: View {
             .accessibilityLabel("Clipboard")
             .accessibilityHint("Save future copied text, links, images and files.")
             .accessibilityIdentifier("settings-capture-clipboard")
+            .daBinTutorialAnchor(.automaticCapture)
             Toggle(isOn: Binding(
-                get: { autoCaptureSettings.isScreenshotsEnabled },
-                set: { requestCapture(.screenshots, enabled: $0) }
+                get: { tutorialTarget == .recordControl ? tutorialBeat != .before : autoCaptureSettings.isScreenshotsEnabled },
+                set: { if tutorialTarget == nil { requestCapture(.screenshots, enabled: $0) } }
             )) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Screenshots").font(.system(size: 14, weight: .semibold))
@@ -405,52 +457,54 @@ struct SettingsScreen: View {
             .accessibilityLabel("Screenshots")
             .accessibilityHint("Save new images from the screenshot folder you choose.")
             .accessibilityIdentifier("settings-capture-screenshots")
-            HStack(spacing: 7) {
-                Circle().fill(autoCaptureStatusColor).frame(width: 7, height: 7)
-                    .accessibilityHidden(true)
-                Text(autoCaptureStatusText).font(.system(size: 12, weight: .medium))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            if autoCaptureSettings.isScreenshotsEnabled {
-                HStack(spacing: 8) {
-                    if let folder = autoCaptureSettings.screenshotFolderDisplayName {
-                        Label(folder, systemImage: "folder")
-                            .font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
+            if tutorialTarget != .recordControl {
+                HStack(spacing: 7) {
+                    Circle().fill(autoCaptureStatusColor).frame(width: 7, height: 7)
+                        .accessibilityHidden(true)
+                    Text(autoCaptureStatusText).font(.system(size: 12, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                if autoCaptureSettings.isScreenshotsEnabled {
+                    HStack(spacing: 8) {
+                        if let folder = autoCaptureSettings.screenshotFolderDisplayName {
+                            Label(folder, systemImage: "folder")
+                                .font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
+                        }
+                        Button {
+                            chooseScreenshotFolder(enableAfterSelection: false)
+                        } label: {
+                            Text(needsScreenshotPermission ? "Choose screenshot folder…" : "Change folder…")
+                                .frame(minHeight: 32).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
                     }
+                }
+                if autoCaptureSettings.isEnabled {
                     Button {
-                        chooseScreenshotFolder(enableAfterSelection: false)
+                        autoCapture.setPaused(!autoCaptureSettings.isPaused)
                     } label: {
-                        Text(needsScreenshotPermission ? "Choose screenshot folder…" : "Change folder…")
+                        Text(autoCaptureSettings.isPaused ? "Resume capture" : "Pause capture")
                             .frame(minHeight: 32).contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(accent)
+                    .buddyHelp("Pause or resume your selected capture sources together")
+                }
+                Button { showExcludedApplications = true } label: {
+                    Text("Excluded applications…").frame(minHeight: 32).contentShape(Rectangle())
+                }
                     .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
-                }
+                Text("Existing clipboard contents and screenshots are never imported when capture starts. DaBin and common password managers are excluded by default. Captures stay in your local archive. Both are off until you turn them on.")
+                    .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if autoCaptureSettings.isEnabled {
-                Button {
-                    autoCapture.setPaused(!autoCaptureSettings.isPaused)
-                } label: {
-                    Text(autoCaptureSettings.isPaused ? "Resume capture" : "Pause capture")
-                        .frame(minHeight: 32).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(accent)
-                .buddyHelp("Pause or resume your selected capture sources together")
-            }
-            Button { showExcludedApplications = true } label: {
-                Text("Excluded applications…").frame(minHeight: 32).contentShape(Rectangle())
-            }
-                .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
-            Text("Existing clipboard contents and screenshots are never imported when capture starts. DaBin and common password managers are excluded by default. Captures stay in your local archive. Both are off until you turn them on.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .daBinTutorialAnchor(.automaticCapture)
     }
 
     private var appearanceSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Appearance").font(.system(size: 22, weight: .semibold, design: .rounded))
+                .daBinTutorialAnchor(.appearance)
             Toggle("Dark mode", isOn: Binding(
                 get: { theme.darkModeEnabled },
                 set: { theme.setDarkMode($0) }
@@ -586,7 +640,7 @@ struct SettingsScreen: View {
     private var privacySection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Privacy & your data").font(.system(size: 22, weight: .semibold, design: .rounded))
-            Text("No account or analytics. Your captures stay in your local archive until you remove them.")
+            Text("DaBin has no account or developer analytics. Your captures stay in your local archive until you remove them.")
                 .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Button { showPrivacyPolicy = true } label: {
                 Label("Privacy policy & data controls", systemImage: "hand.raised")
@@ -621,14 +675,17 @@ struct SettingsScreen: View {
             Text("Robot home").font(.system(size: 14))
             ViewThatFits(in: .horizontal) {
                 robotHomePicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
-                robotHomePicker.pickerStyle(.menu)
+                DaBinChoiceMenu("Robot home", heading: .robot, selection: robotHomeSelection) { robotHomeOptions }
+                    .labelsHidden().accessibilityLabel("Robot home")
+                    .accessibilityIdentifier("settings-robot-home")
+                    .accessibilityHint("Choose corners, the camera island, or both approach locations")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(robotHomeDescription)
                 .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Divider().padding(.vertical, 4)
             Text("External display corner").font(.system(size: 14))
-            Picker("External display corner", selection: Binding(
+            DaBinChoiceMenu("External display corner", heading: .corner, selection: Binding(
                 get: { robotPlacement.externalCorner },
                 set: { robotPlacement.setExternalCorner($0) }
             )) {
@@ -646,13 +703,16 @@ struct SettingsScreen: View {
         }
     }
 
+    private var robotHomeSelection: Binding<RobotHome> {
+        Binding(get: { robotPlacement.home }, set: { robotPlacement.setHome($0) })
+    }
+
+    private var robotHomeOptions: some View {
+        ForEach(RobotHome.allCases) { home in Text(home.title).tag(home) }
+    }
+
     private var robotHomePicker: some View {
-        Picker("Robot home", selection: Binding(
-            get: { robotPlacement.home },
-            set: { robotPlacement.setHome($0) }
-        )) {
-            ForEach(RobotHome.allCases) { home in Text(home.title).tag(home) }
-        }
+        Picker("Robot home", selection: robotHomeSelection) { robotHomeOptions }
         .labelsHidden()
         .accessibilityLabel("Robot home")
         .accessibilityIdentifier("settings-robot-home")
@@ -766,7 +826,7 @@ struct SettingsScreen: View {
             ))
             .toggleStyle(.switch).controlSize(.small).font(.system(size: 14))
             Text("Search and clipboard keys").font(.system(size: 14))
-            Picker("Search and clipboard keys", selection: Binding(
+            DaBinChoiceMenu("Search and clipboard keys", heading: .shortcut, selection: Binding(
                 get: { state.quickAccessSettings.shortcutStyle },
                 set: { state.quickAccessSettings.setShortcutStyle($0) }
             )) {
@@ -898,7 +958,7 @@ private struct SettingsTutorialSection: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Run tutorial")
                         .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    Text("A quick tour of captures, tasks, search, and projects.")
+                    Text("Follow DaBin on a print job. See a proof become a task and find the client’s words in a voice caption.")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1200,7 +1260,7 @@ private struct ExcludedApplicationsSheet: View {
 
 /// Key capture exists only while this explicit Settings control owns focus.
 /// DaBin's global hotkeys remain suspended until the recorded key is released.
-private struct ShortcutRecorderControl: NSViewRepresentable {
+struct ShortcutRecorderControl: NSViewRepresentable {
     let shortcut: GlobalShortcutBinding?
     let actionTitle: String
     let identifier: String

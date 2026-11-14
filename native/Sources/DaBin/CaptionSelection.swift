@@ -105,16 +105,22 @@ struct CaptionSelectionScope<Content: View>: View {
     let contextID: String
     let archivedItems: Bool
     let selectionToolbarMaxWidth: CGFloat?
+    /// Compact lists start selection from a card and reveal bulk actions only
+    /// while items are selected; other destinations retain their selection row.
+    let showsSelectionPrompt: Bool
+    let showsSelectionOverview: Bool
     let content: Content
     @StateObject private var selection: CaptionSelection
     @StateObject private var transfer: CaptionSelectionTransfer
 
     init(state: AppState, captures: [Capture], contextID: String, archivedItems: Bool = false,
-         selectionToolbarMaxWidth: CGFloat? = nil,
+         selectionToolbarMaxWidth: CGFloat? = nil, showsSelectionPrompt: Bool = true, showsSelectionOverview: Bool = true,
          transfer: CaptionSelectionTransfer? = nil, @ViewBuilder content: () -> Content) {
         self.state = state; self.captures = captures; self.contextID = contextID
         self.archivedItems = archivedItems
         self.selectionToolbarMaxWidth = selectionToolbarMaxWidth
+        self.showsSelectionPrompt = showsSelectionPrompt
+        self.showsSelectionOverview = showsSelectionOverview
         _selection = StateObject(wrappedValue: CaptionSelection(isArchivedContext: archivedItems))
         _transfer = StateObject(wrappedValue: transfer ?? CaptionSelectionTransfer())
         self.content = content()
@@ -133,15 +139,17 @@ struct CaptionSelectionScope<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !captures.isEmpty {
+            if !captures.isEmpty && ((showsSelectionPrompt && showsSelectionOverview) || !selected.isEmpty) {
                 BuddyActionFlow(spacing: 8) {
-                    Text(selectionSummary)
-                        .font(.system(size: 12, weight: .medium))
-                        .accessibilityIdentifier("caption-selection-count")
-                    Button { selection.selectAll(in: captures) } label: {
-                        Text("Select all").frame(minHeight: 32).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                        .accessibilityIdentifier("caption-select-all")
+                    if showsSelectionOverview {
+                        Text(selectionSummary)
+                            .font(.system(size: 12, weight: .medium))
+                            .accessibilityIdentifier("caption-selection-count")
+                        Button { selection.selectAll(in: captures) } label: {
+                            Text("Select all").frame(minHeight: 32).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .accessibilityIdentifier("caption-select-all")
+                    }
                     if !selected.isEmpty {
                         BuddyIconButton(symbol: "doc.on.doc", title: "Copy selected items", visualLabel: "Copy") { copySelected() }
                             .accessibilityIdentifier("caption-copy-selected")
@@ -176,6 +184,15 @@ struct CaptionSelectionScope<Content: View>: View {
         }
         .onChange(of: captures.map(\.id), initial: true) { _, _ in selection.reconcile(with: captures) }
         .onChange(of: contextID) { _, _ in selection.clear() }
+        .onChange(of: selection.selectedIDs) { _, ids in
+            if !ids.isEmpty && !archivedItems {
+                state.projectShortcutSelection = selection
+                state.projectShortcutSelectionRoute = state.route
+            }
+        }
+        .onDisappear {
+            if state.projectShortcutSelection === selection { state.projectShortcutSelection = nil }
+        }
     }
 
     private func copySelected() {
@@ -225,7 +242,6 @@ struct CaptionSelectionButton: View {
 
 @MainActor
 private struct ObservedCaptionSelectionButton: View {
-    @Environment(\.daBinAccent) private var accent
     @ObservedObject var state: AppState
     let captures: [Capture]
     @ObservedObject var selection: CaptionSelection
@@ -241,13 +257,7 @@ private struct ObservedCaptionSelectionButton: View {
 
     var body: some View {
         Button { selection.toggle(captures) } label: {
-            Image(systemName: selected ? "checkmark.circle.fill" : partial ? "minus.circle.fill" : "circle")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(selected || partial ? accent : Palette.muted)
-                .frame(width: 32, height: 32)
-                .background(selected || partial ? accent.opacity(0.15) : Palette.soft,
-                            in: RoundedRectangle(cornerRadius: 8))
-                .contentShape(Rectangle())
+            CaptionSelectionMark(selected: selected, partial: partial)
         }.buttonStyle(.plain)
             .disabled(state.cardSelectionIsBlocked(insideArchivedCards: selection.isArchivedContext) || state.isArchiveOperationRunning || state.removingCaptureID != nil)
             .accessibilityLabel("\(selected ? "Deselect" : "Select") \(itemDescription)")
@@ -255,5 +265,23 @@ private struct ObservedCaptionSelectionButton: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityIdentifier("caption-select-\(isGroup ? "group-" + (groupID ?? captures[0].id.uuidString) : captures[0].id.uuidString)")
             .buddyHelp(selected ? "Deselect item" : "Select item")
+    }
+}
+
+
+/// Shared by the actionable card button and the read-only walkthrough sample.
+struct CaptionSelectionMark: View {
+    @Environment(\.daBinAccent) private var accent
+    let selected: Bool
+    var partial = false
+
+    var body: some View {
+        Image(systemName: selected ? "checkmark.circle.fill" : partial ? "minus.circle.fill" : "circle")
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(selected || partial ? accent : Palette.muted)
+            .frame(width: 32, height: 32)
+            .background(selected || partial ? accent.opacity(0.15) : Palette.soft,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
     }
 }

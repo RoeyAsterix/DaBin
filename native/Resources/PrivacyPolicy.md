@@ -1,12 +1,12 @@
 # DaBin privacy & your data
 
-Updated 13 October 2026
+Updated 13 November 2026
 
 ## Your daily board stays on your Mac
 
 DaBin saves the content you choose to paste, drop or type: text, links, files, tasks, comments and reminders. If you separately enable Auto Capture, it can also save later clipboard changes and new image files from a folder you authorize as your screenshot location. DaBin keeps capture time, any available source path or URL, best-effort source-application information for automatic captures, and local preview information. These help you find your work again. Original files stay at their source; DaBin keeps its own copies.
 
-DaBin has no account, cloud sync, ads, analytics or external AI service. The developer does not receive your captures, searches or usage. DaBin does not track you across apps or websites.
+DaBin has no account, cloud sync, ads or developer analytics. The developer does not receive your captures or searches. Text recognition and transcription run on your Mac. DaBin does not track you across apps or websites.
 
 ## Local text recognition and search
 
@@ -18,9 +18,9 @@ Search may also use a bounded, encrypted temporary index cache on this Mac. DaBi
 
 ## Manual capture
 
-With Auto Capture off, the clipboard is read only when you explicitly paste into DaBin. Hovering over the robot does not read it. DaBin reads your pointer position to reveal the robot at a screen corner or, if you select it on a compatible Mac, around the built-in camera island. Camera-island placement uses ordinary macOS screen safe-area geometry; it does not use the camera, record your screen or monitor what you type elsewhere.
+With Auto Capture off, DaBin reads the clipboard when you explicitly paste or use a shortcut to save copied content. Hovering over the robot does not read it. DaBin reads your pointer position to reveal the robot at a screen corner or, if you select it on a compatible Mac, around the built-in camera island. Camera-island placement uses ordinary macOS screen safe-area geometry; it does not use the camera, record your screen or monitor what you type elsewhere.
 
-Manual file captures are accessed through your paste, drop or Import files selection. Outside the screenshot location you separately authorize for Auto Capture, DaBin does not scan your folders. Theme, window position, robot-home, preview and Auto Capture preferences are stored locally. Optional global shortcuts register only the specific key combinations shown in Settings. The save-clipboard shortcut is an explicit paste action; shortcuts do not monitor general typing and do not require Accessibility permission.
+Manual file captures are accessed through your paste, drop or Import files selection. Outside the screenshot location you separately authorize for Auto Capture, DaBin does not scan your folders. Theme, window position, robot-home, preview and Auto Capture preferences are stored locally. Optional global shortcuts register only the combinations you choose in Settings or Manage Projects. Project shortcuts are off by default. A project shortcut can file a selected DaBin card or save copied content directly to its project. Shortcuts do not monitor general typing or require Accessibility permission.
 
 ## Optional Auto Capture
 
@@ -41,6 +41,28 @@ Successful automatic saves produce a brief robot confirmation after the item has
 When Auto Capture is actively monitoring a named project, the persistent robot holds a sign with that project name. Pausing removes the recording sign and stops automatic capture; the robot remains available for manual actions. These local labels can reveal a project name to someone viewing your screen. The menu bar uses a red recording symbol while capture is active, including when the board is closed or Quiet mode is on. The robot panels request exclusion from window capture, but macOS does not guarantee that every screenshot or third-party screen recorder will honor that exclusion.
 
 Four or more successful automatic actions in the same capture hour appear as an expandable hourly group in Captions' Day view.
+
+## Optional voice captions
+
+Voice recording starts only when you choose **+ → Voice recording → Start recording**. It records audio played by this Mac and, by default, your microphone. You can disable the microphone before starting. macOS asks for the relevant permissions. On macOS 14, system audio capture uses ScreenCaptureKit and its Screen Recording permission; DaBin does not register a video output, save screen frames or make a screen video. Some protected audio is unavailable. DaBin excludes its own playback from system audio capture. Use headphones to reduce microphone echo and tell participants before recording.
+
+The header shows a red ear while audio recording is active, and the island/corner robot holds a recorder. Pause stops audio capture and the reels. Stop & save retains a local M4A original with the meeting's start date, time and selected project. Sessions stop at one hour or 1 GiB of raw audio. Sleep, a device interruption or a limit can finish and save a partial recording. Temporary raw tracks and a destination receipt remain in the local VoicePending folder until the archived caption commits; interrupted recordings are recoverable from the recording panel. They are removed after successful import. No recording resumes automatically after sleep or launch.
+
+Optional English transcription and anonymous speaker separation run on this Mac using locally installed models. After setup, transcription works offline. DaBin has no cloud transcription fallback: if required local models are missing or local processing fails, it reports the problem rather than sending the recording to a service. Audio, transcript content and speaker labels are not sent for transcription. English transcription supports macOS 14 or later. Speaker separation requires macOS 15 or later. Speaker labels distinguish voices and may be wrong when voices overlap or audio is unclear.
+
+Speech models are optional and download only when you explicitly choose model setup. Opening DaBin or its voice controls, recording a voice caption, or checking model availability does not start a model download. You can record and play back voice captions without downloading the models.
+
+If you choose model setup, DaBin downloads the model files from Hugging Face without signing you in: about 464 MB for English speech, plus about 22 MB for speaker separation on macOS 15 or later (about 486 MB for both). The host receives your IP address and the files requested. It may log the download time, approximate location and a hashed IP address. DaBin does not send your recordings, transcripts or speaker labels to the model host. For details about the host's use and retention of download information, see its privacy policy at https://huggingface.co/privacy. These download requests are separate from transcription, which runs on your Mac.
+
+Models are kept in VoiceModels inside the DaBin data folder; helper scratch audio is removed after each job. Saved recordings, transcripts and anonymous speaker segments are part of the same local archive, task conversion, search, exports, Recently Deleted and backups as other captions. Model downloads and unfinished recording sessions are not included in ordinary archive backups. Local recordings and transcripts are not separately encrypted by DaBin. Stop recording and quit before manually copying or removing the complete data folder. Model and SDK credits are available from the voice-recording controls.
+
+## Optional reMarkable notebook import
+
+Connecting reMarkable is optional and starts disconnected. In Settings → Storage, choose a local notebook library or a folder of exported PDFs or images. macOS grants DaBin access to that folder. DaBin reads supported notebook files and makes separate PDF copies in its local archive. It watches for changes while connected and refreshes those copies; it does not change the source notebooks or send notebook content to a server.
+
+The reMarkable companion's normal synchronization between your tablet and Mac uses reMarkable's account and cloud service under its own terms. DaBin does not sign into that account or connect to that cloud service. USB exports can provide an offline source folder. Unsupported page formats require a PDF export from the companion; handwriting recognition may be incomplete.
+
+Disconnect in Settings to stop watching the folder and remove the saved access bookmark. Previously imported notes remain in DaBin until you remove them. Deleting a source notebook does not delete its saved DaBin copy. DaBin backups contain saved notebook copies but do not include the folder grant; reconnect deliberately after restoring a backup.
 
 ## Optional website previews
 

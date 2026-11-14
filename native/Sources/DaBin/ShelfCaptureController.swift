@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 import Combine
 
@@ -64,5 +65,41 @@ final class ShelfCaptureController: ObservableObject {
         if errors.isEmpty, !captures.isEmpty {
             state.status = AppStatusMessage(text: "\(captures.count) \(captures.count == 1 ? "item" : "items") saved to your shelf.", severity: .success)
         }
+    }
+}
+
+/// All saved capture cards share this control, including cards on the shelf.
+@MainActor
+struct ShelfPinButton: View {
+    let state: AppState
+    @ObservedObject var workspace: WorkspaceStore
+    let captures: [Capture]
+    var groupID: String? = nil
+    @Environment(\.daBinAccent) private var accent
+
+    var body: some View {
+        let pinned = !captures.isEmpty && captures.allSatisfy { workspace.shelfCaptureIDs.contains($0.id) }
+        let action = pinned ? "Remove from shelf" : "Pin to shelf"
+        let identifier = groupID ?? captures.first?.id.uuidString ?? "empty"
+        Button {
+            do {
+                try workspace.setOnShelf(captures.map(\.id), included: !pinned)
+            } catch {
+                state.reportFailure(error.localizedDescription)
+            }
+        } label: {
+            Image(systemName: pinned ? "pin.fill" : "pin")
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 30, height: 32)
+                .background(pinned ? accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(pinned ? accent : Palette.muted)
+        .disabled(captures.isEmpty || state.isArchiveOperationRunning || state.removingCaptureID != nil)
+        .accessibilityLabel(captures.count == 1 ? action : "\(action), \(captures.count) items")
+        .accessibilityValue(pinned ? "On shelf" : "Off shelf")
+        .accessibilityIdentifier("shelf-pin-" + identifier)
+        .buddyHelp(action)
     }
 }

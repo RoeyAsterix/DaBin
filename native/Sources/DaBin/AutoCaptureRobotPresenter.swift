@@ -120,8 +120,13 @@ enum AutoCaptureRobotGeometry {
 
     @MainActor
     static func livePrimaryScreen(screens: [NSScreen] = NSScreen.screens,
-                                  mainDisplayID: CGDirectDisplayID = CGMainDisplayID()) -> AutoCaptureRobotScreen? {
-        primaryScreen(in: screens.compactMap(screenValue), mainDisplayID: mainDisplayID)
+                                  mainDisplayID: CGDirectDisplayID = CGMainDisplayID(),
+                                  preferCameraIsland: Bool = false) -> AutoCaptureRobotScreen? {
+        let available = screens.compactMap(screenValue)
+        if preferCameraIsland, let notebook = available.first(where: { $0.isBuiltIn && cameraIsland(on: $0) != nil }) {
+            return notebook
+        }
+        return primaryScreen(in: available, mainDisplayID: mainDisplayID)
     }
 
     @MainActor

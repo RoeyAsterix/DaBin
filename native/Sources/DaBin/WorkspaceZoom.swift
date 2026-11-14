@@ -1,11 +1,111 @@
 import AppKit
 import Combine
 
-/// Continuous input schedules drawing with AppKit instead of forcing a full
-/// synchronous window redraw for every magnification sample.
+/// Keep a burst of magnification events to one window resize on the next main
+/// turn. Content metrics can settle before AppKit traverses the resized view
+/// tree, and the final frame is flushed before a gesture relinquishes ownership.
 @MainActor enum WorkspaceZoomWindowRendering {
-    static func apply(frame: NSRect, to window: NSWindow) {
-        window.setFrame(frame, display: false)
+    private final class WeakLayoutView {
+        weak var value: NSView?
+        init(_ value: NSView) { self.value = value }
+    }
+    @MainActor private final class PendingFrame {
+        weak var window: NSWindow?
+        var frame: NSRect
+        var willApply: () -> Void
+        var didApply: () -> Void
+        var previewIsCurrent: (() -> Bool)?
+        var deferredLayouts: [ObjectIdentifier: WeakLayoutView] = [:]
+        func invalidateDeferredLayouts() {
+            for view in deferredLayouts.values { view.value?.needsLayout = true }
+            deferredLayouts.removeAll()
+        }
+        init(window: NSWindow, frame: NSRect, willApply: @escaping () -> Void, didApply: @escaping () -> Void,
+             previewIsCurrent: (() -> Bool)?) {
+            self.window = window; self.frame = frame
+            self.willApply = willApply; self.didApply = didApply
+            self.previewIsCurrent = previewIsCurrent
+        }
+    }
+    private static var pending: [ObjectIdentifier: PendingFrame] = [:]
+
+    static func apply(frame: NSRect, to window: NSWindow,
+                      willApply: @escaping () -> Void = {}, didApply: @escaping () -> Void = {}) {
+        guard WorkspaceZoomViewport.isZooming(in: window) else {
+            cancel(for: window)
+            guard window.frame != frame else { return }
+            willApply(); window.setFrame(frame, display: false); didApply()
+            return
+        }
+        enqueue(frame: frame, to: window, willApply: willApply, didApply: didApply, previewIsCurrent: nil)
+    }
+
+    /// A document gesture owns its own scale, independently of workspace zoom.
+    /// Its controller must still own the same preview when this frame commits.
+    static func applyPreview(frame: NSRect, to window: NSWindow, isCurrent: @escaping () -> Bool,
+                             willApply: @escaping () -> Void, didApply: @escaping () -> Void) {
+        enqueue(frame: frame, to: window, willApply: willApply, didApply: didApply, previewIsCurrent: isCurrent)
+    }
+
+    static func cancelPreview(for window: NSWindow) {
+        guard pending[ObjectIdentifier(window)]?.previewIsCurrent != nil else { return }
+        cancel(for: window)
+    }
+
+    static func flushPreview(for window: NSWindow) {
+        guard pending[ObjectIdentifier(window)]?.previewIsCurrent != nil else { return }
+        flush(for: window)
+    }
+
+    private static func enqueue(frame: NSRect, to window: NSWindow,
+                                willApply: @escaping () -> Void, didApply: @escaping () -> Void,
+                                previewIsCurrent: (() -> Bool)?) {
+        let id = ObjectIdentifier(window)
+        guard frame != window.frame else { cancel(for: window); return }
+        if let request = pending[id], request.window === window {
+            request.frame = frame; request.willApply = willApply; request.didApply = didApply
+            request.previewIsCurrent = previewIsCurrent
+            return
+        }
+        pending[id]?.invalidateDeferredLayouts()
+        let request = PendingFrame(window: window, frame: frame, willApply: willApply, didApply: didApply,
+                                   previewIsCurrent: previewIsCurrent)
+        pending[id] = request
+        DispatchQueue.main.async { [weak request] in
+            guard let request, pending[id] === request else { return }
+            pending[id] = nil
+            commit(request)
+        }
+    }
+
+    static func flush(for window: NSWindow) {
+        guard let request = pending.removeValue(forKey: ObjectIdentifier(window)) else { return }
+        commit(request)
+    }
+
+    static func cancel(for window: NSWindow) {
+        pending.removeValue(forKey: ObjectIdentifier(window))?.invalidateDeferredLayouts()
+    }
+
+    /// A queued resize will lay out the hosting view at its final size on the
+    /// next main turn. Avoid rendering an intermediate old-size tree first.
+    /// Every commit or cancellation invalidates that view again, so no pending
+    /// content update can be lost when a gesture ends or its frame is replaced.
+    static func deferLayoutIfResizing(_ view: NSView) -> Bool {
+        guard let window = view.window, let request = pending[ObjectIdentifier(window)],
+              request.window === window else { return false }
+        request.deferredLayouts[ObjectIdentifier(view)] = WeakLayoutView(view)
+        return true
+    }
+    static func hasPendingFrame(for window: NSWindow) -> Bool { pending[ObjectIdentifier(window)] != nil }
+
+    private static func commit(_ request: PendingFrame) {
+        request.invalidateDeferredLayouts()
+        guard let window = request.window, window.frame != request.frame,
+              request.previewIsCurrent?() != false else { return }
+        request.willApply()
+        window.setFrame(request.frame, display: false)
+        request.didApply()
     }
 }
 

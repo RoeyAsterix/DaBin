@@ -242,6 +242,11 @@ struct CaptureSelectableTextReader: NSViewRepresentable {
         private func restore(_ anchor: ReadingAnchor, in reader: NSTextView, scroll: CaptureTextScrollView) -> Bool {
             guard let manager = reader.textLayoutManager, let content = reader.textContentStorage,
                   let range = characterRange(anchor.character, in: content) else { return false }
+            // Native reflow may already have retained the requested character.
+            // Verify its actual geometry before relocating: an unchanged state
+            // delivery must not scroll away and back or rebuild the viewport.
+            if let frame = characterRect(anchor.character, in: reader),
+               abs(frame.minY - reader.visibleRect.minY - anchor.relativeY) <= 0.5 { return true }
             // Relocate the native viewport to this character before scrolling.
             // scrollRangeToVisible can apply its own selection/viewport intent
             // during a coupled shrink; this public API establishes ours first.

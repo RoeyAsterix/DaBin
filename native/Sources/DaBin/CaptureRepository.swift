@@ -154,10 +154,14 @@ import CoreData
             && (["idle", "indexing"].contains(indexState) ? indexVersion == 0 : (1...ContentIndexService.currentVersion).contains(indexVersion))
             && (!indexCanRetry || indexState == "unavailable")
         )
-        guard (1...11).contains(snapshot.schemaVersion), CaptureKind(rawValue: snapshot.kindRaw) != nil,
+        let voiceValid = snapshot.voiceMetadata.map {
+            snapshot.schemaVersion >= 12 && $0.isValid && snapshot.kindRaw == CaptureKind.file.rawValue
+                && snapshot.attachmentRelativePath != nil
+        } ?? true
+        guard (1...12).contains(snapshot.schemaVersion), CaptureKind(rawValue: snapshot.kindRaw) != nil,
               recordID == snapshot.id,
               snapshot.captureOriginRaw.map({ CaptureOrigin(rawValue: $0) != nil }) ?? true,
-              (!origin.isAutomatic || snapshot.automaticActionID != nil), indexValid,
+              (!origin.isAutomatic || snapshot.automaticActionID != nil), indexValid, voiceValid,
               snapshot.taskPlanning?.isValid ?? true,
               CaptureCommentThread.isValid(snapshot.commentEntries, aggregate: snapshot.comment),
               snapshot.reminderAcknowledgment?.isValid ?? true,

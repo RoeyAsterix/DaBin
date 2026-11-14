@@ -167,7 +167,8 @@ struct RobotCompanionPose: Equatable {
     var isExpressionOnly = false
 
     static func make(revealProgress: CGFloat, pointer: CGPoint, entrance: RobotEntrance,
-                     expressionOnly: Bool, gripPoint: CGPoint? = nil) -> RobotCompanionPose {
+                     expressionOnly: Bool, gripPoint: CGPoint? = nil,
+                     islandTuckOffset: CGPoint? = nil, edgeStride: CGFloat = 0) -> RobotCompanionPose {
         func finite(_ value: CGFloat, fallback: CGFloat = 0) -> CGFloat {
             value.isFinite ? value : fallback
         }
@@ -201,7 +202,17 @@ struct RobotCompanionPose: Equatable {
         case .right: peekCenter = CGPoint(x: grip.x - 14, y: grip.y - 6)
         }
         pose.peekEyesOffset = CGPoint(x: peekCenter.x - 32, y: peekCenter.y - 36.17)
-        guard progress > 0 else { return pose }
+        // Island perches have a measured path behind the camera, including
+        // diagonal travel at the lower corners. Keep that exact pose at zero
+        // so the first and last visible frames meet the tucked silhouette.
+        let tucked = islandTuckOffset ?? entrance.hiddenTranslation
+        guard progress > 0 else {
+            if !expressionOnly, islandTuckOffset != nil {
+                pose.body.translation = tucked
+                pose.body.rotationDegrees = entrance.revealRotationDegrees
+            }
+            return pose
+        }
 
         pose.gaze = CGPoint(x: pointer.x * 2.1, y: pointer.y * 1.4)
         pose.eyeBrightness = 1.12
@@ -217,9 +228,8 @@ struct RobotCompanionPose: Equatable {
         let climb = smooth((progress - 0.30) / 0.70)
         let anticipation = sin(min(1, max(0, (progress - 0.25) / 0.36)) * .pi)
         let settle = sin(min(1, max(0, (progress - 0.65) / 0.35)) * .pi)
-        let hidden = entrance.hiddenTranslation
-        pose.body.translation = CGPoint(x: hidden.x * (1 - climb),
-                                        y: hidden.y * (1 - climb) + anticipation * 1.8 - settle * 1.2)
+        pose.body.translation = CGPoint(x: tucked.x * (1 - climb),
+                                        y: tucked.y * (1 - climb) + anticipation * 1.8 - settle * 1.2)
         pose.body.scaleX = 1 + anticipation * 0.035
         pose.body.scaleY = 1 - anticipation * 0.055
         pose.body.rotationDegrees = entrance.revealRotationDegrees * (1 - climb) + pointer.x * 3.4 * climb
@@ -236,8 +246,11 @@ struct RobotCompanionPose: Equatable {
         let shoulder = CGPoint(x: pose.grippingHandIndex == 0 ? 51.74 : 12.26, y: 40.58)
         // A reach stays inside the fixed renderer stage, including its palm.
         // Extending the native window would move the user's click destination.
-        let reach = CGPoint(x: min(60, max(4, shoulder.x + side * (8 + climb * 9) + pointer.x * 9 * climb)),
-                            y: shoulder.y + pointer.y * 11 * climb - 3 * climb)
+        let swing = min(1, max(-1, finite(edgeStride))) * climb
+        pose.feet.rotationDegrees += 9 * swing
+        pose.body.rotationDegrees += 2.5 * swing
+        let reach = CGPoint(x: min(60, max(4, shoulder.x + side * (8 + climb * 9) + pointer.x * 9 * climb + 4 * swing)),
+                            y: shoulder.y + pointer.y * 11 * climb - 3 * climb - 4 * abs(swing))
         if pose.grippingHandIndex == 0 { pose.rightHand = reach }
         else { pose.leftHand = reach }
         return pose

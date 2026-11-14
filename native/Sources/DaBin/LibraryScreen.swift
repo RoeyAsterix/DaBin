@@ -24,9 +24,8 @@ struct LibraryScreen: View {
 
     private var items: [Capture] {
         WorkspaceQuery.items(state.store.captures, workspace: workspace, project: state.libraryProject,
-            filter: state.filter, query: "", pinnedOnly: state.libraryPinnedOnly)
+            filter: state.filter, query: "", pinnedOnly: false)
     }
-    private var projects: [String] { Set(state.projectNames + workspace.projectNames).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
     private var applications: [String] { Set(state.activeCaptures.compactMap(WorkspaceQuery.sourceName)).sorted() }
     private var shelfItems: [Capture] {
         WorkspaceQuery.shelfItems(state.store.captures, workspace: workspace, project: state.libraryProject)
@@ -58,7 +57,15 @@ struct LibraryScreen: View {
                     ExplorerScreen(state: state, showsSearchEntry: false)
                 }
             } else {
-                itemList
+                ProjectBrowserSplit { expanded in
+                    itemList(showsInspector: expanded)
+                } inspector: { height in
+                    if let selected = items.first(where: { $0.id == workspace.selectedCaptureID }) {
+                        ExplorerInspector(state: state, workspace: workspace, capture: selected, height: height, showsProjectDetails: true)
+                    } else {
+                        ProjectPreviewPlaceholder()
+                    }
+                }
             }
         }
     }
@@ -112,22 +119,20 @@ struct LibraryScreen: View {
                     isActive: workspace.snippetsOnly) { workspace.snippetsOnly.toggle() }
                     .accessibilityIdentifier("workspace-snippets-toggle")
             }
-            BuddyIconButton(symbol: "pin", title: "Show pinned captures", isActive: state.libraryPinnedOnly) {
-                state.libraryPinnedOnly.toggle()
-            }
+            ProjectFolderButton(state: state, project: state.libraryProject)
         }.fixedSize(horizontal: true, vertical: false)
     }
 
     private var filtersMenu: some View {
-        Menu {
-            Menu {
+        DaBinMenu(.filters) {
+            DaBinMenu(.date) {
                 ForEach(WorkspaceDateFilter.allCases) { value in
                     Button { workspace.dateFilter = value } label: {
                         Label(value.title, systemImage: workspace.dateFilter == value ? "checkmark" : "calendar")
                     }
                 }
             } label: { Label("Date: \(workspace.dateFilter.title)", systemImage: "calendar") }
-            Menu {
+            DaBinMenu(.source) {
                 Button("All applications", systemImage: "square.grid.2x2") { workspace.sourceApplication = nil }
                 ForEach(applications, id: \.self) { application in
                     Button { workspace.sourceApplication = application } label: {
@@ -135,7 +140,7 @@ struct LibraryScreen: View {
                     }
                 }
             } label: { Label(workspace.sourceApplication ?? "Source application", systemImage: "app") }
-            Menu {
+            DaBinMenu(.origin) {
                 ForEach(WorkspaceOriginFilter.allCases) { origin in
                     Button { workspace.originFilter = origin } label: {
                         Label(origin.title, systemImage: workspace.originFilter == origin ? "checkmark" : "arrow.down.doc")
@@ -156,20 +161,8 @@ struct LibraryScreen: View {
 
     private var shelfToolbar: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 8) {
-                Button("Paste", systemImage: "doc.on.clipboard") { shelfCapture.paste() }.fixedSize()
-                Button("Open folder", systemImage: "folder") { state.showProjectFiles() }
-                    .fixedSize()
-                    .accessibilityLabel("Open folder")
-                    .accessibilityIdentifier("workspace-open-files")
-                Button("Add files", systemImage: "plus") { shelfCapture.chooseFiles() }
-                    .fixedSize()
-                    .accessibilityLabel("Add files")
-                    .accessibilityIdentifier("workspace-add-files")
-                Spacer(minLength: 0)
-            }.font(.system(size: 12)).disabled(shelfCapture.isBusy)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(shelfCapture.isBusy ? "Saving your items…" : "Drop materials here. Shelf items are saved locally until you remove them from the shelf.")
+                Text(shelfCapture.isBusy ? "Saving your items…" : "Drop items here to save them on the shelf.")
                     .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button { exportShelf() } label: { Label(exporting ? "Exporting…" : "Export shelf", systemImage: "arrow.down.to.line") }
@@ -184,12 +177,13 @@ struct LibraryScreen: View {
             .padding(.horizontal, 16).padding(.bottom, 8)
             .onDrop(of: TaskAttachmentTypes.identifiers, isTargeted: $targeted) { shelfCapture.receive($0) }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Collection shelf. Drop, paste or add files.")
+            .accessibilityLabel("Collection shelf. Drop items here.")
     }
 
-    private var itemList: some View {
+    private func itemList(showsInspector: Bool) -> some View {
         CaptionSelectionScope(state: state, captures: items,
-            contextID: "workspace-" + workspace.mode.rawValue + "-" + (state.libraryProject ?? "all")) {
+            contextID: "workspace-" + workspace.mode.rawValue + "-" + (state.libraryProject ?? "all"),
+            showsSelectionOverview: false) {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
@@ -197,15 +191,16 @@ struct LibraryScreen: View {
                     if items.isEmpty {
                         VStack(spacing: 8) {
                             EmptyMessage(symbol: workspace.mode.symbol, title: emptyTitle, message: emptyMessage)
-                            if hasMetadataFilters || state.filter != .all || state.libraryPinnedOnly {
-                                Button("Clear filters") { clearFilters(); state.filter = .all; state.libraryPinnedOnly = false }
+                            if hasMetadataFilters || state.filter != .all {
+                                Button("Clear filters") { clearFilters(); state.filter = .all }
                                     .font(.system(size: 12))
                             }
                         }.padding(.bottom, 14)
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 12, alignment: .top)], alignment: .leading, spacing: 10) {
                             ForEach(items) { capture in
-                                WorkspaceItemCard(state: state, workspace: workspace, capture: capture).id(capture.id)
+                                WorkspaceItemCard(state: state, workspace: workspace, capture: capture,
+                                                  showsInspector: showsInspector).id(capture.id)
                             }
                         }.padding(.horizontal, 16).padding(.bottom, 14)
                     }
@@ -226,21 +221,21 @@ struct LibraryScreen: View {
     }
 
     private var emptyTitle: String {
-        if hasMetadataFilters || state.filter != .all || state.libraryPinnedOnly { return "No items match these filters" }
+        if hasMetadataFilters || state.filter != .all { return "No items match these filters" }
         switch workspace.mode {
         case .collection: return state.libraryProject == nil ? "Your work, easy to find" : "Give this project a home"
         case .clipboard: return workspace.snippetsOnly ? "Keep your best words handy" : "Ready for your next copy"
-        case .shelf: return "Gather first. Organize later."
+        case .shelf: return "Your shelf is empty"
         case .scratchpad: return ""
         }
     }
     private var emptyMessage: String {
-        if hasMetadataFilters || state.filter != .all || state.libraryPinnedOnly { return "Clear filters to see the rest of your saved work." }
+        if hasMetadataFilters || state.filter != .all { return "Clear filters to see the rest of your saved work." }
         switch workspace.mode {
         case .collection: return "Capture a note, file or link, then choose its project. Projects are always optional."
         case .clipboard: return workspace.snippetsOnly ? "Choose Save as snippet on any text or link. Name it once, copy it whenever you need it."
                 : "Paste text into DaBin, or enable Auto Capture to save future copies. Existing clipboard contents are never imported at startup."
-        case .shelf: return "Paste or add files above, or use Add to shelf on a saved item. Removing a shelf item keeps its library capture."
+        case .shelf: return "Click the pin on a saved card or drop a file here. Click a filled pin to remove the card from the shelf."
         case .scratchpad: return ""
         }
     }
@@ -267,5 +262,20 @@ struct LibraryScreen: View {
                 } catch { state.reportFailure(error.localizedDescription) }
             }
         } catch { state.reportFailure(error.localizedDescription) }
+    }
+}
+
+
+@MainActor struct ProjectFolderButton: View {
+    let state: AppState
+    let project: String?
+
+    var body: some View {
+        BuddyIconButton(symbol: "folder", title: "Open folder") {
+            state.showProjectFiles(for: project, unfiledOnly: state.workspace.explorerUnfiledOnly)
+        }
+        .accessibilityIdentifier("project-open-folder")
+        .accessibilityHint(project.map { "Open the Finder folder for " + $0 } ??
+            (state.workspace.explorerUnfiledOnly ? "Open the Unfiled folder in Finder" : "Open the DaBin archive in Finder"))
     }
 }

@@ -332,6 +332,85 @@ import SwiftUI
             "Back reopens the recovered full Alpha document with Beta unchanged and no unnecessary manual retry")
     }
 
+    @MainActor private static func hexField() async throws -> NSTextField {
+        _ = try await find(id: "project-color-hex")
+        // SwiftUI exposes the labeled virtual element and AppKit's editable
+        // field separately. Type through the latter, just like the name editor.
+        let node = try await find(label: "RRGGBB")
+        guard let field = node.object as? NSTextField, field.isEditable else {
+            throw NSError(domain: "ProjectBrowsingNavigationTests", code: 3,
+                userInfo: [NSLocalizedDescriptionKey: "Project hex input must be a native editable text field"])
+        }
+        return field
+    }
+
+    @MainActor private static func enterHex(_ text: String) async throws {
+        let field = try await hexField()
+        try expect(ProjectBrowsingAXNode(object: field).setText(text), "The native color field accepts typed RGB")
+        await settle()
+    }
+
+    @MainActor private static func adjustColorSlider(label: String) async throws {
+        let slider = try await find(label: label)
+        let action = NSSelectorFromString("accessibilityPerformIncrement")
+        try expect(slider.isEnabled && slider.object.responds(to: action),
+                   "\(label) exposes an adjustable color control")
+        typealias Increment = @convention(c) (AnyObject, Selector) -> Bool
+        let increment = unsafeBitCast(slider.object.method(for: action), to: Increment.self)
+        try expect(increment(slider.object, action), "VoiceOver can increase \(label)")
+        await settle()
+    }
+
+    @MainActor private static func recolorExistingProject(_ state: AppState, window: NSWindow,
+                                                         defaults: UserDefaults) async throws {
+        state.workspace.mode = .collection
+        state.openLibrary()
+        state.navigateProject("Fictional Alpha")
+        await install(AnyView(BoardView(state: state, theme: ThemeSettings(defaults: defaults))), in: window)
+        let previousScope = state.workspace.selectedProject
+        let beta = "Fictional Beta"
+        let original = state.workspace.projectColorHex(for: beta)
+        try await press(id: "workspace-project-picker")
+        try await press(id: "project-color-edit-" + beta)
+        try await enterHex("010D7F")
+        try await press(id: "project-color-cancel")
+        _ = try await find(id: "project-picker-search")
+        try expect(state.workspace.projectColorHex(for: beta) == original && state.workspace.selectedProject == previousScope,
+                   "Cancel returns to the project choices without recoloring or selecting the edited project")
+
+        try await press(id: "project-color-edit-" + beta)
+        try await press(label: "Amber project color")
+        try await press(id: "project-color-apply")
+        try expect(WorkspaceStore(root: state.store.root).projectColorHex(for: beta) == "C47A16",
+                   "The existing Amber preset can still be assigned and reopened")
+        try await press(id: "project-color-edit-" + beta)
+        let originalHex = try await hexField().stringValue
+        _ = try await find(id: "project-color-area")
+        try await adjustColorSlider(label: "Saturation")
+        try await adjustColorSlider(label: "Brightness")
+        let areaHex = try await hexField().stringValue
+        try expect(originalHex != areaHex, "Adjusting saturation and brightness updates the hex input")
+        _ = try await find(id: "project-color-hue")
+        try await adjustColorSlider(label: "Hue")
+        let drawnHex = try await hexField().stringValue.trimmingCharacters(in: CharacterSet(charactersIn: "#")).uppercased()
+        try expect(drawnHex != areaHex.trimmingCharacters(in: CharacterSet(charactersIn: "#")).uppercased(),
+                   "The hue control changes the freely chosen color")
+        try await press(id: "project-color-apply")
+        try expect(WorkspaceStore(root: state.store.root).projectColorHex(for: beta) == drawnHex
+                   && !ProjectColorChoice.palette.contains { $0.hex == drawnHex }
+                   && state.workspace.selectedProject == previousScope,
+                   "A freely adjusted color persists on the edited project only")
+        try await press(id: "project-picker-manage")
+        try await press(id: "project-management-color")
+        try await enterHex("084C91")
+        try await press(id: "project-color-apply")
+        let reopened = WorkspaceStore(root: state.store.root)
+        try expect(reopened.projectColorHex(for: "Fictional Alpha") == "084C91"
+                   && reopened.projectColorHex(for: beta) == drawnHex,
+                   "Manage projects updates its selected project and preserves its neighbor's color")
+        try await press(id: "project-management-done")
+    }
+
     @MainActor private static func panelPrecommit(_ state: AppState, window: NSWindow) async throws {
         var selections = 0, dismissals = 0
         let panel = ProjectPickerPanel(state: state, selectedProject: "Fictional Alpha", allowsAll: true,
@@ -349,6 +428,12 @@ import SwiftUI
         state.navigationWindowInteractionBlocked = false; await settle()
         try await press(id: "project-picker-new")
         try await type("Fictional guarded creation", placeholder: "Client or project name")
+        try await press(id: "project-color-custom")
+        try await enterHex("XYZ")
+        try expect(try await find(id: "project-color-apply").isEnabled == false,
+                   "Invalid RGB input keeps the color draft open for correction")
+        try await enterHex("17a9c2")
+        try await press(id: "project-color-apply")
         let before = state.workspace.snapshot
         state.navigationWindowInteractionBlocked = true; await settle()
         try await press(id: "project-picker-create")
@@ -365,7 +450,7 @@ import SwiftUI
             "Unblocked retry creates one marker and invokes selection and dismissal exactly once")
         let reopened = WorkspaceStore(root: state.store.root)
         try expect(reopened.projectNames.contains("Fictional guarded creation")
-            && reopened.projectColorHex(for: "Fictional guarded creation") == state.workspace.projectColorHex(for: "Fictional guarded creation"),
+            && reopened.projectColorHex(for: "Fictional guarded creation") == "17A9C2",
             "Successful retry persists its project marker and color across reopen")
 
         selections = 0; dismissals = 0
@@ -413,7 +498,8 @@ import SwiftUI
         try await boardNavigation(state, window: window, defaults: defaults)
         try await notesAcrossProjects(state, window: window)
         try await panelPrecommit(state, window: window)
+        try await recolorExistingProject(state, window: window, defaults: defaults)
         state.isBoardVisible = false
-        print("PASS: \(checks) native project browsing checks; real Board All/Unfiled/named history, native cross-project Notes/retry, late-blocked selection/creation and metadata-filing isolation")
+        print("PASS: \(checks) native project browsing checks; real Board All/Unfiled/named history, native cross-project Notes/retry, late-blocked selection/creation, custom project colors and metadata-filing isolation")
     }
 }

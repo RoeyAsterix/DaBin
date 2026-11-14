@@ -50,11 +50,8 @@ struct ReminderClockEditor: View {
                     // Separate native fields keep both controls readable when
                     // the pane is narrow; they continue editing one Date value.
                     BuddyActionFlow {
-                        DatePicker("Date", selection: $date, displayedComponents: .date)
-                            .datePickerStyle(.field).labelsHidden().controlSize(.regular)
-                            .fixedSize().frame(minHeight: 32)
-                            .accessibilityLabel("Reminder date")
-                            .accessibilityIdentifier("reminder-date-time")
+                        DaBinDateField(title: "Reminder date", selection: $date,
+                                       id: "reminder-date-time", hidesLabel: true)
                         DatePicker("Time", selection: $date, displayedComponents: .hourAndMinute)
                             .datePickerStyle(.field).labelsHidden().controlSize(.regular)
                             .fixedSize().frame(minHeight: 32)

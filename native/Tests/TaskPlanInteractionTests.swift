@@ -350,6 +350,80 @@ import Darwin
             && (horizontalOnly || (frame.minY >= viewport.minY && frame.maxY <= viewport.maxY)),
             "\(node.identifier ?? node.label) fits the actual \(Int(viewport.width - 2))-point viewport: \(NSStringFromRect(frame))")
     }
+    /// Reveal controls by ordinary scrolling through their real ancestor clips.
+    /// Task content has one page; native text editors may also own an inner clip.
+    /// Never resize a fixture or invoke an offscreen action to manufacture reachability.
+    @discardableResult
+    private static func revealFullBoardControl(_ host: NSView, id: String, window: NSWindow) async throws -> TaskPlanAXNode {
+        // Disclosures animate for 160ms. Wait for real geometry to stop moving
+        // before revealing a control, without changing the animation or tolerance.
+        var previous: NSRect?, stable = 0
+        for _ in 0..<10 {
+            let frame = try await find(host, id: id).frame
+            if let previous, abs(frame.minY - previous.minY) < 0.25
+                && abs(frame.height - previous.height) < 0.25 { stable += 1 } else { stable = 0 }
+            previous = frame
+            if stable >= 2 { break }
+            try await Task.sleep(for: .milliseconds(40)); host.layoutSubtreeIfNeeded()
+        }
+        let target = try await find(host, id: id)
+        let initialFrame = target.frame
+        let direct = (target.object as? NSView) ?? (target.object as? NSCell)?.controlView
+        var nativeTarget: NSView?
+        if let direct, direct.window === window, direct.isDescendant(of: host) {
+            nativeTarget = direct
+        } else {
+            var seen = Set<ObjectIdentifier>()
+            let candidates = nodes(host, native: true).compactMap { $0.object as? NSScrollView }.filter {
+                $0.window === window && !$0.isHiddenOrHasHiddenAncestor
+                    && seen.insert(ObjectIdentifier($0)).inserted
+            }.compactMap { scroll -> (NSView, CGFloat)? in
+                guard let document = scroll.documentView,
+                      nodes(document).contains(where: { $0.identifier == id }) else { return nil }
+                let rect = document.convert(window.convertFromScreen(target.frame), from: nil)
+                let overlap = document.bounds.intersection(rect)
+                guard !overlap.isNull, overlap.width >= rect.width - 1, overlap.height >= rect.height - 1 else { return nil }
+                return (document, document.bounds.width * document.bounds.height)
+            }
+            if let document = candidates.min(by: { $0.1 < $1.1 })?.0 {
+                nativeTarget = document
+            }
+        }
+        // Revealing an inner inspector control does not reveal that inspector
+        // inside the outer task-reading scroll view. Walk the real ancestor
+        // chain outward, recomputing coordinates after each native scroll.
+        var scrolls: [NSScrollView] = []
+        var ancestor = nativeTarget?.superview
+        while let current = ancestor {
+            if let scroll = current as? NSScrollView { scrolls.append(scroll) }
+            ancestor = current.superview
+        }
+        var revealSteps: [String] = []
+        for scroll in scrolls {
+            guard let document = scroll.documentView, document.window === window else { continue }
+            let current = try await find(host, id: id)
+            let rect = document.convert(window.convertFromScreen(current.frame), from: nil)
+            let before = scroll.contentView.bounds
+            _ = document.scrollToVisible(rect.insetBy(dx: 0, dy: -4))
+            await settle(host)
+            revealSteps.append("\(Swift.type(of: document)) clip \(before) -> \(scroll.contentView.bounds), target=\(current.frame)")
+        }
+        let revealed = try await find(host, id: id)
+        fputs("REVEAL: \(id) target=\(Swift.type(of: target.object)) before=\(initialFrame) after=\(revealed.frame), ancestorScrolls=\(scrolls.count), steps=\(revealSteps)\n", stderr)
+        try contained(revealed, window: window)
+        for scroll in scrolls {
+            let visible = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil)).insetBy(dx: -1, dy: -1)
+            try expect(visible.contains(revealed.frame),
+                       "\(id) is actually visible inside every native ancestor clip after ordinary scrolling: control=\(revealed.frame), clip=\(visible), steps=\(revealSteps)")
+        }
+        return revealed
+    }
+    private static func openTaskSection(_ section: String, in host: NSView) async throws {
+        if !nodes(host).contains(where: { $0.identifier == "detail-pane-" + section }) {
+            try await press(host, id: "detail-section-" + section)
+        }
+        _ = try await find(host, id: "detail-pane-" + section)
+    }
     private static func menuItems(_ menu: NSMenu) -> [NSMenuItem] {
         menu.items.flatMap { [$0] + ($0.submenu.map(menuItems) ?? []) }
     }
@@ -587,12 +661,13 @@ import Darwin
         let draft = services.state.selectedDraft!
         try await withHost(AnyView(DetailScreen(state: services.state, capture: capture, draft: draft)),
             size: CGSize(width: 380, height: 680)) { host, window in
-            for id in ["detail-title", "detail-section-navigation", "detail-save"] {
-                try contained(try await find(host, id: id), window: window)
+            for id in ["detail-title", "detail-section-task", "detail-save"] {
+                try await revealFullBoardControl(host, id: id, window: window)
             }
-            let contentReader = try await find(host, id: "capture-preview-text-body")
-            try expect((contentReader.object as? NSTextView)?.string.contains(capture.title) == true,
-                "Explicit task editing keeps the task's primary content reader mounted")
+            let titleEditor = try nativeControl(try await find(host, id: "detail-title"), in: host, type: NSTextField.self)
+            try expect(titleEditor.stringValue == capture.title
+                && !nodes(host).contains { $0.identifier == "capture-extended-canvas" },
+                "Explicit task editing keeps its native title without a duplicate zoom reader")
             let pendingField = try nativeControl(try await find(host, id: "task-checklist-new"), in: host, type: NSTextField.self)
             _ = pendingField.scrollToVisible(pendingField.bounds); await settle(host)
             for id in ["task-checklist-new", "task-checklist-add"] {
@@ -617,9 +692,10 @@ import Darwin
             let pendingTitle = draft.title, pendingPlan = draft.planning
             try render(host, name: "detail-380-task-pending", output: output)
 
-            try await press(host, id: "detail-section-reminder")
+            try await press(host, id: "detail-section-task")
             try expect(stepField.currentEditor() == nil || window.firstResponder !== stepEditor,
-                "Navigating to Reminder releases the hidden native checklist editor")
+                "Collapsing Plan releases its hidden native checklist editor")
+            try await openTaskSection("reminder", in: host)
             try expect(draft.title == pendingTitle && draft.planning == pendingPlan,
                 "Section navigation preserves pending task title, checklist and priority")
             try await press(host, id: "reminder-preset-15")
@@ -654,9 +730,9 @@ import Darwin
             try await press(host, id: "reminder-preset-60")
             try await press(host, id: "capture-save-reminder")
             let newestReminder = capture.reminderAt
-            try await selectMenu(host, id: "detail-section-picker", title: "Task")
+            try await openTaskSection("task", in: host)
             try expect(draft.title == pendingTitle && draft.planning == pendingPlan,
-                "Returning through the actual compact section menu resumes unchanged task edits")
+                "Reopening the visible Plan disclosure resumes unchanged task edits")
             try await press(host, id: "detail-save")
             try expect(capture.title == pendingTitle && capture.taskPlanning == pendingPlan && capture.reminderAt == newestReminder
                 && !draft.hasChanges, "Explicit Save commits pending checklist and planning without reverting the separately applied reminder")
@@ -697,7 +773,7 @@ import Darwin
             try await press(host, id: "capture-save-reminder")
             try expect(draft.pendingChecklistText == "Fictional unsubmitted navigation step"
                 && capture.taskPlanning?.checklist.isEmpty != false, "Reminder-only Apply neither consumes nor prematurely commits a typed pending step")
-            try await press(host, id: "detail-section-task")
+            try await openTaskSection("task", in: host)
             try await press(host, id: "detail-save")
             let first = capture.taskPlanning!.checklist[0]
             try expect(first.text == "Fictional unsubmitted navigation step" && draft.pendingChecklistText.isEmpty
@@ -788,13 +864,26 @@ import Darwin
             let theme = ThemeSettings(defaults: services.defaults)
             theme.setShowTooltips(false); theme.setDarkMode(factor == 2)
             try await withHost(AnyView(BoardView(state: services.state, theme: theme)), size: CGSize(width: 380, height: 680), factor: factor) { host, window in
-                for id in ["detail-title", "detail-section-navigation", "detail-save", "detail-action-copy", "detail-actions-more"] {
-                    try contained(try await find(host, id: id), window: window)
+                for id in ["detail-title", "detail-section-task", "detail-save", "detail-action-copy", "detail-actions-more"] {
+                    try await revealFullBoardControl(host, id: id, window: window)
                 }
-                let mainReader = try await find(host, id: "capture-preview-text-body")
-                let mainIdentity = (mainReader.object as? NSTextView).map(ObjectIdentifier.init)
-                try expect((mainReader.object as? NSTextView)?.string.contains(capture.originalText!) == true,
-                    "The full task text remains mounted beside/before its planning inspector")
+                let copy = try await find(host, id: "detail-action-copy")
+                let timer = try await find(host, id: "task-focus-duration-\(capture.id.uuidString)")
+                let more = try await find(host, id: "detail-actions-more")
+                let rail = try await find(host, id: "detail-actions")
+                for frame in [copy.frame, timer.frame, more.frame] {
+                    try expect(rail.frame.insetBy(dx: -2, dy: -2).contains(frame), "Copy, focus time and More share the task action rail")
+                }
+                func precedes(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+                    abs(lhs.midY - rhs.midY) < 3 ? lhs.maxX <= rhs.minX + 1 : lhs.midY > rhs.midY
+                }
+                try expect(precedes(copy.frame, timer.frame) && precedes(timer.frame, more.frame),
+                           "The task action rail keeps focus time between Copy and More when wrapping")
+                let nativeTitle = try nativeControl(try await find(host, id: "detail-title"), in: host, type: NSTextField.self)
+                let mainIdentity = ObjectIdentifier(nativeTitle)
+                try expect(nativeTitle.stringValue == capture.title
+                    && !nodes(host).contains { $0.identifier == "detail-section-picker" || $0.identifier == "capture-extended-canvas" },
+                    "The task has one native title and visible disclosure rows without a redundant zoom reader or tabs menu")
                 let pane = try await find(host, id: "detail-pane-task")
                 try expect(pane.frame.height >= 180, "Full narrow Board at \(Int(factor * 100))% leaves meaningful task-editing height")
                 for id in ["task-checklist-new", "task-checklist-add", "task-recurrence", "task-deadline-add"] {
@@ -803,6 +892,7 @@ import Darwin
                 for priority in TaskPriority.allCases {
                     try contained(try await find(host, id: "task-priority-choice-" + priority.rawValue), window: window, horizontalOnly: true)
                 }
+                _ = try await revealFullBoardControl(host, id: "detail-title", window: window)
                 let titleNode = try await find(host, id: "detail-title")
                 let titleField = try nativeControl(titleNode, in: host, type: NSTextField.self)
                 try expect(window.makeFirstResponder(nil), "Unfocused task-title raster is captured outside field editing")
@@ -825,14 +915,20 @@ import Darwin
                 try JSONSerialization.data(withJSONObject: titleDiagnostic, options: [.prettyPrinted, .sortedKeys])
                     .write(to: output.appendingPathComponent("title-geometry-zoom\(Int(factor * 100)).json"))
                 try render(host, name: "title-geometry-zoom\(Int(factor * 100))", output: output)
-                try expect(titleField.maximumNumberOfLines == 2 && titleField.cell?.wraps == true
-                    && titleField.cell?.truncatesLastVisibleLine == true && titleField.cell?.isScrollable == false,
-                    "Task title uses native bounded wrapping and a visible final-line truncation")
+                try expect(titleField.maximumNumberOfLines == 0 && titleField.cell?.wraps == true
+                    && titleField.cell?.truncatesLastVisibleLine == false && titleField.cell?.isScrollable == false,
+                    "Task text wraps in full without truncation or an inner field scroller")
+                let drawing = titleField.cell!.drawingRect(forBounds: titleField.bounds)
+                let fullTextHeight = (titleField.stringValue as NSString).boundingRect(
+                    with: CGSize(width: max(1, drawing.width), height: .greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading],
+                    attributes: [.font: titleField.font!]).height
                 try expect(abs(titleField.preferredMaxLayoutWidth - titleField.bounds.width) < 1
-                    && titleField.bounds.height <= titleLine * 2 + 4.5,
-                    "Task title measures at its real available width and never reserves a third line")
+                    && titleField.bounds.height >= ceil(fullTextHeight) - 1
+                    && titleField.bounds.height > titleLine * 2,
+                    "A long task grows beyond two lines and has room for every wrapped line at the actual available width")
                 try expect(titleField.stringValue == capture.title && titleField.currentEditor() == nil,
-                    "Unfocused bounded title retains the complete task title")
+                    "Unfocused task text retains the complete editable content")
                 let titleRender = "full-board-380-task-zoom\(Int(factor * 100))"
                 try render(host, name: titleRender, output: output)
                 evidence.append(["context": "unfocused-title-raster", "file": titleRender + "@2x.png",
@@ -840,18 +936,21 @@ import Darwin
                     "titleFrameTopLeft": ["x": titleFrame.minX, "y": titleTop,
                         "width": titleFrame.width, "height": titleFrame.height], "lineHeight": titleLine,
                     "fontSize": titleField.font!.pointSize, "completeTitleRetained": true])
+                try await revealFullBoardControl(host, id: "detail-section-reminder", window: window)
                 try await press(host, id: "detail-section-reminder")
+                try await revealFullBoardControl(host, id: "reminder-preset-15", window: window)
                 try await press(host, id: "reminder-preset-15")
-                let reminderReader = try await find(host, id: "capture-preview-text-body")
-                try expect((reminderReader.object as? NSTextView).map(ObjectIdentifier.init) == mainIdentity,
-                    "Switching from task planning to reminder controls preserves the same native content reader")
+                let reminderTitle = try nativeControl(try await find(host, id: "detail-title"), in: host, type: NSTextField.self)
+                try expect(ObjectIdentifier(reminderTitle) == mainIdentity && reminderTitle.stringValue == capture.title,
+                    "Opening Reminder alongside Plan preserves the same native title editor and full task content")
                 for id in ["reminder-preset-15", "reminder-preset-60", "reminder-preset-tomorrow", "reminder-countdown-hours", "reminder-countdown-minutes", "capture-save-reminder", "detail-save"] {
-                    try contained(try await find(host, id: id), window: window)
+                    try await revealFullBoardControl(host, id: id, window: window)
                 }
                 try render(host, name: "full-board-380-reminder-zoom\(Int(factor * 100))", output: output)
+                try await revealFullBoardControl(host, id: "reminder-preset-tomorrow", window: window)
                 try await press(host, id: "reminder-preset-tomorrow")
-                try contained(try await find(host, id: "reminder-date-time"), window: window)
-                try contained(try await find(host, id: "reminder-time"), window: window)
+                try await revealFullBoardControl(host, id: "reminder-date-time", window: window)
+                try await revealFullBoardControl(host, id: "reminder-time", window: window)
                 try render(host, name: "full-board-380-reminder-date-zoom\(Int(factor * 100))", output: output)
                 try expect(capture.reminderAt == nil && capture.taskPlanning == plan,
                     "Rendering and selecting drafts do not persist planning or reminder changes")
@@ -865,7 +964,7 @@ import Darwin
 
     private static func nativeTitleEditing(output: URL) async throws {
         let services = try Services(); defer { services.close() }
-        let original = "Fictional long native title for a compact desktop workspace that needs two readable lines"
+        let original = "Fictional long native task for a compact desktop workspace that must show every readable line"
         let capture = try services.store.createTask(text: original)
         services.state.openCapture(capture.id, focus: "title")
         let draft = services.state.selectedDraft!, theme = ThemeSettings(defaults: services.defaults)
@@ -933,13 +1032,21 @@ import Darwin
         let output = ProcessInfo.processInfo.environment["DABIN_TASK_PLAN_QA_OUTPUT"].map { URL(fileURLWithPath: $0) }
             ?? repository.appendingPathComponent("docs/qa/task-plan-redesign-2026-10-05/native")
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        fputs("PHASE: planningActions\n", stderr)
         try await planningActions(output: output)
+        fputs("PHASE: checklistBoundaries\n", stderr)
         try await checklistBoundaries()
+        fputs("PHASE: compactEditorMatrix\n", stderr)
         try await compactEditorMatrix(output: output)
+        fputs("PHASE: detailSaveAndReminder\n", stderr)
         try await detailSaveAndReminder(output: output)
+        fputs("PHASE: pendingChecklistNavigation\n", stderr)
         try await pendingChecklistNavigation()
+        fputs("PHASE: completedReminderRetry\n", stderr)
         try await completedReminderRetry()
+        fputs("PHASE: fullBoardMatrix\n", stderr)
         try await fullBoardMatrix(output: output)
+        fputs("PHASE: nativeTitleEditing\n", stderr)
         try await nativeTitleEditing(output: output)
         let report: [String: Any] = ["suite": "TaskPlanInteractionTests", "checks": checks, "fixtures": evidence,
             "privacy": "Disposable fictional task metadata, private preferences, own-process native bindings and menus; no real archive, clipboard, Finder, notification permission or OS notification access."]

@@ -68,8 +68,14 @@ final class NewTaskDraft: ObservableObject {
 /// Drafts live outside the view hierarchy, so closing the panel never loses an edit.
 @MainActor
 final class CaptureDraft: ObservableObject {
+    // Presentation survives Back/Forward with the draft, but is not capture
+    // metadata and does not create unsaved edits or disk writes.
+    var taskDetailExpandedSections: Set<String> = []
     @Published var title: String
     private var savedTitle: String
+    // A filename may be hidden behind a naming prompt. Typing that exact
+    // filename is an authored title even though its stored text is identical.
+    private var adoptingGeneratedTitle = false
     @Published var comment: String
     @Published var commentComposer = ""
     @Published var editingCommentID: UUID?
@@ -121,8 +127,10 @@ final class CaptureDraft: ObservableObject {
     var visibleMessage: String? { hasError ? message : feedback.visibleMessage }
 
     var committedPlanningForRecovery: TaskPlanning { savedPlanning }
+    var committedTitleForRecovery: String { savedTitle }
+    var hasTitleChanges: Bool { adoptingGeneratedTitle || title != savedTitle }
     var reminder: Date? { reminderEnabled ? reminderDate : nil }
-    var hasChanges: Bool { title != savedTitle || comment != savedComment || reminderChanged || planning != savedPlanning || !pendingChecklistText.isEmpty }
+    var hasChanges: Bool { hasTitleChanges || comment != savedComment || reminderChanged || planning != savedPlanning || !pendingChecklistText.isEmpty }
     var hasRecoverableEdits: Bool { hasChanges || !commentComposer.isEmpty || editingCommentID != nil }
     var reminderChanged: Bool { (reminderEnabled && reminderMode == .countdown) || reminder != savedReminder }
 
@@ -134,12 +142,30 @@ final class CaptureDraft: ObservableObject {
 
     func didSave() {
         savedTitle = title
+        adoptingGeneratedTitle = false
         savedPlanning = planning
         savedComment = comment
         savedReminder = reminder
         message = "Changes saved."
         hasError = false
         validationIssue = nil
+    }
+
+    func setCaptionTitleInput(_ proposed: String, for capture: Capture) {
+        if !hasTitleChanges { savedTitle = capture.title }
+        adoptingGeneratedTitle = !capture.isTask && !capture.hasCustomTitle && proposed == savedTitle
+        title = proposed
+    }
+
+    func discardTitleEdit(from capture: Capture) {
+        savedTitle = capture.title
+        adoptingGeneratedTitle = false
+        title = capture.title
+        if validationIssue == .title {
+            validationIssue = nil
+            message = nil
+            hasError = false
+        }
     }
 
     func adoptSavedComments(from capture: Capture) {

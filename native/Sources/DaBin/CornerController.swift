@@ -285,7 +285,7 @@ class DaBinPanel: NSPanel {
 }
 
 @MainActor
-final class CornerController: NSObject {
+final class CornerController: NSObject, WorkspaceWindowSizing {
     let state: AppState
     let input: InputService
     let robot: RobotView
@@ -314,6 +314,7 @@ final class CornerController: NSObject {
     private var robotTransitionSerial: UInt64 = 0
     private var robotTransitionTarget: NSRect?
     private var robotTransitionSource: NSRect?
+    private var robotTransitionAtIsland = false
     private var robotTransitionTask: Task<Void, Never>?
     private var idlePeekTask: Task<Void, Never>?
     private var orbitDwell = QuietOrbitPerchDwell()
@@ -344,6 +345,7 @@ final class CornerController: NSObject {
     private var appearanceSubscription: AnyCancellable?
     private var tooltipSubscription: AnyCancellable?
     private var projectRecordingSubscription: AnyCancellable?
+    private var previewResizeSubscriptions = Set<AnyCancellable>()
     private var recordingInteractionActive = false
     private struct RecordingSignState: Equatable {
         let project: String?
@@ -351,21 +353,32 @@ final class CornerController: NSObject {
         let enabled: Bool
         let paused: Bool
         let status: String?
+        let voice: Bool
+        let reducedMotion: Bool
     }
     private var recordingSignState: RecordingSignState?
     var hasPersistentProjectRecording: Bool { robot.recordingProjectName != nil }
+    var hasPersistentVoiceRecording: Bool { robot.recordingShowsVoiceRecorder }
     private var emittedCapturePause: Bool?
     private var isCapturePaused: Bool { emittedCapturePause ?? state.autoCapture.settings.isPaused }
     private let appearanceSettings: ThemeSettings
     private let placementDefaults: UserDefaults?
     private var boardTopLeft: NSPoint?
     private var boardDragStartFrame: NSRect?
+    private var boardDragDisplayFrames: [CGRect] = []
     private var boardDragTimer: Timer?
     var isBoardReleaseWatchdogActive: Bool { boardDragTimer?.isValid == true }
     private var boardIsResizing = false
     private var userBoardSize: CGSize?
+    private(set) var defaultWorkspaceSize: CGSize?
     private var workspaceZoomGeometry: WorkspaceZoomGeometry?
-    private var capturePreviewWindowSession: CapturePreviewWindowSession?
+    private var capturePreviewWindowSession: CapturePreviewWindowSession? {
+        didSet {
+            previewWindowSessionRevision &+= 1
+            WorkspaceZoomWindowRendering.cancelPreview(for: board)
+        }
+    }
+    private var previewWindowSessionRevision: UInt = 0
     private var workspaceZoomChangedGeometry = false
     private var workspaceZoomOwnsNormalSize = false
     private var frameBeforeExpansion: NSRect?
@@ -394,6 +407,7 @@ final class CornerController: NSObject {
     static let filterResizeDuration: TimeInterval = 0.38
     static let boardPlacementKey = "DaBin.boardTopLeft.v1"
     static let boardSizeKey = "DaBin.boardUserSize.v1"
+    static let defaultBoardSizeKey = "DaBin.defaultBoardSize.v1"
     static let boardZoomSizeKey = "DaBin.boardWorkspaceZoomSized.v1"
 
     init(state: AppState, input: InputService, placementDefaults: UserDefaults? = .standard,
@@ -407,7 +421,7 @@ final class CornerController: NSObject {
         let appearanceSettings = theme ?? ThemeSettings()
         self.appearanceSettings = appearanceSettings
         captureHostingView = DailyCaptureHostingView(state: state, theme: appearanceSettings)
-        appFrame = RobotAppFrameView(contentView: captureHostingView)
+        appFrame = RobotAppFrameView(contentView: captureHostingView, reduceMotion: motionPreference)
         self.placementDefaults = placementDefaults
         if let point = placementDefaults?.array(forKey: Self.boardPlacementKey) as? [Double],
            point.count == 2, point.allSatisfy({ $0.isFinite }) {
@@ -420,6 +434,10 @@ final class CornerController: NSObject {
             userBoardSize = CGSize(width: max(minimum.width, size[0]),
                                    height: max(minimum.height, size[1]))
         }
+        if let dimensions = placementDefaults?.array(forKey: Self.defaultBoardSizeKey) as? [Double],
+           dimensions.count == 2, dimensions.allSatisfy({ $0 > 0 && Int(exactly: $0.rounded()) != nil }) {
+            defaultWorkspaceSize = CGSize(width: dimensions[0], height: dimensions[1])
+        }
         workspaceZoomOwnsNormalSize = userBoardSize != nil
             && (placementDefaults?.bool(forKey: Self.boardZoomSizeKey) ?? false)
         bin = DaBinPanel(contentRect: NSRect(x: 0, y: 0, width: 72, height: 88), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -427,6 +445,7 @@ final class CornerController: NSObject {
         super.init()
         configure(bin, shadow: false)
         configure(board, shadow: true)
+        bin.acceptsMouseMovedEvents = true
         bin.title = "DaBin robot"
         board.title = "DaBin Daily"
         bin.contentView = robot
@@ -439,6 +458,7 @@ final class CornerController: NSObject {
         appFrame.onResize = { [weak self] frame in self?.resizeBoardFromUser(to: frame) }
         appFrame.onResizeEnded = { [weak self] in self?.finishBoardResize() }
         appFrame.onToggleExpanded = { [weak self] in self?.toggleExpandedWindow() }
+        appFrame.onCollapse = { [weak self] in self?.collapseFromRobotHead() }
         state.workspaceZoom.onInteractionBegan = { [weak self] in self?.beginWorkspaceZoom() ?? false }
         state.workspaceZoom.onFactorChanged = { [weak self] factor in self?.applyWorkspaceZoom(factor) }
         state.workspaceZoom.onInteractionEnded = { [weak self] in self?.finishWorkspaceZoom() }
@@ -459,7 +479,24 @@ final class CornerController: NSObject {
         state.onCapturePreviewZoomChanged = { [weak self] id, change in
             self?.applyCapturePreviewZoom(id: id, change: change)
         }
-        appFrame.onDragStarted = { [weak self] in self?.beginBoardDrag() }
+        // Cancel in the publisher's willSet turn, before deferred route sizing.
+        // A fast leave/reopen must not revive the previous preview's frame.
+        state.$route.removeDuplicates().dropFirst().sink { [weak self] _ in
+            guard let self else { return }
+            WorkspaceZoomWindowRendering.cancelPreview(for: self.board)
+        }.store(in: &previewResizeSubscriptions)
+        state.$selectedCapture.map { $0?.id }.removeDuplicates().dropFirst().sink { [weak self] _ in
+            guard let self else { return }
+            WorkspaceZoomWindowRendering.cancelPreview(for: self.board)
+        }.store(in: &previewResizeSubscriptions)
+        state.$showingProjectManagement.removeDuplicates().dropFirst().sink { [weak self] presented in
+            guard let self, presented else { return }
+            WorkspaceZoomWindowRendering.cancelPreview(for: self.board)
+        }.store(in: &previewResizeSubscriptions)
+        state.workspaceZoom.$isZoomEnabled.removeDuplicates().dropFirst().sink { [weak self] enabled in
+            if !enabled { self?.stopBoardAnimation() }
+        }.store(in: &previewResizeSubscriptions)
+        appFrame.onDragStarted = { [weak self] pointer in self?.beginBoardDrag(pointer: pointer) }
         appFrame.onDragEnded = { [weak self] point in
             self?.finishBoardDragIfReleased(pressedMouseButtons: 0, pointer: point)
         }
@@ -475,7 +512,7 @@ final class CornerController: NSObject {
             self?.robot.showTooltips = enabled
         }
         hosting.onPaste = { [weak self] in self?.receiveOnDaily(.general) }
-        hosting.onDrop = { [weak self] pasteboard in self?.receiveOnDaily(pasteboard) }
+        hosting.onDrop = { [weak self] pasteboard in self?.receiveOnDaily(pasteboard, isDrop: true) }
         hosting.onDragState = { [weak state] active in
             if active { state?.workspaceZoom.finishInteraction() }
             if state?.isDailyDropTargeted != active { state?.isDailyDropTargeted = active }
@@ -516,9 +553,10 @@ final class CornerController: NSObject {
             if busy, let self { self.orbitDwell.reset(to: self.robot.orbitPerch) }
         }
         input.onResult = { [weak self] captures, errors in self?.received(captures, errors: errors) }
+        state.workspaceWindowSizing = self
         state.onDismiss = { [weak self] in self?.dismiss() }
         board.onRequestClose = { [weak self] in self?.dismiss() }
-        state.onBoardDragStarted = { [weak self] in self?.beginBoardDrag() }
+        state.onBoardDragStarted = { [weak self] point in self?.beginBoardDrag(pointer: point) }
         state.onBoardDragEnded = { [weak self] point in
             self?.finishBoardDragIfReleased(pressedMouseButtons: 0, pointer: point)
         }
@@ -548,6 +586,13 @@ final class CornerController: NSObject {
             if event.keyCode == 53, event.window === self?.board || event.window === self?.bin {
                 // Let native popovers/pickers handle their own Escape first.
                 if self?.state.onTutorialEscape?() == true { return nil }
+                if let self, self.state.showingProjectManagement {
+                    guard self.board.attachedSheet == nil, NSApp.modalWindow == nil,
+                          (self.board.firstResponder as? NSTextView)?.hasMarkedText() != true,
+                          NSEvent.pressedMouseButtons & 1 == 0 else { return event }
+                    _ = self.state.handleProjectManagementBack()
+                    return nil
+                }
                 self?.dismiss(); return nil
             }
             return event
@@ -603,7 +648,8 @@ final class CornerController: NSObject {
     /// Native pointer movement can reveal the companion and wake its retreat clock.
     private func updatePointerTimerPause() {
         guard let timer else { return }
-        let paused = isCapturePaused && !bin.isVisible && !board.isVisible && robotTransitionTarget == nil
+        let paused = isCapturePaused && !hasPersistentVoiceRecording
+            && !bin.isVisible && !board.isVisible && robotTransitionTarget == nil
         guard paused != pointerTimerIsPaused else { return }
         pointerTimerIsPaused = paused
         timer.fireDate = paused ? .distantFuture : Date()
@@ -636,7 +682,7 @@ final class CornerController: NSObject {
         appFrame.cancelTransition(open: false)
         appFrame.setVisible(false)
         appFrame.onResizeStarted = nil; appFrame.onResize = nil
-        appFrame.onResizeEnded = nil; appFrame.onToggleExpanded = nil
+        appFrame.onResizeEnded = nil; appFrame.onToggleExpanded = nil; appFrame.onCollapse = nil
         appFrame.onDragStarted = nil; appFrame.onDragEnded = nil
         appFrame.cancelWindowInteraction()
         onWillOpenBoard = nil; onDidCloseBoard = nil
@@ -648,6 +694,7 @@ final class CornerController: NSObject {
         appearanceSubscription?.cancel(); appearanceSubscription = nil
         tooltipSubscription?.cancel(); tooltipSubscription = nil
         projectRecordingSubscription?.cancel(); projectRecordingSubscription = nil
+        previewResizeSubscriptions.removeAll()
         if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
         escapeMonitor = nil
         if let localPointerMonitor { NSEvent.removeMonitor(localPointerMonitor) }
@@ -662,6 +709,7 @@ final class CornerController: NSObject {
         robot.onDragState = nil; robot.onHoverChange = nil; robot.onFocus = nil
         robot.stopFeedback()
         input.onBusy = nil; input.onResult = nil
+        if state.workspaceWindowSizing === self { state.workspaceWindowSizing = nil }
         state.onDismiss = nil; state.onBoardDragStarted = nil; state.onBoardDragEnded = nil
         state.workspaceZoom.onInteractionBegan = nil
         state.workspaceZoom.onFactorChanged = nil
@@ -776,8 +824,8 @@ final class CornerController: NSObject {
         return nil
     }
 
-    /// The entry perch remains fixed until this encounter finishes. The cursor
-    /// moves his gaze and free hand, rather than moving his native click target.
+    /// Trace the exposed housing to lead the robot. A pointer on its actual
+    /// target holds that perch steady for opening, pasting or dropping.
     private func pollCompanion(at point: NSPoint, now: Date) -> Bool {
         if !companionEncounterActive {
             guard let (screen, target, _) = companionApproachTarget(at: point) else { return false }
@@ -789,18 +837,19 @@ final class CornerController: NSObject {
         let bounds = robot.interactionBounds
         let pointer = CGPoint(x: bounds.width > 0 ? (local.x - bounds.midX) / (bounds.width / 2) : 0,
                               y: bounds.height > 0 ? (bounds.midY - local.y) / (bounds.height / 2) : 0)
-        let proximity = robot.containsInteraction(local) ? 1
-            : companionProximity(at: point, screen: screen, target: activeTarget)
+        let onRobot = robot.containsInteraction(local)
+        let proximity = onRobot ? 1 : companionProximity(at: point, screen: screen, target: activeTarget)
         let snapshot = companionEncounter.update(proximity: proximity, pointer: pointer,
             at: now.timeIntervalSinceReferenceDate, expressionOnly: robotReduceMotion())
-        robot.updateCompanion(snapshot)
+        let trace = !onRobot && proximity != nil && activeTarget == .cameraIsland ? point : nil
+        robot.updateCompanion(snapshot, following: trace, at: now.timeIntervalSinceReferenceDate)
         updateHoverFocus(at: point, pressedMouseButtons: 0)
         if !snapshot.isVisible { hideRobot() }
         return true
     }
 
-    /// The sign describes actual monitoring, rather than the stored preference.
-    /// Pause removes the recording sign without disabling manual robot access.
+    /// Actual audio capture owns the held recorder, including its paused pose.
+    /// Otherwise the sign describes actual clipboard/folder monitoring.
     func setCapturePaused(_ paused: Bool) {
         // Published values arrive before their stored setting changes. Latch
         // the emitted value before receipt/timer hide callbacks can reenter us.
@@ -812,17 +861,24 @@ final class CornerController: NSObject {
         guard !isShutDown else { return }
         defer { updatePointerTimerPause() }
         let settings = state.autoCapture.settings
-        let paused = isCapturePaused
-        let normalized = state.libraryProject?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let voice = state.voiceRecording
+        let voiceVisible = voice.showsRecorder
+        let paused = voiceVisible ? voice.isPaused : isCapturePaused
+        // A voice session keeps the destination chosen at Start even when the
+        // workspace changes project. Unfiled still needs a recording indicator.
+        let destination = voiceVisible ? (voice.projectName ?? "Unfiled") : state.libraryProject
+        let normalized = destination?.trimmingCharacters(in: .whitespacesAndNewlines)
             .precomposedStringWithCanonicalMapping
-        let project = normalized.flatMap { $0.isEmpty ? nil : String($0.prefix(180)) }
+        let project = normalized.flatMap { $0.isEmpty ? (voiceVisible ? "Unfiled" : nil) : String($0.prefix(180)) }
         let colorHex = project.flatMap { state.workspace.projectColorHex(for: $0) }
-        let isRecording = settings.isEnabled && !paused
+        let isRecording = settings.isEnabled && !isCapturePaused
             && state.autoCapture.isRunning && settings.status == .monitoring
-        let showsStatus = isRecording
-        let status: String? = isRecording ? "Capturing to" : nil
+        let showsStatus = voiceVisible || isRecording
+        let status: String? = voiceVisible ? (paused ? "Audio recording paused for" : "Recording audio for")
+            : (isRecording ? "Capturing to" : nil)
         let next = RecordingSignState(project: project, colorHex: colorHex,
-                                      enabled: showsStatus, paused: paused, status: status)
+                                      enabled: showsStatus, paused: paused, status: status,
+                                      voice: voiceVisible, reducedMotion: robotReduceMotion())
         guard next != recordingSignState else {
             ensureProjectRecordingRobot()
             return
@@ -831,9 +887,9 @@ final class CornerController: NSObject {
         let color = colorHex.map { ProjectColorChoice.nsColor(for: $0) }
         let wasEnabled = hasPersistentProjectRecording
         robot.setProjectRecording(projectName: project, color: color, isEnabled: showsStatus,
-                                  isPaused: paused, statusText: status)
+                                  isPaused: paused, statusText: status, isVoiceRecording: voiceVisible)
         appFrame.setProjectRecording(projectName: project, color: color, isEnabled: showsStatus,
-                                     isPaused: paused, statusText: status)
+                                     isPaused: paused, statusText: status, isVoiceRecording: voiceVisible)
         onProjectRecordingChanged?(showsStatus ? project : nil, paused)
         if !hasPersistentProjectRecording {
             // A paused companion follows its normal hover/drag retreat; a
@@ -845,7 +901,7 @@ final class CornerController: NSObject {
     }
 
     private func ensureProjectRecordingRobot(at now: Date = Date()) {
-        guard !isCapturePaused, hasPersistentProjectRecording, !isShutDown, !NSApp.isHidden,
+        guard (!isCapturePaused || hasPersistentVoiceRecording), hasPersistentProjectRecording, !isShutDown, !NSApp.isHidden,
               !board.isVisible, robotTransitionTarget == nil,
               !saving, !dragActive, now >= feedbackUntil else { return }
         if isTaskTimerRobotVisible() || isCaptureRobotVisible() {
@@ -865,7 +921,7 @@ final class CornerController: NSObject {
         activeTarget = target
         let frame = projectRecordingFrame(target: target, on: screen)
         let entering = !bin.isVisible || changed || robot.isOrbitRetreating || bin.frame != frame
-        bin.cameraStageDisplayFrame = target == .cameraIsland ? screen.frame : nil
+        configureRobotPlacement(on: screen, target: target)
         if entering {
             if bin.frame != frame { bin.setFrame(frame, display: true) }
             bin.alphaValue = 1
@@ -998,6 +1054,7 @@ final class CornerController: NSObject {
             boardTopLeft = NSPoint(x: board.frame.minX, y: board.frame.maxY)
         }
         activeScreen = screen; activeTarget = target
+        configureRobotPlacement(on: screen, target: target)
         robot.cornerCharacterFrame = hasPersistentProjectRecording && target != .cameraIsland
             ? CGRect(x: (frame.width - 72) / 2, y: RobotProjectSignView.preferredSize.height - 4,
                      width: 72, height: 88) : nil
@@ -1006,7 +1063,6 @@ final class CornerController: NSObject {
             ? CGPoint(x: original.minX - frame.minX, y: original.minY - frame.minY) : .zero
         if !bin.isVisible || changed || bin.frame != frame || robot.isOrbitRetreating || initializingCompanion {
             let entering = !bin.isVisible
-            bin.cameraStageDisplayFrame = target == .cameraIsland ? screen.frame : nil
             bin.setFrame(frame, display: true)
             bin.alphaValue = 1
             bin.orderFrontRegardless()
@@ -1029,7 +1085,7 @@ final class CornerController: NSObject {
                 else { robot.present(from: entrance) }
             }
         }
-        updatePointerAcceptance(at: NSEvent.mouseLocation)
+        updatePointerAcceptance(at: pointer ?? NSEvent.mouseLocation)
         if focus {
             keyboardHold = true
             focusPoint = NSEvent.mouseLocation
@@ -1037,6 +1093,14 @@ final class CornerController: NSObject {
             bin.makeKeyAndOrderFront(nil)
             bin.makeFirstResponder(robot)
         }
+    }
+
+    private func configureRobotPlacement(on screen: NSScreen, target: RobotRevealTarget) {
+        bin.cameraStageDisplayFrame = target == .cameraIsland ? screen.frame : nil
+        // Side perches share the menu-bar strip. A floating window can be seen
+        // through that bar but lose its clicks to it. Only the island companion
+        // sits above it; exact hit regions still pass through camera and margins.
+        bin.level = target == .cameraIsland ? .statusBar : .floating
     }
 
     private func updateOrbitPerch(at point: NSPoint, now: Date) {
@@ -1123,7 +1187,7 @@ final class CornerController: NSObject {
     /// An unconfigured source opens the existing setup after navigation safety
     /// checks; pausing remains available even while a draft is invalid.
     func toggleRecordingFromShortcut() {
-        guard !isShutDown, !state.isTutorialPresented else { return }
+        guard !isShutDown, !state.isTutorialPresented, !state.showingProjectManagement else { return }
         let needsSetup = !state.autoCapture.settings.isEnabled
         if needsSetup {
             guard !state.isNavigationBlocked, board.attachedSheet == nil, NSApp.modalWindow == nil,
@@ -1166,6 +1230,34 @@ final class CornerController: NSObject {
         setBoardFrame(fitted)
     }
 
+    var currentWorkspaceSize: CGSize { board.frame.size }
+
+    /// An explicit opening size is separate from the last manual resize or coupled zoom.
+    /// Fitting at use time lets a larger saved size survive a visit to a smaller display.
+    @discardableResult
+    func setDefaultWorkspaceSize(_ size: CGSize) -> CGSize? {
+        guard !isShutDown, board.isVisible, robotTransitionTarget == nil,
+              size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+              let screen = boardScreen() else { return nil }
+        state.workspaceZoom.finishInteraction()
+        stopBoardAnimation()
+        let proposed = CGRect(x: board.frame.minX, y: board.frame.maxY - size.height.rounded(),
+                              width: size.width.rounded(), height: size.height.rounded())
+        let fitted = BoardResizeGeometry.fitted(proposed, visible: screen.visibleFrame)
+        resizeBoardFromUser(to: fitted)
+        workspaceZoomOwnsNormalSize = false
+        placementDefaults?.removeObject(forKey: Self.boardZoomSizeKey)
+        finishBoardResize()
+        defaultWorkspaceSize = fitted.size
+        placementDefaults?.set([Double(fitted.width), Double(fitted.height)], forKey: Self.defaultBoardSizeKey)
+        return fitted.size
+    }
+
+    func clearDefaultWorkspaceSize() {
+        defaultWorkspaceSize = nil
+        placementDefaults?.removeObject(forKey: Self.defaultBoardSizeKey)
+    }
+
     func finishBoardResize() {
         boardDragTimer?.invalidate()
         boardDragTimer = nil
@@ -1190,7 +1282,7 @@ final class CornerController: NSObject {
     private func beginWorkspaceZoom() -> Bool {
         guard !isShutDown, board.isVisible, robotTransitionTarget == nil,
               boardDragStartFrame == nil, !boardIsResizing,
-              board.attachedSheet == nil, NSApp.modalWindow == nil,
+              board.attachedSheet == nil, NSApp.modalWindow == nil, !state.showingProjectManagement,
               let _ = boardScreen() else { return false }
         let replacesPreviewExpansion = capturePreviewWindowSession != nil
         capturePreviewWindowSession = nil
@@ -1208,6 +1300,7 @@ final class CornerController: NSObject {
     /// existing window controller to allocate space; chrome remains unscaled.
     func applyCapturePreviewZoom(id: UUID, change: CapturePreviewZoomChange) {
         guard !isShutDown, board.isVisible, state.route == .detail,
+              !state.showingProjectManagement,
               state.selectedCapture?.id == id, robotTransitionTarget == nil,
               boardDragStartFrame == nil, !boardIsResizing, !state.workspaceZoom.isInteracting,
               state.workspaceZoom.resizeWindowWithZoom,
@@ -1239,7 +1332,45 @@ final class CornerController: NSObject {
                                                               visible: screen.visibleFrame) else { return }
         state.activeCapturePreviewZoom?.preservePointDuringViewportResize()
         activeScreen = screen
-        applyPreviewFrame(frame, continuous: change.isContinuous)
+        if change.isContinuous, let zoom = state.activeCapturePreviewZoom {
+            queuePreviewFrame(frame, captureID: id, zoom: zoom, screen: screen)
+        } else {
+            applyPreviewFrame(frame, continuous: false)
+        }
+    }
+
+    /// Continuous document input settles its native font/media state before
+    /// resizing once on the next main turn. Ownership is checked again then.
+    private func queuePreviewFrame(_ frame: NSRect, captureID: UUID, zoom: CaptureZoomState, screen: NSScreen) {
+        stopBoardAnimation()
+        let sessionRevision = previewWindowSessionRevision, originalFrame = board.frame
+        let relativeScale = zoom.relativeWindowScale
+        let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        let visibleFrame = screen.visibleFrame, screenFrame = screen.frame, backingScale = screen.backingScaleFactor
+        WorkspaceZoomWindowRendering.applyPreview(frame: frame, to: board, isCurrent: { [weak self, weak zoom] in
+            guard let self, let zoom, !self.isShutDown, self.board.isVisible, !NSApp.isHidden,
+                  self.state.route == .detail, self.state.selectedCapture?.id == captureID,
+                  self.state.activeCapturePreviewZoom === zoom, zoom.isEnabled, zoom.mode != .fit,
+                  zoom.relativeWindowScale == relativeScale,
+                  self.state.workspaceZoom.isZoomEnabled, self.state.workspaceZoom.resizeWindowWithZoom,
+                  !self.state.workspaceZoom.isInteracting, !self.state.showingProjectManagement,
+                  self.robotTransitionTarget == nil, self.boardDragStartFrame == nil, !self.boardIsResizing,
+                  self.frameBeforeExpansion == nil, !self.board.styleMask.contains(.fullScreen),
+                  self.board.attachedSheet == nil, NSApp.modalWindow == nil,
+                  self.previewWindowSessionRevision == sessionRevision,
+                  self.capturePreviewWindowSession?.captureID == captureID, self.board.frame == originalFrame,
+                  let currentScreen = self.boardScreen(), currentScreen.frame == screenFrame,
+                  currentScreen.visibleFrame == visibleFrame, currentScreen.backingScaleFactor == backingScale,
+                  currentScreen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber == displayID
+            else { return false }
+            return true
+        }, willApply: { [weak self] in
+            self?.lastAppliedBoardFrame = frame
+            self?.applyingBoardFrame = true
+        }, didApply: { [weak self] in
+            self?.applyingBoardFrame = false
+            self?.boardFrameApplicationCount += 1
+        })
     }
 
     /// A preview may have been clamped to a different header origin before a
@@ -1330,7 +1461,7 @@ final class CornerController: NSObject {
            !screen.frame.contains(NSPoint(x: topLeft.x + 20, y: topLeft.y - 20)) {
             boardTopLeft = nil
         }
-        showBoard(immediate: true)
+        showBoard(immediate: robot.orbitLayout == nil)
     }
 
     func showBoard(immediate: Bool = false) {
@@ -1349,6 +1480,15 @@ final class CornerController: NSObject {
             return
         }
         let wasVisible = board.isVisible
+        if !wasVisible, let defaultWorkspaceSize {
+            userBoardSize = defaultWorkspaceSize
+            frameBeforeExpansion = nil
+            expansionBelongsToWeek = false
+            weeklyUserSize = nil
+            workspaceZoomOwnsNormalSize = false
+            workspaceZoomGeometry = nil
+            capturePreviewWindowSession = nil
+        }
         if !wasVisible, let frontmost = NSWorkspace.shared.frontmostApplication,
            frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             workingApplication = frontmost
@@ -1359,9 +1499,12 @@ final class CornerController: NSObject {
         layoutBoard(on: screen)
         if !wasVisible { stopBoardAnimation() }
         let destination = board.frame
+        let island = bin.isVisible ? robot.orbitLayout != nil : activeTarget == .cameraIsland
         let source = bin.isVisible
             ? bin.convertToScreen(robot.convert(robot.transitionBodyBounds, to: nil))
             : transitionRobotBodyFrame(on: screen)
+        let animated = !wasVisible && animateRobotTransitions && !immediate && !state.quickAccessSettings.quietMode
+        let handoff = animated && island && bin.isVisible && !robotReduceMotion() ? robot.perchHandoff() : nil
         hideRobot()
         bin.orderOut(nil)
         // Opening the board explicitly releases the companion even when an
@@ -1370,7 +1513,7 @@ final class CornerController: NSObject {
         onRobotInteractionEnded?()
         robotLifecycle.send(.openRequested)
         NSApp.activate(ignoringOtherApps: true)
-        if wasVisible || !animateRobotTransitions || immediate || state.quickAccessSettings.quietMode {
+        if !animated {
             robotLifecycle.send(.interrupt(toward: .fullScreen))
             appFrame.cancelTransition(open: true)
             board.makeKeyAndOrderFront(nil)
@@ -1378,13 +1521,14 @@ final class CornerController: NSObject {
             if state.route == .search { state.globalSearchFocusRequest &+= 1 }
             return
         }
-        beginRobotTransition(source: source, destination: destination, opening: true)
+        beginRobotTransition(source: source, destination: destination, opening: true, island: island, handoff: handoff)
     }
 
     /// The native panel temporarily covers both endpoints and the robot's
     /// overshoot. Its live content keeps its final size; only GPU layers
     /// transform, without per-frame layout.
-    private func beginRobotTransition(source: NSRect, destination: NSRect, opening: Bool) {
+    private func beginRobotTransition(source: NSRect, destination: NSRect, opening: Bool, island: Bool? = nil,
+                                      handoff: RobotPerchHandoff? = nil) {
         state.workspaceZoom.finishInteraction()
         let reusingStage = robotTransitionTarget != nil
         robotTransitionSerial &+= 1
@@ -1394,7 +1538,8 @@ final class CornerController: NSObject {
         updateNavigationInteractionState()
         robotTransitionSource = source
         if !reusingStage {
-            let union = destination.union(source)
+            robotTransitionAtIsland = island ?? (activeTarget == .cameraIsland)
+            let union = destination.union(source).union(handoff?.screenFrame ?? source)
                 .insetBy(dx: -RobotAppFrameView.transitionStageOutset,
                          dy: -RobotAppFrameView.transitionStageOutset).integral
             let stage = NSView(frame: NSRect(origin: .zero, size: union.size))
@@ -1413,22 +1558,25 @@ final class CornerController: NSObject {
         appFrame.setVisible(true)
         updateBoardVisibility()
         let reduced = robotReduceMotion()
+        if !reduced, let handoff { appFrame.installPerchHandoff(handoff) }
         let completion = { [weak self] in
             guard let self, self.robotTransitionSerial == serial, !self.isShutDown else { return }
             self.settleRobotTransition(open: opening)
             if opening { self.resizeBoard() }
         }
         if opening {
+            let expansionDelay = robotTransitionAtIsland
+                ? RobotAppFrameView.islandExpansionDelay : RobotAppFrameView.openingExpansionDelay
             robotTransitionTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(reduced ? 0.06 : RobotAppFrameView.openingExpansionDelay))
+                try? await Task.sleep(for: .seconds(reduced ? 0.06 : expansionDelay))
                 guard let self, !Task.isCancelled, self.robotTransitionSerial == serial else { return }
                 self.robotLifecycle.send(.advance(to: .expandingToApp, generation: self.robotLifecycle.generation))
             }
-            appFrame.animateOpen(from: source, island: activeTarget == .cameraIsland,
+            appFrame.animateOpen(from: source, island: robotTransitionAtIsland,
                                  sourceMirrored: robot.orbitLayout != nil && robot.orbitPerch.isMirrored,
                                  reduceMotion: reduced, completion: completion)
         } else {
-            appFrame.animateClose(to: source, island: activeTarget == .cameraIsland,
+            appFrame.animateClose(to: source, island: robotTransitionAtIsland,
                                   sourceMirrored: robot.orbitLayout != nil && robot.orbitPerch.isMirrored,
                                   reduceMotion: reduced, completion: completion)
         }
@@ -1513,7 +1661,7 @@ final class CornerController: NSObject {
         }
     }
 
-    private func resizeBoard() {
+    func resizeBoard() {
         guard board.isVisible, robotTransitionTarget == nil, boardDragStartFrame == nil,
               !boardIsResizing, !state.workspaceZoom.isInteracting, let screen = boardScreen() else { return }
         activeScreen = screen
@@ -1521,6 +1669,10 @@ final class CornerController: NSObject {
             if state.route == .detail, state.selectedCapture?.id == session.captureID,
                state.workspaceZoom.resizeWindowWithZoom, frameBeforeExpansion == nil,
                state.activeCapturePreviewZoom?.mode != .fit {
+                // A due store/layout debounce can precede the next-main-turn
+                // preview commit. Preserve its validated target, not the old
+                // frame that the immediate setter would otherwise adopt.
+                WorkspaceZoomWindowRendering.flushPreview(for: board)
                 // Store/previews can refresh while reading. Keep the temporary
                 // preview frame instead of restoring the compact route height.
                 setBoardFrame(BoardResizeGeometry.fitted(board.frame, visible: screen.visibleFrame, minimum: .zero))
@@ -1681,16 +1833,20 @@ final class CornerController: NSObject {
 
     private func setBoardFrame(_ frame: NSRect, displayImmediately: Bool = true) {
         lastAppliedBoardFrame = frame
+        if !displayImmediately {
+            WorkspaceZoomWindowRendering.apply(frame: frame, to: board,
+                willApply: { [weak self] in self?.applyingBoardFrame = true },
+                didApply: { [weak self] in
+                    self?.applyingBoardFrame = false
+                    self?.boardFrameApplicationCount += 1
+                })
+            return
+        }
+        // Navigation/drag/close geometry supersedes a queued zoom frame.
+        WorkspaceZoomWindowRendering.cancel(for: board)
         guard board.frame != frame else { return }
         applyingBoardFrame = true
-        // Gesture geometry must be current for pointer anchoring, but drawing
-        // can wait for AppKit's next display pass. Forcing it here renders each
-        // intermediate zoom update before the content layout has settled.
-        if displayImmediately {
-            board.setFrame(frame, display: true)
-        } else {
-            WorkspaceZoomWindowRendering.apply(frame: frame, to: board)
-        }
+        board.setFrame(frame, display: true)
         applyingBoardFrame = false
         boardFrameApplicationCount += 1
     }
@@ -1722,24 +1878,25 @@ final class CornerController: NSObject {
     }
 
     private func stopBoardAnimation() {
+        WorkspaceZoomWindowRendering.cancelPreview(for: board)
         boardFrameAnimation?.invalidate()
         boardFrameAnimation = nil
         boardAnimationTarget = nil
         boardAnimationKind = nil
     }
 
-    func beginBoardDrag(pointer: CGPoint? = nil) {
+    func beginBoardDrag(pointer: CGPoint) {
         state.flushPendingDraftsForWindowInteraction()
         state.activeCapturePreviewZoom?.suspendScreenOriginCompensation()
         state.workspaceZoom.finishInteraction()
         if robotTransitionTarget != nil { settleRobotTransition(open: true) }
         stopBoardAnimation()
         if let previous = frameBeforeExpansion, let screen = boardScreen() {
-            let pointer = pointer ?? NSEvent.mouseLocation
             let fraction = min(1, max(0, (pointer.x - board.frame.minX) / max(1, board.frame.width)))
+            let distanceFromTop = min(previous.height, max(0, board.frame.maxY - pointer.y))
             var restored = previous
             restored.origin = NSPoint(x: pointer.x - previous.width * fraction,
-                                     y: pointer.y - previous.height + 42)
+                                     y: pointer.y - previous.height + distanceFromTop)
             // Moving restores the existing sizing policy. An automatic Week
             // must still fold back to a compact board after the drag, and an
             // automatically short board must not gain the manual resize minimum.
@@ -1754,6 +1911,7 @@ final class CornerController: NSObject {
             rebaseWorkspaceZoom()
         }
         boardDragStartFrame = board.frame
+        boardDragDisplayFrames = NSScreen.screens.map(\.frame)
         updateNavigationInteractionState()
         startBoardReleaseWatchdog()
     }
@@ -1788,6 +1946,7 @@ final class CornerController: NSObject {
         boardDragTimer?.invalidate()
         boardDragTimer = nil
         boardDragStartFrame = nil
+        boardDragDisplayFrames.removeAll()
         updateNavigationInteractionState()
         if board.frame.origin != initial.origin {
             let screens = NSScreen.screens
@@ -1822,21 +1981,23 @@ final class CornerController: NSObject {
     }
 
     @objc private func boardMoved() {
-        guard board.isVisible, robotTransitionTarget == nil, !applyingBoardFrame, boardFrameAnimation == nil,
+        // While the user holds the board, the drag session owns the frame.
+        // Commit the final screen and layout once at release.
+        guard boardDragStartFrame == nil, board.isVisible, robotTransitionTarget == nil,
+              !applyingBoardFrame, boardFrameAnimation == nil,
               !state.workspaceZoom.isInteracting, board.frame != lastAppliedBoardFrame else { return }
+        WorkspaceZoomWindowRendering.cancelPreview(for: board)
         state.activeCapturePreviewZoom?.suspendScreenOriginCompensation()
-        rememberBoardPosition(persist: boardDragStartFrame == nil)
-        if boardDragStartFrame == nil {
-            if let previous = lastAppliedBoardFrame {
-                capturePreviewWindowSession?.move(by: CGPoint(x: board.frame.minX - previous.minX,
-                                                               y: board.frame.maxY - previous.maxY))
-                lastAppliedBoardFrame = board.frame
-            }
-            workspaceZoomGeometry?.move(to: CGPoint(x: board.frame.minX, y: board.frame.maxY))
+        rememberBoardPosition()
+        if let previous = lastAppliedBoardFrame {
+            capturePreviewWindowSession?.move(by: CGPoint(x: board.frame.minX - previous.minX,
+                                                           y: board.frame.maxY - previous.maxY))
+            lastAppliedBoardFrame = board.frame
         }
+        workspaceZoomGeometry?.move(to: CGPoint(x: board.frame.minX, y: board.frame.maxY))
     }
 
-    private func rememberBoardPosition(persist: Bool = true) {
+    private func rememberBoardPosition() {
         guard frameBeforeExpansion == nil else { return }
         let point: NSPoint
         if lastLayoutRoute == .weekly, let direction = weeklyDirection {
@@ -1849,11 +2010,18 @@ final class CornerController: NSObject {
         }
         guard point.x.isFinite, point.y.isFinite else { return }
         boardTopLeft = point
-        if persist { placementDefaults?.set([Double(point.x), Double(point.y)], forKey: Self.boardPlacementKey) }
+        placementDefaults?.set([Double(point.x), Double(point.y)], forKey: Self.boardPlacementKey)
         if state.route == .daily, let screen = boardScreen() {
             let direction = CornerGeometry.weeklyExpansionDirection(compact: board.frame, visible: screen.visibleFrame)
             if state.weeklyExpansionDirection != direction { state.weeklyExpansionDirection = direction }
         }
+    }
+
+    private func collapseFromRobotHead() {
+        guard !isShutDown, board.isVisible, board.attachedSheet == nil, NSApp.modalWindow == nil,
+              !state.showingProjectManagement else { return }
+        state.flushPendingDraftsForWindowInteraction()
+        dismiss()
     }
 
     func dismiss() {
@@ -1872,7 +2040,7 @@ final class CornerController: NSObject {
         let destination = robotTransitionTarget ?? board.frame
         let ongoingSource = robotTransitionSource
         robotLifecycle.send(.closeRequested)
-        guard animateRobotTransitions, let screen = boardScreen() else {
+        guard animateRobotTransitions, !state.quickAccessSettings.quietMode, let screen = boardScreen() else {
             settleRobotTransition(open: false)
             return
         }
@@ -1918,9 +2086,10 @@ final class CornerController: NSObject {
         }
     }
 
-    private func receiveOnDaily(_ pasteboard: NSPasteboard) {
+    private func receiveOnDaily(_ pasteboard: NSPasteboard, isDrop: Bool = false) {
         if state.route == .detail, let task = state.selectedCapture, task.isTask {
-            state.pasteAttachments(to: task, from: pasteboard)
+            if isDrop { state.receiveTaskAttachments(pasteboard, to: task) }
+            else { state.pasteAttachments(to: task, from: pasteboard) }
             return
         }
         if state.route == .inbox || (state.route == .library && state.workspace.mode == .collection) {
@@ -1929,7 +2098,7 @@ final class CornerController: NSObject {
         guard state.route == .daily || state.route == .reminders else { return }
         let captureRoute = state.route
         let navigationRevision = state.captureNavigationRevision
-        input.receive(pasteboard, completion: { [weak self] captures, _ in
+        state.receiveBoardCapture(from: pasteboard) { [weak self] captures, _ in
             // Reveal a successful capture on its receipt day, even if the
             // board was showing an older date or an incompatible filter.
             // A slow import must never pull the user out of a later action.
@@ -1943,7 +2112,7 @@ final class CornerController: NSObject {
             self.state.openDaily()
             self.state.selectedDay = first.capturedAt
             self.state.dailyScrollID = self.state.feedID(for: first, on: self.state.selectedDay)
-        })
+        }
     }
 
     private func showMessage(_ text: String) {
@@ -1978,6 +2147,14 @@ final class CornerController: NSObject {
     }
 
     @objc private func screensChanged() {
+        displayConfigurationChanged(frames: NSScreen.screens.map(\.frame))
+    }
+
+    func displayConfigurationChanged(frames: [CGRect]) {
+        // AppKit can announce a menu-bar or Dock change as a drag crosses
+        // screens. Those updates leave screen coordinates valid; release
+        // already fits the board to the destination's latest visible frame.
+        if boardDragStartFrame != nil, frames == boardDragDisplayFrames { return }
         cancelBoardInteraction()
         stopBoardAnimation()
         cancelIdlePeek()
@@ -2024,6 +2201,7 @@ final class CornerController: NSObject {
         boardDragTimer = nil
         if boardDragStartFrame != nil { rememberBoardPosition(); rebaseWorkspaceZoom() }
         boardDragStartFrame = nil
+        boardDragDisplayFrames.removeAll()
         if boardIsResizing { finishBoardResize() }
         updateNavigationInteractionState()
     }
@@ -2060,7 +2238,10 @@ final class CornerController: NSObject {
     @objc private func updateBoardVisibility() {
         defer { updatePointerTimerPause() }
         let visible = board.isVisible && !NSApp.isHidden && board.occlusionState.contains(.visible)
-        if !visible { state.workspaceZoom.finishInteraction() }
+        if !visible {
+            WorkspaceZoomWindowRendering.cancelPreview(for: board)
+            state.workspaceZoom.finishInteraction()
+        }
         if state.isBoardVisible != visible { state.isBoardVisible = visible }
         // Occlusion pauses decoration work, never the content itself. Hiding a
         // transparent window's content on occlusion can keep it occluded forever.

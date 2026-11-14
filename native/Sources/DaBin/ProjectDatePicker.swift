@@ -3,12 +3,13 @@ import SwiftUI
 /// A day or a complete local-calendar week can be chosen with one click.
 /// Adjacent-month dates remain visible so a week never appears cut in half.
 @MainActor
-struct ProjectDatePicker: View {
+struct WorkspaceCalendarPicker: View {
     let selection: ProjectDateSelection?
     let dateFilter: WorkspaceDateFilter
     let activityDays: Set<String>
     let onSelect: (ProjectDateSelection) -> Void
-    let onClear: () -> Void
+    let onClear: (() -> Void)?
+    let fieldTitle: String?
     let dismiss: () -> Void
     @Environment(\.daBinAccent) private var accent
     @State private var month: Date
@@ -19,6 +20,7 @@ struct ProjectDatePicker: View {
     init(selection: ProjectDateSelection?, dateFilter: WorkspaceDateFilter,
          activityDays: Set<String>, onSelect: @escaping (ProjectDateSelection) -> Void,
          onClear: @escaping () -> Void, dismiss: @escaping () -> Void) {
+        self.fieldTitle = nil
         self.selection = selection
         self.dateFilter = dateFilter
         self.activityDays = activityDays
@@ -27,6 +29,18 @@ struct ProjectDatePicker: View {
         self.dismiss = dismiss
         _month = State(initialValue: TimelineCalendarLayout.monthStart(selection?.date() ?? Date()))
         _mode = State(initialValue: selection?.mode ?? (dateFilter == .lastSevenDays ? .week : .day))
+    }
+
+    init(date: Date, fieldTitle: String, onSelectDay: @escaping (Date) -> Void, dismiss: @escaping () -> Void) {
+        self.fieldTitle = fieldTitle
+        selection = ProjectDateSelection(date: date, mode: .day)
+        dateFilter = .anytime
+        activityDays = []
+        onClear = nil
+        onSelect = { if let day = $0.date() { onSelectDay(day) } }
+        self.dismiss = dismiss
+        _month = State(initialValue: TimelineCalendarLayout.monthStart(date))
+        _mode = State(initialValue: .day)
     }
 
     private var calendar: Calendar { .current }
@@ -49,52 +63,51 @@ struct ProjectDatePicker: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 3) {
-                modeButton(.day, title: "Day")
-                modeButton(.week, title: "Week")
-            }
-            .padding(3)
-            .background(Palette.soft, in: RoundedRectangle(cornerRadius: 10))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Choose a day or week")
-
-            HStack(spacing: 4) {
-                Text(month.formatted(.dateTime.month(.wide).year()))
-                    .font(.system(size: 14, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                monthButton(-1)
-                monthButton(1)
-            }
-
-            VStack(spacing: 4) {
-                HStack(spacing: 0) {
-                    ForEach(Array(TimelineCalendarLayout.weekdays(calendar: calendar).enumerated()), id: \.offset) { _, title in
-                        Text(title).font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Palette.muted).frame(width: 36, height: 18)
-                            .accessibilityHidden(true)
-                    }
+            if let fieldTitle {
+                Text(fieldTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 3) {
+                    modeButton(.day, title: "Day")
+                    modeButton(.week, title: "Week")
                 }
+                .padding(3)
+                .background(Palette.soft, in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Choose a day or week")
+            }
+            CalendarMonthHeader(month: month, previousID: "project-calendar-prev", nextID: "project-calendar-next") { offset in
+                guard let next = calendar.date(byAdding: .month, value: offset, to: month) else { return }
+                month = TimelineCalendarLayout.monthStart(next, calendar: calendar)
+                hoveredDay = nil
+                focusedDay = month
+            }
+            VStack(spacing: 4) {
+                CalendarWeekdayHeader()
                 ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
                     weekRow(week)
                 }
             }
             Rectangle().fill(Palette.line).frame(height: 1)
             HStack(spacing: 12) {
-                shortcut("Any date", id: "project-date-any", active: selection == nil && dateFilter == .anytime) {
-                    onClear()
-                    dismiss()
+                if let onClear {
+                    shortcut("Any date", id: "project-date-any", active: selection == nil && dateFilter == .anytime) {
+                        onClear()
+                        dismiss()
+                    }
                 }
                 Spacer(minLength: 0)
                 shortcut("Today", id: "project-date-today") { choose(today, mode: .day) }
-                shortcut("This week", id: "project-date-this-week") { choose(today, mode: .week) }
+                if fieldTitle == nil {
+                    shortcut("This week", id: "project-date-this-week") { choose(today, mode: .week) }
+                }
             }
         }
         .padding(16).frame(width: 288)
         .background(Palette.surface).foregroundStyle(Palette.foreground)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Project date picker")
-        .accessibilityIdentifier("project-date-picker")
+        .accessibilityLabel(fieldTitle ?? "Project date picker")
+        .accessibilityIdentifier(fieldTitle == nil ? "project-date-picker" : "field-date-picker")
         .onMoveCommand(perform: moveFocus)
         .onExitCommand(perform: dismiss)
         .onAppear { focusedDay = calendar.startOfDay(for: selection?.date() ?? today) }
@@ -119,22 +132,6 @@ struct ProjectDatePicker: View {
         .accessibilityIdentifier("project-date-mode-\(value.rawValue)")
     }
 
-    private func monthButton(_ offset: Int) -> some View {
-        Button {
-            guard let next = calendar.date(byAdding: .month, value: offset, to: month) else { return }
-            month = TimelineCalendarLayout.monthStart(next, calendar: calendar)
-            hoveredDay = nil
-            focusedDay = month
-        } label: {
-            Image(systemName: offset < 0 ? "chevron.left" : "chevron.right")
-                .font(.system(size: 11, weight: .semibold)).frame(width: 28, height: 28)
-                .background(Palette.soft, in: Circle()).contentShape(Circle())
-        }
-        .buttonStyle(.plain).foregroundStyle(Palette.muted)
-        .accessibilityLabel(offset < 0 ? "Previous month" : "Next month")
-        .accessibilityIdentifier(offset < 0 ? "project-calendar-prev" : "project-calendar-next")
-    }
-
     private func weekRow(_ week: [Date]) -> some View {
         let selected = mode == .week && week.contains { activeSelection?.includes(day: dayKey($0)) == true }
         let preview = mode == .week && week.contains { $0 == hoveredDay || $0 == focusedDay }
@@ -151,31 +148,16 @@ struct ProjectDatePicker: View {
         let isToday = calendar.isDate(day, inSameDayAs: today)
         let active = activityDays.contains(dayKey(day))
         return Button { choose(day, mode: mode) } label: {
-            ZStack(alignment: .bottom) {
-                Text(day.formatted(.dateTime.day()))
-                    .font(.system(size: 12, weight: selected ? .bold : .medium)).monospacedDigit()
-                    .frame(width: 34, height: 34)
-                if active {
-                    Circle().fill(accent).frame(width: 3, height: 3).padding(.bottom, 3)
-                        .accessibilityHidden(true)
-                }
-            }
-            .foregroundStyle(selected ? accent : inMonth ? Palette.foreground : Palette.muted.opacity(0.65))
-            .background(mode == .day && selected ? accent.opacity(0.18)
-                        : mode == .day && hoveredDay == day ? accent.opacity(0.08) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
-                focusedDay == day ? accent.opacity(0.9) : isToday ? accent.opacity(0.45) : Color.clear,
-                lineWidth: focusedDay == day ? 1.5 : 1))
-            .frame(width: 36, height: 34)
-            .contentShape(Rectangle())
+            CalendarDayLabel(day: day, selected: selected, today: isToday, focused: focusedDay == day,
+                             hovered: hoveredDay == day, activity: active, adjacentMonth: !inMonth,
+                             highlightsCell: mode == .day)
         }
         .buttonStyle(.plain).focused($focusedDay, equals: day)
         .onHover { if $0 { hoveredDay = day } else if hoveredDay == day { hoveredDay = nil } }
         .accessibilityLabel(mode == .day ? day.formatted(date: .complete, time: .omitted)
                             : "\(day.formatted(date: .complete, time: .omitted)), \(ProjectDateSelection(date: day, mode: .week).accessibilityLabel)")
         .accessibilityValue([selected ? "Selected" : "", isToday ? "Today" : "", active ? "Has saved items" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityHint(mode == .day ? "Show project items saved on this day" : "Show project items saved during this week")
+        .accessibilityHint(fieldTitle != nil ? "Set this date" : mode == .day ? "Show project items saved on this day" : "Show project items saved during this week")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("project-calendar-day-\(dayKey(day))")
     }

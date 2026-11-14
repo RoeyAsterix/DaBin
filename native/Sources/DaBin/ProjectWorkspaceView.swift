@@ -57,34 +57,61 @@ private struct ProjectWorkspaceRows {
 /// multiple minimum/maximum widths. The tallest real card determines the row.
 private struct ProjectWorkspaceRowLayout: Layout {
     let spacing: CGFloat
-    let direction: LayoutDirection
 
-    private func dimensions(proposedWidth: CGFloat?, subviews: Subviews) -> (width: CGFloat, columnWidth: CGFloat) {
+    struct Cache {
+        var idealColumnWidth: CGFloat?
+        var measuredHeights: [CGFloat: CGFloat] = [:]
+        var measuredWidths: [CGFloat] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    // SwiftUI invalidates this cache when this layout or its subviews change.
+    // Reuse only repeated width proposals in that revision, never a height
+    // inferred from capture identity or a store-wide revision.
+    func updateCache(_ cache: inout Cache, subviews: Subviews) { cache = Cache() }
+
+    private func dimensions(proposedWidth: CGFloat?, subviews: Subviews, cache: inout Cache) -> (width: CGFloat, columnWidth: CGFloat) {
         let gaps = spacing * CGFloat(max(0, subviews.count - 1))
         let width: CGFloat
         if let proposedWidth, proposedWidth.isFinite {
             width = max(gaps, proposedWidth)
         } else {
-            let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }.filter(\.isFinite).max() ?? 0
+            let ideal: CGFloat
+            if let cachedWidth = cache.idealColumnWidth { ideal = cachedWidth }
+            else {
+                ideal = subviews.map { $0.sizeThatFits(.unspecified).width }.filter(\.isFinite).max() ?? 0
+                cache.idealColumnWidth = ideal
+            }
             width = max(0, ideal) * CGFloat(subviews.count) + gaps
         }
         return (width, max(0, width - gaps) / CGFloat(max(1, subviews.count)))
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         guard !subviews.isEmpty else { return .zero }
-        let dimensions = dimensions(proposedWidth: proposal.width, subviews: subviews)
+        let dimensions = dimensions(proposedWidth: proposal.width, subviews: subviews, cache: &cache)
+        if let height = cache.measuredHeights[dimensions.columnWidth] {
+            return CGSize(width: dimensions.width, height: height)
+        }
         let cardProposal = ProposedViewSize(width: dimensions.columnWidth, height: nil)
         let height = subviews.map { $0.sizeThatFits(cardProposal).height }.max() ?? 0
+        if cache.measuredWidths.count == 4 {
+            cache.measuredHeights.removeValue(forKey: cache.measuredWidths.removeFirst())
+        }
+        cache.measuredWidths.append(dimensions.columnWidth)
+        cache.measuredHeights[dimensions.columnWidth] = height
         return CGSize(width: dimensions.width, height: height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let dimensions = dimensions(proposedWidth: bounds.width, subviews: subviews)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let dimensions = dimensions(proposedWidth: bounds.width, subviews: subviews, cache: &cache)
         let cardProposal = ProposedViewSize(width: dimensions.columnWidth, height: nil)
         for index in subviews.indices {
             let offset = CGFloat(index) * (dimensions.columnWidth + spacing)
-            let x = direction == .rightToLeft ? bounds.maxX - offset - dimensions.columnWidth : bounds.minX + offset
+            // Layout uses logical left-to-right coordinates. SwiftUI mirrors
+            // placement for RTL; a second manual flip would undo that order.
+            let x = bounds.minX + offset
             subviews[index].place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading, proposal: cardProposal)
         }
     }
@@ -127,6 +154,8 @@ private struct ProjectWorkspaceRowLayout: Layout {
         }
         return visibleValue
     }
+    func item(withID id: String?) -> ProjectWorkspaceItem? { id.flatMap { visibleLookup[$0] } }
+
     func selected(_ ids: Set<String>) -> [ProjectWorkspaceItem] {
         guard !ids.isEmpty else { return [] }
         if selectedIDs != ids {
@@ -207,11 +236,19 @@ private struct ProjectWorkspaceRowLayout: Layout {
         context.focus.wrappedValue = item.id
     }
 
-    func open(_ item: ProjectWorkspaceItem) {
+    func open(_ item: ProjectWorkspaceItem, showsInspector: Bool) {
         let modifiers = activationModifiers
         if modifiers.contains(.command) || modifiers.contains(.shift) { select(item); return }
         let context = current
-        guard let capture = item.capture else { context.notePresented.wrappedValue = true; return }
+        if CaptureCardInteraction.previewsInInspector(showsInspector) {
+            if context.presentation.previewedItemID != item.id { context.presentation.previewedItemID = item.id }
+            return
+        }
+        guard let capture = item.capture else {
+            if showsInspector { context.state.navigateWorkspaceMode(.scratchpad) }
+            else { context.notePresented.wrappedValue = true }
+            return
+        }
         context.state.workspace.selectedCaptureID = capture.id
         context.state.openCapture(capture.id)
     }
@@ -261,15 +298,24 @@ private struct ProjectWorkspaceRowLayout: Layout {
         context.presentation = presentation
     }
 
+    func selectAllFromKeyboard() {
+        let context = current
+        guard let focusedID = context.focus.wrappedValue,
+              context.visibleIDs.contains(focusedID),
+              !(NSApp.keyWindow?.firstResponder is NSText) else { return }
+        selectAll()
+    }
+
     func resetFilters() {
         let context = current
-        var presentation = context.presentation
+        let previous = context.presentation
+        var presentation = previous
         presentation.filterRawValue = ProjectWorkspaceFilter.all.rawValue
         presentation.selectedDateRange = nil
         presentation.dateFilter = .anytime
         presentation.selectedIDs.removeAll()
         presentation.selectionAnchor = nil
-        context.presentation = presentation
+        if presentation != previous { context.presentation = presentation }
     }
 
     func recordHistory(_ anchor: NavigationViewportAnchor) { current.presentation.viewport = anchor }
@@ -288,6 +334,8 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     let dateFilter: String
     let columns: Int
     let compact: Bool
+    let showsInspector: Bool
+    let previewedItemID: String?
     let selection: Set<String>
     let selectionAnchor: String?
     let focusedItem: String?
@@ -316,12 +364,9 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     var body: some View {
         ProjectWorkspaceCard(state: state, item: item, selected: inputs.selection.contains(itemID),
             compact: inputs.compact, color: inputs.color, focus: focus,
-            open: { actions.open(item) }, select: { actions.select(item) }, details: { actions.details(item) },
+            previewed: inputs.showsInspector && inputs.previewedItemID == itemID,
+            open: { actions.open(item, showsInspector: inputs.showsInspector) }, select: { actions.select(item) }, details: { actions.details(item) },
             makeTask: { actions.makeTasks([item]) }, drag: { try actions.drag(item) })
-            .onKeyPress("a", phases: .down) { press in
-                guard press.modifiers.contains(.command) else { return .ignored }
-                actions.selectAll(); return .handled
-            }
     }
 }
 
@@ -332,17 +377,22 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     let actions: ProjectWorkspaceBrowserActions
     let focus: FocusState<String?>.Binding
     @Environment(\.workspaceZoom) private var zoom
-    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
-        ProjectWorkspaceRowLayout(spacing: zoom.value(12), direction: layoutDirection) {
+        ProjectWorkspaceRowLayout(spacing: zoom.value(12)) {
             ForEach(row.items) { item in
                 ProjectWorkspaceBrowserCard(item: item, itemID: item.id, inputs: inputs,
-                    state: state, actions: actions, focus: focus).equatable().frame(maxWidth: .infinity)
+                    state: state, actions: actions, focus: focus).equatable()
             }
             ForEach(0..<max(0, inputs.columns - row.items.count), id: \.self) { _ in
                 Color.clear.frame(maxWidth: .infinity)
             }
+        }
+        // Each native row host precedes the List's table in the responder
+        // chain. Handle Select All here, before the table consumes it as a
+        // native row-selection command unrelated to our capture selection.
+        .onCommand(#selector(NSText.selectAll(_:))) {
+            actions.selectAllFromKeyboard()
         }
     }
 }
@@ -525,9 +575,21 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                               focus: $focusedItem, notePresented: $notePresented, undoReceipt: $undoReceipt)
         return VStack(spacing: 0) {
             header(all: all, selected: selected)
-            selectionBar(all: all, visible: visible, selected: selected)
-            ProjectWorkspaceGrid(contentCache: contentCache, compact: compact) { layout, columns in
-                browser(layout: layout, columns: columns, emptyProject: all.isEmpty)
+            if !selected.isEmpty { selectionActions(selected) }
+            ProjectBrowserSplit { expanded in
+                ProjectWorkspaceGrid(contentCache: contentCache, compact: compact) { layout, columns in
+                    browser(layout: layout, columns: columns, emptyProject: all.isEmpty, showsInspector: expanded)
+                }
+            } inspector: { height in
+                switch contentCache.item(withID: presentation.previewedItemID) {
+                case .capture(let capture):
+                    ExplorerInspector(state: state, workspace: workspace, capture: capture, height: height, showsProjectDetails: true)
+                case .note(let note):
+                    ScratchpadView(state: state, workspace: workspace, noteContext: note)
+                        .accessibilityIdentifier("project-note-inspector")
+                case nil:
+                    ProjectPreviewPlaceholder()
+                }
             }
             HStack(spacing: 6) {
                 Image(systemName: "lock").accessibilityHidden(true)
@@ -549,8 +611,14 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         .onDrop(of: ExplorerTransfer.acceptedTypeIdentifiers, isTargeted: $targeted) { intake.receive($0, project: project) }
         .onChange(of: visibleIDs) { _, ids in
             let visible = Set(ids)
-            selection.formIntersection(visible)
-            if let anchor = selectionAnchor, !visible.contains(anchor) { selectionAnchor = nil }
+            let previous = presentation
+            var next = previous
+            next.selectedIDs.formIntersection(visible)
+            if let previewedID = next.previewedItemID, !visible.contains(previewedID) { next.previewedItemID = nil }
+            if let anchor = next.selectionAnchor, !visible.contains(anchor) { next.selectionAnchor = nil }
+            // Keep selection and its range anchor consistent in one observed
+            // snapshot. Arrivals with an unchanged selection need no publish.
+            if next != previous { presentation = next }
         }
         .onAppear { focusedItem = presentation.focusedID }
         .onChange(of: focusedItem) { _, value in presentation.focusedID = value }
@@ -576,11 +644,11 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     }
 
     private func header(all: [ProjectWorkspaceItem], selected: [ProjectWorkspaceItem]) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             headerActions(selected: selected)
             projectActions(all: all, selected: selected)
         }.font(.system(size: 12)).controlSize(.regular)
-            .padding(.horizontal, 14).padding(.vertical, 8)
+            .padding(.horizontal, 10).padding(.vertical, 8)
             .accessibilityElement(children: .contain).accessibilityIdentifier("project-toolbar")
     }
 
@@ -589,11 +657,10 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         let scope: ProjectWorkspaceExportScope = selected.isEmpty ? .project : .selection
         let copyTitle = selected.isEmpty ? "Copy project items" : "Copy selected items"
         let summaryTitle = selected.isEmpty ? "Copy project summary" : "Copy selection summary"
-        return Menu {
-            Button("Add files…", systemImage: "folder.badge.plus") { intake.chooseFiles(project: project) }
-            Button("Paste into project", systemImage: "doc.on.clipboard") { intake.paste(project: project, from: pasteboard) }
+        return DaBinMenu(.project) {
             Button("Project notes", systemImage: "note.text") { notePresented = true }
-            Button("Open folder", systemImage: "folder") { state.showProjectFiles() }
+            Button("Select all", systemImage: "checklist") { browserActions.selectAll() }
+                .disabled(contentCache.visibleIDs.isEmpty)
             Divider()
             Button(copyTitle, systemImage: "doc.on.doc") { copy(items, summary: false, scope: scope) }
                 .disabled(items.isEmpty)
@@ -610,7 +677,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
 
     private func headerActions(selected: [ProjectWorkspaceItem]) -> some View {
         let canExport = !selected.isEmpty && !busy
-        return HStack(spacing: 6) {
+        return HStack(spacing: 4) {
             if showsSearchEntry {
                 Button { state.performSearchCommand() } label: {
                     Image(systemName: "magnifyingglass").frame(width: 32, height: 32).contentShape(Rectangle())
@@ -619,11 +686,17 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             }
             filterMenu
             viewOptions
+            ProjectFolderButton(state: state, project: project)
             Spacer(minLength: 0)
             Button { exportSelected(selected) } label: {
-                Label(exporting ? "Exporting…" : "Export Selected", systemImage: "arrow.down.to.line")
-                    .font(.system(size: 11, weight: .medium)).fixedSize()
-                    .padding(.horizontal, 9).frame(height: 28)
+                ViewThatFits(in: .horizontal) {
+                    Label(exporting ? "Exporting…" : "Export Selected", systemImage: "arrow.down.to.line")
+                        .fixedSize()
+                    Label("Export", systemImage: "arrow.down.to.line").fixedSize()
+                    Image(systemName: "arrow.down.to.line").frame(width: 20)
+                }
+                    .font(.system(size: 11, weight: .medium))
+                    .padding(.horizontal, 6).frame(height: 28)
                     .foregroundStyle(canExport ? color : Palette.muted)
                     .background(color.opacity(canExport ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: 7))
                     .overlay(RoundedRectangle(cornerRadius: 7).stroke(color.opacity(canExport ? 0.24 : 0.1), lineWidth: 1))
@@ -635,7 +708,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     }
 
     private var filterMenu: some View {
-        Menu {
+        DaBinMenu(.filters) {
             ForEach(ProjectWorkspaceFilter.selectableTypes) { value in
                 Button { selectFilter(value) } label: {
                     Label(value.rawValue, systemImage: filter == value ? "checkmark" : "line.3.horizontal.decrease")
@@ -667,8 +740,8 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                 .foregroundStyle(hasDateFilter ? color : Palette.muted)
                 .accessibilityLabel("Project date: \(presentation.selectedDateRange?.accessibilityLabel ?? dateFilter.title)")
                 .accessibilityIdentifier("project-date-filter").buddyHelp("Date: \(dateFilterTitle)")
-                .popover(isPresented: $datePickerPresented, arrowEdge: .bottom) {
-                    ProjectDatePicker(selection: presentation.selectedDateRange, dateFilter: dateFilter,
+                .daBinPopover(isPresented: $datePickerPresented, arrowEdge: .bottom) {
+                    WorkspaceCalendarPicker(selection: presentation.selectedDateRange, dateFilter: dateFilter,
                         activityDays: Set(allItems.map { $0.capture?.captureDay ?? CaptureCalendar.dayString($0.date) }),
                         onSelect: selectDate, onClear: clearDate,
                         dismiss: { datePickerPresented = false })
@@ -701,39 +774,12 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         presentation = next
     }
 
-    private func selectionBar(all: [ProjectWorkspaceItem], visible: [ProjectWorkspaceItem], selected: [ProjectWorkspaceItem]) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { selectionLabel(visible: visible, allCount: all.count); Spacer(minLength: 4); selectionActions(selected, visible: visible) }
-            VStack(alignment: .leading, spacing: 6) {
-                HStack { selectionLabel(visible: visible, allCount: all.count); Spacer(minLength: 0) }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { selectionActions(selected, visible: visible); Spacer(minLength: 0) }
-                    HStack(spacing: 8) { selectionActions(selected, visible: visible); Spacer(minLength: 0) }.labelStyle(.iconOnly)
-                }
-            }
-        }.font(.system(size: 12)).frame(minHeight: 38)
-            .padding(.horizontal, 18).padding(.bottom, 8)
-    }
-
-    private func selectionLabel(visible: [ProjectWorkspaceItem], allCount: Int) -> some View {
-        HStack(spacing: 6) {
-            Text(selection.isEmpty ? (visible.count == allCount ? "\(allCount) items" : "\(visible.count) of \(allCount) items") : "\(selection.count) selected")
-                .foregroundStyle(selection.isEmpty ? Palette.muted : Palette.foreground)
-                .accessibilityIdentifier("project-selection-count")
-            if !selection.isEmpty {
-                Button { selection.removeAll(); selectionAnchor = nil } label: { Image(systemName: "xmark.circle.fill").frame(width: 32, height: 32) }
-                    .buttonStyle(.plain).foregroundStyle(Palette.muted).accessibilityLabel("Clear selection")
-                    .accessibilityIdentifier("project-clear-selection")
-            }
-        }
-    }
-
-    @ViewBuilder private func selectionActions(_ selected: [ProjectWorkspaceItem], visible: [ProjectWorkspaceItem]) -> some View {
-        Button { selection = Set(visible.map(\.id)); selectionAnchor = visible.first?.id } label: {
-            Text("Select all").frame(minHeight: 32).contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(color).disabled(visible.isEmpty || busy)
-            .accessibilityIdentifier("project-select-all")
-        if !selected.isEmpty {
+    private func selectionActions(_ selected: [ProjectWorkspaceItem]) -> some View {
+        BuddyActionFlow(spacing: 8) {
+            Button { selection.removeAll(); selectionAnchor = nil } label: {
+                Image(systemName: "xmark.circle.fill").frame(width: 32, height: 32)
+            }.buttonStyle(.plain).foregroundStyle(Palette.muted).accessibilityLabel("Clear selection")
+                .accessibilityIdentifier("project-clear-selection")
             Button("Copy", systemImage: "doc.on.doc") { copy(selected, summary: false, scope: .selection) }
                 .frame(minHeight: 32).disabled(busy)
                 .accessibilityLabel("Copy selected items").accessibilityIdentifier("project-copy-selected")
@@ -748,7 +794,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                 .frame(minHeight: 32).disabled(busy || state.removingCaptureID != nil || state.isNavigationBlocked)
                 .accessibilityHint("Moves selected items and task attachments to Recently Deleted.")
                 .accessibilityIdentifier("project-delete-selected")
-        }
+        }.font(.system(size: 12)).padding(.horizontal, 14).padding(.bottom, 6)
     }
 
     private func requestManagement(_ items: [ProjectWorkspaceItem], action: CardManagementAction) {
@@ -759,19 +805,25 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         state.requestCardManagement(captures: items.compactMap(\.capture), notes: notes, action: action)
     }
 
-    private func browser(layout: ProjectWorkspaceRows, columns: Int, emptyProject: Bool) -> some View {
+    private func browser(layout: ProjectWorkspaceRows, columns: Int, emptyProject: Bool, showsInspector: Bool) -> some View {
         let inputs = ProjectWorkspaceBrowserInputs(actionsID: ObjectIdentifier(browserActions),
             stateID: ObjectIdentifier(state), storeID: ObjectIdentifier(store), revision: contentCache.visibleRevision,
             project: project, filter: filter.rawValue, dateFilter: dateFilterKey, columns: columns, compact: compact,
-            selection: selection, selectionAnchor: selectionAnchor, focusedItem: focusedItem,
+            showsInspector: showsInspector, previewedItemID: presentation.previewedItemID, selection: selection, selectionAnchor: selectionAnchor, focusedItem: focusedItem,
             historyAnchor: presentation.viewport, color: color, emptyProject: emptyProject,
             busy: busy, navigationBlocked: state.isNavigationBlocked)
         return ProjectWorkspaceBrowser(layout: layout, inputs: inputs, state: state, store: store,
             actions: browserActions, focus: $focusedItem).equatable()
     }
     private func selectFilter(_ value: ProjectWorkspaceFilter) {
-        filter = filter == value ? .all : value
-        selection.removeAll(); selectionAnchor = nil
+        let previous = presentation
+        var next = previous
+        next.filterRawValue = (filter == value ? ProjectWorkspaceFilter.all : value).rawValue
+        next.selectedIDs.removeAll()
+        next.selectionAnchor = nil
+        // Filter changes clear checked items, while retaining the user's
+        // viewport and focused identity for the existing restoration logic.
+        if next != previous { presentation = next }
     }
     private func makeTasks(_ items: [ProjectWorkspaceItem]) {
         browserActions.makeTasks(items)

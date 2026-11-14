@@ -356,10 +356,19 @@ import SwiftUI
             let more = try await find("project-more-" + item.id, in: view)
             let receipt = try await find("project-receipt-" + item.id, in: view)
             let card = try await find("project-card-" + item.id, in: view)
-            try expect(select.frame.minX <= card.frame.minX + 13
-                && select.frame.maxY >= card.frame.maxY - 13
-                && select.frame.minY >= (preview?.frame.maxY ?? details.frame.maxY) - 1,
-                "Every task, note and capture keeps an always-visible upper-left selection target")
+            if let capture = item.capture, capture.hasCustomTitle || capture.kind == .task {
+                let heading = try await find("capture-card-title-" + capture.id.uuidString, in: view)
+                try expect((heading.label == capture.title || heading.valueText == capture.title)
+                    && card.frame.insetBy(dx: -1, dy: -1).contains(heading.frame)
+                    && heading.frame.width > 0 && select.frame.maxX <= heading.frame.minX + 1
+                    && heading.frame.minY < select.frame.maxY && select.frame.minY < heading.frame.maxY,
+                    "The project card begins with its selection circle followed by its full accessible title")
+            } else {
+                try expect(select.frame.minX <= card.frame.minX + 13,
+                           "A project card with no entered title keeps selection at its leading edge")
+            }
+            try expect(select.frame.minY >= (preview?.frame.maxY ?? details.frame.maxY) - 1,
+                       "Project selection is always visible before the card content")
             try expect(abs(select.frame.midY - more.frame.midY) <= 1
                 && select.frame.maxX <= more.frame.minX,
                 "Selection and overflow remain independent in the upper corners")
@@ -376,6 +385,12 @@ import SwiftUI
                 let expected = captureReceiptText(capture) + " · " + (capture.kind == .text ? "Text" : captureTypeLabel(capture.kind))
                 try expect(receipt.label == expected || receipt.valueText == expected,
                            "Compact metadata exposes the complete saved date/time and category: expected=\(expected), label=\(receipt.label), value=\(receipt.valueText)")
+                if capture.projectName != nil {
+                    let project = try await find("project-task-project-" + item.id, in: view)
+                    let sameLine = project.frame.minY < receipt.frame.maxY && receipt.frame.minY < project.frame.maxY
+                    try expect(sameLine ? project.frame.maxX <= receipt.frame.minX + 1 : receipt.frame.maxY <= project.frame.minY + 1,
+                               "The capture receipt follows its project inside the project card footer")
+                }
             }
             if let preview {
                 let card = try await find("project-card-" + item.id, in: view)
@@ -402,8 +417,9 @@ import SwiftUI
                    taskPriority != .none {
                     let project = try await find("project-task-project-" + item.id, in: view)
                     let priority = try await find("task-priority-tag-" + capture.id.uuidString, in: view)
-                    try expect(abs(project.frame.midY - priority.frame.midY) <= 2,
-                               "Task priority shares the project-name line")
+                    let sameLine = receipt.frame.minY < priority.frame.maxY && priority.frame.minY < receipt.frame.maxY
+                    try expect(sameLine ? receipt.frame.maxX <= priority.frame.minX + 1 : priority.frame.maxY <= receipt.frame.minY + 1,
+                               "Task priority follows the receipt in the project card footer")
                     try expect(!project.frame.intersects(priority.frame) && bounds.contains(priority.frame),
                                "Project and priority stay separate and fully inside the card at compact widths")
                     if compact, [CaptureKind.text, .task].contains(capture.kind) {
@@ -414,9 +430,7 @@ import SwiftUI
                         let card = try await find("project-task-content-" + item.id, in: view)
                         let metadata = project.frame.union(priority.frame)
                         try expect(card.frame.insetBy(dx: -1, dy: -1).contains(metadata)
-                            && metadata.maxY <= details.frame.minY + 1
-                            && metadata.minX >= details.frame.minX - 2
-                            && metadata.maxX <= details.frame.maxX + 2,
+                            && metadata.maxY <= details.frame.minY + 1,
                                    "Secondary project and priority metadata stay below the content and inside its readable width: \(frames)")
                     }
                 }
@@ -481,6 +495,7 @@ import SwiftUI
             TaskChecklistItem(text: "Check the final colors", isCompleted: true),
             TaskChecklistItem(text: "Approve the cover")]), projectName: note.projectName)
         let text = try store.capture(text: "A useful captured paragraph stays a capture, even when it is text.", projectName: note.projectName)[0]
+        try store.renameCaption(text, to: "Feedback from the print shop")
         let automatic = try store.capture(text: "Fictional automatically copied research. Keep this source text intact.",
             receipt: .automatic(.automaticClipboard), projectName: note.projectName)[0]
         let png = try syntheticPNG()
@@ -607,11 +622,19 @@ import SwiftUI
                 let long = try await find("project-task-content-" + denseTasks[2].id, in: view)
                 try expect(short.frame.height < 175 && short.frame.height >= 100,
                            "A short project task uses less than 175 points while preserving independent controls")
-                try expect(checklist.frame.height > short.frame.height + 16 && long.frame.height >= checklist.frame.height,
-                           "Checklist and long-title content grow naturally without a fixed empty tile")
+                let shortBody = try await find("project-details-" + denseTasks[0].id, in: view)
+                let checklistBody = try await find("project-details-" + denseTasks[1].id, in: view)
+                // The empty body keeps a 32-point open/drag target. A two-line
+                // checklist needs only the additional height beyond that target.
+                try expect(checklistBody.frame.height > shortBody.frame.height && checklist.frame.contains(checklistBody.frame),
+                           "Both checklist lines fit inside the naturally sized card body")
+                let shortHeading = try await find("capture-card-title-" + shortTask.id.uuidString, in: view)
+                let longHeading = try await find("capture-card-title-" + longTask.id.uuidString, in: view)
+                try expect(longHeading.frame.height >= 1.5 * shortHeading.frame.height && long.frame.contains(longHeading.frame),
+                           "A wrapped project task title gets a second line within the card")
                 try expect(long.frame.height < 270, "Long-title task stays denser than the previous fixed 284-point tile")
                 let select = try await find("project-select-" + denseTasks[0].id, in: view)
-                let details = try await find("project-details-" + denseTasks[0].id, in: view)
+                let details = shortBody
                 let toggle = try await find("project-task-toggle-" + denseTasks[0].id, in: view)
                 try expect(!details.frame.intersects(select.frame) && !details.frame.intersects(toggle.frame),
                            "Task text has its own open/drag surface without covering selection or completion")

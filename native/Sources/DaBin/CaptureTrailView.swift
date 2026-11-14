@@ -63,7 +63,7 @@ struct CaptureTrailView: View {
             .buddyHelp(summary)
             .accessibilityLabel(summary)
             .accessibilityIdentifier("capture-trail-\(capture.id.uuidString)")
-            .popover(isPresented: $showingHistory, arrowEdge: .bottom) {
+            .daBinPopover(isPresented: $showingHistory, arrowEdge: .bottom) {
                 historyPopover
                     .hoverTooltips()
             }

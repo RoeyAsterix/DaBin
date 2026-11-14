@@ -43,10 +43,12 @@ func captureLinkHost(_ capture: Capture) -> String? {
 }
 
 func captureClock(_ capture: Capture) -> String {
-    let formatter = DateFormatter()
-    formatter.dateFormat = "HH:mm"
-    formatter.timeZone = TimeZone(secondsFromGMT: capture.captureUTCOffsetSeconds)
-    return formatter.string(from: capture.capturedAt)
+    CaptureReceiptLabelCache.shared.label(for: .clock(capture.capturedAt, capture.captureUTCOffsetSeconds)) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        formatter.timeZone = TimeZone(secondsFromGMT: capture.captureUTCOffsetSeconds)
+        return formatter.string(from: capture.capturedAt)
+    }
 }
 
 /// Display the immutable receipt's civil date and clock, not the last edit or
@@ -56,12 +58,14 @@ func captureReceiptText(_ capture: Capture, includeWeekday: Bool = false) -> Str
 }
 
 func prettyDay(_ day: String, includeWeekday: Bool = true) -> String {
-    let parser = DateFormatter()
-    parser.locale = Locale(identifier: "en_US_POSIX")
-    parser.timeZone = TimeZone(secondsFromGMT: 0)
-    parser.dateFormat = "yyyy-MM-dd"
-    guard let date = parser.date(from: day) else { return day }
-    parser.locale = .current
-    parser.dateFormat = includeWeekday ? "EEE, d MMM yyyy" : "d MMM yyyy"
-    return parser.string(from: date)
+    CaptureReceiptLabelCache.shared.label(for: .day(day, includeWeekday)) {
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone(secondsFromGMT: 0)
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let date = parser.date(from: day) else { return day }
+        parser.locale = .current
+        parser.dateFormat = includeWeekday ? "EEE, d MMM yyyy" : "d MMM yyyy"
+        return parser.string(from: date)
+    }
 }

@@ -1,0 +1,3 @@
+.build/
+.swiftpm/
+Sources/DaBinVoiceHelper/VoiceTranscriptionTypes.swift

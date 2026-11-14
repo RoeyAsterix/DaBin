@@ -127,8 +127,7 @@ final class CaptureClipboardService {
                     return url as NSURL
                 }
             }
-            pasteboard.clearContents()
-            return pasteboard.writeObjects(objects)
+            return AppClipboard.writeObjects(objects, to: pasteboard)
         }
     }
 }

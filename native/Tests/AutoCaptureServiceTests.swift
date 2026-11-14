@@ -343,6 +343,166 @@ struct AutoCaptureServiceTests {
     }
 
     @MainActor
+    private static func ownClipboardInteractionChecks() async throws {
+        let root = try temporaryDirectory("OwnClipboardInteractions")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suiteName = "DaBin.OwnClipboardInteractions.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let board = NSPasteboard(name: .init("DaBin.OwnClipboardInteractions.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        let store = try CaptureStore(root: root)
+        let input = InputService(store: store)
+        let settings = AutoCaptureSettings(defaults: defaults, ownBundleIdentifier: "com.dabin.mac")
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: 240, height: 120),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 240, height: 120))
+        window.contentView = editor
+        var ownsInteraction = false
+        var source = AutoCaptureSourceApplication(name: "Fictional editor", bundleIdentifier: "com.example.editor")
+        let service = AutoCaptureService(
+            settings: settings, input: input, pasteboardProvider: { board },
+            // A nonactivating DaBin panel can own the keyboard while macOS
+            // still reports the external application as frontmost.
+            sourceApplicationProvider: { source },
+            ownsClipboardInteraction: { ownsInteraction },
+            pollInterval: 60, clipboardImageDelay: .milliseconds(120)
+        )
+        defer { service.shutdown() }
+        var saved: [AutoCaptureSavedAction] = []
+        var failures: [String] = []
+        service.onSaved = { saved.append($0) }
+        service.onFailure = { failures.append($0) }
+        service.setClipboardEnabled(true)
+
+        ownsInteraction = true
+        let provider = AutoCapturePrivateTextProvider()
+        let nativeSelection = NSPasteboardItem()
+        try expect(nativeSelection.setDataProvider(provider, forTypes: [.string]),
+                   "The native-copy fixture supplies text lazily")
+        board.clearContents()
+        try expect(board.writeObjects([nativeSelection]), "A native selection publishes on the isolated pasteboard")
+        service.pollNow()
+        service.pollNow()
+        try expect(provider.requests == 0 && store.captures.isEmpty && !input.isBusy,
+                   "DaBin keyboard ownership suppresses native selection copies before reading their payload even with another app frontmost")
+        ownsInteraction = false
+        service.clipboardInteractionDidEnd()
+        service.pollNow()
+        try expect(provider.requests == 0 && store.captures.isEmpty && !input.isBusy,
+                   "Ending DaBin interaction cannot replay a copy already ignored while its panel owned the keyboard")
+
+        // No timer tick occurs between Copy and leaving the app. The focus-loss
+        // callback must consume this exact counter synchronously.
+        ownsInteraction = true
+        writePNG(try pngData(red: 0.31), to: board)
+        ownsInteraction = false
+        service.clipboardInteractionDidEnd()
+        service.pollNow()
+        try await Task.sleep(for: .milliseconds(180))
+        try expect(store.captures.isEmpty && !input.isBusy && !service.hasPendingInput,
+                   "A native image copied immediately before leaving DaBin never enters automatic capture")
+
+        ownsInteraction = true
+        editor.string = "Copied inside DaBin before a fast app switch"
+        editor.setSelectedRange(NSRange(location: 0, length: (editor.string as NSString).length))
+        // Copy declares the editor's advertised types before asking for their
+        // data. NSTextView advertises legacy type names here; substituting the
+        // equivalent modern .string makes writeSelection return false on macOS.
+        let selectionTypes = editor.writablePasteboardTypes
+        board.declareTypes(selectionTypes, owner: nil)
+        try expect(editor.writeSelection(to: board, types: selectionTypes),
+                   "The native editor writes its advertised selection types to the isolated board")
+        try expect(board.string(forType: .string) == editor.string,
+                   "The native selection preserves the selected text through its standard plain-text representation")
+        try expect(!AppClipboard.isFromDaBin(board),
+                   "An ordinary native text selection bypasses explicit DaBin copy markers")
+        ownsInteraction = false
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        // This external copy deliberately precedes the first subsequent poll.
+        // A broad ignore-next-poll flag would incorrectly discard it.
+        writeString("A genuine external copy immediately after leaving DaBin", to: board)
+        service.pollNow()
+        try await waitUntil { store.captures.count == 1 }
+        try expect(store.captures[0].originalText == "A genuine external copy immediately after leaving DaBin"
+                   && store.captures[0].captureOrigin == .automaticClipboard && saved.count == 1,
+                   "The native focus-loss observer consumes DaBin's copy synchronously and preserves an external copy before the next poll")
+
+        source = AutoCaptureSourceApplication(name: "DaBin", bundleIdentifier: "com.dabin.mac")
+        service.applicationDidActivate(source)
+        ownsInteraction = true
+        writeString("Copied from an activating DaBin window", to: board)
+        ownsInteraction = false
+        service.clipboardInteractionDidEnd()
+        source = AutoCaptureSourceApplication(name: "Fictional editor", bundleIdentifier: "com.example.editor")
+        writeString("The first external copy after an activating DaBin window", to: board)
+        // Deliberately omit the external activation notification: the polling
+        // fallback must respect the already consumed native focus boundary.
+        service.pollNow()
+        try await waitUntil { store.captures.count == 2 }
+        try expect(store.captures.contains {
+            $0.originalText == "The first external copy after an activating DaBin window"
+                && $0.captureOrigin == .automaticClipboard
+        } && saved.count == 2,
+                   "The first external copy survives a missed activation notification after an excluded DaBin window loses focus")
+
+        try expect(AppClipboard.writeString("Intentionally copied from a DaBin card", to: board),
+                   "The card-copy fixture publishes the app-origin marker")
+        service.pollNow()
+        service.pollNow()
+        try expect(store.captures.count == 2 && !input.isBusy && !service.hasPendingInput,
+                   "An explicit DaBin copy remains excluded after focus has already returned to an external app")
+        writeString("Intentionally copied from a DaBin card", to: board)
+        service.pollNow()
+        try await waitUntil { store.captures.count == 3 }
+        try expect(store.captures.contains {
+            $0.captureOrigin == .automaticClipboard && $0.originalText == "Intentionally copied from a DaBin card"
+        } && saved.count == 3,
+                   "An external copy of identical text is captured once because exclusion tracks origin rather than a content blacklist or cooldown")
+        try expect(AppClipboard.writeString("Intentionally copied from a DaBin card", to: board),
+                   "The explicit manual-paste fixture republishes its app origin")
+        service.pollNow()
+        input.receive(board)
+        try await waitUntil { store.captures.count == 4 }
+        try expect(store.captures.contains {
+            $0.captureOrigin == .manual && $0.originalText == "Intentionally copied from a DaBin card"
+        }, "A user can still intentionally paste and save DaBin-marked content")
+        try expect(settings.isClipboardEnabled && !settings.isPaused && service.isClipboardRunning
+                   && failures.isEmpty && saved.count == 3,
+                   "Ignoring internal copies leaves recording active and emits no automatic save or failure feedback")
+
+        source = AutoCaptureSourceApplication(name: "Bitwarden", bundleIdentifier: "com.bitwarden.desktop")
+        service.applicationDidActivate(source)
+        ownsInteraction = true
+        writeString("Copied in DaBin over an excluded external application", to: board)
+        ownsInteraction = false
+        service.clipboardInteractionDidEnd()
+        let excludedProvider = AutoCapturePrivateTextProvider()
+        let excludedSelection = NSPasteboardItem()
+        try expect(excludedSelection.setDataProvider(excludedProvider, forTypes: [.string]),
+                   "The excluded external fixture advertises its payload lazily")
+        board.clearContents()
+        try expect(board.writeObjects([excludedSelection]), "The excluded external application copies after DaBin relinquishes keyboard ownership")
+        source = AutoCaptureSourceApplication(name: "Fictional editor", bundleIdentifier: "com.example.editor")
+        service.applicationDidActivate(source)
+        service.pollNow()
+        service.pollNow()
+        try expect(excludedProvider.requests == 0 && store.captures.count == 4 && !input.isBusy,
+                   "Leaving a nonactivating DaBin panel preserves the underlying application's privacy exclusion through a copy-then-switch before polling")
+        writeString("Allowed external copy after a protected application handoff", to: board)
+        service.pollNow()
+        try await waitUntil { store.captures.count == 5 }
+        try expect(store.captures.contains {
+            $0.captureOrigin == .automaticClipboard
+                && $0.originalText == "Allowed external copy after a protected application handoff"
+        } && saved.count == 4 && excludedProvider.requests == 0 && failures.isEmpty,
+                   "Preserving an external privacy exclusion does not suppress the next genuine allowed copy")
+    }
+
+    @MainActor
     private static func privacyMarkerAndPendingExclusionChecks() async throws {
         let root = try temporaryDirectory("PrivacyMarkers")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -370,7 +530,8 @@ struct AutoCaptureServiceTests {
         service.onFailure = { failures.append($0) }
         service.setClipboardEnabled(true)
         let markers = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType",
-                       "org.nspasteboard.AutoGeneratedType", "com.agilebits.onepassword"]
+                       "org.nspasteboard.AutoGeneratedType", "com.agilebits.onepassword",
+                       AppClipboard.originType.rawValue]
         for marker in markers {
             let provider = AutoCapturePrivateTextProvider()
             let marked = NSPasteboardItem()
@@ -514,6 +675,7 @@ struct AutoCaptureServiceTests {
     static func main() async throws {
         try migrationChecks()
         try await independentChannelChecks()
+        try await ownClipboardInteractionChecks()
         try await privacyMarkerAndPendingExclusionChecks()
         try await screenshotBaselineFailureChecks()
         try await screenshotFolderReplacementChecks()

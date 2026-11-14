@@ -9,8 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = "arm64-apple-macosx14.0"
 RESOURCE_TYPES = {
     "Resources/AppIcon.icns": "image.icns",
+    "Resources/DaBinIslandReminder.png": "image.png",
+    "Resources/DaBinWalkthroughRobot.png": "image.png",
     "Resources/PrivacyInfo.xcprivacy": "text.xml",
     "Resources/PrivacyPolicy.md": "text",
+    "Resources/ReMarkableFormatNotices.txt": "text",
     "Resources/robot.svg": "image.svg",
 }
 
@@ -23,17 +26,21 @@ def resources():
 
 def source_group(path):
     name = path.stem
+    if name.startswith("ReMarkable"):
+        return "Interface" if name == "ReMarkableSettingsSection" else "Services"
     if name in {"DaBinMain", "AppDelegate", "AppComposition", "AppEnvironment", "AppDependencies", "StatusBarController"} or "Composition" in name or name.startswith("Application"):
         return "Application"
-    if name in {"Domain", "AppState", "CaptureDrafts", "CaptureZoom", "AutoCaptureSettings", "HourlyCaptureFeed", "DayExport", "TaskPlanning", "CardArchiveVisibility", "SearchTextIndex", "SearchTextCache"}:
+    if name in {"Domain", "AppState", "CaptureDrafts", "CaptureZoom", "AutoCaptureSettings", "HourlyCaptureFeed", "DayExport", "TaskPlanning", "CardArchiveVisibility", "SearchTextIndex", "SearchTextCache", "VoiceCaptionMetadata", "VoiceTranscriptionTypes"}:
         return "State and Domain"
-    if name in {"CaptureStore", "CaptureRepository", "CaptureRemoval", "DailyArchive", "OriginalFileStorage", "WorkspaceStore", "DraftArchive", "ArchiveBackup", "LocalMetadataReader", "ProjectManagement", "CardManagement", "ManagementTransaction"}:
+    if name in {"CaptureStore", "CaptureRepository", "CaptureRemoval", "DailyArchive", "OriginalFileStorage", "WorkspaceStore", "DraftArchive", "ArchiveBackup", "LocalMetadataReader", "ProjectManagement", "CardManagement", "ManagementTransaction", "VoicePendingArchive"}:
         return "Storage"
     if name in {"InputService", "PreviewService", "ContentIndexService", "ReminderService", "ReminderLifecycle", "PreviewRequest",
-                "AutoCaptureService", "AutoCaptureFingerprint", "CaptureClipboard", "ScreenshotFolderMonitor", "ClipboardRetentionService"}:
+                "AutoCaptureService", "AutoCaptureFingerprint", "AppClipboard", "CaptureClipboard", "ScreenshotFolderMonitor", "ClipboardRetentionService"}:
+        return "Services"
+    if name in {"VoiceAudioRecorder", "VoiceTranscriptionService", "VoiceRecordingCoordinator", "VoiceTranscriptionController"}:
         return "Services"
     if name in {"CornerController", "RobotView", "WindowDragHandle", "DailyCaptureView",
-                "AutoCaptureRobotPresenter", "AutoCaptureRobotCelebration", "RobotLifecycle", "RobotAppFrameView"}:
+                "AutoCaptureRobotPresenter", "AutoCaptureRobotCelebration", "RobotLifecycle", "RobotAppFrameView", "VoiceRecordingRobotView"}:
         return "Desktop"
     return "Interface"
 
@@ -45,9 +52,16 @@ def fingerprint(values):
     return hashlib.sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 def build_inventory():
-    paths = sources() + resources() + [ROOT / "Resources/Info.plist", ROOT / "Resources/DaBin.entitlements"]
+    paths = sources() + resources() + [ROOT / "Resources/Info.plist", ROOT / "Resources/DaBin.entitlements",
+                                     ROOT / "Resources/DaBinVoiceHelper.entitlements"]
     paths += sorted(ROOT.glob("scripts/*.py")) + sorted(ROOT.glob("scripts/*.sh"))
     paths += sorted(ROOT.glob("UpdateTools/*.swift"))
+    paths += [ROOT / "VoiceTools/Package.swift", ROOT / "VoiceTools/Package.resolved"]
+    generated_protocol = ROOT / "VoiceTools/Sources/DaBinVoiceHelper/VoiceTranscriptionTypes.swift"
+    paths += [path for path in (ROOT / "VoiceTools/Sources").rglob("*")
+              if path.is_file() and not path.name.startswith(".") and path != generated_protocol]
+    paths += [path for path in (ROOT / "VoiceTools/Licenses").rglob("*")
+              if path.is_file() and not path.name.startswith(".")]
     return hashes(paths)
 
 def main():

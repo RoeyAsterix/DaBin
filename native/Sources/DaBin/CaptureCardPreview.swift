@@ -41,10 +41,27 @@ import SwiftUI
     }
 
     static func isFilenameTitle(_ capture: Capture) -> Bool {
-        guard hasMedia(capture), let filename = capture.originalFilename, !filename.isEmpty else { return false }
-        let title = capture.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !capture.hasCustomTitle, hasMedia(capture) else { return false }
+        let title = normalizedFilename(capture.title)
+        guard let filename = capture.originalFilename, !filename.isEmpty else {
+            // Older clipboard captures can lack the originalFilename field.
+            // Match only the exact generated labels, never an authored phrase
+            // such as "Pasted image approval" or a task's ordinary text.
+            return capture.kind == .image && ["pasted image", "pasted image.png", "pasted image.tiff"].contains(title)
+        }
         let name = (filename as NSString).lastPathComponent
-        return title == name || title == (name as NSString).deletingPathExtension
+        return title == normalizedFilename(name) || title == normalizedFilename((name as NSString).deletingPathExtension)
+    }
+
+    private static func normalizedFilename(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// An imported name is file metadata, not an authored task title. Editors
+    /// may offer an empty naming prompt while preserving the saved name until
+    /// the user supplies a replacement; this is deliberately presentation only.
+    static func editableTitle(_ capture: Capture) -> String {
+        capture.isTask && isFilenameTitle(capture) ? "" : capture.title
     }
 
     static func title(_ capture: Capture) -> String {
@@ -53,6 +70,23 @@ import SwiftUI
             return capture.isTask ? "Untitled task" : "Untitled capture"
         }
         return capture.title
+    }
+
+    /// A newly authored task stores its entered text as its title. Other captures
+    /// acquire an authored title only when the user names them in the editor.
+    static func cardTitle(_ capture: Capture) -> String? {
+        guard capture.hasCustomTitle || capture.kind == .task else { return nil }
+        let title = capture.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? nil : title
+    }
+
+    /// A text capture normally leads with the saved passage. Giving it a name
+    /// adds a heading while leaving that passage available as its preview.
+    static func heading(for capture: Capture, hasPreview: Bool, excerpt: String, snippetName: String? = nil) -> String? {
+        if let title = cardTitle(capture) { return title }
+        if let snippetName { return snippetName }
+        guard capture.isTask || hasPreview || excerpt.isEmpty else { return nil }
+        return title(capture)
     }
 
     static func fallbackFilename(_ capture: Capture) -> String {
@@ -92,6 +126,7 @@ import SwiftUI
     }
 
     static func requests(store: CaptureStore, capture: Capture) -> [CapturePreviewImageRequest] {
+        guard capture.voiceMetadata == nil else { return [] }
         var files: [CapturePreviewFileReference] = []
         if let thumbnail = CapturePreviewFileReference.thumbnail(store: store, capture: capture) { files.append(thumbnail) }
         if [.image, .pdf].contains(capture.kind),
@@ -149,7 +184,9 @@ private struct CapturePreviewZoomFont: ViewModifier {
             : "\(CaptureCardPreviewPolicy.fallbackFilename(capture)). Preview unavailable"
         ZStack {
             Palette.soft
-            if ready, let image {
+            if let voice = capture.voiceMetadata {
+                VoiceCaptionThumbnail(metadata: voice)
+            } else if ready, let image {
                 GeometryReader { geometry in
                     Image(nsImage: image).resizable().scaledToFit()
                         .frame(width: max(0, geometry.size.width - 8), height: max(0, geometry.size.height - 8))
@@ -190,9 +227,9 @@ private struct CapturePreviewZoomFont: ViewModifier {
                 }.foregroundStyle(Palette.muted).multilineTextAlignment(.center).padding(8)
             }
         }
-        .accessibilityElement(children: ready || loading || !excerpt.isEmpty ? .ignore : .contain)
-        .accessibilityLabel(ready ? "\(captureTypeLabel(capture.kind)) preview" : loading ? "Loading preview" : !excerpt.isEmpty ? "Content excerpt: \(excerpt)" : unavailableLabel)
-        .accessibilityIdentifier("card-media-\(ready ? "ready" : loading ? "loading" : "unavailable")-\(capture.id.uuidString)")
+        .accessibilityElement(children: capture.voiceMetadata != nil ? .contain : ready || loading || !excerpt.isEmpty ? .ignore : .contain)
+        .accessibilityLabel(capture.voiceMetadata.map { "Voice caption, " + $0.durationLabel + ". " + String($0.searchableText.prefix(220)) } ?? (ready ? "\(captureTypeLabel(capture.kind)) preview" : loading ? "Loading preview" : !excerpt.isEmpty ? "Content excerpt: \(excerpt)" : unavailableLabel))
+        .accessibilityIdentifier("card-media-\(capture.voiceMetadata != nil ? "voice" : ready ? "ready" : loading ? "loading" : "unavailable")-\(capture.id.uuidString)")
         .task(id: requests) {
             image = nil
             completedRequests = nil
@@ -205,9 +242,16 @@ private struct CapturePreviewZoomFont: ViewModifier {
 }
 
 /// Every ordinary content click uses the same modifier policy. Controls are
-/// siblings of these buttons, and the existing native pan recognizer consumes
-/// completed drags before a content button can receive its click.
+/// siblings of these buttons. Native content tracking consumes completed drags
+/// before a content button can receive its click.
 @MainActor enum CaptureCardInteraction {
+    /// AppKit supplies the original click count even when native drag tracking
+    /// replays a stationary press. Keyboard/assistive Open actions stay explicit.
+    static func previewsInInspector(_ available: Bool) -> Bool {
+        guard available, let event = NSApp?.currentEvent, event.type == .leftMouseDown || event.type == .leftMouseUp else { return false }
+        return event.clickCount == 1
+    }
+
     static func activationModifiers(for event: NSEvent?) -> NSEvent.ModifierFlags {
         guard let event, event.type == .leftMouseDown || event.type == .leftMouseUp else { return [] }
         return event.modifierFlags
@@ -331,7 +375,7 @@ struct CaptureCardMediaLayout: Layout {
     var body: some View {
         let attachments = resolvedAttachments ?? (capture.isTask ? state.store.attachments(for: capture) : [])
         if !attachments.isEmpty {
-            Menu {
+            DaBinMenu(.attachments) {
                 ForEach(attachments) { attachment in
                     Button(attachment.originalFilename ?? CaptureCardPreviewPolicy.title(attachment),
                            systemImage: kindSymbol(attachment.kind)) { state.openCapture(attachment.id) }
@@ -367,7 +411,9 @@ struct CaptureCardMediaLayout: Layout {
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     var compact = false
-    var titleOverride: String? = nil
+    var showsMedia = true
+    var showsAttachments = true
+    var snippetName: String? = nil
     var openIdentifier: String? = nil
     var previewIdentifier: String? = nil
     var open: (() -> Void)? = nil
@@ -377,21 +423,27 @@ struct CaptureCardMediaLayout: Layout {
         let attachments = capture.isTask ? state.store.attachments(for: capture) : []
         let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: attachments)
         let text = CaptureCardPreviewPolicy.contentText(capture, attachments: attachments)
-        let title = titleOverride ?? CaptureCardPreviewPolicy.title(capture)
+        let heading = CaptureCardPreviewPolicy.heading(for: capture, hasPreview: media != nil, excerpt: text, snippetName: snippetName)
         VStack(alignment: .leading, spacing: 6) {
-            CaptureCardMedia(state: state, capture: capture, compact: compact,
-                             previewIdentifier: previewIdentifier,
-                             open: open.map { callback in { _ in callback() } }, select: select,
-                             attachments: attachments)
+            if showsMedia {
+                CaptureCardMedia(state: state, capture: capture, compact: compact,
+                                 previewIdentifier: previewIdentifier,
+                                 open: open.map { callback in { _ in callback() } }, select: select,
+                                 attachments: attachments)
+            }
             CaptureCardOpenButton(state: state, capture: capture, open: open, select: select) {
                 VStack(alignment: .leading, spacing: 5) {
-                    if capture.isTask || media != nil || text.isEmpty || titleOverride != nil {
-                        Text(title).modifier(CapturePreviewZoomFont(size: media == nil ? 15 : 13, maximum: 22, weight: .semibold))
+                    if let heading, CaptureCardPreviewPolicy.cardTitle(capture) == nil {
+                        Text(heading).modifier(CapturePreviewZoomFont(size: media == nil ? 15 : 13, maximum: 22, weight: .semibold))
                             .strikethrough(capture.isTask && capture.isCompleted)
                             .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
                             .lineLimit(compact ? 2 : 3)
                     }
-                    if media == nil, !text.isEmpty, !capture.isTask || text != capture.title {
+                    if let snippetName, snippetName != heading {
+                        Text("Snippet · \(snippetName)").modifier(CapturePreviewZoomFont(size: 12, maximum: 18))
+                            .foregroundStyle(Palette.muted).lineLimit(1)
+                    }
+                    if media == nil, !text.isEmpty, text != heading {
                         Text(text).modifier(CapturePreviewZoomFont(size: 14, maximum: 22))
                             .foregroundStyle(Palette.foreground).lineSpacing(2)
                             .lineLimit(compact ? 4 : 6)
@@ -404,13 +456,44 @@ struct CaptureCardMediaLayout: Layout {
                     }
                 }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                     .multilineTextAlignment(.leading).contentShape(Rectangle())
-            }.accessibilityLabel("Open \(title)")
-                .accessibilityValue([String(text.prefix(900)), captureReceiptText(capture),
+            }.accessibilityLabel("Open \(heading ?? CaptureCardPreviewPolicy.title(capture))")
+                .accessibilityValue([snippetName.flatMap { $0 == heading ? nil : "Snippet \($0)" } ?? "",
+                    String(text.prefix(900)), captureReceiptText(capture),
                     capture.isTask ? "Task" : captureTypeLabel(capture.kind)]
                     .filter { !$0.isEmpty }.joined(separator: ", "))
                 .accessibilityIdentifier(openIdentifier ?? "capture-open-\(capture.id.uuidString)")
                 .captureDragSource(state: state, capture: capture)
-            CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
+            CaptureCardCommentPreview(state: state, capture: capture)
+            if showsAttachments {
+                CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
+            }
+        }
+    }
+}
+
+/// Keep a saved conversation discoverable even on the narrowest Week card.
+@MainActor struct CaptureCardCommentPreview: View {
+    let state: AppState
+    @ObservedObject var capture: Capture
+    @Environment(\.daBinAccent) private var accent
+
+    var body: some View {
+        if !capture.isTask, !capture.comment.isEmpty {
+            Button { state.openCapture(capture.id, focus: "comment") } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: "text.bubble").foregroundStyle(accent)
+                    Text(String(capture.comment.prefix(240))).lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.muted)
+                .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Read comments")
+            .accessibilityValue(String(capture.comment.prefix(240)))
+            .accessibilityIdentifier("card-comment-preview-" + capture.id.uuidString)
         }
     }
 }
@@ -424,7 +507,7 @@ struct CaptureCardMediaLayout: Layout {
     var body: some View {
         let files = captures.filter { $0.attachmentRelativePath != nil }
         if !files.isEmpty {
-            Menu {
+            DaBinMenu(.files) {
                 ForEach(files) { capture in
                     Button(capture.originalFilename ?? capture.title) { state.openOriginalFolder(capture) }
                 }

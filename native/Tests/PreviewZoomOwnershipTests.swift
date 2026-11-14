@@ -651,6 +651,128 @@ private actor PreviewOwnershipLoader {
         try await checkClampedPreviewRestoration(state: state, controller: controller,
             capture: capture, defaults: defaults, screen: screen)
         try await checkQueuedPreviewOwnership(state: state, controller: controller, image: capture)
+        try await checkContinuousPreviewFrameLifecycle(state: state, controller: controller,
+                                                        capture: capture, screen: screen)
+    }
+
+    /// Exercise pending native frames with the actual controller/hosting view.
+    /// These checks qualify cancellation policy, not physical display changes.
+    private static func checkContinuousPreviewFrameLifecycle(state: AppState, controller: CornerController,
+                                                             capture: Capture, screen: NSScreen) async throws {
+        guard let other = state.store.captures.first(where: { $0.id != capture.id && $0.kind == .text }) else {
+            throw NSError(domain: "PreviewZoomOwnershipTests", code: 917)
+        }
+        let input = controller.captureHostingView.workspaceInput!
+        @MainActor func prepare() async -> (CaptureZoomState, CGRect) {
+            input.cancel()
+            state.showingProjectManagement = false
+            state.workspaceZoom.isZoomEnabled = true
+            state.workspaceZoom.resizeWindowWithZoom = true
+            state.openCapture(capture.id); controller.showBoard(immediate: true)
+            await settle()
+            let zoom = state.captureZoomState(for: capture)
+            zoom.fitToScreen(); await settle()
+            let visible = screen.visibleFrame
+            let size = CGSize(width: min(540, visible.width * 0.55), height: min(520, visible.height * 0.65))
+            controller.resizeBoardFromUser(to: CGRect(x: visible.maxX - size.width - 8,
+                y: visible.maxY - size.height - 12, width: size.width, height: size.height))
+            controller.finishBoardResize(); await settle(80)
+            return (zoom, controller.board.frame)
+        }
+
+        let (zoom, original) = await prepare()
+        let originalScale = zoom.relativeWindowScale, applications = controller.boardFrameApplicationCount
+        let workspaceScale = state.workspaceZoom.factor
+        for _ in 0..<5 { zoom.zoom(by: 1.02, isContinuous: true) }
+        try expect(WorkspaceZoomWindowRendering.hasPendingFrame(for: controller.board)
+            && near(controller.board.frame, original) && controller.boardFrameApplicationCount == applications,
+            "A continuous preview burst queues its final frame without five synchronous native resizes")
+        controller.captureHostingView.layoutSubtreeIfNeeded()
+        try expect(WorkspaceZoomWindowRendering.hasPendingFrame(for: controller.board)
+            && state.workspaceZoom.factor == workspaceScale && !state.workspaceZoom.isInteracting,
+            "Pending preview layout retains its independent document owner without starting workspace zoom")
+        let session = CapturePreviewWindowSession(captureID: capture.id, frame: original, relativeScale: originalScale)!
+        let target = session.frame(relativeScale: zoom.relativeWindowScale, visible: screen.visibleFrame)!
+        await settle(80)
+        try expect(!WorkspaceZoomWindowRendering.hasPendingFrame(for: controller.board)
+            && near(controller.board.frame, target) && controller.boardFrameApplicationCount == applications + 1,
+            "The next main turn commits the final continuous preview frame exactly once")
+
+        let (refreshOwner, refreshBaseline) = await prepare()
+        let refreshScale = refreshOwner.relativeWindowScale, refreshApplications = controller.boardFrameApplicationCount
+        refreshOwner.zoom(by: 1.12, isContinuous: true)
+        let refreshSession = CapturePreviewWindowSession(captureID: capture.id, frame: refreshBaseline,
+                                                        relativeScale: refreshScale)!
+        let refreshTarget = refreshSession.frame(relativeScale: refreshOwner.relativeWindowScale,
+                                                 visible: screen.visibleFrame)!
+        try expect(WorkspaceZoomWindowRendering.hasPendingFrame(for: controller.board),
+            "The debounce-order regression starts before its queued preview frame commits")
+        controller.resizeBoard()
+        try expect(!WorkspaceZoomWindowRendering.hasPendingFrame(for: controller.board)
+            && near(controller.board.frame, refreshTarget)
+            && controller.boardFrameApplicationCount == refreshApplications + 1,
+            "A due layout debounce commits the validated preview target before preserving its current native frame")
+        await settle(80)
+        try expect(near(controller.board.frame, refreshTarget)
+            && controller.boardFrameApplicationCount == refreshApplications + 1,
+            "The old queued callback cannot apply a second resize after layout consumed its preview request")
+
+        for reason in ["route", "fresh-reopen", "capture", "disable-reenable", "coupling", "management",
+                       "manual-resize", "manual-move", "hide", "expand", "fit", "display-notification"] {
+            let (owner, baseline) = await prepare()
+            owner.zoom(by: 1.12, isContinuous: true)
+            try expect(WorkspaceZoomWindowRendering.hasPendingFrame(for: controller.board),
+                "\(reason): the cancellation regression starts with an actual pending preview frame")
+            switch reason {
+            case "route": state.openInbox()
+            case "fresh-reopen": state.openInbox(); state.openCapture(capture.id)
+            case "capture": state.openCapture(other.id)
+            case "disable-reenable":
+                state.workspaceZoom.isZoomEnabled = false; state.workspaceZoom.isZoomEnabled = true
+            case "coupling": state.workspaceZoom.resizeWindowWithZoom = false
+            case "management": state.showingProjectManagement = true
+            case "manual-resize":
+                controller.resizeBoardFromUser(to: baseline.insetBy(dx: 3, dy: 4)); controller.finishBoardResize()
+            case "manual-move":
+                controller.beginBoardDrag(pointer: CGPoint(x: baseline.midX, y: baseline.maxY - 40))
+                controller.board.setFrameOrigin(CGPoint(x: baseline.minX - 7, y: baseline.minY))
+                controller.finishBoardDragIfReleased(pressedMouseButtons: 0)
+            case "hide": controller.dismiss()
+            case "expand": controller.toggleExpandedWindow()
+            case "fit": owner.fitToScreen()
+            case "display-notification":
+                NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+            default: preconditionFailure("Unhandled preview cancellation fixture")
+            }
+            try expect(!WorkspaceZoomWindowRendering.hasPendingFrame(for: controller.board),
+                "\(reason): superseding ownership synchronously cancels the pending preview resize")
+            let afterAction = controller.board.frame, countAfterAction = controller.boardFrameApplicationCount
+            WorkspaceZoomWindowRendering.flush(for: controller.board)
+            try expect(near(controller.board.frame, afterAction)
+                && controller.boardFrameApplicationCount == countAfterAction,
+                "\(reason): flushing cannot revive the superseded preview frame")
+            await settle(80)
+            try expect(!WorkspaceZoomWindowRendering.hasPendingFrame(for: controller.board),
+                "\(reason): the obsolete main-queue callback cannot requeue its retired preview")
+            if ["disable-reenable", "coupling", "manual-resize", "manual-move", "hide", "expand", "fit"].contains(reason) {
+                try expect(near(controller.board.frame, afterAction)
+                    && controller.boardFrameApplicationCount == countAfterAction,
+                    "\(reason): the retired preview callback cannot silently resize the stable superseding frame")
+            }
+            if reason == "expand" { controller.toggleExpandedWindow(); await settle() }
+        }
+
+        let (lastOwner, _) = await prepare()
+        lastOwner.zoom(by: 1.1, isContinuous: true)
+        try expect(WorkspaceZoomWindowRendering.hasPendingFrame(for: controller.board),
+            "Shutdown starts with a real pending continuous preview resize")
+        controller.shutdown()
+        let closedFrame = controller.board.frame, closedApplications = controller.boardFrameApplicationCount
+        await settle(40)
+        try expect(!WorkspaceZoomWindowRendering.hasPendingFrame(for: controller.board)
+            && !controller.board.isVisible && controller.board.contentView == nil
+            && near(controller.board.frame, closedFrame) && controller.boardFrameApplicationCount == closedApplications,
+            "Shutdown releases pending preview layout without resizing or reviving its closed native window")
     }
 
     private static func checkClampedPreviewRestoration(state: AppState, controller: CornerController,

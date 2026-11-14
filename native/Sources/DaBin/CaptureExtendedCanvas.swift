@@ -167,7 +167,7 @@ private struct ExtendedCapturePDF: View {
         GeometryReader { geometry in
             Group {
                 if let document {
-                    ExtendedPDFView(document: document, zoom: zoom)
+                    ExtendedPDFView(document: document, viewport: geometry.size, zoom: zoom)
                 } else if loadFailed {
                     CapturePreviewFailure(message: "This PDF could not be opened.",
                         retry: { retryRevision += 1 }, openOriginal: onOpenOriginal)
@@ -209,12 +209,16 @@ private struct ExtendedCapturePDF: View {
 @MainActor
 private struct ExtendedPDFView: NSViewRepresentable {
     let document: PDFDocument
+    let viewport: CGSize
     @ObservedObject var zoom: CaptureZoomState
 
     func makeCoordinator() -> Coordinator { Coordinator(zoom: zoom) }
 
     func makeNSView(context: Context) -> ExtendedNativePDFView {
-        let view = ExtendedNativePDFView()
+        // PDFKit lays out the document synchronously when it is assigned.
+        // Give that first layout the real viewport instead of a zero-size view;
+        // SwiftUI will continue to own subsequent frame changes normally.
+        let view = ExtendedNativePDFView(frame: CGRect(origin: .zero, size: viewport))
         view.zoom = zoom
         view.displayMode = .singlePage
         view.displayBox = .mediaBox
@@ -656,24 +660,11 @@ private struct ExtendedCaptureQuickLook: View {
                 // selection remains owned by Quick Look.
                 .background(CaptureZoomPassiveInputSurface(zoom: zoom,
                     handlesMagnification: true, preciseScrollPansState: false))
-                .onAppear { updateGeometry(geometry.size) }
-                .onChange(of: geometry.size) { _, size in updateGeometry(size) }
-                .onChange(of: zoom.mode) { _, mode in
-                    if mode == .fit { updateGeometry(geometry.size) }
-                }
         }
         .accessibilityLabel("Document preview")
         .accessibilityIdentifier("capture-extended-document")
     }
 
-    private func updateGeometry(_ viewport: CGSize) {
-        // Quick Look has no intrinsic public page extent. Treat its fitted
-        // surface as the logical source until the next Fit, instead of growing
-        // both that source and its scale during zoom-driven window expansion.
-        let hasReference = zoom.contentSize.width > 0 && zoom.contentSize.height > 0
-        let content = zoom.mode == .fit || !hasReference ? viewport : zoom.contentSize
-        zoom.updateGeometry(viewport: viewport, content: content)
-    }
 }
 
 @MainActor
@@ -684,7 +675,7 @@ private struct QuickLookCaptureView: NSViewRepresentable {
     let onUnavailable: () -> Void
 
     func makeNSView(context: Context) -> ExtendedQuickLookScrollView {
-        let view = ExtendedQuickLookScrollView()
+        let view = ExtendedQuickLookScrollView(frame: CGRect(origin: .zero, size: viewport))
         if !view.hasPreview { DispatchQueue.main.async { onUnavailable() } }
         view.configure(url: url, viewport: viewport, zoom: zoom)
         return view
@@ -699,11 +690,12 @@ private struct QuickLookCaptureView: NSViewRepresentable {
     }
 }
 
-/// Quick Look has no public scale setter. Resizing its native preview surface
-/// asks the generator to redraw at the requested size, avoiding a bitmap
-/// `scaleEffect`; the enclosing native scroll view owns panning and scrollers.
+/// Quick Look owns document selection and its internal reading position. Keep
+/// its logical viewport stable while NSScrollView magnifies the native content;
+/// changing QLPreviewView.frame alone merely reflows many document generators.
+/// Reset restores this surface, not an unknown document's internal page extent.
 @MainActor
-private final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGestureOwner {
+final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGestureOwner {
     private let documentHost = NSView()
     private let preview: QLPreviewView?
     var hasPreview: Bool { preview != nil }
@@ -712,6 +704,8 @@ private final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGest
     private var viewport = CGSize.zero
     private var applyingBounds = false
     private var stopped = false
+    private var geometryRevision: UInt64 = 0
+    private var scheduledGeometryRevision: UInt64?
 
     override init(frame frameRect: NSRect) {
         preview = QLPreviewView(frame: .zero, style: .normal)
@@ -722,6 +716,11 @@ private final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGest
         hasVerticalScroller = true
         autohidesScrollers = true
         scrollerStyle = .overlay
+        // DaBin's existing local input policy owns pinch/wheel gestures. Native
+        // magnification is driven programmatically so one gesture applies once.
+        allowsMagnification = false
+        minMagnification = CaptureZoomState.minimumScale
+        maxMagnification = CaptureZoomState.maximumScale
         contentView.postsBoundsChangedNotifications = true
         documentView = documentHost
         if let preview {
@@ -739,14 +738,27 @@ private final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGest
 
     func configure(url: URL, viewport: CGSize, zoom: CaptureZoomState) {
         guard !stopped, let preview else { return }
+        let ownerChanged = self.zoom !== zoom
+        let itemChanged = loadedURL != url
+        if ownerChanged || itemChanged {
+            if ownerChanged { self.zoom?.quickLookDisplayState = preview.displayState }
+            geometryRevision &+= 1
+            scheduledGeometryRevision = nil
+        }
         self.zoom = zoom
         self.viewport = CGSize(width: max(0, viewport.width), height: max(0, viewport.height))
-        if loadedURL != url {
+        // Loading is asynchronous, but the generator can inspect its initial
+        // frame immediately. Size its surface before assigning a new item.
+        layoutDocument()
+        if itemChanged {
             loadedURL = url
             preview.previewItem = url as NSURL
+        }
+        // Two captures can refer to the same file while owning independent
+        // saved reading positions. Restoring must follow the owner too.
+        if ownerChanged || itemChanged {
             if let displayState = zoom.quickLookDisplayState { preview.displayState = displayState }
         }
-        layoutDocument()
     }
 
     override func layout() {
@@ -757,6 +769,8 @@ private final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGest
     func stop() {
         guard !stopped else { return }
         stopped = true
+        geometryRevision &+= 1
+        scheduledGeometryRevision = nil
         zoom?.quickLookDisplayState = preview?.displayState
         NotificationCenter.default.removeObserver(self)
         preview?.close()
@@ -764,37 +778,91 @@ private final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGest
     }
 
     private func layoutDocument() {
-        guard !stopped, let preview, let zoom, viewport.width > 0, viewport.height > 0 else { return }
-        let extent = zoom.contentSize
-        guard extent.width > 0, extent.height > 0 else { return }
-        let scaled = CGSize(width: max(1, extent.width * zoom.scale),
-                            height: max(1, extent.height * zoom.scale))
-        let hostSize = CGSize(width: max(viewport.width, scaled.width),
-                              height: max(viewport.height, scaled.height))
-        if documentHost.frame.size != hostSize { documentHost.frame = CGRect(origin: .zero, size: hostSize) }
-        let previewFrame = CGRect(x: (hostSize.width - scaled.width) / 2,
-                                  y: (hostSize.height - scaled.height) / 2,
-                                  width: scaled.width, height: scaled.height)
-        if preview.frame != previewFrame { preview.frame = previewFrame }
-        let center = CGPoint(x: max(0, (hostSize.width - viewport.width) / 2),
-                             y: max(0, (hostSize.height - viewport.height) / 2))
-        let origin = CGPoint(x: center.x - zoom.pan.width, y: center.y + zoom.pan.height)
-        if abs(contentView.bounds.origin.x - origin.x) > 0.5 ||
-            abs(contentView.bounds.origin.y - origin.y) > 0.5 {
-            applyingBounds = true
+        guard !stopped, !applyingBounds, let preview, let zoom,
+              viewport.width > 0, viewport.height > 0 else { return }
+        let requestedPan = zoom.pan
+        // Resizing the document can itself move NSClipView's bounds. Suppress
+        // that intermediate notification until both size and pan are installed,
+        // or it feeds a spurious pan back into the model during zoom/reflow.
+        applyingBounds = true
+        defer { applyingBounds = false }
+        let scale = zoom.mode == .fit ? 1 : zoom.scale
+        let minimum = min(CaptureZoomState.minimumScale, scale)
+        if minMagnification != minimum { minMagnification = minimum }
+        // Scroller visibility can change the actual clip viewport during a
+        // scale/reset. Resolve that native geometry without growing QL's source
+        // extent with each scale update. The second pass settles scroller space.
+        for _ in 0..<2 {
+            var geometryChanged = false
+            let visible = actualViewport
+            let hasReference = zoom.contentSize.width > 0 && zoom.contentSize.height > 0
+            let extent = zoom.mode == .fit || !hasReference ? visible : zoom.contentSize
+            let hostSize = CGSize(width: max(extent.width, visible.width / scale),
+                                  height: max(extent.height, visible.height / scale))
+            if documentHost.frame.size != hostSize {
+                documentHost.frame = CGRect(origin: .zero, size: hostSize)
+                geometryChanged = true
+            }
+            let previewFrame = CGRect(x: (hostSize.width - extent.width) / 2,
+                                      y: (hostSize.height - extent.height) / 2,
+                                      width: extent.width, height: extent.height)
+            if preview.frame != previewFrame { preview.frame = previewFrame; geometryChanged = true }
+            if abs(magnification - scale) > 0.000001 { magnification = scale; geometryChanged = true }
+            guard geometryChanged else { break }
+            tile()
+        }
+        let center = centeredClipOrigin
+        let proposed = CGRect(origin: CGPoint(x: center.x - requestedPan.width / scale,
+                                              y: center.y + requestedPan.height / scale),
+                              size: contentView.bounds.size)
+        let origin = contentView.constrainBoundsRect(proposed).origin
+        if abs(contentView.bounds.origin.x - origin.x) * scale > 0.5 ||
+            abs(contentView.bounds.origin.y - origin.y) * scale > 0.5 {
             contentView.scroll(to: origin)
             reflectScrolledClipView(contentView)
-            applyingBounds = false
+        }
+        scheduleViewportPublication()
+    }
+
+    private var actualViewport: CGSize {
+        let size = contentView.frame.size
+        return size.width > 0 && size.height > 0 ? size : viewport
+    }
+
+    private var centeredClipOrigin: CGPoint {
+        CGPoint(x: max(0, (documentHost.frame.width - contentView.bounds.width) / 2),
+                y: max(0, (documentHost.frame.height - contentView.bounds.height) / 2))
+    }
+
+    private func scheduleViewportPublication() {
+        guard let zoom, scheduledGeometryRevision != geometryRevision else { return }
+        let visible = actualViewport
+        let hasReference = zoom.contentSize.width > 0 && zoom.contentSize.height > 0
+        let extent = zoom.mode == .fit || !hasReference ? visible : zoom.contentSize
+        guard zoom.viewportSize != visible || zoom.contentSize != extent else { return }
+        let revision = geometryRevision
+        scheduledGeometryRevision = revision
+        DispatchQueue.main.async { [weak self, weak zoom] in
+            guard let self, let zoom, !self.stopped, self.geometryRevision == revision,
+                  self.zoom === zoom else { return }
+            self.scheduledGeometryRevision = nil
+            // Read fresh geometry after native tiling. Publishing from layout
+            // itself would update SwiftUI while it is laying out this view.
+            let visible = self.actualViewport
+            let hasReference = zoom.contentSize.width > 0 && zoom.contentSize.height > 0
+            let extent = zoom.mode == .fit || !hasReference ? visible : zoom.contentSize
+            zoom.updateGeometry(viewport: visible, content: extent)
         }
     }
 
     @objc private func boundsChanged(_ notification: Notification) {
         guard !stopped, !applyingBounds, let zoom else { return }
-        let hostSize = documentHost.frame.size
-        let center = CGPoint(x: max(0, (hostSize.width - viewport.width) / 2),
-                             y: max(0, (hostSize.height - viewport.height) / 2))
-        zoom.setPan(CGSize(width: center.x - contentView.bounds.origin.x,
-                           height: contentView.bounds.origin.y - center.y))
+        let center = centeredClipOrigin
+        let next = CGSize(width: (center.x - contentView.bounds.origin.x) * magnification,
+                          height: (contentView.bounds.origin.y - center.y) * magnification)
+        if abs(next.width - zoom.pan.width) > 0.01 || abs(next.height - zoom.pan.height) > 0.01 {
+            zoom.setPan(next)
+        }
     }
 }
 

@@ -68,6 +68,109 @@ struct DeferredArchiveRepairTests {
                    "The internal diagnostic argument cannot exceed the four-record production bound")
     }
 
+    @MainActor private static func repeatedDayContents(_ root: URL) throws {
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let parent = Capture(capturedAt: date, kind: .task, title: "Parent Café")
+        let child = Capture(capturedAt: date, kind: .text, originalText: "Attached original", title: "Child", parentTaskID: parent.id)
+        var records = [parent, child]
+        let archive = ProjectFileArchive(root: root)
+        func refresh(_ changed: [Capture]) throws {
+            try archive.synchronize(changed, records: records, commit: { _ in })
+        }
+        func document() throws -> String {
+            try String(contentsOf: archive.dayURL(project: nil, day: parent.captureDay), encoding: .utf8)
+        }
+        try refresh([parent])
+        let first = try document()
+        try refresh([child])
+        try expect(archive.markdownFragmentGenerationCount == 2 && (try document()) == first,
+                   "Unchanged consecutive slices reuse both fragments while refreshing each receipt independently")
+        try expect(archive.cachedDayContentBytes > 0 && archive.cachedDayContentBytes <= 1_024 * 1_024,
+                   "The content-only cache retains at most one MiB")
+
+        // Canonically equivalent strings are not byte-identical export content.
+        parent.title = "Parent Cafe\u{301}"
+        try refresh([child])
+        try expect(archive.markdownFragmentGenerationCount == 4 && (try document()).contains("Attached to task: Parent Cafe\u{301}"),
+                   "Parent notification invalidates exact spelling even when Swift String equality treats it as equivalent")
+        try expect(!(try Data(contentsOf: archive.dayURL(project: nil, day: parent.captureDay))).elementsEqual(Data(first.utf8)),
+                   "Export retains the new raw canonical spelling")
+
+        let replacement = Capture(snapshot: CaptureSnapshot(child))
+        replacement.comment = "Replacement object with the same UUID"
+        records = [parent, replacement]
+        try refresh([replacement])
+        try expect(archive.markdownFragmentGenerationCount == 5 && (try document()).contains(replacement.comment),
+                   "A fresh object with the same UUID cannot reuse a retired model's content")
+        replacement.indexedText = "New locally extracted text"
+        try refresh([replacement])
+        try expect(archive.markdownFragmentGenerationCount == 6 && (try document()).contains(replacement.indexedText),
+                   "Local index results invalidate generated contents")
+
+        let output = try archive.dayURL(project: nil, day: parent.captureDay)
+        let authored = Data("Outside edit between slices".utf8)
+        try authored.write(to: output)
+        try refresh([replacement])
+        let edits = try files.contentsOfDirectory(at: output.deletingLastPathComponent().appendingPathComponent("Local edits"), includingPropertiesForKeys: nil)
+        try expect(archive.markdownFragmentGenerationCount == 6 && edits.contains { (try? Data(contentsOf: $0)) == authored },
+                   "A cache hit still freshly detects and preserves outside edits before coordinated replacement")
+        try expect((try document()).contains(replacement.indexedText), "Verified generated content replaces only the preserved outside edit")
+
+        records = [parent]
+        try archive.synchronize([replacement], records: records, removingIDs: [replacement.id], commit: { _ in })
+        try expect(archive.markdownFragmentGenerationCount == 6 && !(try document()).contains(replacement.id.uuidString),
+                   "Membership changes omit removed records without rebuilding unchanged surviving fragments")
+
+        parent.comment = String(repeating: "Long local text ", count: 75_000)
+        try refresh([parent])
+        try expect(archive.cachedDayContentBytes == 0 && (try document()).contains(parent.comment),
+                   "An oversized day remains complete but is not retained in the content cache")
+        let before = archive.markdownFragmentGenerationCount
+        try refresh([parent])
+        try expect(archive.markdownFragmentGenerationCount == before + 1 && archive.cachedDayContentBytes == 0,
+                   "Oversized repeated days fall back without expanding the one-MiB budget")
+    }
+
+    @MainActor private static func fragmentCacheParentAndBounds(_ root: URL) throws {
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let parent = Capture(capturedAt: date.addingTimeInterval(-86_400), kind: .task, title: "Earlier parent")
+        let child = Capture(capturedAt: date, kind: .text, originalText: "Later attachment", title: "Child", parentTaskID: parent.id)
+        let archive = ProjectFileArchive(root: root)
+        try archive.synchronize([child], records: [child, parent], commit: { _ in })
+        parent.title = "Renamed earlier parent"
+        try archive.synchronize([child], records: [child, parent], commit: { _ in })
+        let output = try archive.dayURL(project: nil, day: child.captureDay)
+        try expect(archive.markdownFragmentGenerationCount == 2 && (try String(contentsOf: output, encoding: .utf8)).contains(parent.title),
+                   "A parent outside this day invalidates its attachment's cached title")
+        let replacement = Capture(snapshot: CaptureSnapshot(parent))
+        replacement.title = "Replacement earlier parent"
+        try archive.synchronize([child], records: [child, replacement], commit: { _ in })
+        try expect(archive.markdownFragmentGenerationCount == 3 && (try String(contentsOf: output, encoding: .utf8)).contains(replacement.title),
+                   "Parent replacement with the same UUID cannot leave a stale attachment title")
+        try archive.synchronize([child], records: [child], commit: { _ in })
+        try expect(archive.markdownFragmentGenerationCount == 4 && !(try String(contentsOf: output, encoding: .utf8)).contains(replacement.title),
+                   "A missing parent falls back to its UUID instead of reusing the old title")
+
+        let bounded = ProjectFileArchive(root: root.appendingPathComponent("Bounded"))
+        try files.createDirectory(at: bounded.root, withIntermediateDirectories: true)
+        let many = (0..<1_025).map { index in
+            Capture(capturedAt: date.addingTimeInterval(Double(index)), kind: .text,
+                    originalText: "Small complete record \(index)", title: "Record \(index)")
+        }
+        try bounded.synchronize([many[0]], records: many, commit: { _ in })
+        let before = bounded.markdownFragmentGenerationCount
+        try bounded.synchronize([many[0]], records: many, commit: { _ in })
+        try expect(before == many.count && bounded.markdownFragmentGenerationCount == before + 1,
+                   "At most1024 fragments are observed; a larger day regenerates only its uncached record")
+        try expect(bounded.cachedDayContentBytes <= 1_024 * 1_024,
+                   "A large record count never expands the one-MiB text budget")
+        let complete = try String(contentsOf: bounded.dayURL(project: nil, day: many[0].captureDay), encoding: .utf8)
+        try expect(many.allSatisfy { complete.contains($0.id.uuidString) },
+                   "Cache bounds never truncate or omit the exported day")
+    }
+
     @MainActor private static func refreshedMembershipSlices(_ root: URL) throws {
         _ = try seed(root, count: 12)
         let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
@@ -453,6 +556,8 @@ struct DeferredArchiveRepairTests {
         await repaired.waitForArchiveRepair()
         try expect(repaired.error == nil && files.fileExists(atPath: repaired.archiveURL(for: repaired.captures[0])!.path),
                    "The next launch retries an interrupted or obstructed readable-folder repair")
+        try repeatedDayContents(root.appendingPathComponent("Repeated day contents"))
+        try fragmentCacheParentAndBounds(root.appendingPathComponent("Fragment parent and bounds"))
         try exactScopeOrder()
         try groupedScopeSlices(root.appendingPathComponent("Grouped scopes"))
         try groupedFamilyFailureAndReopen(root.appendingPathComponent("Grouped families"))

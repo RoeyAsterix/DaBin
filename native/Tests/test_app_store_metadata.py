@@ -3,6 +3,7 @@ import copy
 import importlib.util
 import json
 from pathlib import Path
+import plistlib
 import tempfile
 import unittest
 
@@ -29,6 +30,26 @@ class StoreMetadataTests(unittest.TestCase):
         result = self.validate()
         self.assertEqual(result["errors"], [])
         self.assertFalse(result["submissionReady"])
+
+    def test_direct_draft_uses_base_plist_when_no_store_archive_is_specified(self):
+        self.fixture.pop("storeBuildInfo", None)
+        source = plistlib.loads((ROOT / "Resources/Info.plist").read_bytes())
+        self.fixture["productPage"]["privacyPolicyURL"] = source["DaBinPrivacyPolicyURL"]
+        self.assertEqual(self.validate()["errors"], [])
+
+    def test_store_draft_rejects_direct_privacy_url_when_the_archive_overrides_it(self):
+        if "storeBuildInfo" not in self.fixture:
+            self.skipTest("This draft uses the Direct configuration")
+        store = plistlib.loads((ROOT.parent / "docs/qa" / self.fixture["storeBuildInfo"]).read_bytes())
+        direct = plistlib.loads((ROOT / "Resources/Info.plist").read_bytes())
+        if store["DaBinPrivacyPolicyURL"] == direct["DaBinPrivacyPolicyURL"]:
+            self.skipTest("Current Store and Direct builds use the same policy URL")
+        self.fixture["productPage"]["privacyPolicyURL"] = direct["DaBinPrivacyPolicyURL"]
+        self.assertIn("draft privacy URL matches source bundle configuration", self.validate()["errors"])
+
+    def test_missing_store_archive_reports_failure(self):
+        self.fixture["storeBuildInfo"] = "missing/Store-Info.plist"
+        self.assertIn("retained Store build configuration is readable and matches the source build", self.validate()["errors"])
 
     def test_current_draft_is_not_submission_complete(self):
         result = self.validate(strict=True)

@@ -132,8 +132,7 @@ struct TaskPlanningEditor: View {
     }
 
     private var plannedDateField: some View {
-                DatePicker("Work on", selection: plannedDate, displayedComponents: .date)
-                    .datePickerStyle(.field).controlSize(.small).accessibilityIdentifier("task-planned-day")
+                DaBinDateField(title: "Work on", selection: plannedDate, id: "task-planned-day")
     }
 
     private var plannedTimeField: some View {
@@ -157,7 +156,7 @@ struct TaskPlanningEditor: View {
                     Label("Deadline", systemImage: "flag").foregroundStyle(Palette.muted)
                         .padding(.horizontal, 8).frame(minHeight: 32, alignment: .leading)
                 }
-                Menu {
+                DaBinMenu(.recurrence) {
                     ForEach(TaskRecurrence.allCases) { recurrence in
                         Button { planning.recurrence = recurrence } label: {
                             if planning.recurrence == recurrence { Label(recurrence.title, systemImage: "checkmark") }
@@ -182,8 +181,7 @@ struct TaskPlanningEditor: View {
     }
 
     private var deadlineField: some View {
-                DatePicker("Finish by", selection: deadlineDate, displayedComponents: [.date, .hourAndMinute])
-                    .datePickerStyle(.field).controlSize(.small).accessibilityIdentifier("task-deadline")
+                DaBinDateField(title: "Finish by", selection: deadlineDate, id: "task-deadline", includesTime: true)
                     .buddyHelp("Finish-by date; separate from work time and reminders")
     }
 

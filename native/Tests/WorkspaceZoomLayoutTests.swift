@@ -999,7 +999,28 @@ private struct ZoomCardContentRegion {
                 ["task-focus-duration-", "task-focus-play-", "today-plan-day-", "capture-copy-", "capture-trash-"]
                     .contains { node.identifier == $0 + suffix && node.frame.width > 0 && node.frame.height > 0 }
             }, "Task scheduling, focus, copy and deletion remain secondary native More actions")
-            for prefix in ["capture-receipt-time-", "capture-receipt-category-", "capture-project-picker-", "task-priority-tag-"] {
+            let selection = nodes.first { $0.identifier == "caption-select-" + suffix }!
+            let completion = nodes.first { $0.identifier == "capture-task-status-" + suffix }!
+            let rail = selection.frame.union(more.frame)
+            let project = nodes.first { $0.identifier == "capture-project-picker-" + suffix }!
+            let heading = nodes.first { $0.identifier == "capture-card-title-" + suffix }
+            try expect(heading.map { $0.frame.width > 0 && selection.frame.maxX <= $0.frame.minX + 1
+                && $0.frame.minY < selection.frame.maxY && selection.frame.minY < $0.frame.maxY } == true,
+                "At 200%, the selection circle still precedes the task title in the header")
+            for prefix in ["capture-receipt-time-", "capture-receipt-category-"] {
+                let receipt = nodes.first { $0.identifier == prefix + suffix }!
+                let sameLine = project.frame.minY < receipt.frame.maxY && receipt.frame.minY < project.frame.maxY
+                try expect(receipt.frame.maxY <= open.frame.minY + 1
+                    && (sameLine ? project.frame.maxX <= receipt.frame.minX + 1 : receipt.frame.maxY <= project.frame.minY + 1)
+                    && window.frame.insetBy(dx: -1, dy: -1).contains(receipt.frame),
+                    "The task's \(prefix) receipt follows its project and fits below the content at 200%")
+            }
+            try expect(open.frame.maxY <= rail.minY + 1
+                && completion.frame.maxX <= open.frame.minX
+                && abs(completion.frame.maxY - open.frame.maxY) <= 1
+                && window.frame.insetBy(dx: -1, dy: -1).contains(completion.frame),
+                "Readable task content follows the title row, with its completion action alongside the first line at 200%")
+            for prefix in ["capture-project-picker-", "task-priority-tag-"] {
                 let metadata = nodes.first { $0.identifier == prefix + suffix }!
                 try expect(metadata.frame.maxY <= open.frame.minY + 1,
                     "The task's \(prefix) metadata follows its readable content at 200%")

@@ -41,13 +41,28 @@ private struct HeaderAccessibilityNode {
     func accessibilityRole() -> String? {
         (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String)
     }
+    private static func plainText(_ value: Any?) -> String? {
+        (value as? String) ?? (value as? NSAttributedString)?.string
+    }
     func accessibilityLabel() -> String? {
-        for candidate in [value("accessibilityLabel") as? String,
-                          attribute("AXTitle") as? String,
-                          attribute("AXDescription") as? String] {
-            if let candidate, !candidate.isEmpty { return candidate }
+        // Native menu titles may be attributed strings on newer macOS.
+        // Read both modern selectors and legacy AX attributes without losing
+        // the exact accessible text that a real client receives.
+        [value("accessibilityLabel"), value("accessibilityTitle"),
+         attribute("AXTitle"), attribute("AXDescription")]
+            .compactMap(Self.plainText).first { !$0.isEmpty }
+    }
+    var labelDiagnostic: String {
+        func describe(_ name: String, _ candidate: Any?) -> String {
+            guard let candidate else { return name + "=nil" }
+            return "\(name)={type=\(type(of: candidate)), value=\(String(reflecting: candidate))}"
         }
-        return nil
+        return "object=\(type(of: object)), " + [
+            describe("accessibilityLabel", value("accessibilityLabel")),
+            describe("accessibilityTitle", value("accessibilityTitle")),
+            describe("AXTitle", attribute("AXTitle")),
+            describe("AXDescription", attribute("AXDescription"))
+        ].joined(separator: ", ")
     }
     func accessibilityValue() -> String? {
         (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String)
@@ -219,10 +234,8 @@ private enum HeaderInteractionTests {
         try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "board-search" },
                    "\(context) avoids a duplicate launch-search icon beside the permanent field")
 
-        let requiredToolbarIDs = ["board-logo", "timeline-auto-capture", "timeline-action-add", "board-more", "window-close"]
-        let toolbarIDs = requiredToolbarIDs + ["board-settings", "window-expand"].filter { identifier in
-            elements(in: hosting).contains { $0.accessibilityIdentifier() == identifier }
-        }
+        let toolbarIDs = ["board-logo", "timeline-auto-capture", "workspace-project-picker", "timeline-action-add",
+                          "board-settings", "board-more", "window-expand", "window-close"]
         let toolbar = try toolbarIDs.map { try element(hosting, identifier: $0) }
         // Native popup cells retain an invisible backing-view inset; match the
         // existing toolbar checks by comparing their rendered AX frames.
@@ -233,17 +246,323 @@ private enum HeaderInteractionTests {
         try expect(toolbarFrames.allSatisfy { abs($0.midY - toolbarFrames[0].midY) < 2 }
                    && zip(toolbarFrames, toolbarFrames.dropFirst()).allSatisfy { $0.0.maxX <= $0.1.minX + 1 },
                    "\(context) retains one aligned toolbar row without overlapping controls")
-        // Inbox owns Quick Capture; date paging belongs only to actual Day/Week.
+        // Date paging belongs only to actual Day/Week; Captions uses the shared Plus.
         // The actual state route above is required, not optional-control discovery.
         let navigationIDs = ["primary-inbox", "primary-today", "primary-workspace", "board-back", "board-forward",
                              "timeline-mode-daily", "timeline-mode-weekly"]
-            + (state.route == .inbox ? ["inbox-quick-text"]
+            + (state.route == .inbox ? []
                : ["timeline-previous-date", "timeline-date", "timeline-next-date"])
         let navigationFrames = try navigationIDs.map { try element(hosting, identifier: $0).accessibilityFrame() }
         try expect(navigationFrames.allSatisfy {
             $0.width > 0 && $0.height > 0 && window.frame.insetBy(dx: -1, dy: -1).contains($0)
         }, "\(context) preserves visible primary, history and date navigation beside the permanent search")
     }
+    @MainActor private static func chooseHeaderProject(_ choice: String, in hosting: NSView,
+                                                       window: NSWindow, application: NSApplication) async throws {
+        try press(hosting, identifier: "workspace-project-picker")
+        var pickerWindow: NSWindow?
+        for _ in 0..<30 {
+            pickerWindow = application.windows.first { candidate in
+                guard candidate !== window, candidate.isVisible, let content = candidate.contentView else { return false }
+                return elements(in: content).contains { $0.accessibilityIdentifier() == "project-picker-search" }
+            }
+            if pickerWindow != nil { break }
+            await Task.yield(); try? await Task.sleep(for: .milliseconds(10)); settle(0.01)
+        }
+        guard let pickerWindow, let content = pickerWindow.contentView else {
+            throw NSError(domain: "HeaderInteractionTests", code: 25,
+                userInfo: [NSLocalizedDescriptionKey: "The shared Search project picker did not open"])
+        }
+        for id in ["project-picker-new", "project-picker-manage", "project-picker-archived"] {
+            let action = try element(content, identifier: id)
+            try expect(action.supportsAccessiblePress(), "The shared project menu preserves \(id)")
+        }
+        if choice != "All projects" && choice != "Unfiled" {
+            let search = try element(content, identifier: "project-picker-search")
+            guard let field = search.object as? NSTextField else {
+                throw NSError(domain: "HeaderInteractionTests", code: 27,
+                    userInfo: [NSLocalizedDescriptionKey: "Project filtering requires its native text field"])
+            }
+            field.selectText(nil)
+            guard let editor = field.currentEditor() as? NSTextView else {
+                throw NSError(domain: "HeaderInteractionTests", code: 28,
+                    userInfo: [NSLocalizedDescriptionKey: "Project filtering did not receive native editing focus"])
+            }
+            editor.insertText(choice, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            await Task.yield(); try? await Task.sleep(for: .milliseconds(30)); settle(0.01)
+        }
+        guard let option = elements(in: content).first(where: {
+            $0.accessibilityLabel() == "Project " + choice && $0.supportsAccessiblePress()
+        }) else {
+            throw NSError(domain: "HeaderInteractionTests", code: 26,
+                userInfo: [NSLocalizedDescriptionKey: "Missing shared project choice: " + choice])
+        }
+        try expect(option.accessibilityPerformPress(), "The real shared picker selects \(choice)")
+        for _ in 0..<30 where pickerWindow.isVisible {
+            await Task.yield(); try? await Task.sleep(for: .milliseconds(10)); settle(0.01)
+        }
+        try expect(!pickerWindow.isVisible, "Selecting \(choice) dismisses the project popover")
+    }
+
+    @MainActor private static func verifySearchContextHeader(in hosting: NSView, window: NSWindow,
+                                                             state: AppState, application: NSApplication,
+                                                             capture: Capture) async throws {
+        let source = "Fictional working project"
+        let first = "Fictional search A", second = "Fictional search B"
+        for project in [source, first, second] {
+            try state.workspace.createProject(name: project, colorHex: WorkspaceStore.defaultProjectColorHex)
+        }
+        let originalProject = state.libraryProject
+        let originalUnfiled = state.workspace.explorerUnfiledOnly
+        let capturedIDs = Set(state.store.captures.map(\.id))
+        state.newTaskDraft.reset(); state.clearNewNoteDraft()
+        state.openLibrary()
+        try expect(state.navigateProject(source), "Context fixture selects its independent working project")
+        state.performSearchCommand(); state.selectSearchProject(first)
+        state.query = "Header context fixture"
+        state.openNewTask(); state.newTaskDraft.text = "Keep this authored task"
+        state.performSearchCommand(); state.openNewNote(); state.newNoteText = "Keep this authored note"
+        state.performSearchCommand(); settle()
+        try expect(state.newTaskProject == first && state.newNoteProject == first,
+                   "Both authored drafts start in the visible Search project")
+        let fixedIDs = ["board-logo", "timeline-auto-capture", "workspace-project-picker", "timeline-action-add",
+                        "board-settings", "board-more", "window-expand", "window-close", "global-search",
+                        "primary-workspace", "primary-today", "primary-inbox"]
+        let baseline = try Dictionary(uniqueKeysWithValues: fixedIDs.map {
+            ($0, try element(hosting, identifier: $0).accessibilityFrame())
+        })
+        for route in [BoardRoute.settings, .newTask, .newNote, .detail] {
+            state.performSearchCommand(); state.selectSearchProject(first)
+            switch route {
+            case .settings: state.showSettings()
+            case .newTask: state.openNewTask()
+            case .newNote: state.openNewNote()
+            default: state.openCapture(capture.id)
+            }
+            settle()
+            try expect(state.route == route && state.usesSearchProjectContext && state.primaryBoardRoute == .library,
+                       "\(route) retains its originating Search and Projects context")
+            let picker = try element(hosting, identifier: "workspace-project-picker")
+            try expect(picker.accessibilityLabel() == "Project, " + first,
+                       "\(route) displays the active Search project rather than the hidden working project")
+            let detailDraft = state.selectedDraft
+            try await chooseHeaderProject(second, in: hosting, window: window, application: application)
+            try expect(state.route == route && state.searchProject == second && state.libraryProject == source,
+                       "The shared chooser refines Search from \(route) without changing the page or working project")
+            let changed = try element(hosting, identifier: "workspace-project-picker")
+            try expect(changed.accessibilityLabel() == "Project, " + second,
+                       "\(route) immediately announces its changed Search scope")
+            try expect(state.newTaskDraft.text == "Keep this authored task" && state.newTaskProject == first
+                && state.newNoteText == "Keep this authored note" && state.newNoteProject == first
+                && state.query == "Header context fixture" && Set(state.store.captures.map(\.id)) == capturedIDs,
+                       "Project refinement from \(route) preserves authored drafts, their destinations, words and saved captures")
+            if route == .detail {
+                try expect(state.selectedCapture?.id == capture.id && state.selectedDraft === detailDraft,
+                           "A detail-page Search refinement retains the open capture and exact draft instance")
+            }
+            if route == .newTask || route == .newNote {
+                let destination = route == .newTask ? "Save task to " : "Save note to "
+                let nodes = elements(in: hosting)
+                let destinationNodes = route == .newNote
+                    ? nodes.filter { $0.accessibilityIdentifier() == "new-note-destination" } : nodes
+                let disclosed = destinationNodes.contains { $0.accessibilityLabel() == destination + first }
+                var evidence = "not needed"
+                if !disclosed {
+                    let directory = ProcessInfo.processInfo.environment["DABIN_HEADER_QA_DIR"].map {
+                        URL(fileURLWithPath: $0, isDirectory: true)
+                    } ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                        .appendingPathComponent("build/qa/header-failures", isDirectory: true)
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    let image = directory.appendingPathComponent("preserved-destination-\(route).png")
+                    try snapshot(hosting, at: image); evidence = image.path
+                }
+                let diagnostic = nodes.filter {
+                    $0.accessibilityIdentifier() == "new-note-destination"
+                        || $0.accessibilityLabel()?.contains(first) == true || $0.accessibilityValue()?.contains(first) == true
+                }.map { "id=\($0.accessibilityIdentifier() ?? "nil"), role=\($0.accessibilityRole() ?? "nil"), value=\(String(reflecting: $0.accessibilityValue())), \($0.labelDiagnostic)" }
+                try expect(disclosed,
+                           "\(route) continues to disclose its preserved draft destination; expected=\(destination + first), nodes=\(diagnostic), image=\(evidence)")
+            }
+            for id in fixedIDs {
+                let frame = try element(hosting, identifier: id).accessibilityFrame()
+                guard let reference = baseline[id] else { continue }
+                try expect(abs(frame.minX - reference.minX) <= 1 && abs(frame.minY - reference.minY) <= 1
+                    && abs(frame.width - reference.width) <= 1 && abs(frame.height - reference.height) <= 1,
+                           "\(id) stays fixed through Search, \(route) and project refinement")
+            }
+        }
+        state.performSearchCommand(); state.showSettings(); settle()
+        try await chooseHeaderProject("Unfiled", in: hosting, window: window, application: application)
+        try expect(state.searchUnfiledOnly && state.searchProject == nil && state.libraryProject == source
+            && state.newTaskProject == first && state.newNoteProject == first,
+                   "Unfiled refinement from Search Settings preserves both authored draft destinations")
+        state.newTaskDraft.reset(); state.openNewTask(); settle()
+        let unfiled = try element(hosting, identifier: "workspace-project-picker")
+        try expect(state.newTaskDraft.destination != nil && state.newTaskProject == nil
+            && unfiled.accessibilityLabel() == "Project, Unfiled",
+                   "A fresh task from Search Settings matches the displayed Unfiled context")
+        state.newTaskDraft.reset(); state.clearNewNoteDraft()
+        state.openLibrary()
+        try expect(state.navigateProject(originalProject, unfiledOnly: originalUnfiled),
+                   "The isolated context fixture restores its original working project")
+        state.openInbox(); settle()
+        try verifyManagerFooterWalkthrough(in: hosting, state: state, initial: source, selected: second)
+    }
+
+    @MainActor private static func verifyManagerFooterWalkthrough(in hosting: NSView, state: AppState,
+                                                                   initial: String, selected: String) throws {
+        let origin = state.route
+        state.presentProjectManagement(project: initial)
+        settle()
+        try press(hosting, identifier: "project-management-row-" + selected)
+        let selectionID = "project-management-selected-name"
+        func selectedProjectHeading() throws -> String? {
+            let heading = try element(hosting, identifier: selectionID)
+            // AppKit exposes the text of an AXStaticText element through AXValue.
+            return heading.accessibilityValue() ?? heading.accessibilityLabel()
+        }
+        let selectionBefore = try selectedProjectHeading()
+        try expect(selectionBefore == selected,
+                   "The manager selects \(selected) from \(initial); heading=\(String(describing: selectionBefore))")
+        try press(hosting, identifier: "footer-start-walkthrough")
+        _ = try element(hosting, identifier: "dabin-tutorial-overlay")
+        let nodes = elements(in: hosting)
+        try expect(state.showingProjectManagement && state.isTutorialPresented && state.route == .library
+                   && nodes.contains { $0.accessibilityLabel() == DaBinTutorialStep.createProject.title
+                                      || $0.accessibilityValue() == DaBinTutorialStep.createProject.title }
+                   && !nodes.contains { $0.accessibilityIdentifier() == "project-management-screen" },
+                   "Opening the footer tour from Manage Projects shows its first chapter and hides the manager")
+        try press(hosting, identifier: "tutorial-exit")
+        try expect(state.showingProjectManagement && state.route == origin && !state.isTutorialPresented,
+                   "Exiting the tour returns to the same inline manager")
+        let selectionAfter = try selectedProjectHeading()
+        try expect(selectionAfter == selected,
+                   "The manager restores the selected row after the tour; heading=\(String(describing: selectionAfter))")
+        try press(hosting, identifier: "project-management-done")
+    }
+
+    @MainActor private static func verifyWalkthroughExamples() throws {
+        let unsaved = WalkthroughExample(step: .capture, beat: .before)
+        let saved = WalkthroughExample(step: .capture, beat: .result)
+        let task = WalkthroughExample(step: .captureActions, beat: .result).proof
+        let planned = WalkthroughExample(step: .today, beat: .before)
+        let reminder = WalkthroughExample(step: .today, beat: .result)
+        let search = WalkthroughExample(step: .search, beat: .result)
+        let auto = WalkthroughExample(step: .automation, beat: .result)
+        let imported = WalkthroughExample(step: .remarkable, beat: .result)
+        try expect(!WalkthroughExample(step: .remarkable, beat: .action).captures.contains { $0.id == imported.notebook.id }
+                   && imported.captures.filter { $0.id == imported.notebook.id }.count == 1
+                   && imported.notebook.kind == .pdf && imported.notebook.sourceApplicationName == "reMarkable"
+                   && imported.notebook.projectName == WalkthroughExample.projectName,
+                   "The demonstration imports a single, project-filed notebook copy at the result beat")
+        let shared = WalkthroughExample(step: .dragOut, beat: .result)
+        try expect(!WalkthroughExample(step: .createProject, beat: .before).projectCreated
+                   && WalkthroughExample(step: .createProject, beat: .result).projectOrder.first == WalkthroughExample.projectName,
+                   "The sample project is created only when the Create project action finishes")
+        try expect(!unsaved.captures.contains { $0.id == saved.proof.id }
+                   && saved.captures.filter { $0.id == saved.proof.id }.count == 1,
+                   "Dropping the file creates one receipt")
+        try expect(auto.captures.contains { $0.id == auto.copiedFile.id && $0.kind == .pdf }
+                   && auto.captures.contains { $0.id == auto.screenshot.id && $0.kind == .image }
+                   && Set(shared.captures.map(\.id)) == Set(auto.captures.map(\.id)),
+                   "Auto Capture adds a copied file and a screenshot; dragging out keeps the originals")
+        try expect(task.isTask && task.id == saved.proof.id && task.kind == .image
+                   && task.originalFilename == saved.proof.originalFilename && task.indexedText == saved.proof.indexedText
+                   && task.title == saved.proof.title && task.projectName == saved.proof.projectName,
+                   "Turning the caption into a task preserves the original image, title, text and project")
+        try expect(planned.proof.reminderAt == nil && reminder.proof.reminderAt != nil
+                   && reminder.todayTasks.contains { $0.id == task.id } && !reminder.proof.isCompleted,
+                   "Setting a reminder keeps the approval task open")
+        let filed = WalkthroughExample(step: .projects, beat: .result)
+        try expect(WalkthroughExample(step: .projects, beat: .action).selectedIDs == [filed.paper.id]
+                   && WalkthroughExample(step: .projects, beat: .before).paper.projectName == nil
+                   && filed.paper.projectName == WalkthroughExample.projectName,
+                   "The selected reference moves out of Unfiled into its project")
+        try expect(WalkthroughExample(step: .filter, beat: .result).searchResults.map(\.id) == [task.id]
+                   && WalkthroughExample(step: .week, beat: .result).week.days.flatMap(\.captures).map(\.id) == [task.id],
+                   "Task filters narrow both the search and the weekly history")
+        let proofDays = saved.week.days.filter { day in day.captures.contains { $0.id == saved.proof.id } }
+        try expect(proofDays.map(\.id) == [saved.proof.captureDay], "The week shows the proof only on its capture date")
+        try expect(search.voice.voiceMetadata?.transcript == WalkthroughExample.voiceQuote && search.query == "blue ink"
+                   && Set(search.searchResults.map(\.id)) == [task.id, search.voice.id],
+                   "The sample query finds both the original task and English transcript and excludes unrelated receipts")
+    }
+
+    @MainActor private static func waitForWalkthroughBeat(_ beat: WalkthroughBeat, step: DaBinTutorialStep,
+                                                           in hosting: NSView) async throws {
+        let expected = WalkthroughScene(step: step, beat: beat).accessibilityDescription
+        let deadline = ContinuousClock.now + .seconds(5)
+        var observed: String?
+        repeat {
+            let example = elements(in: hosting).first { $0.accessibilityIdentifier() == "tutorial-demo" }
+            if example?.accessibilityRole() == "AXStaticText" { observed = example?.accessibilityValue() }
+            if observed == expected { return }
+            try await Task.sleep(for: .milliseconds(35))
+        } while ContinuousClock.now < deadline
+        try expect(false, "\(step) failed to demonstrate \(beat): expected \(expected), saw \(observed ?? "no example")")
+    }
+
+    @MainActor private static func verifyWalkthroughSettings(_ category: String, in hosting: NSView) throws {
+        _ = try element(hosting, identifier: "settings-content-" + category)
+        // Scrolling a chapter's action into view can unmount the offscreen category tabs.
+        if let tab = elements(in: hosting).first(where: { $0.accessibilityIdentifier() == "settings-tab-" + category }) {
+            try expect(tab.accessibilityValue() == "Selected", "The visible Settings tab selects \(category)")
+        }
+    }
+
+    @MainActor private static func verifyWalkthroughWorkspace(_ step: DaBinTutorialStep, in hosting: NSView) throws {
+        let example = WalkthroughExample(step: step, beat: .result)
+        switch step {
+        case .createProject:
+            _ = try element(hosting, identifier: "walkthrough-project-row-" + WalkthroughExample.projectName)
+        case .capture, .captureActions, .dragOut:
+            _ = try element(hosting, identifier: "walkthrough-inbox-" + example.proof.id.uuidString)
+            if step == .dragOut { _ = try element(hosting, identifier: "walkthrough-mail-draft") }
+        case .day, .week, .today:
+            _ = try element(hosting, identifier: "walkthrough-receipt-" + example.proof.id.uuidString)
+            if step == .today { _ = try element(hosting, identifier: "walkthrough-reminder") }
+        case .voice:
+            _ = try element(hosting, identifier: "walkthrough-receipt-" + example.voice.id.uuidString)
+        case .projects:
+            _ = try element(hosting, identifier: "walkthrough-receipt-" + example.paper.id.uuidString)
+            _ = try element(hosting, identifier: "walkthrough-project-note")
+        case .search, .filter:
+            let field = try element(hosting, identifier: "global-search")
+            try expect(field.accessibilityValue() == "blue ink", "The shared search field shows the demonstrated query")
+            let matches = elements(in: hosting).compactMap { $0.accessibilityIdentifier() }
+                .filter { $0.hasPrefix("search-result-capture:") }
+            let expected = example.searchResults.map { "search-result-capture:" + $0.id.uuidString }
+            try expect(Set(matches) == Set(expected), "The workspace search lists the matching print and transcript")
+        default: break
+        }
+    }
+
+    @MainActor private static func verifyReducedMotionWalkthrough(in state: AppState, below window: NSWindow) async throws {
+        let tutorial = DaBinTutorialController()
+        tutorial.start(in: state)
+        defer { tutorial.finish(in: state) }
+        tutorial.advance(in: state)
+        let overlay = DaBinTutorialOverlay(tutorial: tutorial, state: state, anchors: [:], reduceMotion: true)
+        let host = NSHostingView(rootView: overlay.frame(width: 400, height: 450))
+        let fixture = NSPanel(contentRect: NSRect(origin: window.frame.origin, size: NSSize(width: 400, height: 450)),
+                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        fixture.isReleasedWhenClosed = false
+        fixture.contentView = host
+        fixture.order(.below, relativeTo: window.windowNumber)
+        defer { fixture.orderOut(nil); fixture.close() }
+        try await waitForWalkthroughBeat(.result, step: .capture, in: host)
+        for beat in [WalkthroughBeat.before, .action, .result] {
+            try press(host, identifier: "tutorial-replay")
+            try await waitForWalkthroughBeat(beat, step: .capture, in: host)
+            if beat == .before {
+                // Wait longer than the full normal animation to prove the user controls this example.
+                try await Task.sleep(for: .milliseconds(2400))
+                try await waitForWalkthroughBeat(.before, step: .capture, in: host)
+            }
+        }
+        try expect(tutorial.step == .capture, "Manually stepping through the example preserves the current chapter")
+    }
+
     @MainActor private static func elements(in view: NSView) -> [HeaderAccessibilityNode] {
         view.layoutSubtreeIfNeeded()
         var result: [HeaderAccessibilityNode] = []
@@ -276,6 +595,34 @@ private enum HeaderInteractionTests {
         let control = try element(hosting, identifier: identifier)
         try expect(control.accessibilityPerformPress(), "\(identifier) exposes a native press action")
         settle()
+    }
+    @MainActor private static func pressNewTask(_ hosting: NSView, state: AppState) async throws {
+        try press(hosting, identifier: "timeline-action-add")
+        var task: HeaderAccessibilityNode?
+        let menuDeadline = Date().addingTimeInterval(2)
+        repeat {
+            // Native popover mounting and its real action use main-actor jobs.
+            // Running a nested RunLoop alone does not yield this actor task.
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(20))
+            hosting.layoutSubtreeIfNeeded()
+            task = NSApp.windows.filter(\.isVisible).compactMap(\.contentView)
+                .flatMap { elements(in: $0) }
+                .first(where: { $0.accessibilityIdentifier() == "new-menu-task" })
+        } while task == nil && Date() < menuDeadline
+        guard let task else {
+            throw NSError(domain: "HeaderInteractionTests", code: 41,
+                userInfo: [NSLocalizedDescriptionKey: "Plus did not expose its New task menu entry"])
+        }
+        try expect(task.accessibilityPerformPress(), "New task in the Plus menu exposes native activation")
+        let actionDeadline = Date().addingTimeInterval(2)
+        repeat {
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(20))
+            hosting.layoutSubtreeIfNeeded()
+        } while state.route != .newTask && Date() < actionDeadline
+        // Each original call site still asserts the real route, draft and
+        // project behavior. No direct state mutation or substitute action.
     }
     /// Measure the physical switch itself, rather than SwiftUI's broad Toggle
     /// accessibility row, so a full-width label cannot hide a misplaced glyph.
@@ -470,6 +817,54 @@ private enum HeaderInteractionTests {
         print("NOT TESTED: Record-button Space activation depends on macOS Keyboard navigation; this fixture leaves that preference unchanged.")
     }
 
+    @MainActor private static func verifyFooterWalkthrough(_ hosting: NSView, state: AppState) throws {
+        let service = state.autoCapture
+        let settings = service.settings
+        let project = state.libraryProject
+        let captureIDs = state.store.captures.map(\.id)
+        let linkID = "footer-start-walkthrough"
+
+        func openAndExitWhileInactive() throws {
+            let origin = state.route
+            let weeklySearchWasPresented = state.weeklySearchActionsPresented
+            let paused = settings.isPaused
+            let enabled = settings.isEnabled
+            let link = try element(hosting, identifier: linkID)
+            try expect(link.accessibilityLabel()?.localizedCaseInsensitiveContains("walkthrough") == true
+                       && link.supportsAccessiblePress(),
+                       "The footer exposes a labeled, actionable walkthrough link")
+            try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "auto-capture-status" },
+                       "The inactive footer replaces the capture status text")
+            try press(hosting, identifier: linkID)
+            _ = try element(hosting, identifier: "dabin-tutorial-overlay")
+            try expect(state.isTutorialPresented && state.route == DaBinTutorialStep.ordered[0].destination,
+                       "The footer opens the existing walkthrough at its first chapter")
+            try press(hosting, identifier: "tutorial-next")
+            try press(hosting, identifier: "tutorial-exit")
+            try expect(!state.isTutorialPresented && state.route == origin && state.libraryProject == project
+                       && state.weeklySearchActionsPresented == weeklySearchWasPresented,
+                       "Exiting the footer walkthrough restores its route, project and weekly search state")
+            try expect(settings.isEnabled == enabled && settings.isPaused == paused && !service.isRunning
+                       && state.store.captures.map(\.id) == captureIDs,
+                       "The walkthrough preserves recording preferences and saved captures")
+        }
+
+        try expect(!settings.isEnabled, "The first footer check starts with Auto Capture off")
+        try openAndExitWhileInactive()
+        service.setClipboardEnabled(true)
+        defer { service.setEnabled(false) }
+        settle()
+        let status = try element(hosting, identifier: "auto-capture-status")
+        try expect(service.isClipboardRunning && status.accessibilityLabel() == "Auto Capture: Clipboard active",
+                   "The active footer reports the running private clipboard monitor")
+        service.pause()
+        state.openWeekly()
+        state.weeklySearchActionsPresented = true
+        settle()
+        try expect(settings.isEnabled && settings.isPaused, "The second footer check starts with Auto Capture paused")
+        try openAndExitWhileInactive()
+    }
+
     /// Preserve the actual user's Keyboard Navigation preference. When enabled,
     /// native Space must keep focus on the same logical button as selection and
     /// its conditional accessibility action change; AXPress alone misses this.
@@ -570,6 +965,9 @@ private enum HeaderInteractionTests {
         func activationDiagnostic() -> String {
             "active=\(application.isActive), key=\(window.isKeyWindow), main=\(window.isMainWindow), appKeyWindow=\(application.keyWindow?.windowNumber ?? -1), fixtureWindow=\(window.windowNumber), responder=\(String(describing: window.firstResponder)), buttonWindow=\(button.window?.windowNumber ?? -1), windowFrame=\(window.frame), buttonFrame=\(window.convertToScreen(button.convert(button.bounds, to: nil)))"
         }
+        func keyLoopDiagnostic() -> String {
+            "\(activationDiagnostic()), recording=\(button.isRecording), editingShortcut=\(settings.isEditingShortcut), previousEligible=\(button.previousValidKeyView === previousField), nextEligible=\(button.nextValidKeyView === nextField), actualPrevious=\(String(describing: button.previousValidKeyView)), actualNext=\(String(describing: button.nextValidKeyView)), previousCanBecomeKey=\(previousField.canBecomeKeyView), nextCanBecomeKey=\(nextField.canBecomeKeyView), previousEditor=\(String(describing: previousField.currentEditor())), nextEditor=\(String(describing: nextField.currentEditor()))"
+        }
         func requireActivation(_ context: String) async throws {
             // Activation is asynchronous. Require the real native state before
             // sending one click; retries or direct beginRecording would hide a
@@ -648,13 +1046,17 @@ private enum HeaderInteractionTests {
                    && settings.binding(for: .recording) == .recordingDefault,
                    "Delete disables only the selected action and restores other hotkeys")
         try await clickRecorder()
+        let forwardBefore = keyLoopDiagnostic()
         try await send(.keyDown, UInt16(kVK_Tab), "\u{09}")
-        try expect(!settings.isEditingShortcut && nextField.currentEditor() === window.firstResponder,
-                   "Tab exits shortcut capture and moves forward to the next field")
+        try expect(!settings.isEditingShortcut && nextField.currentEditor() != nil
+                   && nextField.currentEditor() === window.firstResponder,
+                   "Tab exits shortcut capture and moves forward to the next field; before={\(forwardBefore)}; after={\(keyLoopDiagnostic())}")
         try await clickRecorder()
+        let backwardBefore = keyLoopDiagnostic()
         try await send(.keyDown, UInt16(kVK_Tab), "\u{09}", .shift)
-        try expect(!settings.isEditingShortcut && previousField.currentEditor() === window.firstResponder,
-                   "Shift-Tab exits shortcut capture and moves backward to the previous field")
+        try expect(!settings.isEditingShortcut && previousField.currentEditor() != nil
+                   && previousField.currentEditor() === window.firstResponder,
+                   "Shift-Tab exits shortcut capture and moves backward to the previous field; before={\(backwardBefore)}; after={\(keyLoopDiagnostic())}")
         try await clickRecorder()
         // Transfer actual AppKit key ownership. Calling resignKey directly is
         // a lifecycle notification, and can leave NSApp.keyWindow pointing at a
@@ -702,8 +1104,10 @@ private enum HeaderInteractionTests {
         let current = try store.capture(text: "Today header fixture", at: now)[0]
         let older = try store.capture(text: "Earlier global search fixture", at: yesterday)[0]
         let settings = AutoCaptureSettings(defaults: defaults)
+        let capturePasteboard = NSPasteboard(name: .init(suite + ".AutoCapture"))
+        defer { capturePasteboard.releaseGlobally() }
         let autoCapture = AutoCaptureService(settings: settings, input: InputService(store: store),
-                                             pasteboardProvider: { fatalError("Header QA must not access the clipboard") },
+                                             pasteboardProvider: { capturePasteboard },
                                              sourceApplicationProvider: { nil })
         defer { autoCapture.shutdown() }
         let previews = PreviewService(store: store, defaults: defaults)
@@ -777,95 +1181,153 @@ private enum HeaderInteractionTests {
         window.makeKeyAndOrderFront(nil)
         settle()
 
-        for id in ["board-logo", "primary-inbox", "primary-today", "primary-workspace", "timeline-mode-daily", "timeline-mode-weekly", "global-search", "timeline-action-add", "board-more", "board-settings", "timeline-auto-capture", "window-expand", "window-close", "auto-capture-status"] {
+        for id in ["board-logo", "primary-inbox", "primary-today", "primary-workspace", "timeline-mode-daily", "timeline-mode-weekly", "global-search", "timeline-action-add", "board-more", "board-settings", "timeline-auto-capture", "window-expand", "window-close", "footer-start-walkthrough"] {
             let control = try element(hosting, identifier: id)
             let frame = control.accessibilityFrame()
             try expect(frame.width > 0 && frame.height > 0, "\(id) has an accessible visible target")
             try expect(frame.minX >= window.frame.minX - 1 && frame.maxX <= window.frame.maxX + 1,
                        "\(id) fits the compact 380-point window")
         }
-        try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "inbox-organize" },
-                   "Inbox header omits the removed To organize label and action")
+        _ = try element(hosting, identifier: "caption-select-" + current.id.uuidString)
+        let inboxElements = elements(in: hosting)
+        try expect(!inboxElements.contains { $0.accessibilityIdentifier() == "inbox-organize" },
+                   "The Inbox header omits the organize action")
+        try expect(!inboxElements.contains { node in
+            [node.accessibilityLabel(), node.accessibilityValue()].contains("2 to organize")
+        }, "The populated Captions feed omits the organize count")
         // Measure the actual visible control envelope at three window sizes. A
         // flexible drag handle previously absorbed hundreds of vertical points
         // before the feed; checking only intrinsic view sizes missed that bug.
-        // Tasks and Projects retain compact navigation. Captions/Inbox, Day
-        // and Week also retain their permanent field before the first query.
-        let toolbarIDs = ["timeline-auto-capture", "timeline-action-add", "board-search", "board-settings", "board-more", "window-expand", "window-close"]
+        // The shared toolbar, Search and main tabs remain mounted and in the
+        // same positions. Only the options beneath those three rows change.
+        let toolbarIDs = ["board-logo", "timeline-auto-capture", "workspace-project-picker", "timeline-action-add",
+                          "board-settings", "board-more", "window-expand", "window-close"]
         let menuIDs: Set<String> = ["board-more"]
-        let primaryIDs = ["primary-inbox", "primary-today", "primary-workspace"]
-        for layoutSize in [NSSize(width: 380, height: 430), size, NSSize(width: 760, height: 760)] {
+        let primaryIDs = ["primary-workspace", "primary-today", "primary-inbox"]
+        let fixedIDs = toolbarIDs + ["board-back", "board-forward", "global-search"] + primaryIDs
+        let originalProject = state.libraryProject
+        let longHeaderProject = "Fictional International Creative Studio — Brand campaign, production and approvals"
+        for layoutSize in [NSSize(width: 380, height: 430), NSSize(width: 400, height: 600), size,
+                           NSSize(width: 760, height: 760)] {
             hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
             window.setContentSize(layoutSize)
             hosting.frame = NSRect(origin: .zero, size: layoutSize)
             settle()
-            for route in [BoardRoute.inbox, .reminders, .library] {
-                switch route {
-                case .inbox: state.openInbox()
-                case .reminders: state.showReminders()
-                default: state.openLibrary()
-                }
-                settle()
-                // AX frames describe the visible controls. Native popup backing
-                // views also contain an invisible left inset, which must not be
-                // confused with an overlap between rendered header controls.
-                let compactProjects = route == .library && layoutSize.width < 700
-                let visibleToolbarIDs = compactProjects ? ["board-search", "board-more", "window-close"]
-                    : route == .inbox ? toolbarIDs.filter { $0 != "board-search" } : toolbarIDs
-                let toolbarFrames = try visibleToolbarIDs.map { try element(hosting, identifier: $0).accessibilityFrame() }
-                let navigationFrames = try primaryIDs.map { try element(hosting, identifier: $0).accessibilityFrame() }
-                let headerFrames = toolbarFrames + navigationFrames
-                let envelope = headerFrames.reduce(NSRect.null) { $0.union($1) }
-                let layoutDescription = "\(route) at \(Int(layoutSize.width))×\(Int(layoutSize.height))"
-                // Inbox adds one intentional Search row. Keep the existing
-                // 74-point toolbar/navigation budget after accounting for its
-                // actual native field, 7-point padding per side and 4-point gap.
-                let searchRowHeight: CGFloat
-                if route == .inbox {
-                    searchRowHeight = try element(hosting, identifier: "global-search").accessibilityFrame().height + 14 + 4
-                    try verifyPersistentTimelineSearch(in: hosting, window: window, state: state, context: layoutDescription)
-                } else { searchRowHeight = 0 }
-                try expect(envelope.height - searchRowHeight <= 74,
-                           "Toolbar/navigation stays compact around permanent Search for \(layoutDescription) (actual \(envelope.height), Search row \(searchRowHeight))")
-                try expect(headerFrames.allSatisfy { $0.minX >= window.frame.minX - 1 && $0.maxX <= window.frame.maxX + 1 },
-                           "All header controls fit for \(layoutDescription)")
-                // Native borderless menu cells keep their preexisting intrinsic
-                // symbol-sized hosts. Check the minimum target on icon Buttons
-                // and the menu's real native bounds/action separately.
-                let iconFrames = zip(visibleToolbarIDs, toolbarFrames).filter { !menuIDs.contains($0.0) }.map(\.1)
-                try expect(iconFrames.allSatisfy { $0.width >= 28 && $0.height >= 28 },
-                           "Compaction preserves icon button hit targets for \(layoutDescription)")
-                for id in menuIDs {
-                    let menu = try element(hosting, identifier: id)
-                    let frame = menu.interactionFrame()
-                    try expect(frame.width > 0 && frame.height > 0 && menu.supportsAccessiblePress(),
-                               "\(id) remains a visible native menu with an accessible press action for \(layoutDescription)")
-                }
-                try expect(toolbarFrames.allSatisfy { abs($0.midY - toolbarFrames[0].midY) < 1 },
-                           "Toolbar controls stay on one aligned row for \(layoutDescription)")
-                try expect(navigationFrames.allSatisfy { abs($0.midY - navigationFrames[0].midY) < 1 },
-                           "Primary navigation stays on one aligned row for \(layoutDescription)")
-                try expect(zip(toolbarFrames, toolbarFrames.dropFirst()).allSatisfy { $0.0.maxX <= $0.1.minX + 1 },
-                           "Toolbar actions never overlap for \(layoutDescription)")
-                if route == .inbox {
-                    try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "board-search" },
-                               "Inbox retains its query field without a duplicate launch-Search icon")
-                } else {
-                    try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "global-search" },
-                               "An inactive search field does not reserve a third header row for \(layoutDescription)")
-                }
-                let logo = try element(hosting, identifier: "board-logo")
-                try expect(logo.accessibilityLabel() == "Go to Captions" && logo.supportsAccessiblePress(),
-                           "The navigation logo remains actionable with a destination label for \(layoutDescription)")
-                if route == .library {
-                    let picker = try element(hosting, identifier: "workspace-project-picker").interactionFrame()
-                    let logoFrame = logo.accessibilityFrame()
-                    try expect(logoFrame.maxX <= picker.minX + 1 && abs(logoFrame.midY - picker.midY) <= 2,
-                               "Projects retains its logo beside its compact chooser for \(layoutDescription)")
+            var referenceFrames: [String: NSRect] = [:]
+            for project in [nil, "Fictional Studio", longHeaderProject] as [String?] {
+                state.libraryProject = project
+                for route in [BoardRoute.inbox, .daily, .weekly, .reminders, .library, .search, .settings, .newTask] {
+                    state.route = route
+                    settle()
+                    let toolbarFrames = try toolbarIDs.map { try element(hosting, identifier: $0).accessibilityFrame() }
+                    let navigationFrames = try primaryIDs.map { try element(hosting, identifier: $0).accessibilityFrame() }
+                    let search = try element(hosting, identifier: "global-search")
+                    let headerFrames = toolbarFrames + navigationFrames + [search.accessibilityFrame()]
+                    let envelope = headerFrames.reduce(NSRect.null) { $0.union($1) }
+                    let context = "\(route), \(project ?? "All projects") at \(Int(layoutSize.width))×\(Int(layoutSize.height))"
+                    let searchRowHeight = search.accessibilityFrame().height + 14 + 4
+                    try expect(envelope.height - searchRowHeight <= 74,
+                               "The three shared header rows retain their compact height for \(context)")
+                    try expect(headerFrames.allSatisfy { window.frame.insetBy(dx: -1, dy: -1).contains($0) },
+                               "All header controls fit the real viewport for \(context)")
+                    let iconFrames = zip(toolbarIDs, toolbarFrames).filter { !menuIDs.contains($0.0) }.map(\.1)
+                    try expect(iconFrames.allSatisfy { $0.width >= 28 && $0.height >= 28 },
+                               "Compaction preserves visible button targets for \(context)")
+                    for id in menuIDs {
+                        let menu = try element(hosting, identifier: id)
+                        let frame = menu.interactionFrame()
+                        try expect(frame.width > 0 && frame.height > 0 && menu.supportsAccessiblePress(),
+                                   "\(id) retains its native accessible menu action for \(context)")
+                    }
+                    try expect(toolbarFrames.allSatisfy { abs($0.midY - toolbarFrames[0].midY) < 2 },
+                               "The toolbar remains one aligned row for \(context)")
+                    try expect(navigationFrames.allSatisfy { abs($0.midY - navigationFrames[0].midY) < 1 },
+                               "The main tabs remain one aligned row for \(context)")
+                    try expect(zip(toolbarFrames, toolbarFrames.dropFirst()).allSatisfy { $0.0.maxX <= $0.1.minX + 1 },
+                               "The requested toolbar order remains visible without overlap for \(context)")
+                    try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "board-search"
+                        || $0.accessibilityIdentifier() == "today-project-picker" },
+                               "Global Search and project choice have no duplicate tab-specific entry for \(context)")
+                    let logo = try element(hosting, identifier: "board-logo")
+                    try expect(logo.accessibilityLabel() == "Go to Captions" && logo.supportsAccessiblePress(),
+                               "The logo keeps its existing navigation action for \(context)")
+                    let picker = try element(hosting, identifier: "workspace-project-picker")
+                    let expectedProject = state.usesSearchProjectContext
+                        ? state.searchProject ?? (state.searchUnfiledOnly ? "Unfiled" : "All projects")
+                        : project ?? "All projects"
+                    try expect(picker.accessibilityLabel()?.contains(expectedProject) == true,
+                               "Truncation retains the full active project name for assistive technology for \(context)")
+                    let exportMenu = try element(hosting, identifier: "board-more")
+                    try expect(exportMenu.accessibilityLabel() == "Export and manage",
+                               "The download-tray menu has its exact descriptive accessible name; actual=\(String(reflecting: exportMenu.accessibilityLabel())), \(exportMenu.labelDiagnostic)")
+                    for id in fixedIDs {
+                        let frame = try element(hosting, identifier: id).accessibilityFrame()
+                        if let baseline = referenceFrames[id] {
+                            try expect(abs(frame.minX - baseline.minX) <= 1 && abs(frame.minY - baseline.minY) <= 1
+                                && abs(frame.width - baseline.width) <= 1 && abs(frame.height - baseline.height) <= 1,
+                                       "\(id) does not jump when tab or project changes: \(context); baseline=\(baseline), actual=\(frame), window=\(window.frame), hostFrame=\(hosting.frame), hostBounds=\(hosting.bounds)")
+                        } else { referenceFrames[id] = frame }
+                    }
                 }
             }
+            if layoutSize == BoardResizeGeometry.minimumContentSize {
+                state.route = .inbox; state.libraryProject = longHeaderProject
+                state.newTaskDraft.reset(); settle()
+                let emptyFrames = try Dictionary(uniqueKeysWithValues: fixedIDs.map {
+                    ($0, try element(hosting, identifier: $0).accessibilityFrame())
+                })
+                let removedComposerIDs: Set<String> = ["inbox-quick-text", "inbox-quick-save", "inbox-quick-destination"]
+                try expect(!elements(in: hosting).contains { removedComposerIDs.contains($0.accessibilityIdentifier() ?? "") },
+                    "Captions has no removed idea/task input or destination row at the supported minimum")
+                try await pressNewTask(hosting, state: state)
+                settle()
+                try expect(state.route == .newTask, "The permanent Plus opens the retained task editor at 380×430")
+                guard let editor = elements(in: hosting).compactMap({ $0.object as? NSTextView })
+                    .first(where: { $0.isEditable && !$0.isFieldEditor && $0.window === window }) else {
+                    throw NSError(domain: "HeaderInteractionTests", code: 29,
+                        userInfo: [NSLocalizedDescriptionKey: "The retained task screen needs its native text editor"])
+                }
+                try expect(window.makeFirstResponder(editor), "The compact task editor accepts native text input")
+                let authored = "Fictional first line\nFictional second line\nFictional third line"
+                editor.insertText(authored, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+                settle()
+                try expect(state.newTaskDraft.text == authored && state.newTaskProject == longHeaderProject,
+                    "Three native authored lines retain their selected project in the task draft")
+                try press(hosting, identifier: "board-logo")
+                settle()
+                try expect(state.route == .inbox && state.newTaskDraft.text == authored,
+                    "Returning to Captions preserves the unfinished task without reinstating its removed inline input")
+                for id in fixedIDs {
+                    let frame = try element(hosting, identifier: id).accessibilityFrame()
+                    guard let baseline = emptyFrames[id] else {
+                        throw NSError(domain: "HeaderInteractionTests", code: 30,
+                                      userInfo: [NSLocalizedDescriptionKey: "Missing minimum-size header baseline for \(id)"])
+                    }
+                    try expect(abs(frame.minX - baseline.minX) <= 1 && abs(frame.minY - baseline.minY) <= 1
+                        && abs(frame.width - baseline.width) <= 1 && abs(frame.height - baseline.height) <= 1,
+                        "A retained task draft keeps \(id) fixed at the supported minimum; baseline=\(baseline), actual=\(frame), host=\(hosting.bounds)")
+                }
+                let footer = try element(hosting, identifier: "footer-start-walkthrough").accessibilityFrame()
+                let tabs = try primaryIDs.map { try element(hosting, identifier: $0).accessibilityFrame() }
+                try expect(window.frame.contains(footer) && footer.maxY <= (tabs.map(\.minY).min() ?? 0) + 1,
+                    "The Captions walkthrough link remains below the fixed header and wholly visible without the removed input")
+                try expect(!elements(in: hosting).contains { removedComposerIDs.contains($0.accessibilityIdentifier() ?? "") },
+                    "An unfinished task never restores the removed Captions composer")
+                try await pressNewTask(hosting, state: state)
+                settle()
+                try expect(state.route == .newTask && state.newTaskDraft.text == authored
+                    && state.newTaskProject == longHeaderProject,
+                    "Plus reopens the complete authored task and its original destination")
+                let reopened = elements(in: hosting).compactMap { $0.object as? NSTextView }
+                    .first { $0.isEditable && !$0.isFieldEditor && $0.window === window }
+                try expect(reopened?.string == authored, "The reopened native editor displays every authored line")
+                state.newTaskDraft.reset(); state.openInbox(); settle()
+            }
         }
-        for layoutSize in [NSSize(width: 320, height: 430), NSSize(width: 380, height: 430), size,
+        state.libraryProject = originalProject
+        // Full Board fixtures use BoardResizeGeometry's real 380-point
+        // content minimum (400 points including the robot frame).
+        for layoutSize in [BoardResizeGeometry.minimumContentSize, NSSize(width: 400, height: 430), size,
                            NSSize(width: 760, height: 760)] {
             window.setContentSize(layoutSize)
             hosting.frame = NSRect(origin: .zero, size: layoutSize)
@@ -890,7 +1352,7 @@ private enum HeaderInteractionTests {
             .appendingPathComponent("build/qa/inbox-calendar", isDirectory: true)
         try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: true)
         // Every navigation logo uses the exact Captions route without resetting
-        // the selected date, query, project, type or recoverable quick draft.
+        // the selected date, query, project, type or recoverable note draft.
         state.selectedDay = yesterday
         state.filter = .text
         state.query = "Fictional preserved query"
@@ -921,7 +1383,7 @@ private enum HeaderInteractionTests {
             if target == .daily { try press(hosting, identifier: "timeline-mode-daily") }
             try expect(state.route == target && state.selectedDay == yesterday && state.filter == .text
                        && state.newNoteText == "Unfinished Inbox calendar fixture",
-                       "Inbox \(target) navigation preserves the selected date, filter and quick-capture draft")
+                       "Inbox \(target) navigation preserves the selected date, filter and retained note draft")
             try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "inbox-organize" },
                        "Removed To organize label and action are absent on \(target)")
             try snapshot(hosting, at: evidence.appendingPathComponent("inbox-\(target)-380.png"))
@@ -987,21 +1449,23 @@ private enum HeaderInteractionTests {
         try expect(state.filter == .all && state.selectedDay == yesterday,
                    "The explicit native Clear type filter action retains the calendar date")
         try await checkTypeFilterKeyboardFocus(hosting, window: window, state: state)
+        try verifyFooterWalkthrough(hosting, state: state)
         try recordButtonInteractions(hosting, window: window, state: state)
         try press(hosting, identifier: "window-expand")
         try expect(expansions == 1 && dismissals == 0, "Expand remains independent of Close")
         try press(hosting, identifier: "board-settings")
         try expect(state.route == .settings, "Gear opens Settings directly")
-        let settingsToolbarFrames = try toolbarIDs.filter { $0 != "board-more" }.map { try element(hosting, identifier: $0).accessibilityFrame() }
+        let settingsToolbarFrames = try toolbarIDs.map { try element(hosting, identifier: $0).accessibilityFrame() }
         try expect(settingsToolbarFrames.reduce(NSRect.null) { $0.union($1) }.height <= 40,
                    "Settings retains the compact existing global toolbar as one aligned row")
         let settingsBack = try element(hosting, identifier: "settings-back")
         try expect(settingsBack.accessibilityFrame().width >= 28 && settingsBack.accessibilityFrame().height >= 28,
                    "The dedicated Settings Back button retains a usable native target")
-        try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "board-back" || $0.accessibilityIdentifier() == "board-more" },
-                   "Settings presents its own Back header and omits the moved More menu")
-        try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "primary-inbox" },
-                   "Settings does not reserve an unrelated primary navigation row")
+        for id in ["board-back", "board-more", "global-search"] + primaryIDs {
+            let shared = try element(hosting, identifier: id)
+            try expect(shared.accessibilityFrame().width > 0,
+                       "Settings retains the shared \(id) control above its own options")
+        }
 
         let settingsCategories = ["capture", "buddy", "appearance", "access", "storage", "privacy"]
         let settingsEncoder = JSONEncoder(); settingsEncoder.outputFormatting = [.sortedKeys]
@@ -1014,7 +1478,10 @@ private enum HeaderInteractionTests {
             let mode = dark ? "dark" : "light"
             let nativeAppearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             window.appearance = nativeAppearance; hosting.appearance = nativeAppearance
-            for settingsSize in [NSSize(width: 320, height: 560), NSSize(width: 380, height: 560), NSSize(width: 600, height: 650), NSSize(width: 760, height: 760)] {
+            // Settings is mounted inside the full Board, whose minimum
+            // content width is defined by BoardResizeGeometry (380 points).
+            for settingsSize in [NSSize(width: BoardResizeGeometry.minimumContentSize.width, height: 560),
+                                 NSSize(width: 400, height: 560), NSSize(width: 600, height: 650), NSSize(width: 760, height: 760)] {
                 hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
                 window.setContentSize(settingsSize); hosting.frame = NSRect(origin: .zero, size: settingsSize)
                 settle()
@@ -1064,8 +1531,8 @@ private enum HeaderInteractionTests {
                     try expect(contentFrame.width > 0 && contentFrame.height > 0
                         && contentFrame.minX - viewport.minX >= 8 && viewport.maxX - contentFrame.maxX >= 8,
                                "The mounted \(category) category fits the horizontal viewport with padding for \(context): content=\(NSStringFromRect(contentFrame)), viewport=\(NSStringFromRect(viewport))")
-                    try expect(!identifiers.contains("board-more") && !identifiers.contains("board-back"),
-                               "Settings has its own header without a duplicate More or Board history row")
+                    try expect(["board-more", "board-back", "global-search", "primary-inbox"].allSatisfy { identifiers.contains($0) },
+                               "Changing Settings categories retains the shared toolbar, search and navigation")
                     try expect(identifiers.contains("settings-capture-clipboard") == (category == "capture")
                         && identifiers.contains("settings-capture-screenshots") == (category == "capture")
                         && identifiers.contains("settings-show-tooltips") == (category == "appearance")
@@ -1090,6 +1557,10 @@ private enum HeaderInteractionTests {
                         }
                     }
                     if category == "storage" {
+                        let archiveFrame = try element(hosting, identifier: "settings-open-local-archive").accessibilityFrame()
+                        let notebookFrame = try element(hosting, identifier: "remarkable-settings").accessibilityFrame()
+                        try expect(archiveFrame.height > 0 && notebookFrame.height > 0 && notebookFrame.maxY <= archiveFrame.minY,
+                                   "The reMarkable integration follows the archive controls at each window width and appearance")
                         for action in ["settings-copy-day", "settings-export-day", "settings-copy-week", "settings-export-week",
                                        "settings-manage-projects", "settings-archived-cards", "settings-recently-deleted",
                                        "settings-backup-archive", "settings-restore-archive"] {
@@ -1337,7 +1808,9 @@ private enum HeaderInteractionTests {
         settle()
         try snapshot(hosting, at: evidence.appendingPathComponent("settings-shortcuts-380.png"))
 
-        let tutorialCaptureCount = state.store.captures.count
+        let previousQuery = state.query
+        let userQuery = "Freelance proposal draft"
+        state.query = userQuery
         let tutorialProject = state.libraryProject
         let tutorialClipboardEnabled = settings.isClipboardEnabled
         let tutorialScreenshotsEnabled = settings.isScreenshotsEnabled
@@ -1347,34 +1820,64 @@ private enum HeaderInteractionTests {
             scroll.reflectScrolledClipView(scroll.contentView)
             settle()
         }
+        let originTab = try element(hosting, identifier: "settings-tab-access")
+        try expect(state.route == .settings && originTab.accessibilityValue() == "Selected",
+                   "The tour starts from Settings with the Access category selected")
         try press(hosting, identifier: "settings-run-tutorial")
         _ = try element(hosting, identifier: "dabin-tutorial-overlay")
-        try expect(state.route == .settings && state.isTutorialPresented,
-                   "Run tutorial starts over the real Settings screen")
+        try expect(state.route == .library && state.isTutorialPresented,
+                   "Run tutorial starts at the project picker")
+        try verifyWalkthroughExamples()
+        try expect(DaBinTutorialStep.ordered.count == 15, "The tour has fifteen chapters from project creation through appearance and behavior")
+        let narration = try element(hosting, identifier: "tutorial-narration")
+        try expect(narration.accessibilityValue() == "Off", "Spoken narration starts muted until the user opts in")
+        try await waitForWalkthroughBeat(.result, step: .createProject, in: hosting)
+        try verifyWalkthroughWorkspace(.createProject, in: hosting)
         try press(hosting, identifier: "tutorial-next")
         try expect(state.route == .inbox && state.isDailyDropTargeted,
                    "Capture chapter opens Inbox and visibly stages the real drop target")
         try press(hosting, identifier: "tutorial-back")
-        try expect(state.route == .settings,
+        try expect(state.route == .library,
                    "Tutorial Back restores the preceding real screen")
 
         let tutorialRouteChecks: [BoardRoute] = [
-            .inbox, .library, .inbox, .daily, .weekly, .inbox, .reminders,
-            .library, .search, .settings, .settings, .settings
+            .inbox, .settings, .inbox, .inbox, .reminders, .reminders, .library,
+            .settings, .search, .search, .daily, .weekly, .settings, .settings
         ]
         for (index, route) in tutorialRouteChecks.enumerated() {
             try press(hosting, identifier: "tutorial-next")
             try expect(state.route == route, "Tutorial presents its \(route) chapter on the real route")
             _ = try element(hosting, identifier: "dabin-tutorial-overlay")
-            let targets = DaBinTutorialStep.ordered[index + 1].targetCandidates
-            let category = targets.contains(.automaticCapture) ? "capture"
-                : targets.contains(.boardMore) ? "storage"
-                : targets.contains(.settingsTutorial) ? "access" : nil
-            if let category {
-                let tab = try element(hosting, identifier: "settings-tab-" + category)
-                _ = try element(hosting, identifier: "settings-content-" + category)
-                try expect(tab.accessibilityValue() == "Selected",
-                           "The tutorial mounts its actual \(category) Settings category before highlighting the preserved chapter anchor")
+            let step = DaBinTutorialStep.ordered[index + 1]
+            try await waitForWalkthroughBeat(.result, step: step, in: hosting)
+            try verifyWalkthroughWorkspace(step, in: hosting)
+            try expect(state.query == userQuery, "The demonstration leaves the user’s original search query in place")
+            if step == .capture && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                try press(hosting, identifier: "tutorial-replay")
+                for beat in [WalkthroughBeat.before, .action, .result] {
+                    try await waitForWalkthroughBeat(beat, step: step, in: hosting)
+                    if beat == .before {
+                        let id = "walkthrough-inbox-" + WalkthroughExample(step: step, beat: beat).proof.id.uuidString
+                        try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == id },
+                                   "Replay removes the sample receipt until the new drop lands")
+                    }
+                }
+                try verifyWalkthroughWorkspace(step, in: hosting)
+                try expect(state.route == .inbox, "Replaying the example keeps the current chapter open")
+            }
+            let settingsTarget: (category: String, action: String)?
+            switch step {
+            case .automation:
+                _ = try element(hosting, identifier: "tutorial-automatic-receipts")
+                settingsTarget = ("capture", "settings-capture-clipboard")
+            case .remarkable: settingsTarget = ("storage", "tutorial-notebook-receipt")
+            case .appearance: settingsTarget = ("appearance", "settings-show-tooltips")
+            case .finish: settingsTarget = ("buddy", "settings-robot-home")
+            default: settingsTarget = nil
+            }
+            if let settingsTarget {
+                try verifyWalkthroughSettings(settingsTarget.category, in: hosting)
+                _ = try element(hosting, identifier: settingsTarget.action)
             }
         }
         try press(hosting, identifier: "tutorial-next")
@@ -1382,20 +1885,26 @@ private enum HeaderInteractionTests {
                    && !state.isTutorialPresented
                    && !elements(in: hosting).contains { $0.accessibilityIdentifier() == "dabin-tutorial-overlay" },
                    "Finish closes the walkthrough and returns to its Settings origin")
-        try expect(state.store.captures.count == tutorialCaptureCount
+        try verifyWalkthroughSettings("access", in: hosting)
+        try await verifyReducedMotionWalkthrough(in: state, below: window)
+        let snapshotsAfterTutorial = try Dictionary(uniqueKeysWithValues: store.captures.map {
+            ($0.id, try settingsEncoder.encode(CaptureSnapshot($0)))
+        })
+        try expect(snapshotsAfterTutorial == movedActionSnapshots && store.trashedCaptures.isEmpty
                    && state.libraryProject == tutorialProject
                    && settings.isClipboardEnabled == tutorialClipboardEnabled
                    && settings.isScreenshotsEnabled == tutorialScreenshotsEnabled
-                   && state.searchDateAnchor == tutorialSearchAnchor
+                   && state.query == userQuery && state.searchDateAnchor == tutorialSearchAnchor
                    && !state.isDailyDropTargeted,
                    "Walking every tutorial chapter leaves captures, project selection, capture settings and search state untouched")
+        state.query = previousQuery
         try press(hosting, identifier: "settings-back")
         try expect(state.route == .daily, "Settings Back preserves the Activity route")
         state.openDaily(); settle()
         let add = try element(hosting, identifier: "timeline-action-add")
-        try expect(add.accessibilityLabel() == "New task", "Plus describes its direct task action")
-        try press(hosting, identifier: "timeline-action-add")
-        try expect(state.route == .newTask, "Plus opens the New task screen directly")
+        try expect(add.accessibilityLabel() == "New task or recording", "Plus describes the retained task and new recording choices")
+        try await pressNewTask(hosting, state: state)
+        try expect(state.route == .newTask, "Plus > New task opens the task screen")
         try press(hosting, identifier: "board-back")
         try expect(state.route == .daily, "New task Back returns to the previous Activity route")
         try verifyPersistentTimelineSearch(in: hosting, window: window, state: state, context: "Day before Search entry")
@@ -1420,12 +1929,17 @@ private enum HeaderInteractionTests {
         } else {
             print("NOT VERIFIED: macOS did not activate the standalone test process; immediate search typing requires live installed-app verification.")
         }
-        let searchToolbarIDs = toolbarIDs.filter { $0 != "board-search" }
+        let searchToolbarIDs = toolbarIDs
         try expect(!elements(in: hosting).contains { $0.accessibilityIdentifier() == "board-search" },
                    "Active search does not repeat a launch-search button beside its search field")
-        let searchHeaderFrames = try (searchToolbarIDs + ["board-back", "global-search"]).map { try element(hosting, identifier: $0).accessibilityFrame() }
-        try expect(searchHeaderFrames.reduce(NSRect.null) { $0.union($1) }.height <= 74,
-                   "Active search uses two compact header rows")
+        let searchHeaderFrames = try (searchToolbarIDs + ["board-back", "global-search"] + primaryIDs).map { try element(hosting, identifier: $0).accessibilityFrame() }
+        let searchRowHeight = searchField.accessibilityFrame().height + 14 + 4
+        try expect(searchHeaderFrames.reduce(NSRect.null) { $0.union($1) }.height - searchRowHeight <= 74,
+                   "Active Search retains the same three compact header rows")
+        let filtersFrame = try element(hosting, identifier: "search-filters").accessibilityFrame()
+        let tabsFrame = try element(hosting, identifier: "primary-inbox").accessibilityFrame()
+        try expect(filtersFrame.maxY <= tabsFrame.minY + 1,
+                   "Search-specific options open below the permanent main tabs")
         for id in ["search-filters", "search-scope-summary"] {
             let frame = try element(hosting, identifier: id).accessibilityFrame()
             try expect(frame.width > 0 && frame.height > 0 && (id != "search-filters" || frame.height >= 24)
@@ -1446,6 +1960,28 @@ private enum HeaderInteractionTests {
         try snapshot(hosting, at: evidence.appendingPathComponent("search-global-380-430.png"))
         hosting.rootView = BoardView(state: state, theme: theme, dayExportController: exportController)
         window.setContentSize(size); hosting.frame = NSRect(origin: .zero, size: size); settle()
+        // The shared project menu refines Search without changing the working
+        // project, saved content or a pending capture/task destination.
+        let searchProjectFixture = "Fictional Search scope"
+        try state.workspace.createProject(name: searchProjectFixture, colorHex: WorkspaceStore.defaultProjectColorHex)
+        let preservedProject = state.libraryProject
+        let preservedDraft = state.newNoteText
+        let preservedTaskDestination = state.newTaskProject
+        let preservedCaptureIDs = Set(state.store.captures.map(\.id))
+        let preservedWords = state.query
+        for choice in [searchProjectFixture, "Unfiled", "All projects"] {
+            try await chooseHeaderProject(choice, in: hosting, window: window, application: application)
+            try expect(state.route == .search && state.searchProject == (choice == searchProjectFixture ? choice : nil)
+                && state.searchUnfiledOnly == (choice == "Unfiled"),
+                       "The shared project picker sets only the intended Search refinement")
+            let title = try element(hosting, identifier: "workspace-project-picker")
+            try expect(title.accessibilityLabel()?.contains(choice) == true,
+                       "The Search toolbar shows the active \(choice) refinement")
+            try expect(state.libraryProject == preservedProject && state.newNoteText == preservedDraft
+                && state.newTaskProject == preservedTaskDestination && state.query == preservedWords
+                && Set(state.store.captures.map(\.id)) == preservedCaptureIDs,
+                       "Search project selection preserves the working project, drafts, words and saved captures")
+        }
         try press(hosting, identifier: "search-filters")
         let datesWindow = application.windows.first { candidate in
             guard candidate !== window, candidate.isVisible, let content = candidate.contentView else { return false }
@@ -1604,12 +2140,14 @@ private enum HeaderInteractionTests {
         state.back(); settle()
         try expect(state.route == .weekly && state.filter == .files, "Back restores the Week view and its previous filter")
         state.openDaily(); settle()
-        _ = try element(hosting, identifier: "auto-capture-status")
+        _ = try element(hosting, identifier: "footer-start-walkthrough")
         let destination = try element(hosting, identifier: "auto-capture-destination")
         try expect(destination.accessibilityLabel() == "Auto Capture destination: Unfiled",
                    "The footer reports its destination through visible, accessible text")
         try expect(!elements(in: hosting).contains { $0.accessibilityLabel() == "Set up" },
-                   "The passive footer does not duplicate Settings navigation")
+                   "The footer walkthrough link is distinct from Auto Capture setup")
+        try await verifySearchContextHeader(in: hosting, window: window, state: state,
+                                            application: application, capture: current)
         try press(hosting, identifier: "window-close")
         try expect(dismissals == 1, "Hide remains independently accessible")
         try expect(Set(store.captures.map(\.id)) == Set([current.id, older.id]), "Header checks do not mutate captured data")

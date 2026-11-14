@@ -100,11 +100,8 @@ final class ThemeSettings: ObservableObject {
     func setColor(_ color: Color) { setColor(NSColor(color)) }
 
     func setColor(_ color: NSColor) {
-        guard let rgb = color.usingColorSpace(.sRGB) else { return }
-        let components = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
-        guard components.allSatisfy(\.isFinite) else { return }
-        let values = components.map { Int((max(0, min(1, $0)) * 255).rounded()) }
-        setHex(String(format: "%02X%02X%02X", values[0], values[1], values[2]))
+        guard let hex = color.opaqueSRGBHex else { return }
+        setHex(hex)
     }
 
     @discardableResult
@@ -170,6 +167,17 @@ final class ThemeSettings: ObservableObject {
             }
         }
         return source.mixed(with: destination, amount: upper).color
+    }
+}
+
+extension NSColor {
+    /// Project and theme colors share an opaque, eight-bit sRGB representation on disk.
+    var opaqueSRGBHex: String? {
+        guard let rgb = usingColorSpace(.sRGB) else { return nil }
+        let components = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
+        guard components.allSatisfy(\.isFinite) else { return nil }
+        let bytes = components.map { Int((max(0, min(1, $0)) * 255).rounded()) }
+        return String(format: "%02X%02X%02X", bytes[0], bytes[1], bytes[2])
     }
 }
 

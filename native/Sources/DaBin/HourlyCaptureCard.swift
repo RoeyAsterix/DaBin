@@ -45,6 +45,8 @@ struct HourlyCaptureCard: View {
             HStack(spacing: 6) {
                 CaptionSelectionButton(state: state, captures: group.captures, isGroup: true, groupID: "hour-" + hourIdentity)
                 Spacer(minLength: 0)
+                ShelfPinButton(state: state, workspace: state.workspace, captures: group.captures,
+                               groupID: "hour-" + hourIdentity)
                 cardActions
             }
             if isExpanded {
@@ -145,7 +147,7 @@ struct HourlyCaptureCard: View {
                 CaptureReceiptView(capture: action.primary,
                     category: action.primary.captureOrigin == .automaticClipboard ? "Copied" : action.primary.captureOrigin.displayName,
                     fontSize: compact ? 9 : 10)
-                Menu {
+                DaBinMenu(.selection) {
                     Button("Copy visible captures", systemImage: "doc.on.doc") { state.copyCapturesToClipboard(action.captures) }
                     Button("Delete \(action.captures.count) visible \(action.captures.count == 1 ? "capture" : "captures")…", systemImage: "trash", role: .destructive) {
                         requestRemoval(action.captures, scope: "action")
@@ -189,7 +191,7 @@ struct HourlyCaptureCard: View {
     }
 
     private var cardActions: some View {
-        Menu {
+        DaBinMenu(.selection) {
             CaptureCollectionOriginalFolders(state: state, captures: group.captures)
             Button("Archive visible captures…", systemImage: "archivebox") {
                 state.requestCardManagement(captures: group.captures, notes: [], action: .archive)

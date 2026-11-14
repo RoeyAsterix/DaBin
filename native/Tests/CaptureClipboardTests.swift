@@ -80,6 +80,7 @@ struct CaptureClipboardTests {
         }
 
         let privateBoard = NSPasteboard(name: .init("DaBin.ClipboardTests.\(UUID().uuidString)"))
+        defer { privateBoard.releaseGlobally() }
         let nativeService = CaptureClipboardService(pasteboard: privateBoard)
         try nativeService.copy([link], managedURL: store.managedURL(for:))
         try expect(privateBoard.pasteboardItems?.count == 1,
@@ -88,17 +89,60 @@ struct CaptureClipboardTests {
                    "Native link copy exposes URL data")
         try expect(privateBoard.string(forType: .string) == "https://example.com/path?q=copy",
                    "Native link copy also exposes plain text")
+        try expect(AppClipboard.isFromDaBin(privateBoard), "Native link copy identifies its DaBin origin")
 
         try nativeService.copy([fileOne, fileTwo], managedURL: store.managedURL(for:))
         let copiedFileURLs = privateBoard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL]
         try expect(copiedFileURLs?.count == 2, "Native batch copy exposes both file URLs")
         try expect(copiedFileURLs == [firstURL, secondURL], "Native batch copy preserves file order")
+        try expect(AppClipboard.isFromDaBin(privateBoard), "Native file batches retain the DaBin-origin marker")
 
         try nativeService.copy([image], managedURL: store.managedURL(for:))
         let copiedImageURLs = privateBoard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL]
         try expect(copiedImageURLs?.count == 1, "Native image copy exposes one local file URL")
         try expect(copiedImageURLs?.first.flatMap { try? Data(contentsOf: $0) } == imageBytes,
                    "Copied image file preserves the captured pixels exactly")
+        try expect(AppClipboard.isFromDaBin(privateBoard), "Native image copy identifies its DaBin origin")
+
+        try nativeService.copy([note, link, fileOne, fileTwo], managedURL: store.managedURL(for:))
+        let mixedItems = privateBoard.pasteboardItems ?? []
+        try expect(mixedItems.count == 4, "Adding the origin marker preserves every mixed clipboard item without adding a phantom item")
+        try expect(mixedItems.first?.string(forType: .string) == exactNote,
+                   "A mixed copy retains exact text in its first position")
+        try expect(mixedItems.dropFirst().first?.string(forType: .URL) == "https://example.com/path?q=copy"
+                   && mixedItems.dropFirst().first?.string(forType: .string) == "https://example.com/path?q=copy",
+                   "A mixed copy retains both native URL and plain-text representations in its second position")
+        try expect(mixedItems.dropFirst(2).compactMap { $0.string(forType: .fileURL) }
+                   == [firstURL.absoluteString, secondURL.absoluteString],
+                   "A mixed copy retains native file URL representations and their action order")
+        let mixedURLs = privateBoard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL]
+        try expect(mixedURLs?.filter(\.isFileURL) == [firstURL, secondURL],
+                   "Native NSURL consumers can still read managed files from an origin-marked mixed copy")
+        try expect(AppClipboard.isFromDaBin(privateBoard), "The complete mixed copy is marked as originating in DaBin")
+
+        let styled = NSAttributedString(string: "Fictional project notes\nKeep this formatting.", attributes: [
+            .font: NSFont.boldSystemFont(ofSize: 16), .foregroundColor: NSColor.systemPurple
+        ])
+        let richBytes = try RichNoteDocument.encode(styled)
+        let richNote = WorkspaceScratchpad(text: styled.string, projectName: "Clipboard fixture",
+                                          updatedAt: Date(), richTextRTFD: richBytes)
+        try nativeService.copyNote(richNote)
+        try expect(privateBoard.pasteboardItems?.count == 1 && privateBoard.data(forType: .rtfd) == richBytes,
+                   "Marking a rich note preserves its full RTFD representation without adding an item")
+        try expect(privateBoard.string(forType: .string) == styled.string && AppClipboard.isFromDaBin(privateBoard),
+                   "A rich note retains its plain-text fallback and DaBin origin together")
+
+        try WorkspaceClipboard.copyPlainText(note, to: privateBoard)
+        try expect(privateBoard.string(forType: .string) == exactNote && AppClipboard.isFromDaBin(privateBoard),
+                   "Workspace copy-as-text retains exact content and marks its DaBin origin")
+        try WorkspaceClipboard.copyManagedPath(fileOne, store: store, to: privateBoard)
+        try expect(privateBoard.string(forType: .string) == firstURL.path && AppClipboard.isFromDaBin(privateBoard),
+                   "Workspace path copy retains the managed path and marks its DaBin origin")
+
+        privateBoard.clearContents()
+        privateBoard.setString("An independent external copy", forType: .string)
+        try expect(!AppClipboard.isFromDaBin(privateBoard),
+                   "A later external clipboard write replaces the origin marker and can be recorded normally")
 
         var failureWrites = 0
         let failing = CaptureClipboardService { _ in failureWrites += 1; return false }

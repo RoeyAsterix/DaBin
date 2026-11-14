@@ -144,9 +144,7 @@ final class DayExportActionController: ObservableObject {
 
     static func live() -> DayExportActionController {
         DayExportActionController(pasteboardWriter: { text in
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            return pasteboard.setString(text, forType: .string)
+            AppClipboard.writeString(text)
         }, destinationChooser: { period, filename in
             let panel = NSSavePanel()
             panel.title = "Export \(period.title)"
@@ -296,7 +294,7 @@ struct TimelineExportButton: View {
                          accessibilityIdentifier: "timeline-action-export-day") {
             controller.togglePresentation()
         }
-        .popover(isPresented: presentation, arrowEdge: .bottom) {
+        .daBinPopover(isPresented: presentation, arrowEdge: .bottom) {
             if state.route == .weekly {
                 WeeklyExportPopover(state: state, controller: controller) { message in
                     state.reportFailure(message)
@@ -396,7 +394,7 @@ private struct DayExportPopover: View {
             }
             .padding(.horizontal, 9)
             .frame(maxWidth: .infinity, minHeight: 34)
-            .background(focusedChoice == choice ? accent.opacity(0.16) : Palette.soft,
+            .background(focusedChoice == choice ? accent.opacity(0.14) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -404,7 +402,7 @@ private struct DayExportPopover: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DaBinMenuRowButtonStyle())
         .keyboardShortcut(shortcut, modifiers: shortcutModifiers)
         .focused($focusedChoice, equals: choice)
         .disabled(document.isEmpty)
@@ -574,7 +572,7 @@ struct WeeklyExportPopover: View {
             }
             .padding(.horizontal, 9)
             .frame(maxWidth: .infinity, minHeight: 34)
-            .background(focusedChoice == choice ? accent.opacity(0.16) : Palette.soft,
+            .background(focusedChoice == choice ? accent.opacity(0.14) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -582,7 +580,7 @@ struct WeeklyExportPopover: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DaBinMenuRowButtonStyle())
         .keyboardShortcut(shortcut, modifiers: shortcutModifiers)
         .focused($focusedChoice, equals: choice)
         .disabled(disabled)

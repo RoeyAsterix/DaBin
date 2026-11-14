@@ -16,7 +16,7 @@ import Foundation
         checks += 1
         guard condition() else { throw NSError(domain: "CommentDraftArchiveTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
     }
-    @MainActor static func main() throws {
+    @MainActor static func main() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinCommentDraftTests-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -24,6 +24,7 @@ import Foundation
         try archiveCompatibility(root.appendingPathComponent("Archive"))
         try scratchpadCompatibility(root.appendingPathComponent("Scratchpads"))
         try composerIntegration(root.appendingPathComponent("AppState"))
+        try await captionTitleIntegration(root.appendingPathComponent("CaptionTitles"))
         try pendingChecklistIntegration(root.appendingPathComponent("Checklist"))
         print("PASS: \(checks) draft recovery checks; legacy compatibility, oversized project-note recovery, malformed-key preservation, composer/edit identity, posting/failure and unrelated task-draft preservation.")
     }
@@ -239,6 +240,99 @@ import Foundation
         convertedDraft.planning = TaskPlanning()
         try expect(recovered.canUndoTaskConversion, "Returning to the committed conversion restores valid Undo availability")
         try expect(notifications.calls == 0, "Checklist commit and recovery never request or schedule notifications")
+    }
+
+    @MainActor private static func captionTitleIntegration(_ root: URL) async throws {
+        let store = try CaptureStore(root: root)
+        let link = try store.capture(text: "https://example.invalid/client")[0]
+        let suite = "DaBinTitleDraft.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let previews = PreviewService(store: store, defaults: defaults)
+        defer { previews.shutdown() }
+        let notifications = CommentDraftNotifications()
+        func makeState() -> AppState {
+            AppState(store: store, previews: previews, reminders: ReminderService(store: store, client: notifications))
+        }
+        let state = makeState()
+        defer { state.focusSessions.shutdown(); state.shutdownNotificationPresentation() }
+        state.openCapture(link.id)
+        let draft = state.selectedDraft!
+        draft.comment = "Pending discussion"
+        draft.commentComposer = "Unposted reply"
+        state.persistDrafts()
+        let archive = DraftArchive(root: root)
+        let commentOnly = archive.load()!
+        try expect(commentOnly.details.first?.title == nil, "A comment-only draft never persists a generated caption title")
+
+        link.title = "Later website preview"
+        try store.save(captures: [link])
+        let recovered = makeState()
+        defer { recovered.focusSessions.shutdown(); recovered.shutdownNotificationPresentation() }
+        recovered.openCapture(link.id)
+        try expect(recovered.selectedDraft?.title == link.title && recovered.selectedDraft?.comment == draft.comment,
+                   "Restoring a comment-only draft retains a newer website title")
+        state.saveDetail()
+        try expect(link.title == "Later website preview" && !link.hasCustomTitle && link.comment == "Pending discussion",
+                   "Saving an older open draft changes the comment and preserves the newer generated title")
+
+        draft.comment = "Separate unsaved change"
+        draft.title = " \t "
+        state.saveDetail()
+        try expect(draft.validationIssue == .title && draft.hasError && link.comment == "Pending discussion",
+                   "A blank caption title blocks the aggregate save without a partial commit")
+        try expect(!state.renameCaption(link, to: draft.title) && link.title == "Later website preview",
+                   "An invalid title-only save leaves the committed title intact")
+        draft.discardTitleEdit(from: link)
+        try expect(!draft.hasError && !draft.hasTitleChanges && draft.comment == "Separate unsaved change",
+                   "Discarding a title clears title feedback and preserves other pending edits")
+
+        draft.title = "  New title  "
+        state.persistDrafts()
+        let pending = archive.load()!
+        let pendingState = makeState()
+        defer { pendingState.focusSessions.shutdown(); pendingState.shutdownNotificationPresentation() }
+        pendingState.openCapture(link.id)
+        try expect(pendingState.selectedDraft?.title == draft.title && pendingState.selectedDraft?.hasTitleChanges == true,
+                   "A real pending caption rename remains editable after draft recovery")
+        try expect(state.renameCaption(link, to: draft.title) && link.title == "New title" && link.hasCustomTitle,
+                   "Return commits and normalizes the caption title")
+        try expect(draft.title == link.title && !draft.hasTitleChanges && draft.hasChanges
+            && link.comment == "Pending discussion" && draft.commentComposer == "Unposted reply",
+            "A title-only commit preserves pending comments and reconciles only the title")
+        try store.renameCaption(link, to: "Newer durable title")
+        try archive.save(pending)
+        let staleState = makeState()
+        defer { staleState.focusSessions.shutdown(); staleState.shutdownNotificationPresentation() }
+        staleState.openCapture(link.id)
+        try expect(staleState.selectedDraft?.title == link.title && staleState.selectedDraft?.hasTitleChanges == false,
+                   "An older sidecar cannot resurrect a pending rename over a newer committed one")
+        let current = staleState.selectedDraft!
+        current.title = "Final title"
+        staleState.saveDetail()
+        try expect(link.title == "Final title" && link.comment == "Separate unsaved change",
+                   "Save changes commits a caption title and pending detail edits together")
+
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+        let image = try await store.importData(png, filename: "fixture.png")
+        state.openCapture(image.id)
+        let imageDraft = state.selectedDraft!
+        try expect(CaptureCardPreviewPolicy.isFilenameTitle(image) && !imageDraft.hasTitleChanges,
+                   "Opening an unrenamed image leaves the generated filename unedited")
+        imageDraft.setCaptionTitleInput("fixture.pn", for: image)
+        imageDraft.setCaptionTitleInput("fixture.png", for: image)
+        try expect(imageDraft.hasTitleChanges && imageDraft.title == image.title,
+                   "Finishing the hidden filename marks it as an intentional rename")
+        state.persistDrafts()
+        let imageState = makeState()
+        defer { imageState.focusSessions.shutdown(); imageState.shutdownNotificationPresentation() }
+        imageState.openCapture(image.id)
+        try expect(imageState.selectedDraft?.hasTitleChanges == true,
+                   "An intentional filename-equivalent edit survives draft recovery")
+        imageState.saveDetail()
+        try expect(image.hasCustomTitle && !CaptureCardPreviewPolicy.isFilenameTitle(image)
+            && imageState.selectedDraft?.hasTitleChanges == false,
+            "Saving promotes the chosen filename into a visible authored caption title")
     }
 
     @MainActor private static func composerIntegration(_ root: URL) throws {

@@ -215,10 +215,21 @@ import SwiftUI
         let project = try await find(hosting, label: capture.parentTaskID == nil ? "Project" : "Parent task project")
         let more = try await find(hosting, id: "explorer-more-\(capture.id.uuidString)")
         let choose = try await find(hosting, id: "caption-select-\(capture.id.uuidString)")
-        try expect(choose.frame.minX <= card.frame.minX + 13
-            && choose.frame.maxY >= card.frame.maxY - 13
-            && choose.frame.minY >= open.frame.maxY - 1,
-            "Selection is always visible at the upper-left before content, without requiring hover")
+        let headingID = "capture-card-title-\(capture.id.uuidString)"
+        if let expectedAuthoredTitle {
+            let heading = try await find(hosting, id: headingID)
+            try expect(heading.label == expectedAuthoredTitle || heading.valueText == expectedAuthoredTitle,
+                       "The author's complete title is available in the card header")
+            try expect(heading.frame.width > 0 && choose.frame.minX <= card.frame.minX + 13 && choose.frame.maxX <= heading.frame.minX + 1
+                && heading.frame.minY < choose.frame.maxY && choose.frame.minY < heading.frame.maxY,
+                "The selection circle is anchored at the left of the header with the authored title beside it")
+        } else if !capture.hasCustomTitle && !capture.isTask {
+            try expect(!nodes(hosting).contains { $0.identifier == headingID }
+                && choose.frame.minX <= card.frame.minX + 13,
+                "Untitled captions start with the selection circle and reserve no heading space")
+        }
+        try expect(choose.frame.minY >= open.frame.maxY - 1,
+                   "Selection is always visible above content without requiring hover")
         try expect(abs(choose.frame.midY - more.frame.midY) <= 1
             && choose.frame.maxX <= more.frame.minX,
             "Selection and overflow have separate upper-corner controls")
@@ -227,7 +238,7 @@ import SwiftUI
         try expect(captionSelection.selectedIDs == [capture.id] && selection.calls == 0,
             "Choosing a card selects it for bulk work without opening it")
         let deselect = try await find(hosting, id: "caption-select-\(capture.id.uuidString)")
-        try expect(deselect.press(), "The same upper-left selection target can deselect the card")
+        try expect(deselect.press(), "The same selection target can deselect the card")
         await settle(hosting)
         try expect(captionSelection.selectedIDs.isEmpty, "Deselecting leaves no hidden selection")
         for control in [open, more, project, choose] {
@@ -453,9 +464,9 @@ import SwiftUI
         try store.save(captures: [metadataFile, unreadablePDF, readableDocument])
         let authored = try await image(landscape, "Authored reference.png")
         try store.convertToTask(authored)
-        authored.title = "Review Authored reference.png"
-        try store.save(captures: [authored])
+        try store.renameCaption(authored, to: "Review Authored reference.png")
         let authoredText = try store.capture(text: "Please keep the authored filename Authored reference.png in this note.", at: at, timeZone: zone)[0]
+        try store.renameCaption(authoredText, to: "Print proof notes")
         let link = try store.capture(text: "https://example.invalid/fictional-card", at: at, timeZone: zone)[0]
         let previews = PreviewService(store: store, defaults: defaults)
         let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
@@ -528,7 +539,7 @@ import SwiftUI
         _ = try await render(state: state, capture: authored, name: "authored-filename-task", width: 320,
             dark: false, colorful: true, output: output, expectedAuthoredTitle: "Review Authored reference.png")
         _ = try await render(state: state, capture: authoredText, name: "authored-filename-note", width: 320,
-            dark: false, colorful: false, output: output)
+            dark: false, colorful: false, output: output, expectedAuthoredTitle: "Print proof notes")
         let after = try snapshots(all), afterBytes = try originalBytes(all, store: store)
         try expect(after == baseline && afterBytes == bytes,
                    "Rendering and selection change no captured identity, original, receipt, history, planning or file bytes")

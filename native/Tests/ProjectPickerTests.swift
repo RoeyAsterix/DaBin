@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 @main struct ProjectPickerTests {
     @MainActor static func main() throws {
@@ -23,6 +23,16 @@ import Foundation
                    "Unfiled has no synthetic project color")
         try expect(workspace.projectColorHex(for: "Not created yet") == WorkspaceStore.defaultProjectColorHex,
                    "Named projects without a stored choice use the stable default")
+        for hex in ["000000", "FFFFFF", "01B4EF"] + ProjectColorChoice.palette.map(\.hex) {
+            try expect(ProjectColorChoice.hex(for: ProjectColorChoice.nsColor(for: hex)) == hex,
+                       "An existing or custom sRGB color survives a native picker round trip")
+        }
+        let translucent = NSColor(srgbRed: 7.0 / 255, green: 91.0 / 255, blue: 194.0 / 255, alpha: 0.25)
+        try expect(ProjectColorChoice.hex(for: translucent) == "075BC2",
+                   "The picker saves opaque RGB and preserves leading zeroes")
+        let wideGamut = ProjectColorChoice.nsColor(for: "0F71C9").usingColorSpace(.displayP3)
+        try expect(wideGamut.flatMap(ProjectColorChoice.hex(for:)) == "0F71C9",
+                   "A Display P3 picker value converts to the same sRGB project color")
         try workspace.createProject(name: "Color client", colorHex: "a1b2c3")
         try expect(workspace.projectNames.contains("Color client")
                    && workspace.scratchpad(project: "Color client").isEmpty

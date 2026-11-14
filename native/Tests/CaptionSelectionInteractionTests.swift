@@ -341,6 +341,21 @@ import SwiftUI
         try await mount(DailyScreen(state: state), in: host)
         try await press("caption-select-" + text.id.uuidString, in: host)
         _ = try await find("caption-copy-selected", in: host)
+        let shelfPin = "shelf-pin-" + text.id.uuidString
+        let currentRoute = state.route
+        try await press(shelfPin, in: host)
+        try expect(state.workspace.shelfCaptureIDs.contains(text.id) && state.route == currentRoute,
+            "A caption's pin adds it to the shelf without opening the card")
+        try expect(WorkspaceStore(root: state.store.root).shelfCaptureIDs.contains(text.id),
+            "A pinned card remains on the shelf after reopening its workspace")
+        state.route = .library
+        state.workspace.mode = .shelf
+        try await mount(LibraryScreen(state: state), in: host)
+        try await press(shelfPin, in: host)
+        try expect(!state.workspace.shelfCaptureIDs.contains(text.id)
+            && !nodes(host).contains { $0.identifier == shelfPin }
+            && store.captures.contains { $0 === text },
+            "Pressing the shelf pin on the shelf removes its card and keeps the original capture")
         state.route = .search; state.searchAllDates(); state.query = "Selected exact caption"
         try await mount(SearchScreen(state: state), in: host)
         try await press("caption-select-" + text.id.uuidString, in: host)

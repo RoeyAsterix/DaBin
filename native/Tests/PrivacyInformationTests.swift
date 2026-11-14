@@ -16,7 +16,10 @@ struct PrivacyInformationTests {
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let policy = try String(contentsOf: root.appendingPathComponent("Resources/PrivacyPolicy.md"), encoding: .utf8)
         let sections = PrivacyInformation.sections(in: policy)
-        try expect(sections.count == 9, "All nine privacy sections are readable")
+        let publishedHeadings = policy.components(separatedBy: .newlines)
+            .filter { $0.hasPrefix("## ") }.map { String($0.dropFirst(3)) }
+        try expect(!publishedHeadings.isEmpty && sections.map(\.title) == publishedHeadings,
+                   "Every published privacy section is readable in the sheet, in document order")
         try expect(sections.allSatisfy { !$0.title.isEmpty && !$0.paragraphs.isEmpty }, "Every section has content")
         try expect(sections.first?.title == "Your daily board stays on your Mac", "Title and update line are not presented as a body section")
         try expect(sections.last?.title == "Backups and security", "Final policy section is retained")
@@ -45,6 +48,19 @@ struct PrivacyInformationTests {
                    && !automaticText.contains("noninteractive")
                    && !automaticText.contains("Quiet mode hides automatic-save confirmations"),
                    "The policy accurately explains clickable confirmations and quiet visibility")
+        let voice = sections.first { $0.title == "Optional voice captions" }?.paragraphs.joined(separator: " ") ?? ""
+        try expect(voice.contains("Start recording") && voice.contains("does not register a video output")
+            && voice.contains("audio is unavailable"),
+            "Voice recording describes explicit start, audio-only SCK and protected-audio limitations")
+        try expect(voice.contains("not sent for transcription") && voice.contains("Hugging Face")
+            && voice.contains("works offline") && voice.contains("macOS 15"),
+            "Voice policy distinguishes explicit model downloads from offline audio processing and speaker requirements")
+        try expect(voice.contains("approximate location") && voice.contains("hashed IP address")
+            && voice.contains("https://huggingface.co/privacy") && voice.contains("without downloading the models"),
+            "The policy explains the optional host's download logs and links to its privacy terms")
+        try expect(voice.contains("no cloud transcription fallback") && voice.contains("IP address")
+            && voice.contains("model files") && voice.contains("speaker labels"),
+            "Model download requests are distinguished from the audio and labels processed locally")
         let reminders = sections.first { $0.title == "Reminders" }?.paragraphs.joined(separator: " ") ?? ""
         try expect(reminders.contains("first three words of the task title")
                    && reminders.contains("without marking the task completed")
@@ -97,13 +113,18 @@ struct PrivacyInformationTests {
         guard let emptyBundle = Bundle(url: emptyFixture) else { fatalError("Could not open isolated empty bundle") }
         let fallback = PrivacyInformation.sections(in: PrivacyInformation.document(bundle: emptyBundle))
         try expect(fallback.count == 2 && fallback.first?.title == "Your data", "Missing resource has a readable local fallback")
+        let fallbackText = fallback.first?.paragraphs.joined(separator: " ") ?? ""
+        try expect(fallbackText.contains("Hugging Face") && fallbackText.contains("IP address")
+            && fallbackText.contains("no cloud transcription fallback") && fallbackText.contains("without downloading the models"),
+            "The missing-resource fallback keeps the optional download and offline transcription disclosure")
         try expect(PrivacyInformation.configuredURL(for: PrivacyInformation.policyURLKey, bundle: bundle)?.path == "/privacy",
                    "Published policy URL is read from the build's configuration")
         try expect(PrivacyInformation.configuredURL(for: PrivacyInformation.supportURLKey, bundle: bundle)?.path == "/support",
                    "Support URL is read from the build's configuration")
         try expect(PrivacyInformation.configuredURL(for: "MissingKey", bundle: bundle) == nil, "Missing owner links never use an invented fallback")
         try expect(PrivacyInformation.document(bundle: bundle) == policy, "Bundled policy is loaded without network access")
-        try expect(PrivacyInformation.updatedLine(in: PrivacyInformation.document(bundle: bundle)) == "Updated 13 October 2026",
+        let publishedDate = policy.components(separatedBy: .newlines).first { $0.hasPrefix("Updated ") }
+        try expect(publishedDate != nil && PrivacyInformation.updatedLine(in: PrivacyInformation.document(bundle: bundle)) == publishedDate,
                    "The isolated bundled policy exposes its current update date rather than the retired sheet date")
         try expect(PrivacyInformation.updatedLine(in: PrivacyInformation.document(bundle: emptyBundle)) == nil,
                    "A missing policy resource never claims the full policy's update date")

@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import Carbon
 
 /// Kills only a child copy of this test, inside a marked disposable archive.
 /// Production recovery must distinguish precommit from committed metadata and
@@ -40,6 +41,10 @@ import Darwin
         let workspace = WorkspaceStore(root: root)
         try workspace.createProject(name: "Source", colorHex: "556677")
         try workspace.createProject(name: "Other", colorHex: "8899AA")
+        var bindings = workspace.snapshot
+        bindings.projectShortcuts = ["Source": GlobalShortcutBinding(keyCode: UInt32(kVK_ANSI_J),
+            modifiers: UInt32(optionKey | controlKey), keyLabel: "J")]
+        try workspace.save(bindings)
         try workspace.setScratchpad(text: "Crash-safe authored notes\nעברית 日本語", project: "Source")
         let task = try store.createTask(text: "Owned child-process fixture", reminderAt: Date().addingTimeInterval(86_400), projectName: "Source")
         let bytes = Data((0..<8192).map { UInt8(truncatingIfNeeded: $0 &* 11 &+ 5) })
@@ -109,6 +114,8 @@ import Darwin
         } else if operation == "rename" {
             try expect(store.captures.filter { [f.task, f.child].contains($0.id) }.allSatisfy { $0.projectName == "Renamed" }
                        && !workspace.allProjectNames.contains("Source") && workspace.allProjectNames.contains("Renamed")
+                       && workspace.snapshot.projectShortcuts?["Source"] == nil
+                       && workspace.snapshot.projectShortcuts?["Renamed"] == f.workspace.projectShortcuts?["Source"]
                        && workspace.scratchpad(project: "Renamed") == f.workspace.scratchpads[WorkspaceSnapshot.projectKey("Source")]?.text,
                        "Committed rename recovers complete family and exact authored note under the new identity")
         } else if operation == "trash" {

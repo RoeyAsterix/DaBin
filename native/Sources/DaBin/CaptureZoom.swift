@@ -384,6 +384,14 @@ struct CaptureZoomNativeInput {
 @MainActor
 struct CaptureZoomControls: View {
     @ObservedObject var zoom: CaptureZoomState
+    var contentKind: CaptureKind? = nil
+
+    private var resetsDocumentPreview: Bool {
+        switch contentKind {
+        case .document, .ai, .file: return true
+        default: return false
+        }
+    }
 
     var body: some View {
         BuddyActionFlow(spacing: 6) {
@@ -403,11 +411,14 @@ struct CaptureZoomControls: View {
                     .accessibilityIdentifier("capture-zoom-in")
                 Divider().frame(height: 18)
                 Button { zoom.fitToScreen() } label: {
-                    Text("Fit").frame(minWidth: 32, minHeight: 32)
+                    Text(resetsDocumentPreview ? "Reset" : "Fit").frame(minWidth: 32, minHeight: 32)
                 }
-                    .accessibilityLabel("Fit to Screen")
+                    .accessibilityLabel(resetsDocumentPreview ? "Reset document preview" : "Fit to Screen")
+                    .accessibilityHint(resetsDocumentPreview
+                        ? "Restore the preview size; document scrolling stays available"
+                        : "Restore the fitted preview")
                     .accessibilityIdentifier("capture-zoom-fit")
-                Menu {
+                DaBinMenu(.zoom) {
                     Button("100%") { zoom.showNative100() }
                         .disabled(!zoom.isEnabled)
                         .accessibilityIdentifier("capture-zoom-100")

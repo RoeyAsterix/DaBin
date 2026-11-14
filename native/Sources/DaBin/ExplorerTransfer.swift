@@ -467,14 +467,53 @@ final class ExplorerCaptureController: ObservableObject {
         }
     }
 
+    /// A native task drop keeps the original pasteboard alive for Finder grants
+    /// and promised files. Identity-marked items attach their saved record, not
+    /// the public text/file fallback that is useful when dragging to other apps.
+    /// Ordinary Copy/Paste continues through InputService without this routing.
+    @discardableResult
+    func receive(_ pasteboard: NSPasteboard, attachingTo task: Capture) -> Bool {
+        guard let state, !isBusy, !state.isArchiveOperationRunning else { return false }
+        let items = pasteboard.pasteboardItems ?? []
+        guard items.count <= 1_000, !items.isEmpty || InputService.canReceive(pasteboard) else { return false }
+        do { try state.store.validateAttachmentDestination(task) }
+        catch { state.reportFailure(error.localizedDescription); return false }
+
+        let operation = beginOperation()
+        let receivedAt = Date()
+        var failures: [String] = []
+        var ids: [UUID] = []
+        for item in items where item.types.contains(ExplorerTransfer.pasteboardType) {
+            do {
+                guard let data = item.data(forType: ExplorerTransfer.pasteboardType) else {
+                    throw ExplorerTransferError.invalidReference
+                }
+                ids += try ExplorerTransfer.decodeIDs(data)
+            } catch { failures.append(error.localizedDescription) }
+        }
+        let attached = attachReferences(ids, to: task, failures: &failures)
+        let hasExternalItems = items.isEmpty || items.contains { !$0.types.contains(ExplorerTransfer.pasteboardType) }
+        guard hasExternalItems else {
+            finishAttachments([], attached: attached, failures: failures, operation: operation)
+            return true
+        }
+        let transferFailures = failures
+        input.receive(pasteboard, at: receivedAt, attachingTo: task,
+                      skippingItemsWithType: ExplorerTransfer.pasteboardType, completion: { [self] captures, importFailures in
+            finishAttachments(captures, attached: attached, failures: transferFailures + importFailures, operation: operation)
+        })
+        return true
+    }
+
     /// Existing captures are attached by reference. A mixed external drop still
     /// uses the import pipeline, while a bad internal identity never becomes a
     /// second copy through its file/text representation.
     @discardableResult
     func receive(_ providers: [NSItemProvider], attachingTo task: Capture) -> Bool {
         guard let state, !isBusy, !state.isArchiveOperationRunning, !providers.isEmpty,
-              providers.count <= 1_000, task.isTask,
-              state.store.captures.contains(where: { $0 === task }) else { return false }
+              providers.count <= 1_000 else { return false }
+        do { try state.store.validateAttachmentDestination(task) }
+        catch { state.reportFailure(error.localizedDescription); return false }
         let operation = beginOperation()
         let receivedAt = Date()
         Task { @MainActor [self, state] in
@@ -484,24 +523,7 @@ final class ExplorerCaptureController: ObservableObject {
                 do { ids += try await ExplorerTransfer.internalCaptureIDs(in: [provider]) ?? [] }
                 catch { failures.append(error.localizedDescription) }
             }
-            var attached: [Capture] = []
-            do {
-                guard !state.isArchiveOperationRunning else {
-                    throw CaptureStoreError.invalidOriginal("Wait until the archive operation finishes, then try again.")
-                }
-                guard task.isTask, state.store.captures.contains(where: { $0 === task }) else {
-                    throw CaptureStoreError.invalidOriginal("The task is no longer available for these attachments.")
-                }
-                guard ids.count <= 1_000 else { throw ExplorerTransferError.invalidReference }
-                let captures = try ExplorerTransfer.resolve(ids, store: state.store)
-                for capture in captures {
-                    do {
-                        // Re-dropping an attachment onto its own task is a no-op.
-                        if capture.parentTaskID != task.id { try state.store.attachCapture(capture, to: task) }
-                        attached.append(capture)
-                    } catch { failures.append("\(capture.title): \(error.localizedDescription)") }
-                }
-            } catch { failures.append(error.localizedDescription) }
+            let attached = attachReferences(ids, to: task, failures: &failures)
             let external = providers.filter { !ExplorerTransfer.containsInternalReference($0) }
             guard !external.isEmpty, !state.isArchiveOperationRunning else {
                 finishAttachments([], attached: attached, failures: failures, operation: operation)
@@ -516,6 +538,26 @@ final class ExplorerCaptureController: ObservableObject {
         return true
     }
 
+    private func attachReferences(_ ids: [UUID], to task: Capture, failures: inout [String]) -> [Capture] {
+        guard let state else { return [] }
+        var attached: [Capture] = []
+        do {
+            guard !state.isArchiveOperationRunning else {
+                throw CaptureStoreError.invalidOriginal("Wait until the archive operation finishes, then try again.")
+            }
+            try state.store.validateAttachmentDestination(task)
+            guard ids.count <= 1_000 else { throw ExplorerTransferError.invalidReference }
+            for capture in try ExplorerTransfer.resolve(ids, store: state.store) {
+                do {
+                    // Re-dropping an attachment onto its own task is a no-op.
+                    if capture.parentTaskID != task.id { try state.store.attachCapture(capture, to: task) }
+                    attached.append(capture)
+                } catch { failures.append("\(capture.title): \(error.localizedDescription)") }
+            }
+        } catch { failures.append(error.localizedDescription) }
+        return attached
+    }
+
     private func finishAttachments(_ captures: [Capture], attached: [Capture], failures: [String], operation: UUID) {
         resumeCompletion(operation)
         defer { finishOperation(operation) }
@@ -528,6 +570,14 @@ final class ExplorerCaptureController: ObservableObject {
             state.status = AppStatusMessage(text: (count == 0 ? "Couldn’t attach these items. " : "Attached \(count); some items failed. ") + failures.joined(separator: "\n"),
                                             severity: count == 0 ? .error : .warning)
         }
+    }
+
+    func fileCaptures(_ ids: [UUID], to project: String) {
+        guard let state, !isBusy, !state.isArchiveOperationRunning, !ids.isEmpty else { return }
+        let operation = beginOperation()
+        var failures: [String] = []
+        let moved = move(ids, project: project, failures: &failures)
+        finish([], moved: moved, failures: failures, project: project, operation: operation)
     }
 
     private func move(_ ids: [UUID], project: String?, failures: inout [String]) -> [Capture] {

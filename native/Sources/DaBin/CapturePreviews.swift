@@ -225,9 +225,13 @@ struct CaptureThumbnail: View {
     var body: some View {
         ZStack {
             Palette.soft
-            CachedCapturePreviewImage(request: CapturePreviewFileReference.thumbnail(store: store, capture: capture).map {
-                CapturePreviewImageRequest(file: $0, maximumPixelSize: 600, revision: capture.previewState)
-            }, placeholder: { placeholder })
+            if let voice = capture.voiceMetadata {
+                VoiceCaptionThumbnail(metadata: voice)
+            } else {
+                CachedCapturePreviewImage(request: CapturePreviewFileReference.thumbnail(store: store, capture: capture).map {
+                    CapturePreviewImageRequest(file: $0, maximumPixelSize: 600, revision: capture.previewState)
+                }, placeholder: { placeholder })
+            }
             if capture.kind == .video {
                 Image(systemName: "play.circle.fill").font(.system(size: zoom.fontSize(25))).foregroundStyle(.white).shadow(radius: 3)
             }
@@ -269,9 +273,12 @@ struct DetailPreview: View {
     var height: CGFloat? = nil
     var onOpenOriginal: (() -> Void)? = nil
     var openLabel: String? = nil
+    var showsPDFPageControls = true
     var body: some View {
         Group {
-            if let file = CapturePreviewFileReference.original(store: store, capture: capture),
+            if capture.voiceMetadata != nil {
+                VoiceCaptionPlaybackView(store: store, capture: capture)
+            } else if let file = CapturePreviewFileReference.original(store: store, capture: capture),
                [.image, .video, .pdf, .document, .ai, .file].contains(capture.kind) {
                 if let onOpenOriginal {
                     Button(action: onOpenOriginal) {
@@ -309,7 +316,7 @@ struct DetailPreview: View {
                     CaptureThumbnail(store: store, capture: capture)
                 } else {
                     ResolvedCaptureMediaPreview(file: file, kind: capture.kind,
-                        showsPDFPageControls: onOpenOriginal == nil,
+                        showsPDFPageControls: showsPDFPageControls && onOpenOriginal == nil,
                         placeholder: { CaptureThumbnail(store: store, capture: capture) })
                 }
             }

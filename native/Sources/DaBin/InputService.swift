@@ -144,18 +144,33 @@ final class InputService {
                  receipt: CaptureReceiptContext = .manual, projectName: String? = nil,
                  attachingTo task: Capture? = nil,
                  fileURLTransfer suppliedFileURLTransfer: InputFileURLTransfer? = nil,
+                 skippingItemsWithType skippedType: NSPasteboard.PasteboardType? = nil,
                  commitGuard: @escaping () -> Bool = { true },
                  completion: (([Capture], [String]) -> Void)? = nil) {
-        let receivers = promiseReader(pasteboard)
+        let items = pasteboard.pasteboardItems ?? []
+        let promiseTypes = Set(NSFilePromiseReceiver.readableDraggedTypes)
+        // Internal references are resolved by the drop controller. Keep the
+        // original pasteboard for native URL grants and external promises, but
+        // never import a marked item's public fallback. Native DaBin writers
+        // do not publish promises; reject an ambiguous marked promise rather
+        // than risk importing it through AppKit's aggregate promise readers.
+        let hasExcludedPromise = skippedType.map { skippedType in
+            items.contains { $0.types.contains(skippedType)
+                && !promiseTypes.isDisjoint(with: $0.types.map(\.rawValue)) }
+        } ?? false
+        let receivers = hasExcludedPromise ? [] : promiseReader(pasteboard)
         // AppKit's URL reader also consumes the sandbox transfer grants supplied by
         // Finder. Auto Capture supplies the transfer consumed from the original
         // system pasteboard before it creates its immutable private snapshot.
         let fileURLTransfer = suppliedFileURLTransfer ?? InputFileURLTransfer.consume(from: pasteboard)
         let transferredURLs = fileURLTransfer.urls
-        let promiseTypes = Set(NSFilePromiseReceiver.readableDraggedTypes)
-        let items = pasteboard.pasteboardItems ?? []
         var payloads: [Payload] = []
+        if hasExcludedPromise {
+            payloads.append(.failure("A capture reference also advertised a promised file. Drag the promised files separately."))
+        }
         for item in items {
+            if let skippedType, item.types.contains(skippedType) { continue }
+            if hasExcludedPromise, !promiseTypes.isDisjoint(with: item.types.map(\.rawValue)) { continue }
             if !promiseTypes.isDisjoint(with: item.types.map(\.rawValue)), !receivers.isEmpty { continue }
             let source = Self.exportedSource(from: item)
             // One representation per item; equal content in two items remains two captures.

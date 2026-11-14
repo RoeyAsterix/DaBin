@@ -146,7 +146,7 @@ private final class RequestProbe: @unchecked Sendable {
         let defaults = UserDefaults(suiteName: suite)!
         defer { try? files.removeItem(at: root); defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: PreviewService.linkPreviewPreference)
-        for scenario in ["converted-default", "converted-edited", "ordinary-link"] {
+        for scenario in ["converted-default", "converted-edited", "ordinary-link", "renamed-caption"] {
             let store = try CaptureStore(root: root.appendingPathComponent(scenario), repairArchiveOnOpen: false)
             defer { store.cancelArchiveRepair() }
             let capture = try store.capture(text: "https://example.invalid/" + scenario)[0]
@@ -162,7 +162,10 @@ private final class RequestProbe: @unchecked Sendable {
             try await waitUntil { probe.counts.started == 1 }
             let websiteTitle = "Late website title"
             var expectedTitle = websiteTitle
-            if scenario != "ordinary-link" {
+            if scenario == "renamed-caption" {
+                expectedTitle = "Client research notes"
+                try store.renameCaption(capture, to: expectedTitle)
+            } else if scenario.hasPrefix("converted-") {
                 try store.convertToTask(capture)
                 expectedTitle = originalTitle
                 if scenario == "converted-edited" {
@@ -177,11 +180,12 @@ private final class RequestProbe: @unchecked Sendable {
             try await waitUntil { capture.previewState == "ready" }
             try expect(probe.counts.stopped == 0 && capture.title == expectedTitle
                 && capture.previewDescription == "Fictional website metadata",
-                "\(scenario): Late preview metadata completes without replacing task-owned titles")
+                "\(scenario): Late preview metadata completes and respects authored titles")
             let reopened = try CaptureStore(root: store.root, repairArchiveOnOpen: false)
             defer { reopened.cancelArchiveRepair() }
-            try expect(reopened.captures.first(where: { $0.id == capture.id })?.title == expectedTitle,
-                       "\(scenario): The preserved task title or normal link enrichment survives reopening")
+            let saved = reopened.captures.first(where: { $0.id == capture.id })
+            try expect(saved?.title == expectedTitle && saved?.hasCustomTitle == capture.hasCustomTitle,
+                       "\(scenario): Both the title and its ownership survive reopening")
             let native = try store.createTask(text: "Authored native task title")
             previews.process([native])
             try expect(native.title == "Authored native task title" && native.previewState == "ready"

@@ -6,6 +6,7 @@ struct WorkspaceItemCard: View {
     @ObservedObject var state: AppState
     @ObservedObject var workspace: WorkspaceStore
     @ObservedObject var capture: Capture
+    var showsInspector = false
     @Environment(\.daBinAccent) private var accent
     @State private var namingSnippet = false
     @State private var snippetName = ""
@@ -22,10 +23,10 @@ struct WorkspaceItemCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
+            CaptureCardHeader(state: state, capture: capture) {
                 CaptionSelectionButton(state: state, captures: [capture])
-                Spacer(minLength: 0)
-                Menu { itemActions(includesRemoval: true, includesCardButtons: true) } label: {
+            } actions: {
+                DaBinMenu(.capture) { itemActions(includesRemoval: true, includesCardButtons: true) } label: {
                     Image(systemName: "ellipsis").font(.system(size: 14, weight: .medium))
                         .frame(width: 32, height: 32).contentShape(Rectangle())
                 }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
@@ -33,14 +34,11 @@ struct WorkspaceItemCard: View {
                     .accessibilityIdentifier("workspace-more-\(capture.id.uuidString)").buddyHelp("Item actions")
             }
             CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized,
-                titleOverride: alias, openIdentifier: "workspace-item-\(capture.id.uuidString)",
+                snippetName: alias, openIdentifier: "workspace-item-\(capture.id.uuidString)",
                 open: openContent, select: { workspace.selectedCaptureID = capture.id })
-            HStack(alignment: .center, spacing: 6) {
+            CaptureProjectPriorityHeader(state: state, capture: capture, category: capture.isTask ? (capture.isCompleted ? "Completed" : "Task") : captureTypeLabel(capture.kind)) {
                 if capture.isTask { TaskStatusButton(state: state, capture: capture) }
-                CaptureReceiptView(capture: capture, category: capture.isTask ? (capture.isCompleted ? "Completed" : "Task") : captureTypeLabel(capture.kind))
-                    .frame(maxWidth: .infinity, alignment: .leading).allowsHitTesting(false)
             }
-            CaptureProjectPriorityHeader(state: state, capture: capture)
             CaptureConversionUndo(state: state, capture: capture)
         }.padding(12)
             .captureCardOpenBackground(state: state, capture: capture, open: openContent,
@@ -50,13 +48,14 @@ struct WorkspaceItemCard: View {
             .projectCardFrame(workspace: workspace, projectName: projectName, activeProject: state.libraryProject,
                               cornerRadius: 12, fallbackColor: isSelected ? accent.opacity(0.55) : Palette.line,
                               fallbackWidth: isSelected ? 1 : 0.7)
-            .contextMenu { itemActions(includesRemoval: true, includesCardButtons: true) }
+            .daBinContextMenu(.capture) { itemActions(includesRemoval: true, includesCardButtons: true) }
+            .taskAttachmentDropTarget(state: state, task: capture)
             .sheet(isPresented: $namingSnippet, onDismiss: resetSnippetNaming) { snippetNamingForm }
     }
 
     private func openContent() {
         workspace.selectedCaptureID = capture.id
-        state.openCapture(capture.id)
+        if !CaptureCardInteraction.previewsInInspector(showsInspector) { state.openCapture(capture.id) }
     }
 
     @ViewBuilder private func itemActions(includesRemoval: Bool, includesCardButtons: Bool) -> some View {
@@ -90,12 +89,11 @@ struct WorkspaceItemCard: View {
             if includesCardButtons {
                 Button("Turn into task", systemImage: "checkmark.circle") { state.convertToTask(capture) }
             }
-            if capture.parentTaskID == nil { Menu {
+            if capture.parentTaskID == nil { DaBinMenu(.taskChoice) {
                 ForEach(state.store.captures.filter { $0.isTask && !$0.isCompleted }) { task in
                     Button(task.title, systemImage: "paperclip") {
                         do {
                             try state.store.attachCapture(capture, to: task)
-                            try workspace.setOnShelf([capture.id], included: false)
                             state.status = AppStatusMessage(text: "Attached to \(task.title).", severity: .success)
                         } catch { state.reportFailure(error.localizedDescription) }
                     }

@@ -17,6 +17,13 @@ enum CaptureSourcePresentation {
         return identifier.split(separator: ".").last.map(String.init) ?? identifier
     }
 
+    /// Integration receipt identifiers are synchronization metadata, not a
+    /// location someone can open. The source app and saved PDF remain visible.
+    static func location(for capture: Capture) -> String? {
+        if capture.sourceURL?.hasPrefix("dabin-remarkable://") == true { return nil }
+        return capture.sourceFilePath ?? capture.sourceURL
+    }
+
     /// Legacy link receipts also put the link target in sourceURL. That is
     /// useful location data but does not prove which product it came from.
     static func originWebsite(for capture: Capture) -> String? {
@@ -109,7 +116,7 @@ struct CaptureSourceView: View {
     @State private var copyGeneration = 0
     @State private var copyTask: Task<Void, Never>?
 
-    private var location: String? { capture.sourceFilePath ?? capture.sourceURL }
+    private var location: String? { CaptureSourcePresentation.location(for: capture) }
     private var locationName: String {
         capture.sourceFilePath == nil && capture.sourceURL == capture.originalURL ? "Captured link" : "Source location"
     }
@@ -215,9 +222,7 @@ struct CaptureSourceView: View {
     private func copyLocation(_ location: String) {
         clearCopyFeedback()
         let generation = copyGeneration
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        guard pasteboard.setString(location, forType: .string) else {
+        guard AppClipboard.writeString(location) else {
             let message = "\(locationName) could not be copied."
             copyFailure.present(message)
             AccessibilityAnnouncement.post(message)

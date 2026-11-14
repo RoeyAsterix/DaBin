@@ -16,9 +16,13 @@ import Foundation
     var installed = 0
     var registrations: [UInt32: (UInt32, UInt32)] = [:]
     var failID: UInt32?
+    var refusedProjectKey: UInt32?
+    var projectChordAvailable = true
+    func canReserveProjectChord(_ binding: GlobalShortcutBinding) -> Bool { projectChordAvailable }
     func install(_ onPress: @escaping (UInt32) -> Void) -> Bool { installed += 1; callback = onPress; return true }
     func register(id: UInt32, keyCode: UInt32, modifiers: UInt32) -> Bool {
         guard id != failID else { return false }
+        if id >= GlobalShortcutService.firstProjectID && keyCode == refusedProjectKey { return false }
         registrations[id] = (keyCode, modifiers); return true
     }
     func removeAll() { registrations.removeAll() }
@@ -366,7 +370,190 @@ import Foundation
             "Malformed saved action data leaves legacy choices intact and new actions safely disabled")
     }
 
-    @MainActor static func main() throws {
+    /// Probe only unclaimed, four-modifier function keys. Deliver no events
+    /// and dispose every real Carbon registration before leaving this method.
+    @MainActor private static func nativeProjectRegistration(expect: (Bool, String) throws -> Void) throws {
+        let owner = CarbonShortcutRegistrar()
+        let peer = CarbonShortcutRegistrar()
+        defer { owner.uninstall(); peer.uninstall() }
+        let reserved = SystemGlobalShortcut.current() ?? []
+        let candidates = [(kVK_F19, "F19"), (kVK_F18, "F18"), (kVK_F17, "F17"), (kVK_F16, "F16")]
+        let modifiers = UInt32(controlKey | optionKey | shiftKey | cmdKey)
+        var chosen: GlobalShortcutBinding?
+        for (code, label) in candidates {
+            let chord = GlobalShortcutBinding(keyCode: UInt32(code), modifiers: modifiers, keyLabel: label)
+            guard !reserved.contains(where: { $0.isEnabled && $0.keyCode == chord.keyCode && $0.modifiers == modifiers })
+                    && owner.canReserveProjectChord(chord) else { continue }
+            if owner.register(id: GlobalShortcutService.firstProjectID, keyCode: chord.keyCode, modifiers: modifiers) {
+                chosen = chord; break
+            }
+        }
+        guard let chosen else { throw ProjectManagementError.invalid("No unused Carbon test chord could be registered on this host.") }
+        try expect(!peer.canReserveProjectChord(chosen)
+            && !peer.register(id: GlobalShortcutService.firstProjectID + 1, keyCode: chosen.keyCode, modifiers: modifiers),
+                   "An exclusive real Carbon registration rejects a second reservation and owner")
+        owner.removeAll()
+        try expect(peer.canReserveProjectChord(chosen)
+            && peer.register(id: GlobalShortcutService.firstProjectID + 1, keyCode: chosen.keyCode, modifiers: modifiers),
+                   "Clearing the real registered shortcut releases its key for another owner")
+    }
+
+    @MainActor private static func projectShortcutCases(expect: (Bool, String) throws -> Void) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinProjectShortcutQA-" + UUID().uuidString)
+        let defaultsName = "DaBinProjectShortcutQA." + UUID().uuidString
+        let board = NSPasteboard(name: .init(defaultsName))
+        let defaults = UserDefaults(suiteName: defaultsName)!
+        defer {
+            board.releaseGlobally()
+            defaults.removePersistentDomain(forName: defaultsName)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let settings = QuickAccessSettings(defaults: defaults, systemShortcuts: { [] })
+        let store = try CaptureStore(root: root)
+        let previews = PreviewService(store: store, defaults: defaults)
+        let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
+            pasteboardProvider: { fatalError("Project shortcuts must read only their supplied board") }, sourceApplicationProvider: { nil })
+        let state = AppState(store: store, previews: previews, reminders: ReminderService(store: store, client: QuickAccessNotifications()),
+                             autoCapture: auto, captureClipboard: CaptureClipboardService(pasteboard: board), quickAccessSettings: settings)
+        defer { auto.shutdown(); previews.shutdown(); state.focusSessions.shutdown(); state.shutdownNotificationPresentation() }
+        for name in ["First", "Second"] { try state.workspace.createProject(name: name, colorHex: "53AB84") }
+        let chord = GlobalShortcutBinding(keyCode: UInt32(kVK_ANSI_J), modifiers: UInt32(controlKey | optionKey), keyLabel: "J")
+        let alternative = GlobalShortcutBinding(keyCode: UInt32(kVK_ANSI_G), modifiers: UInt32(controlKey | optionKey), keyLabel: "G")
+        let registrar = FakeShortcutRegistrar()
+        var source = ProjectShortcutSource.clipboard
+        var searchCount = 0
+        let service = GlobalShortcutService(settings: settings, registrar: registrar, systemShortcuts: { [] },
+            search: { searchCount += 1 }, capture: {},
+            fileToProject: { state.fileFromProjectShortcut(to: $0, source: source, pasteboard: board) })
+        service.start()
+        defer { service.stop() }
+        func registered(_ chord: GlobalShortcutBinding) throws -> UInt32 {
+            guard let id = registrar.registrations.first(where: {
+                $0.value.0 == chord.keyCode && $0.value.1 == chord.modifiers
+            })?.key else { throw ProjectManagementError.invalid("Expected registration for " + chord.label) }
+            return id
+        }
+        func waitForIntake() async throws {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            while state.isImporting && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+            try expect(!state.isImporting, "The private clipboard import committed within the test deadline")
+        }
+
+        try expect(state.workspace.snapshot.projectShortcuts == nil && registrar.registrations.count == 4,
+                   "Creating projects leaves project shortcuts disabled")
+        try state.setProjectShortcut(chord, for: "First")
+        let firstID = try registered(chord)
+        try expect(WorkspaceStore(root: root).snapshot.projectShortcuts == ["First": chord], "The configured chord survives reopening")
+        do {
+            try state.setProjectShortcut(chord, for: "Second")
+            try expect(false, "A duplicate project shortcut must be rejected")
+        } catch ProjectManagementError.invalid(let reason) {
+            try expect(reason.contains(chord.label) && reason.contains("First"), "The collision identifies the project and exact chord")
+        }
+        try expect(!settings.setShortcut(chord, for: .recording) && settings.shortcutEditError?.contains("First") == true,
+                   "A Settings action cannot take an existing project chord")
+        settings.isEditingShortcut = true
+        registrar.projectChordAvailable = false
+        do {
+            try state.setProjectShortcut(alternative, for: "First")
+            try expect(false, "An occupied external registration must be rejected")
+        } catch ProjectManagementError.invalid(let reason) {
+            try expect(reason.contains(alternative.label) && state.workspace.snapshot.projectShortcuts?["First"] == chord,
+                       "A failed reservation preserves the previous saved shortcut")
+        }
+        registrar.projectChordAvailable = true
+        settings.isEditingShortcut = false
+        registrar.refusedProjectKey = chord.keyCode
+        try state.setProjectShortcut(alternative, for: "Second")
+        try expect(settings.projectRegistrationErrors["First"]?.contains(chord.label) == true
+                   && registrar.registrations.count == 5 && registrar.registrations[1] != nil,
+                   "A new external conflict suspends only the affected project")
+        let secondID = try registered(alternative)
+        try state.reorderProject("Second", relativeTo: "First", after: false, visibleProjects: state.allProjectNames)
+        try expect(try registered(alternative) == secondID, "Reordering does not interrupt the live registration")
+        registrar.refusedProjectKey = nil
+        state.workspace.failureInjector = { throw ProjectManagementError.invalid("Injected write failure") }
+        do {
+            try state.setProjectShortcut(nil, for: "Second")
+            try expect(false, "A failed shortcut save must report the error")
+        } catch ProjectManagementError.invalid(let reason) {
+            try expect(reason == "Injected write failure" && state.workspace.snapshot.projectShortcuts?["Second"] == alternative,
+                       "A failed write preserves the last saved chord")
+        }
+        state.workspace.failureInjector = nil
+        try state.setProjectShortcut(nil, for: "Second")
+
+        let before = try store.capture(text: "Existing selected reference", projectName: "Second")[0]
+        state.openCapture(before.id)
+        board.clearContents()
+        board.setString("Outside DaBin", forType: .string)
+        registrar.callback?(try registered(chord))
+        try await waitForIntake()
+        try expect(before.projectName == "Second" && store.captures.contains { $0.originalText == "Outside DaBin" && $0.projectName == "First" },
+                   "A background chord imports copied text and ignores DaBin's prior selection")
+        source = .unavailable
+        let afterOutside = store.captures.count
+        registrar.callback?(try registered(chord))
+        try expect(before.projectName == "Second" && store.captures.count == afterOutside, "Text editors and sheets cannot refile an old card")
+        source = .workspace
+        registrar.callback?(try registered(chord))
+        try expect(before.projectName == "First" && store.captures.count == afterOutside, "A foreground open card is filed exactly once")
+        let second = try store.capture(text: "Another card", projectName: "Second")[0]
+        state.route = .daily
+        let selection = CaptionSelection()
+        selection.toggle([before, second]); state.projectShortcutSelection = selection; state.projectShortcutSelectionRoute = .daily
+        registrar.callback?(try registered(chord))
+        try expect(second.projectName == "First" && before.projectName == "First" && store.captures.count == afterOutside + 1,
+                   "The foreground card selection files both original identities")
+        source = .clipboard
+        let file = root.appendingPathComponent("Fictional copied file.txt")
+        let bytes = Data("Original Finder bytes".utf8)
+        try bytes.write(to: file)
+        board.clearContents(); board.writeObjects([file as NSURL])
+        registrar.callback?(try registered(chord))
+        try await waitForIntake()
+        let imported = store.captures.first { $0.originalFilename == file.lastPathComponent }
+        let copy = try imported.flatMap { store.managedURL(for: $0) }.map { try Data(contentsOf: $0) }
+        try expect(imported?.projectName == "First" && copy == bytes, "A copied Finder file imports verified original bytes into its project")
+
+        _ = try await state.manageProject(name: "First", action: .rename("Renamed"))
+        try expect(state.workspace.snapshot.projectShortcuts == ["Renamed": chord], "Rename commits the binding with the project")
+        let beforeStale = store.captures.count
+        registrar.callback?(firstID)
+        try expect(store.captures.count == beforeStale && !state.isImporting, "Queued events from a previous registration cannot target a renamed project")
+        _ = try await state.manageProject(name: "Renamed", action: .archive)
+        try expect(settings.projectBindings.isEmpty && registrar.registrations.count == 4, "Archive suspends the chord")
+        _ = try await state.manageProject(name: "Renamed", action: .restore)
+        try expect(try registered(chord) >= GlobalShortcutService.firstProjectID, "Restore reactivates the saved chord")
+        let activeID = try registered(chord)
+        settings.setEnabled(false)
+        registrar.callback?(activeID)
+        try expect(registrar.registrations.isEmpty && store.captures.count == beforeStale && !state.isImporting,
+                   "Disabling Global shortcuts stops dispatch even after a queued press")
+        settings.setEnabled(true)
+        _ = try await state.manageProject(name: "Renamed", action: .moveAll(to: "Second"))
+        try expect(try registered(chord) >= GlobalShortcutService.firstProjectID && state.workspace.snapshot.projectShortcuts?["Renamed"] == chord,
+                   "Moving all contents keeps the chord with the still-existing source project")
+        try state.setProjectShortcut(nil, for: "Renamed")
+        try expect(registrar.registrations.count == 4 && state.workspace.snapshot.projectShortcuts == nil, "Clear releases and persists the disabled state")
+        try state.setProjectShortcut(chord, for: "Renamed")
+        _ = try await state.manageProject(name: "Renamed", action: .delete)
+        try expect(settings.projectBindings.isEmpty && registrar.registrations.count == 4, "Deleting the project releases the binding")
+        try state.workspace.createProject(name: "Renamed", colorHex: "53AB84")
+        try expect(state.workspace.snapshot.projectShortcuts?["Renamed"] == nil, "Recreating the name cannot revive its old shortcut")
+        try state.setProjectShortcut(chord, for: "Renamed")
+        _ = try await state.manageProject(name: "Renamed", action: .remove)
+        try expect(settings.projectBindings.isEmpty, "Removing the empty project clears its binding")
+        registrar.callback?(1)
+        try expect(searchCount == 1, "The built-in search shortcut still works after project lifecycle changes")
+        try state.setProjectShortcut(chord, for: "Second")
+        let previouslyConfigured = state.workspace.snapshot
+        let merged = try WorkspaceSnapshot.merging(previouslyConfigured, into: WorkspaceSnapshot())
+        try expect(merged.projectShortcuts == nil && merged.scratchpads[WorkspaceSnapshot.projectKey("Second")] != nil,
+                   "A backup imported on another Mac restores projects without turning on unchosen global keys")
+    }
+
+    @MainActor static func main() async throws {
         var checks = 0
         func expect(_ value: Bool, _ message: String) throws {
             checks += 1
@@ -415,6 +602,8 @@ import Foundation
         let lateCallback = registrar.callback
         service.stop(); service.stop(); lateCallback?(2)
         try expect(!service.isStarted && registrar.registrations.isEmpty && captures == 1, "Shutdown removes handlers and ignores late dispatch")
+        try nativeProjectRegistration(expect: expect)
+        try await projectShortcutCases(expect: expect)
         try searchNavigationCases(expect: expect)
         try reservedShortcutCases(expect: expect)
         try configurableShortcutCases(expect: expect)

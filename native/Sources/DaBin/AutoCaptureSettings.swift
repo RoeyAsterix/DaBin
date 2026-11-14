@@ -151,6 +151,10 @@ final class AutoCaptureSettings: ObservableObject {
         return excludedBundleIdentifiers.contains(bundleIdentifier)
     }
 
+    func isOwnApplication(bundleIdentifier: String?) -> Bool {
+        bundleIdentifier == ownBundleIdentifier
+    }
+
     func setEnabled(_ enabled: Bool) {
         // A master enable cannot add a channel the user did not select.
         if !enabled {

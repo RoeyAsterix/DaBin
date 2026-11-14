@@ -272,7 +272,7 @@ import Darwin
         try expect(window.frame.maxX < 0 && !window.isKeyWindow && !NSApp.isActive,
             "Accessibility setup retains offscreen, non-key and inactive own-window scope")
         let visible = window.convertToScreen(window.contentView!.bounds)
-        for id in ["board-settings", "window-expand", "window-close", "detail-section-navigation", "detail-save"] {
+        for id in ["board-settings", "window-expand", "window-close", "detail-section-task", "detail-save"] {
             guard let control = nodes(host).first(where: { $0.identifier == id }) else {
                 throw NSError(domain: "VisualAnimationStressTests", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing settled control \(id); exposed nodes: \(nodes(host).map { ($0.identifier ?? $0.label) + ":" + NSStringFromRect($0.frame) }.filter { !$0.hasPrefix(":") }.joined(separator: "; "))"])
             }

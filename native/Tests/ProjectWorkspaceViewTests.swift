@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Combine
 import Darwin
 import Foundation
 import SwiftUI
@@ -9,6 +10,22 @@ import SwiftUI
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+/// Observe the actual published project state around native UI actions. This
+/// catches transient mixed filter/selection snapshots, not just final values.
+@MainActor private final class ProjectPresentationPublicationTrace {
+    private(set) var snapshots: [ProjectNavigationPresentation]
+    private var subscription: AnyCancellable?
+
+    init(state: AppState, project: String) {
+        snapshots = [state.projectPresentation[project] ?? ProjectNavigationPresentation()]
+        subscription = state.$projectPresentation.dropFirst().sink { [weak self] values in
+            self?.snapshots.append(values[project] ?? ProjectNavigationPresentation())
+        }
+    }
+
+    func stop() { subscription?.cancel(); subscription = nil }
 }
 
 @MainActor private final class ProjectWorkspaceFixtureNotifications: ReminderNotificationClient {
@@ -245,13 +262,6 @@ import SwiftUI
         throw failure("Missing project control \(identifier); visible: \(visible.compactMap(\.identifier).joined(separator: ", ")); tree: \(diagnostic)")
     }
 
-    private static func selectionText(in view: NSView) async throws -> String {
-        let node = try await find("project-selection-count", in: view)
-        // Localized SwiftUI numeric interpolation may group 1002 as 1,002.
-        return (node.label + " " + node.valueText).replacingOccurrences(of: ",", with: "")
-            .replacingOccurrences(of: "\u{202f}", with: "")
-    }
-
     private static func checkExportAction(in view: NSView, selectedCount: Int = 0) async throws {
         let action = try await find("project-export", in: view)
         let label = action.label.replacingOccurrences(of: ",", with: "")
@@ -327,7 +337,7 @@ import SwiftUI
         let menuIDs: Set<String> = ["project-filter-menu", "project-actions"]
         var controls: [ProjectWorkspaceAX] = []
         for identifier in ["project-search", "project-filter-menu", "project-date-filter",
-                           "project-view-toggle", "project-export", "project-actions"] {
+                           "project-view-toggle", "project-open-folder", "project-export", "project-actions"] {
             _ = try await find(identifier, in: view)
             let matches = nodes(in: view).filter { $0.identifier == identifier }
             let diagnostic = matches.map {
@@ -363,6 +373,16 @@ import SwiftUI
         // include an invisible left inset that is not a visible overlap.
         try expect(controls.allSatisfy { abs($0.frame.midY - export.frame.midY) <= 1 },
             "Search, filters, date, list/grid, export, and actions share one line at width \(Int(view.bounds.width))")
+        guard let folder = controls.first(where: { $0.identifier == "project-open-folder" }),
+              let layout = controls.first(where: { $0.identifier == "project-view-toggle" }) else {
+            throw failure("The project toolbar needs its direct folder and layout actions")
+        }
+        try expect(folder.label == "Open folder" && folder.frame.minX >= layout.frame.maxX - 1
+            && folder.frame.maxX <= export.frame.minX + 1,
+            "Open folder is positioned between view controls and export")
+        try expect(!nodes(in: view).contains {
+            ["project-selection-count", "project-select-all"].contains($0.identifier ?? "")
+        }, "The project has no persistent count or Select all row")
         let horizontal = controls.map(\.frame).sorted { $0.minX < $1.minX }
         try expect(zip(horizontal, horizontal.dropFirst()).allSatisfy { $0.0.maxX <= $0.1.minX + 1 },
             "The single project toolbar has distinct, nonoverlapping controls")
@@ -512,14 +532,14 @@ import SwiftUI
             "Every calendar date remains a reachable native button inside its compact popover")
     }
 
-    private static func clearSelection(in view: NSView) async throws {
+    private static func clearSelection(in view: NSView, state: AppState, project: String) async throws {
         guard let clear = nodes(in: view).first(where: { $0.label == "Clear selection" }) else {
             throw failure("Selection needs an accessible clear action")
         }
         try expect(clear.press(), "Clear selection performs its real accessibility action")
         try await settle(view)
-        let text = try await selectionText(in: view)
-        try expect(!text.contains("selected"), "Clear selection restores the ordinary item count")
+        try expect(state.projectPresentation[project]?.selectedIDs.isEmpty == true,
+                   "Clear selection removes all checked items")
         try await checkExportAction(in: view)
     }
 
@@ -533,6 +553,94 @@ import SwiftUI
                    "Project grid materializes only its viewport: \(materialized) of \(table.numberOfRows) rows")
         print("ROWS: project grid logical=\(table.numberOfRows), materialized=\(materialized)")
         return materialized
+    }
+
+    /// A large filter/reset transition must restore the entire logical table,
+    /// including native rows at both ends. Full membership/order is checked
+    /// independently through the real Select all and Export actions below.
+    private static func checkRestoredRowEdges(_ view: NSView, orderedIDs: [String], columns: Int) async throws {
+        guard let table = table(in: view), let scroll = table.enclosingScrollView else {
+            throw failure("Restored project needs its native table and scroll view")
+        }
+        let expectedRows = (orderedIDs.count + columns - 1) / columns
+        try expect(table.numberOfRows == expectedRows,
+                   "Restored project has exactly \(expectedRows) logical rows, got \(table.numberOfRows)")
+        for index in [0, expectedRows - 1] {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            table.scrollRowToVisible(index)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+            try await settle(view)
+            guard let row = table.rowView(atRow: index, makeIfNecessary: false) else {
+                throw failure("Restored logical row \(index) did not materialize after native scrolling")
+            }
+            let actual = Set(nodes(in: row).compactMap { node -> String? in
+                guard let identifier = node.identifier, identifier.hasPrefix("project-card-") else { return nil }
+                return String(identifier.dropFirst("project-card-".count))
+            })
+            // Newest-first rows are anchored at the oldest end, so arrivals
+            // occupy a leading partial row without regrouping existing cards.
+            // Check that policy independently of ProjectWorkspaceOrdering.rows.
+            let remainder = orderedIDs.count % columns
+            let leadingCount = remainder == 0 ? columns : remainder
+            let expected = index == 0 ? Set(orderedIDs.prefix(leadingCount)) : Set(orderedIDs.suffix(columns))
+            try expect(actual == expected,
+                       "Restored native row \(index) contains exactly its expected newest-first identities: \(actual)")
+        }
+        try await scrollToStart(view)
+    }
+
+    /// Measure actual native rows and accessibility hit regions, not a second
+    /// copy of the Layout implementation. A leading partial row must occupy
+    /// exactly one normal column and mirror its position in an RTL interface.
+    private static func checkColumnGeometry(_ view: NSView, orderedIDs: [String],
+                                            columns: Int, direction: LayoutDirection) async throws {
+        guard let table = table(in: view), let window = view.window, let scroll = table.enclosingScrollView else {
+            throw failure("Column geometry needs the real native table and window")
+        }
+        let leadingCount = orderedIDs.count % columns == 0 ? columns : orderedIDs.count % columns
+        let groups = [Array(orderedIDs.prefix(leadingCount)), Array(orderedIDs.dropFirst(leadingCount).prefix(columns))]
+        var measuredColumnWidth: CGFloat?
+        for (index, ids) in groups.enumerated() {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            table.scrollRowToVisible(index)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+            try await settle(view)
+            guard let row = table.rowView(atRow: index, makeIfNecessary: false),
+                  table.numberOfColumns == 1,
+                  let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) else {
+                throw failure("Column geometry row \(index) and its native content cell are not materialized")
+            }
+            let rowFrame = window.convertToScreen(row.convert(row.bounds, to: nil))
+            let cellFrame = window.convertToScreen(cell.convert(cell.bounds, to: nil))
+            try expect(rowFrame.insetBy(dx: -1, dy: -1).contains(cellFrame) && cellFrame.width > 32,
+                "The native content cell has a measurable frame inside its row: cell=\(cellFrame), row=\(rowFrame)")
+            // NSTableRowView also spans AppKit's native cell margins. The
+            // explicit SwiftUI row insets apply inside the actual content
+            // cell, not to those outer platform margins.
+            let usable = cellFrame.insetBy(dx: 16, dy: 0)
+            let columnWidth = (usable.width - CGFloat(columns - 1) * 12) / CGFloat(columns)
+            let visibleNodes = nodes(in: row)
+            for (column, id) in ids.enumerated() {
+                guard let card = visibleNodes.first(where: { $0.identifier == "project-card-" + id && $0.frame.width > 0 }),
+                      let open = visibleNodes.first(where: { $0.identifier == "project-details-" + id }),
+                      let selection = visibleNodes.first(where: { $0.identifier == "project-select-" + id }) else {
+                    throw failure("Column geometry needs card, Open and selection for \(id)")
+                }
+                let offset = CGFloat(column) * (columnWidth + 12)
+                let expectedX = direction == .rightToLeft ? usable.maxX - columnWidth - offset : usable.minX + offset
+                try expect(abs(card.frame.width - columnWidth) <= 1 && abs(card.frame.minX - expectedX) <= 1,
+                    "\(direction) row \(index) card \(column) fills its whole equal column: card=\(card.frame), cell=\(cellFrame), row=\(rowFrame), expectedWidth=\(columnWidth), expectedX=\(expectedX)")
+                try expect(card.frame.insetBy(dx: -1, dy: -1).contains(open.interactionFrame)
+                    && card.frame.insetBy(dx: -1, dy: -1).contains(selection.interactionFrame)
+                    && selection.interactionFrame.width >= 32 && selection.interactionFrame.height >= 32,
+                    "\(direction) card Open and selection targets remain reachable inside their column")
+                if let measuredColumnWidth {
+                    try expect(abs(card.frame.width - measuredColumnWidth) <= 1,
+                        "A partial row uses the same card width as the next full row in \(direction)")
+                } else { measuredColumnWidth = card.frame.width }
+            }
+        }
+        try await scrollToStart(view)
     }
 
     private static func fixturePNG() throws -> Data {
@@ -600,9 +708,13 @@ import SwiftUI
         let initialFrame = anchor.frame
         var maximumRows = try checkNativeRows(view, itemCount: existingCount)
         for index in 0..<4 {
+            let publications = ProjectPresentationPublicationTrace(state: state, project: project)
             _ = try state.store.createNote(text: "Fictional arriving automatic capture \(index)",
                 at: Date().addingTimeInterval(Double(index)), projectName: project)
             try await settle(view)
+            publications.stop()
+            try expect(!zip(publications.snapshots, publications.snapshots.dropFirst()).contains { $0 == $1 },
+                "An arrival with still-valid checked identities does not republish an identical project presentation")
             guard let currentTable = self.table(in: view), currentTable === table,
                   let current = nodes(in: view).first(where: { $0.identifier == identifier }) else {
                 throw failure("Arrival \(index) replaced the native table or recycled the visible anchor")
@@ -770,10 +882,11 @@ import SwiftUI
         defer { clipboard.releaseGlobally() }
         var preparedExports: [ProjectWorkspaceExportDocument] = []
         var exportDestination: URL?
-        let hosting = NSHostingView(rootView: ProjectWorkspaceView(state: state, project: project, pasteboard: clipboard,
+        let projectRoot = ProjectWorkspaceView(state: state, project: project, pasteboard: clipboard,
             chooseExportDestination: { document in preparedExports.append(document); return exportDestination })
             .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2).preferredColorScheme(.light)
-            .transaction { $0.animation = nil; $0.disablesAnimations = true })
+            .transaction { $0.animation = nil; $0.disablesAnimations = true }
+        let hosting = NSHostingView(rootView: projectRoot.environment(\.layoutDirection, .leftToRight))
         hosting.frame = CGRect(x: 0, y: 0, width: 1_080, height: 760)
         hosting.sizingOptions = []
         hosting.autoresizingMask = [.width, .height]
@@ -803,9 +916,8 @@ import SwiftUI
         try await checkToolbar(in: hosting)
         try saveFixtureImage(hosting, filename: "project-grid-wide@2x.png", directory: fixtures)
 
-        let initialSelection = try await selectionText(in: hosting)
-        try expect(initialSelection.contains("1002") && !initialSelection.contains("selected"),
-                   "Project starts unselected and includes all captures plus its one live note")
+        try expect(state.projectPresentation[project]?.selectedIDs.isEmpty != false && initialOrder.count == 1_002,
+                   "The project with 1,002 captures and notes opens without selecting any items")
         try await checkExportAction(in: hosting)
         _ = try await find("project-export", in: hosting).press()
         try await settle(hosting)
@@ -825,13 +937,11 @@ import SwiftUI
                    "Unrelated project is absent from the visible project board")
         try await press("project-select-" + imageID, in: hosting, message: "Image checkbox selects without opening its file")
         try await settle(hosting)
-        let oneSelected = try await selectionText(in: hosting)
-        try expect(oneSelected.contains("1 selected"), "First explicit checkbox selects exactly one item")
+        try expect(state.projectPresentation[project]?.selectedIDs == [imageID], "First explicit checkbox selects exactly one item")
         try await checkExportAction(in: hosting, selectedCount: 1)
         try await press("project-select-" + textID, in: hosting, message: "Second checkbox adds a capture to selection")
         try await settle(hosting)
-        let twoSelected = try await selectionText(in: hosting)
-        try expect(twoSelected.contains("2 selected"), "Project supports multi-selection without replacing the first item")
+        try expect(state.projectPresentation[project]?.selectedIDs == [imageID, textID], "Project supports multi-selection without replacing the first item")
         _ = try await find("project-make-tasks", in: hosting)
         try await checkExportAction(in: hosting, selectedCount: 2)
         try await press("project-export", in: hosting, message: "The same export action directly prepares the selected items")
@@ -859,14 +969,14 @@ import SwiftUI
         try await checkNativeProjectDrag(in: hosting, label: image.title,
             expected: [.capture(image), .capture(text), .note(liveNote)], store: store)
         try await settle(hosting)
-        try await clearSelection(in: hosting)
+        try await clearSelection(in: hosting, state: state, project: project)
         try await checkExportAction(in: hosting)
 
-        let selectAll = try await find("project-select-all", in: hosting)
-        try expect(selectAll.press(), "Select all performs its real accessibility action")
-        try await settle(hosting)
-        let allSelected = try await selectionText(in: hosting)
-        try expect(allSelected.contains("1002 selected"), "Select all includes the complete project and live note, never other projects")
+        let actionMenu = try await nativeMenu(hosting, id: "project-actions", containing: "Select all")
+        try expect(!menuItems(actionMenu).contains { ["Open folder", "Paste into project", "Add files…"].contains($0.title) },
+                   "Project actions do not duplicate the folder or input controls")
+        try await selectMenu(hosting, id: "project-actions", title: "Select all")
+        try expect(state.projectPresentation[project]?.selectedIDs == Set(initialOrder), "Select all includes the complete project and live note, never other projects")
         try await checkExportAction(in: hosting, selectedCount: 1_002)
         try await press("project-export", in: hosting,
             message: "Explicitly selecting all exports all checked items through the selection-only button")
@@ -888,20 +998,20 @@ import SwiftUI
         try saveFixtureImage(hosting, filename: "project-selected-narrow@2x.png", directory: fixtures)
         window.setContentSize(CGSize(width: 1_080, height: 760))
         try await settle(hosting)
-        try await clearSelection(in: hosting)
+        try await clearSelection(in: hosting, state: state, project: project)
 
         try await selectMenu(hosting, id: "project-filter-menu", title: "Files")
-        let filtered = try await selectionText(in: hosting)
-        try expect(filtered.contains("1 of 1002"), "Files filter shows one file while retaining the whole-project count")
+        _ = try await find("project-card-" + imageID, in: hosting)
+        try expect(!nodes(in: hosting).contains { ["project-card-" + textID, "project-card-" + noteID].contains($0.identifier ?? "") },
+                   "The Files filter shows the image and hides text and project notes")
         try await checkExportAction(in: hosting)
         _ = try await find("project-export", in: hosting).press()
         try await settle(hosting)
         try expect(preparedExports.count == 3,
             "Filtering without choosing any items cannot prepare an export")
-        try await press("project-select-all", in: hosting, message: "Select all works on the filtered file view")
+        try await selectMenu(hosting, id: "project-actions", title: "Select all")
         try await settle(hosting)
-        let filteredSelection = try await selectionText(in: hosting)
-        try expect(filteredSelection.contains("1 selected"), "Filtered selection excludes hidden captures and notes")
+        try expect(state.projectPresentation[project]?.selectedIDs == [imageID], "Filtered selection excludes hidden captures and notes")
         try await checkExportAction(in: hosting, selectedCount: 1)
         try await press("project-export", in: hosting, message: "Filtered selection uses the same clearly scoped export action")
         try await settle(hosting)
@@ -912,8 +1022,7 @@ import SwiftUI
         try await checkNativeProjectDrag(in: hosting, label: image.title,
             expected: [.capture(image)], store: store)
         try await selectMenu(hosting, id: "project-filter-menu", title: "Clear type filter")
-        let clearedByFilter = try await selectionText(in: hosting)
-        try expect(!clearedByFilter.contains("selected"), "Changing filters clears hidden selection")
+        try expect(state.projectPresentation[project]?.selectedIDs.isEmpty == true, "Changing filters clears hidden selection")
         let unfilteredMenu = try await nativeMenu(hosting, id: "project-filter-menu", containing: "Files")
         try expect(!menuItems(unfilteredMenu).contains { $0.title == "All" || $0.title == "Clear type filter" },
             "The unfiltered project menu has no redundant All or permanent Clear choice")
@@ -949,7 +1058,7 @@ import SwiftUI
             try await settle(hosting)
             let boundary = window.convertToScreen(hosting.bounds)
             for identifier in ["project-preview-" + imageID, "project-select-" + imageID,
-                               "project-export", "project-actions", "project-search", "project-selection-count"] {
+                               "project-export", "project-actions", "project-search", "project-open-folder"] {
                 let control = try await find(identifier, in: hosting)
                 try expect(control.frame.width > 0 && control.frame.minX >= boundary.minX - 1
                     && control.frame.maxX <= boundary.maxX + 1,
@@ -985,6 +1094,56 @@ import SwiftUI
         try await press("project-view-toggle", in: hosting, message: "Preview grid can be restored")
         try await settle(hosting)
 
+        // Empty card padding remains a mouse target without becoming a second
+        // hidden keyboard button. Exercise the actual native event path.
+        let priorSelection = state.projectPresentation[project]?.selectedIDs ?? []
+        state.projectPresentation[project, default: ProjectNavigationPresentation()].selectedIDs = []
+        try await settle(hosting)
+        let activations: [(NSEvent.ModifierFlags, Int)] = [(.command, 1), ([], 1), ([], 2)]
+        for (modifiers, clickCount) in activations {
+            // The outer card is the stable AX container; SwiftUI can merge
+            // its nested content container. Eight points lies inside the
+            // rounded card's 12-point padding, below/left of its child controls.
+            let card = try await find("project-card-" + textID, in: hosting)
+            let screenPoint = NSPoint(x: card.frame.minX + 8, y: card.frame.minY + 8)
+            var controls: [ProjectWorkspaceAX] = []
+            for prefix in ["project-select-", "project-more-", "project-details-"] {
+                controls.append(try await find(prefix + textID, in: hosting))
+            }
+            try expect(card.frame.width > 24 && card.frame.height > 24
+                       && card.frame.contains(screenPoint)
+                       && window.convertToScreen(hosting.bounds).contains(screenPoint)
+                       && controls.allSatisfy { !$0.interactionFrame.contains(screenPoint) },
+                       "The padding probe is visible inside the outer card and outside selection, menu and Open controls")
+            let point = window.convertPoint(fromScreen: screenPoint)
+            let timestamp = ProcessInfo.processInfo.systemUptime
+            let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: modifiers,
+                timestamp: timestamp, windowNumber: window.windowNumber, context: nil,
+                eventNumber: modifiers.isEmpty ? 1202 : 1200, clickCount: clickCount, pressure: 1)!
+            let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: modifiers,
+                timestamp: timestamp + 0.01, windowNumber: window.windowNumber, context: nil,
+                eventNumber: modifiers.isEmpty ? 1203 : 1201, clickCount: clickCount, pressure: 0)!
+            let dragSources = nodes(in: hosting).compactMap { $0.object as? NativeContentDragView }
+            try expect(!dragSources.contains { $0.acceptsContentDrag(down) },
+                       "Empty card padding cannot accidentally exercise a content-drag surface")
+            NSApp.postEvent(up, atStart: true); NSApp.sendEvent(down)
+            try await settle(hosting)
+            if modifiers.contains(.command) {
+                try expect(state.route == .library && state.projectPresentation[project]?.selectedIDs == [textID],
+                    "Command-clicking empty card padding selects exactly that item without opening it")
+            } else if clickCount == 1 {
+                try expect(state.route == .library && state.projectPresentation[project]?.previewedItemID == textID
+                    && state.projectPresentation[project]?.selectedIDs == [textID],
+                    "A wide single click previews without navigating or changing the checked cards")
+                _ = try await find("explorer-inspector-title", in: hosting)
+            } else {
+                try expect(state.route == .detail && state.selectedCapture?.id == text.id,
+                    "Double-clicking the same project card opens its full detail")
+                state.back(); try await settle(hosting)
+            }
+        }
+        state.projectPresentation[project, default: ProjectNavigationPresentation()].selectedIDs = priorSelection
+        try await settle(hosting)
         // Text details are local navigation; never press a file/link opener in QA.
         let textPreview = try await find("project-details-" + textID, in: hosting)
         try expect(textPreview.press(), "Text preview activates its real local navigation action")
@@ -1008,8 +1167,7 @@ import SwiftUI
         try expect(!menuItems(itemMenu).contains { ["Move earlier", "Move later", "My order"].contains($0.title) },
             "Item actions no longer offer manual reordering")
         try await checkExportAction(in: hosting)
-        try await press("project-select-all", in: hosting,
-            message: "Newly arriving captures can be explicitly selected before export")
+        try await selectMenu(hosting, id: "project-actions", title: "Select all")
         try await settle(hosting)
         try await checkExportAction(in: hosting, selectedCount: 1_006)
         try await press("project-export", in: hosting, message: "Newest-first selected export includes checked arriving captures")
@@ -1026,16 +1184,80 @@ import SwiftUI
         // Every width exposes item types through one icon menu; an empty
         // combination offers one action to clear both type and date filtering.
         state.openLibrary()
+        let restoredOrder = arrivingIDs.map { "capture:" + $0.uuidString }
+            + [imageID, textID, noteID] + seeded.dropFirst().map { "capture:" + $0.id.uuidString }
+        let restoredIDs = Set(restoredOrder)
+        try expect(restoredOrder.count == 1_006 && restoredIDs.count == 1_006,
+                   "The restoration oracle includes every original, arrival and live note exactly once")
+        fputs("RANGE_RESTORE: narrowing 1006 selected items to 320 points\n", stderr)
         window.setContentSize(CGSize(width: 320, height: 760)); try await settle(hosting)
+        try expect(table(in: hosting)?.numberOfRows == 1_006
+            && state.projectPresentation[project]?.selectedIDs == restoredIDs,
+            "Before filtering, the narrow native table and exact selection include all 1006 items")
+        fputs("RANGE_RESTORE: selecting empty Tasks filter\n", stderr)
+        let filterPublications = ProjectPresentationPublicationTrace(state: state, project: project)
         try await selectMenu(hosting, id: "project-filter-menu", title: "Tasks")
+        filterPublications.stop()
+        let filterChanges = zip(filterPublications.snapshots, filterPublications.snapshots.dropFirst())
+            .filter { $0.filterRawValue != $1.filterRawValue }
+        try expect(filterChanges.count == 1, "One native type selection publishes one complete filter transition")
+        if let (previous, next) = filterChanges.first {
+            var expected = previous
+            expected.filterRawValue = "Tasks"; expected.selectedIDs.removeAll(); expected.selectionAnchor = nil
+            try expect(next == expected,
+                "The published Tasks snapshot already clears checked IDs and anchor while retaining viewport, focus and date state")
+        }
         try expect(state.projectPresentation[project]?.filterRawValue == "Tasks", "Narrow native menu reaches the formerly hidden Tasks filter")
+        try expect(table(in: hosting)?.numberOfRows == 1
+            && state.projectPresentation[project]?.selectedIDs.isEmpty == true
+            && state.projectPresentation[project]?.selectionAnchor == nil,
+            "Empty Tasks has exactly its one empty-state row and removes every hidden selected identity and anchor")
+        fputs("RANGE_RESTORE: resetting empty filter\n", stderr)
+        let resetPublications = ProjectPresentationPublicationTrace(state: state, project: project)
         try await press("project-reset-filters", in: hosting, message: "Empty filtered project resets in one click")
         try await settle(hosting)
+        resetPublications.stop()
+        let resetChanges = zip(resetPublications.snapshots, resetPublications.snapshots.dropFirst())
+            .filter { $0.filterRawValue != $1.filterRawValue }
+        try expect(resetChanges.count == 1, "Reset publishes one complete type/date/selection transition")
+        if let (previous, next) = resetChanges.first {
+            var expected = previous
+            expected.filterRawValue = "All"; expected.dateFilter = .anytime; expected.selectedDateRange = nil
+            expected.selectedIDs.removeAll(); expected.selectionAnchor = nil
+            try expect(next == expected, "The published reset snapshot preserves viewport and focused identity")
+        }
         try expect(state.projectPresentation[project]?.filterRawValue == "All"
             && state.projectPresentation[project]?.dateFilter == .anytime
             && state.projectPresentation[project]?.selectedDateRange == nil, "Reset restores both All types and Any date")
+        try expect(table(in: hosting)?.numberOfRows == 1_006
+            && state.projectPresentation[project]?.selectedIDs.isEmpty == true,
+            "Reset restores all 1006 narrow native rows without reviving hidden selection")
         try saveFixtureImage(hosting, filename: "project-filter-menu-narrow@2x.png", directory: fixtures)
-        window.setContentSize(CGSize(width: 1_080, height: 760)); try await settle(hosting)
+        fputs("RANGE_RESTORE: restoring three columns beside the inspector\n", stderr)
+        window.setContentSize(CGSize(width: 1_800, height: 760)); try await settle(hosting)
+        try await checkRestoredRowEdges(hosting, orderedIDs: restoredOrder, columns: 3)
+        try await checkColumnGeometry(hosting, orderedIDs: restoredOrder, columns: 3, direction: .leftToRight)
+        hosting.rootView = projectRoot.environment(\.layoutDirection, .rightToLeft)
+        try await settle(hosting)
+        try await checkColumnGeometry(hosting, orderedIDs: restoredOrder, columns: 3, direction: .rightToLeft)
+        hosting.rootView = projectRoot.environment(\.layoutDirection, .leftToRight)
+        try await settle(hosting)
+        try await selectMenu(hosting, id: "project-actions", title: "Select all")
+        try await settle(hosting)
+        try expect(state.projectPresentation[project]?.selectedIDs == restoredIDs
+            && state.projectPresentation[project]?.selectionAnchor == restoredOrder.first,
+            "Select all after empty/reset/resize includes the exact 1006 identities and newest anchor, excluding other projects")
+        let exportsBeforeRestoration = preparedExports.count
+        try await press("project-export", in: hosting, message: "Restored selection exports its full ordered membership")
+        try await settle(hosting)
+        try expect(preparedExports.count == exportsBeforeRestoration + 1
+            && preparedExports.last?.scope == .selection
+            && preparedExports.last?.orderedItemIDs == restoredOrder
+            && preparedExports.last?.itemCount == 1_006
+            && preparedExports.last?.notes == liveNote.text,
+            "Restored export preserves exact newest-first order, every original and arrival, and the live project note")
+        try await clearSelection(in: hosting, state: state, project: project)
+        fputs("RANGE_RESTORE: exact rows, edge identities, selection and export verified\n", stderr)
 
         // Mixed copy actions execute the menu's real closures against a private
         // pasteboard. Their labels and output have the same selected scope.
@@ -1052,8 +1274,8 @@ import SwiftUI
         let summary = clipboard.string(forType: .string) ?? ""
         try expect(summary.contains(project) && summary.contains(text.title) && summary.contains(image.title)
             && !summary.contains(other.originalText ?? "UNRELATED"), "Copy summary includes the selected project content and excludes unrelated captures")
-        try await clearSelection(in: hosting)
-        try await selectMenu(hosting, id: "project-actions", title: "Open folder")
+        try await clearSelection(in: hosting, state: state, project: project)
+        try await press("project-open-folder", in: hosting, message: "Open the folder directly from the project toolbar")
         try expect(openedFolders.count == 1 && openedFolders[0].path.hasPrefix(root.path), "Open folder resolves only the selected fictional project's local archive")
 
         // Both mode destinations retain project context and an actual history
@@ -1086,7 +1308,7 @@ import SwiftUI
         let restoredOriginal = try originalBytes(store: store, capture: image)
         try expect(!image.isTask && !text.isTask && restoredOriginal == original,
             "Undo restores original capture types and exact file bytes")
-        try await clearSelection(in: hosting)
+        try await clearSelection(in: hosting, state: state, project: project)
 
         // Feed the production named-project drop receiver an explicit internal
         // drag identity, then invoke the newly reachable native Undo action.
@@ -1102,7 +1324,7 @@ import SwiftUI
 
         clipboard.clearContents(); try expect(clipboard.setString("Fictional native project paste", forType: .string), "Private paste fixture is prepared")
         let countBeforePaste = store.captures.count
-        try await selectMenu(hosting, id: "project-actions", title: "Paste into project")
+        state.pasteClipboard(from: clipboard)
         for _ in 0..<40 where state.explorerInput.isBusy { try await Task.sleep(for: .milliseconds(35)) }
         try await settle(hosting)
         try expect(store.captures.count == countBeforePaste + 1
@@ -1184,7 +1406,8 @@ import SwiftUI
         let pasteboard = NSPasteboard(name: .init("DaBin.ProjectLiveZoomQA.\(UUID())"))
         defer { pasteboard.releaseGlobally() }
         let host = NSHostingView(rootView: ProjectWorkspaceLiveZoomFixture(state: state, project: project, pasteboard: pasteboard))
-        host.frame = CGRect(x: 0, y: 0, width: 960, height: 820)
+        // Leave the grid its original three columns while the adjacent inspector is visible.
+        host.frame = CGRect(x: 0, y: 0, width: 1_800, height: 820)
         host.sizingOptions = []; host.autoresizingMask = [.width, .height]
         let window = ProjectWorkspaceFixtureWindow(contentRect: host.frame.offsetBy(dx: -10_000, dy: -10_000),
             styleMask: [.borderless], backing: .buffered, defer: false)
@@ -1223,10 +1446,13 @@ import SwiftUI
                 && content.frame.insetBy(dx: -1, dy: -1).contains(title.frame)
                 && content.frame.insetBy(dx: -1, dy: -1).contains(media.frame),
                 "Live \(Int(factor * 100))% zoom keeps the readable full-width title, scaled media and complete card content")
-            for identifier in ["project-select-" + imageID, "project-select-" + taskID, "project-task-toggle-" + taskID] {
+            for (identifier, width) in [("project-select-" + imageID, CGFloat(32)),
+                                        ("project-select-" + taskID, 32),
+                                        ("project-task-toggle-" + taskID, 50)] {
                 let control = try await find(identifier, in: host)
-                try expect(abs(control.interactionFrame.width - 32) <= 1 && abs(control.interactionFrame.height - 32) <= 1,
-                    "Zoom keeps the native \(identifier) target at 32 points")
+                let bounds = control.interactionFrame
+                try expect(abs(bounds.width - width) <= 1 && abs(bounds.height - 32) <= 1,
+                    "At \(Int(factor * 100))% zoom, \(identifier) keeps its \(Int(width)) × 32 point hit target: \(bounds)")
             }
             if factor != 1 { try saveFixtureImage(host, filename: "project-live-zoom-\(Int(factor * 100))@2x.png", directory: fixtures) }
         }
@@ -1283,14 +1509,25 @@ import SwiftUI
         guard let taskTable = table(in: host) else { throw failure("Natural-height edit needs its existing native table") }
         try expect(taskTable === originalTable && taskTable.numberOfRows == 1,
             "The actual Tasks filter keeps the retained table and one real natural-height row")
+        // The authored title occupies at most two lines. Checklist rows exercise
+        // real vertical growth while the title continues to update in its header.
+        let previousPlanning = replacement.taskPlanning
+        var expandedPlanning = previousPlanning ?? TaskPlanning()
+        expandedPlanning.checklist = [TaskChecklistItem(text: "Approve the fictional project proof"),
+                                      TaskChecklistItem(text: "Send the fictional project proof")]
+        replacement.setTaskPlanning(expandedPlanning)
         replacement.title = (0..<6).map { "Fictional edited task line \($0)" }.joined(separator: "\n")
         try await settle(host)
         let tallTaskCard = try await find("project-card-" + taskID, in: host)
+        let changedTitle = try await find("capture-card-title-" + replacement.id.uuidString, in: host)
+        try expect(changedTitle.valueText == replacement.title && changedTitle.frame.height <= 42,
+            "The authored title updates in its two-line header before a store revision")
         let tallTaskHeight = tallTaskCard.frame.height
         try expect(abs(tallTaskCard.frame.width - taskWidth) <= 1 && tallTaskCard.frame.height > shortTaskHeight + 30,
-            "Observable multiline title grows the same-width card without saving or replacing its Capture")
+            "Observable task content grows the same-width card without saving or replacing its Capture")
         try expect(taskTable.rect(ofRow: 0).height >= tallTaskCard.frame.height - 1,
             "The native row grows to contain changed descendant height instead of reusing an old cached measurement")
+        replacement.setTaskPlanning(previousPlanning)
         replacement.title = "Fictional short task"
         try await settle(host)
         let shrunkTaskCard = try await find("project-card-" + taskID, in: host)
@@ -1313,13 +1550,13 @@ import SwiftUI
         try await checkNativeProjectDrag(in: host, label: replacement.title,
             expected: [.capture(replacement), .note(currentNote)], store: store)
         try await selectMenu(host, id: "project-filter-menu", title: "Files")
-        try await press("project-select-all", in: host, message: "Post-zoom Files selection uses only its current visible item")
+        try await selectMenu(host, id: "project-actions", title: "Select all")
         try await settle(host)
         try expect(state.projectPresentation[project]?.selectedIDs == [imageID], "Filtering replaces the previously selected task and note with the visible image")
         try await checkNativeProjectDrag(in: host, label: image.title, expected: [.capture(image)], store: store)
         try await selectMenu(host, id: "project-filter-menu", title: "Clear type filter")
         try await chooseCalendarAction("project-date-today", in: host)
-        try await press("project-select-all", in: host, message: "Post-zoom calendar selection uses only today's visible items")
+        try await selectMenu(host, id: "project-actions", title: "Select all")
         try await settle(host)
         try expect(state.projectPresentation[project]?.selectedIDs == [imageID, taskID, noteID], "Exact date filtering excludes the previous-day capture")
         try await checkNativeProjectDrag(in: host, label: image.title,
@@ -1327,7 +1564,7 @@ import SwiftUI
         state.projectPresentation[project, default: ProjectNavigationPresentation()].selectedDateRange =
             ProjectDateSelection(date: older.capturedAt, mode: .day)
         try await settle(host)
-        try await press("project-select-all", in: host, message: "A restored date context selects its newly visible previous-day capture")
+        try await selectMenu(host, id: "project-actions", title: "Select all")
         try await settle(host)
         try expect(state.projectPresentation[project]?.selectedIDs == [ProjectWorkspaceIdentity.capture(older.id)],
             "A changed date context prunes hidden selection and updates the stable action holder")
@@ -1415,8 +1652,15 @@ import SwiftUI
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.orderOut(nil); window.contentView = nil; window.close() }
         window.orderFront(nil); try await settle(host)
-        let initialCount = try await selectionText(in: host)
-        try expect(initialCount.contains("1 of 17"), "An exact civil day takes precedence over a stale relative preset")
+        func checkVisible(_ captureIDs: [UUID], includesNote: Bool = false, _ reason: String) async throws {
+            var expected = Set(captureIDs.map(ProjectWorkspaceIdentity.capture))
+            if includesNote { expected.insert(ProjectWorkspaceIdentity.note(project: project)) }
+            try await selectMenu(host, id: "project-actions", title: "Select all")
+            try expect(state.projectPresentation[project]?.selectedIDs == expected, reason)
+            try await clearSelection(in: host, state: state, project: project)
+        }
+        try await checkVisible(captures.filter { $0.captureDay == "2025-12-31" }.map(\.id),
+                               "An exact civil day takes precedence over a stale relative preset")
 
         var popup = try await openCalendar(host)
         try await checkCalendarGeometry(popup)
@@ -1435,11 +1679,9 @@ import SwiftUI
             "Week selection honors the Mac's calendar boundaries across both month and year")
         try expect(state.projectPresentation[project]?.dateFilter == .anytime,
             "Selecting a week clears any hidden rolling-date preset")
-        let weekCount = captures.filter { $0.captureDay >= weekStart && $0.captureDay <= weekEnd }.count
-            + ((weekStart...weekEnd).contains("2026-01-02") ? 1 : 0)
-        let weekCountText = try await selectionText(in: host)
-        try expect(weekCountText.contains("\(weekCount) of 17"),
-            "The native week action filters exact receipt days and the live note's updated day")
+        try await checkVisible(captures.filter { (weekStart...weekEnd).contains($0.captureDay) }.map(\.id),
+                               includesNote: (weekStart...weekEnd).contains("2026-01-02"),
+                               "The native week action includes the exact receipts and note updated in that week")
 
         popup = try await openCalendar(host)
         try expect(state.projectPresentation[project]?.selectedDateRange == selectedWeek,
@@ -1458,15 +1700,15 @@ import SwiftUI
         try expect(calendarPopover() == nil && state.projectPresentation[project]?.selectedDateRange?.startDay == "2026-01-01"
             && state.projectPresentation[project]?.selectedDateRange?.endDay == "2026-01-01",
             "Day mode commits exactly one date and dismisses the picker")
-        let dayCount = try await selectionText(in: host)
-        try expect(dayCount.contains("2 of 17"), "Jan 1 contains its normal capture and date-line receipt, excluding Jan 2 project notes")
+        try await checkVisible(captures.filter { $0.captureDay == "2026-01-01" }.map(\.id), includesNote: false,
+                               "Jan 1 includes both its normal capture and the date-line receipt")
         _ = try await find("project-card-" + ProjectWorkspaceIdentity.capture(shifted.id), in: host)
         try expect(!nodes(in: host).contains { $0.identifier == "project-card-" + ProjectWorkspaceIdentity.note(project: project) },
             "A live note is filtered by its updatedAt day rather than the capture receipt day")
 
         try await chooseCalendarAction("project-calendar-day-2026-01-02", in: host)
-        let noteDayCount = try await selectionText(in: host)
-        try expect(noteDayCount.contains("2 of 17"), "Jan 2 includes its capture and its one live project note")
+        try await checkVisible(captures.filter { $0.captureDay == "2026-01-02" }.map(\.id), includesNote: true,
+                               "Jan 2 includes the dated receipt and its live project note")
         _ = try await find("project-card-" + ProjectWorkspaceIdentity.note(project: project), in: host)
         let selectedDay = state.projectPresentation[project]?.selectedDateRange
         try await selectMenu(host, id: "project-actions", title: "Clipboard view")
@@ -1489,8 +1731,8 @@ import SwiftUI
             "Browsing months leaves the committed project date unchanged")
         try await press("project-date-any", in: popup.content, message: "Any date clears calendar refinement in one click")
         try await settle(host)
-        let unfilteredCount = try await selectionText(in: host)
-        try expect(calendarPopover() == nil && unfilteredCount.contains("17") && !unfilteredCount.contains(" of ")
+        try await checkVisible(captures.map(\.id), includesNote: true, "Any date restores every project capture and note")
+        try expect(calendarPopover() == nil
             && state.projectPresentation[project]?.selectedDateRange == nil && state.projectPresentation[project]?.dateFilter == .anytime,
             "Any date closes the picker and restores all captures and live project notes")
 

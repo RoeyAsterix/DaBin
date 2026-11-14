@@ -31,7 +31,9 @@ enum PrivacyInformation {
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return """
             ## Your data
-            DaBin saves content you explicitly add on this Mac. Auto Capture is off by default; if you enable it, DaBin can save later clipboard changes and new images from a screenshot folder you authorize. Pause or turn it off to stop monitoring. DaBin has no account, analytics, ads or cloud sync. Optional previews for manually saved links may contact those websites and are off by default. Automatic links never fetch previews. Captures remain locally until you remove the app's data folder.
+            DaBin saves your captures and voice recordings on this Mac. Auto Capture is off by default. If you turn it on, it can save later clipboard changes and new images in a screenshot folder you choose. Pause or turn it off to stop monitoring. DaBin has no account, developer analytics, ads or cloud sync. Optional previews for manually saved links may contact those websites and are off by default. Automatic links never fetch previews. You can delete saved captures in DaBin.
+
+            Speech models download only when you explicitly choose model setup. Opening the app or voice controls, recording, or checking model availability does not start a model download. You can record and play back voice captions without downloading the models. Model setup contacts Hugging Face, which receives your IP address and the files requested and may log the download time, approximate location and a hashed IP address. Its privacy policy is at https://huggingface.co/privacy. DaBin does not send recordings, transcripts or speaker labels to the model host. After setup, transcription works offline on your Mac. There is no cloud transcription fallback; missing models or local processing failures are reported instead of uploading a recording.
 
             ## Privacy information unavailable
             The detailed privacy document could not be loaded from this app installation. Keep the local data folder intact and reinstall DaBin to restore the full policy and removal instructions.

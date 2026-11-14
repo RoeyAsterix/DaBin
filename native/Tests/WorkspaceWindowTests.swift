@@ -254,6 +254,16 @@ import SwiftUI
         fputs("Workspace controls at failure: \(nodes(view).compactMap { $0.identifier ?? $0.label }.joined(separator: "; "))\n", stderr)
         throw NSError(domain: "WorkspaceWindowTests", code: 2, userInfo: [NSLocalizedDescriptionKey: "Missing workspace control \(id)"])
     }
+    @MainActor private static func chooseNewTaskFromPlus() async throws {
+        await settleNavigation()
+        let options = NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap { nodes($0) }
+        guard let task = options.first(where: { $0.identifier == "new-menu-task" }) else {
+            throw NSError(domain: "WorkspaceWindowTests", code: 41,
+                userInfo: [NSLocalizedDescriptionKey: "Plus did not expose New task"])
+        }
+        try expect(task.press(), "The real Plus menu retains an accessible New task action")
+        await settleNavigation()
+    }
     @MainActor private static func checkProjectOpenTarget(in view: NSView, viewport: NSRect, message: String) throws {
         let candidates = nodes(view).filter {
             $0.identifier?.hasPrefix("project-preview-") == true || $0.identifier?.hasPrefix("project-details-") == true
@@ -401,76 +411,80 @@ import SwiftUI
         theme.setDarkMode(false)
         await settleNavigation()
 
-        func checkPlaceholder(_ project: String) throws {
-            let expected = "An Idea/Task for " + project
-            let field = try findLabeled(hosting, label: expected)
-            try expect((field.object as? NSTextField)?.placeholderString == expected,
-                "The actual quick text field names its full saved destination: \(expected)")
-            let quickText = try find(hosting, id: "inbox-quick-text")
-            try expect(quickText.help?.contains(project) == true,
-                "Quick capture accessibility describes the complete destination \(project)")
+        let projectA = "Fictional captions project A", projectB = "Fictional captions project B"
+        for project in [projectA, projectB] {
+            try state.workspace.createProject(name: project, colorHex: WorkspaceStore.defaultProjectColorHex)
         }
-        func saveQuick(_ title: String) async throws {
-            let menu = try await nativeWorkspaceMenu(hosting, id: "inbox-quick-save", containing: title)
-            guard let item = menuItems(menu).first(where: { $0.title == title }), let owner = item.menu else {
+        state.newTaskDraft.reset()
+        func checkRemovedComposer() throws {
+            let removed: Set<String> = ["inbox-quick-text", "inbox-quick-save", "inbox-quick-destination"]
+            try expect(!nodes(hosting).contains { removed.contains($0.identifier ?? "") },
+                "Captions omits the removed idea/task input, save menu and destination row")
+            try expect(try find(hosting, id: "timeline-action-add").isEnabled,
+                "The shared New task button remains available from Captions")
+        }
+        func chooseProject(_ title: String) async throws {
+            try expect(try find(hosting, id: "workspace-project-picker").press(),
+                "The shared project chooser opens through its real control")
+            await settleNavigation()
+            guard let popup = NSApp.windows.first(where: { candidate in
+                candidate !== window && candidate.isVisible && candidate.contentView.map {
+                    nodes($0).contains { $0.identifier == "project-picker-search" }
+                } == true
+            }), let content = popup.contentView else {
                 throw NSError(domain: "WorkspaceWindowTests", code: 18,
-                    userInfo: [NSLocalizedDescriptionKey: "Quick save menu needs its native \(title) action"])
+                    userInfo: [NSLocalizedDescriptionKey: "The shared project chooser must expose its native popover"])
             }
-            try expect(item.isEnabled && !item.isHidden && item.action != nil,
-                "\(title) is available through the quick capture's real native save menu")
-            owner.performActionForItem(at: owner.index(of: item))
+            if title != "Unfiled" && title != "All projects" {
+                try expect(try find(content, id: "project-picker-search").setText(title),
+                    "The project chooser accepts native filtering text")
+                await settleNavigation()
+            }
+            try expect(try findLabeled(content, label: "Project " + title).press(),
+                "The native project choice selects \(title)")
             await settleNavigation()
+            try expect(!popup.isVisible, "Selecting a project closes its popover")
         }
-        func typeQuick(_ text: String, project: String, message: String) async throws {
-            // The ID may belong to SwiftUI's synthetic AX element. Its bare
-            // value setter changes the display without an editing notification.
-            // Resolve the actual field by its native placeholder so insertion
-            // follows the same AppKit field-editor path as keyboard typing.
-            let input = try findLabeled(hosting, label: "An Idea/Task for " + project)
-            try expect((input.object as? NSTextField)?.window === window,
-                "Quick capture typing uses the actual field owned by the fixture window")
-            try expect(input.setText(text), message)
+        try checkRemovedComposer()
+        for (project, nextProject, taskText) in [
+            (projectA, projectB, "Fictional task retains its original project through Settings"),
+            ("Unfiled", projectA, "Fictional unfiled task remains unfiled"),
+            (projectB, projectB, "Fictional task follows the latest selected project")
+        ] {
+            try await chooseProject(project)
+            try expect(try find(hosting, id: "timeline-action-add").press(),
+                "Captions Plus opens its creation menu")
+            try await chooseNewTaskFromPlus()
+            try expect(state.route == .newTask, "The native Plus action opens New task")
+            let input = try findLabeled(hosting, label: "Task text")
+            guard let editor = input.object as? NSTextView, editor.isEditable, editor.window === window else {
+                throw NSError(domain: "WorkspaceWindowTests", code: 20,
+                    userInfo: [NSLocalizedDescriptionKey: "Task input must expose its native editable text view"])
+            }
+            try expect(window.makeFirstResponder(editor), "The task editor accepts native keyboard focus")
+            editor.insertText(taskText, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
             await settleNavigation()
-            fputs("Quick capture native typing: target=\(String(describing: type(of: input.object))) route=\(state.route) expectedCharacters=\(text.count) actualCharacters=\(state.newNoteText.count) draftProject=\(state.newNoteProject ?? "Unfiled") selectedProject=\(state.libraryProject ?? "Unfiled")\n", stderr)
+            let destination = project == "Unfiled" ? nil : project
+            try expect(state.newTaskDraft.text == taskText && state.newTaskProject == destination,
+                "Native task typing retains the project selected when the draft was opened")
+            try expect(try find(hosting, id: "board-settings").press(), "Settings opens without discarding the task draft")
+            await settleNavigation()
+            try await chooseProject(nextProject)
+            try expect(try find(hosting, id: "board-back").press(), "Back returns to the retained task editor")
+            await settleNavigation()
+            try expect(state.route == .newTask && state.newTaskDraft.text == taskText
+                && state.newTaskProject == destination,
+                "Settings and project browsing preserve authored task text and its explicit destination")
+            _ = try findLabeled(hosting, label: "Save task to " + (destination ?? "Captions"))
+            try expect(try findLabeled(hosting, label: "Add task").press(), "The task editor saves through its native Add task action")
+            await settleNavigation()
+            try expect(state.store.captures.contains {
+                $0.originalText == taskText && $0.projectName == destination && $0.isTask
+            }, "The native Add task action saves the complete text in the disclosed project")
+            try expect(state.route == .inbox && state.newTaskDraft.text.isEmpty,
+                "Saving returns to Captions and clears the saved task draft")
+            try checkRemovedComposer()
         }
-        try checkPlaceholder("Fictional captions project A")
-        let noteText = "A fictional idea that retains its original project while typing"
-        try await typeQuick(noteText, project: "Fictional captions project A",
-            message: "Captions accepts real native field-editor text")
-        try expect(state.newNoteText == noteText && state.newNoteProject == "Fictional captions project A",
-            "Typing captures the selected project as the draft destination")
-        state.libraryProject = "Fictional captions project B"
-        await settleNavigation()
-        try checkPlaceholder("Fictional captions project A")
-        try await saveQuick("Save note")
-        try expect(state.store.captures.contains { $0.originalText == noteText && $0.projectName == "Fictional captions project A" && !$0.isTask },
-            "The native Save note action saves to the displayed draft project after the selection changes")
-        try expect(state.newNoteText.isEmpty && state.newNoteProject == nil && state.route == .inbox,
-            "Saving clears only the quick draft and leaves Captions open")
-        try checkPlaceholder("Fictional captions project B")
-        let taskText = "A fictional next task for the latest selected project"
-        try await typeQuick(taskText, project: "Fictional captions project B",
-            message: "A fresh quick draft accepts a task in the newly selected project")
-        try await saveQuick("Create task")
-        try expect(state.store.captures.contains { $0.originalText == taskText && $0.projectName == "Fictional captions project B" && $0.isTask },
-            "The native Create task action saves the quick draft to the project named in its placeholder")
-
-        // An explicitly unfiled draft is distinct from having no draft. A
-        // later project selection must not silently change where it is saved.
-        state.libraryProject = nil
-        state.openInbox()
-        await settleNavigation()
-        try checkPlaceholder("Unfiled")
-        let unfiledText = "A fictional unfiled idea that must stay unfiled"
-        try await typeQuick(unfiledText, project: "Unfiled",
-            message: "Quick capture can begin explicitly unfiled")
-        state.libraryProject = "Fictional captions project A"
-        await settleNavigation()
-        try checkPlaceholder("Unfiled")
-        try await saveQuick("Save note")
-        try expect(state.store.captures.contains { $0.originalText == unfiledText && $0.projectName == nil },
-            "An explicitly unfiled draft stays unfiled after selecting another project")
-        try checkPlaceholder("Fictional captions project A")
 
         _ = try state.store.capture(text: "Fictional unfiled caption text")
         _ = try state.store.capture(text: "https://example.invalid/fictional-caption-reference")
@@ -492,7 +506,9 @@ import SwiftUI
             + CaptureFilter.selectableTypes.map { "capture-filter-" + $0.rawValue }
         for dark in [false, true] {
             theme.setDarkMode(dark)
-            for width in [CGFloat(320), 380, 760] {
+            // This is a full BoardView, so use its real minimum content
+            // width from BoardResizeGeometry (380; 400 with the robot frame).
+            for width in [BoardResizeGeometry.minimumContentSize.width, 400, 760] {
                 window.setContentSize(NSSize(width: width, height: 680))
                 for route in [BoardRoute.inbox, .daily, .weekly] {
                     state.route = route
@@ -530,7 +546,7 @@ import SwiftUI
                             && (["Paste", "Add files", "Add items"].contains($0.label ?? "")
                                 || $0.label?.contains("Drop items here.") == true) },
                             "Captions no longer renders the removed Paste, add-items controls or drop-items hint")
-                        try checkPlaceholder("Unfiled")
+                        try checkRemovedComposer()
                     }
                     try saveImage(hosting, to: evidence.appendingPathComponent("captions-\(route)-\(Int(width))x680-\(dark ? "dark" : "light").png"))
                     if !dark && width == 760 {
@@ -579,6 +595,23 @@ import SwiftUI
         await settleNavigation()
     }
 
+    /// Project List restoration is asynchronous and uses estimated row heights.
+    /// Wait for the actual selected control, bounded independently of navigation latency.
+    @MainActor private static func waitForVisibleExplorerItem(_ id: UUID, in hosting: NSView, window: NSWindow) async throws {
+        let deadline = ProcessInfo.processInfo.systemUptime + 3
+        repeat {
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(30))
+            hosting.layoutSubtreeIfNeeded()
+            let scroll = try listScrollView(in: hosting)
+            let viewport = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
+            if let target = nodes(hosting).first(where: { $0.identifier == "workspace-item-" + id.uuidString }),
+               viewport.contains(NSPoint(x: target.frame.midX, y: target.frame.midY)) { return }
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        throw NSError(domain: "WorkspaceWindowTests", code: 21,
+                      userInfo: [NSLocalizedDescriptionKey: "The selected Explorer item never became visible after project restoration"])
+    }
+
     @MainActor private static func checkExplorer(state: AppState, hosting boardHosting: NSView, window: NSWindow, evidence: URL) async throws {
         // The global Explorer remains a supported production view. Mount it
         // directly here so its inspector/viewport regressions stay covered
@@ -625,8 +658,9 @@ import SwiftUI
         window.setContentSize(NSSize(width: 380, height: 430)); await settleNavigation()
         try expect(state.workspace.selectedCaptureID == first.id && state.workspace.explorerQuery.isEmpty,
             "Compact resize preserves selection without introducing a hidden search filter")
-        try expect(try find(hosting, id: "explorer-paste").isEnabled && find(hosting, id: "explorer-add-files").isEnabled,
-            "Compact Explorer keeps accessible paste and import alternatives")
+        try expect(try find(hosting, id: "project-open-folder").isEnabled
+            && !nodes(hosting).contains { ["explorer-paste", "explorer-add-files", "caption-select-all", "caption-selection-count"].contains($0.identifier ?? "") },
+            "Compact Explorer shows its direct folder action and leaves space for cards")
         try saveImage(hosting, to: evidence.appendingPathComponent("explorer-compact.png"))
         try expect(try find(hosting, id: "workspace-item-\(first.id.uuidString)").press(), "Compact row opens details")
         await settleNavigation()
@@ -652,12 +686,14 @@ import SwiftUI
         state.libraryProject = "Explorer scroll A"; state.workspace.selectedCaptureID = projectA[2].id
         state.libraryProject = "Explorer scroll B"; state.workspace.selectedCaptureID = projectB[4].id
         await settleNavigation()
-        state.libraryProject = "Explorer scroll A"; await settleNavigation()
+        state.libraryProject = "Explorer scroll A"
+        try await waitForVisibleExplorerItem(projectA[2].id, in: hosting, window: window)
         fputs("Explorer project return A: selected=\(String(describing: state.workspace.selectedCaptureID)), expected=\(projectA[2].id), savedViewport=\(String(describing: state.workspaceViewport)); \(nativeListDescription(try listScrollView(in: hosting)))\n", stderr)
         try expect(state.workspace.mode == .collection && state.workspace.selectedCaptureID == projectA[2].id
             && (try selectedCardIsVisible(projectA[2].id, in: hosting, window: window)),
             "Explorer restores its remembered deep capture into the native List viewport after switching project")
-        state.libraryProject = "Explorer scroll B"; await settleNavigation()
+        state.libraryProject = "Explorer scroll B"
+        try await waitForVisibleExplorerItem(projectB[4].id, in: hosting, window: window)
         fputs("Explorer project return B: selected=\(String(describing: state.workspace.selectedCaptureID)), expected=\(projectB[4].id), savedViewport=\(String(describing: state.workspaceViewport)); \(nativeListDescription(try listScrollView(in: hosting)))\n", stderr)
         try expect(state.workspace.selectedCaptureID == projectB[4].id
             && (try selectedCardIsVisible(projectB[4].id, in: hosting, window: window)),
@@ -729,6 +765,227 @@ import SwiftUI
         }
         try expect(stationaryAfterExpiry && state.workspace.selectedCaptureID == projectB[4].id && state.route == .library,
             "Explorer visible cards remain within one point after the bounded viewport guard has expired")
+        try await checkExplorerScrollerTransition(state: state, hosting: hosting, window: window, evidence: evidence)
+    }
+
+    /// A local legacy/overlay switch reproduces the observed gutter transition
+    /// without changing system preferences. Identity plus within-viewport offset
+    /// is the oracle; raw scroll offsets alone cannot prove reading continuity.
+    @MainActor private static func checkExplorerScrollerTransition(state: AppState, hosting: NSView,
+                                                                    window: NSWindow, evidence: URL) async throws {
+        let list = try listScrollView(in: hosting)
+        let savedFrame = window.frame, savedStyle = list.scrollerStyle
+        let savedAutoHide = list.autohidesScrollers, savedVertical = list.hasVerticalScroller
+        let project = state.libraryProject, selection = state.workspace.selectedCaptureID
+        defer {
+            list.scrollerStyle = savedStyle; list.autohidesScrollers = savedAutoHide
+            list.hasVerticalScroller = savedVertical; window.setFrame(savedFrame, display: true)
+        }
+        func visibleAnchor() throws -> (id: String, offset: CGFloat) {
+            let viewport = window.convertToScreen(list.contentView.convert(list.contentView.bounds, to: nil))
+            guard let first = nodes(hosting).filter({
+                $0.identifier?.hasPrefix("workspace-item-") == true && $0.frame.height > 0
+                    && viewport.contains(NSPoint(x: $0.frame.midX, y: $0.frame.midY))
+            }).max(by: { $0.frame.maxY < $1.frame.maxY }), let id = first.identifier else {
+                throw NSError(domain: "WorkspaceWindowTests", code: 20,
+                    userInfo: [NSLocalizedDescriptionKey: "Scroller fixture needs an actually visible capture identity"])
+            }
+            return (id, viewport.maxY - first.frame.maxY)
+        }
+        func sameAnchor(_ lhs: (id: String, offset: CGFloat), _ rhs: (id: String, offset: CGFloat)) -> Bool {
+            lhs.id == rhs.id && abs(lhs.offset - rhs.offset) <= 1
+        }
+        var receipts: [[String: Any]] = []
+        var failures: [String] = []
+        // Exercise release controls first, so a red gutter regression does not
+        // prevent evidence that intentional resize/scroll still wins.
+        for mode in ["outer-window-resize", "user-scroll", "gutter-only"] {
+            window.setContentSize(NSSize(width: 1000, height: 720))
+            list.hasVerticalScroller = true; list.autohidesScrollers = false; list.scrollerStyle = .overlay
+            list.tile(); await settleNavigation()
+            let overlayClip = list.contentView.bounds.size, scrollBounds = list.bounds.size
+            let gutterWidth = NSScroller.scrollerWidth(for: list.verticalScroller?.controlSize ?? .regular,
+                                                       scrollerStyle: .legacy)
+            list.scrollerStyle = .legacy; list.tile(); await settleNavigation()
+            try expect(try listScrollView(in: hosting) === list && list.documentView is NSTableView,
+                "Scroller regression uses the same attached production Explorer table")
+            try expect(gutterWidth > 0 && list.bounds.size == scrollBounds
+                && abs(overlayClip.height - list.contentView.bounds.height) <= 0.5
+                && abs(overlayClip.width - list.contentView.bounds.width - gutterWidth) <= 0.5,
+                "UNVERIFIED scroller fixture admission: legacy style must reserve the actual native gutter inside unchanged scroll bounds")
+            list.contentView.scroll(to: NSPoint(x: 0, y: 500)); list.reflectScrolledClipView(list.contentView)
+            await settleNavigation()
+            let before = try visibleAnchor(), outer = window.frame, clip = list.contentView.bounds.size
+            guard let nativeTable = list.documentView as? NSTableView else { throw CocoaError(.fileReadUnknown) }
+            let rowsBeforeInsertion = nativeTable.numberOfRows
+            var requestedScrollY: CGFloat?
+            var appliedScrollY: CGFloat?
+            let mutationStarted = ProcessInfo.processInfo.systemUptime
+            _ = try state.store.capture(text: "Fictional Explorer \(mode) arrival",
+                receipt: .automatic(.automaticClipboard), projectName: project)
+            var desired = before
+            var observedGutterClip: NSSize?
+            var roundTripGutterClip: NSSize?
+            var roundTripElapsed: Double?
+            if mode == "gutter-only" {
+                // Let the incoming SwiftUI update mount before changing only
+                // this scroll view's style; it may otherwise reset the style
+                // during the same pending native layout transaction.
+                await Task.yield(); try await Task.sleep(for: .milliseconds(20))
+                func geometry(_ stage: String) -> [String: Any] {
+                    ["stage": stage, "outer": NSStringFromRect(window.frame),
+                     "scrollBounds": NSStringFromSize(list.bounds.size),
+                     "clip": NSStringFromSize(list.contentView.bounds.size),
+                     "style": list.scrollerStyle.rawValue, "autohides": list.autohidesScrollers,
+                     "vertical": list.hasVerticalScroller, "horizontal": list.hasHorizontalScroller,
+                     "secondsAfterMutation": ProcessInfo.processInfo.systemUptime - mutationStarted]
+                }
+                var admission = [geometry("before-style-change")]
+                list.scrollerStyle = .overlay; list.tile()
+                admission.append(geometry("after-native-tile"))
+                hosting.layoutSubtreeIfNeeded()
+                admission.append(geometry("after-hosting-layout"))
+                observedGutterClip = list.contentView.bounds.size
+                let diagnostic: [String: Any] = ["geometry": admission,
+                    "expectedOuter": NSStringFromRect(outer), "expectedScrollBounds": NSStringFromSize(scrollBounds),
+                    "expectedOverlayClip": NSStringFromSize(overlayClip), "legacyClip": NSStringFromSize(clip)]
+                fputs("EXPLORER_GUTTER_ADMISSION \(diagnostic)\n", stderr)
+                try JSONSerialization.data(withJSONObject: diagnostic, options: [.prettyPrinted, .sortedKeys])
+                    .write(to: evidence.appendingPathComponent("explorer-gutter-admission.json"))
+                try expect(window.frame == outer && list.bounds.size == scrollBounds
+                    && abs(list.contentView.bounds.width - overlayClip.width) <= 0.5
+                    && list.contentView.bounds.width > clip.width
+                    && abs(list.contentView.bounds.height - clip.height) <= 0.5,
+                    "UNVERIFIED scroller fixture admission: only the real native gutter disappears with unchanged outer geometry")
+            } else {
+                if mode == "outer-window-resize" {
+                    window.setContentSize(NSSize(width: 1000, height: 800))
+                }
+                // Wait only for the inserted native row and real resize, leaving
+                // the original protection lifetime available for deliberate input.
+                repeat {
+                    await Task.yield()
+                    try await Task.sleep(for: .milliseconds(10))
+                    hosting.layoutSubtreeIfNeeded()
+                    if nativeTable.numberOfRows == rowsBeforeInsertion + 1,
+                       mode != "outer-window-resize" || list.contentView.bounds.height > clip.height { break }
+                } while ProcessInfo.processInfo.systemUptime - mutationStarted < 0.4
+                try expect(nativeTable.numberOfRows == rowsBeforeInsertion + 1,
+                    "UNVERIFIED release fixture admission: the inserted native row is mounted before deliberate input")
+                if mode == "outer-window-resize" {
+                    try expect(window.frame.height > outer.height && list.contentView.bounds.height > clip.height,
+                        "The resize control changes actual outer and clip geometry rather than only scroller style")
+                } else {
+                    try expect(window.frame == outer && list.contentView.bounds.size == clip,
+                        "The user-scroll control has no accompanying viewport resize")
+                    NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: list)
+                }
+                // This local native clip action is an observer/cancellation
+                // regression, not a physical trackpad latency claim. Resize
+                // deliberately gets no scroll-start signal, isolating its release.
+                let requestedY = list.contentView.bounds.minY + 260
+                list.contentView.scroll(to: NSPoint(x: 0, y: requestedY))
+                list.reflectScrolledClipView(list.contentView)
+                requestedScrollY = requestedY
+                appliedScrollY = list.contentView.bounds.minY
+                try expect(abs(list.contentView.bounds.minY - requestedY) <= 1,
+                    "The native clip applies the deliberate 260-point movement before insertion protection expires")
+                desired = try visibleAnchor()
+            }
+            let actionElapsed = ProcessInfo.processInfo.systemUptime - mutationStarted
+            try expect(actionElapsed < 0.6,
+                "UNVERIFIED scroller fixture admission: the geometry/user action must occur before insertion protection expires")
+            if mode == "gutter-only" {
+                // Let queued native insertion/width restoration run, then
+                // flush its current layout before inspecting the first sample.
+                // The generic navigation wait also pumps 200ms synchronously;
+                // keep enough of the original 600ms ownership for the return.
+                await Task.yield(); try await Task.sleep(for: .milliseconds(80))
+                hosting.layoutSubtreeIfNeeded()
+            } else { await settleNavigation() }
+            let first = try visibleAnchor()
+            if mode == "gutter-only" {
+                let expandedClip = list.contentView.bounds.size
+                let beforeReturnElapsed = ProcessInfo.processInfo.systemUptime - mutationStarted
+                try expect(window.frame == outer && list.bounds.size == scrollBounds
+                    && abs(expandedClip.width - overlayClip.width) <= 0.5
+                    && abs(expandedClip.height - clip.height) <= 0.5,
+                    "UNVERIFIED round-trip fixture admission: first settled sample still has the real expanded gutter width")
+                list.scrollerStyle = .legacy; list.tile(); hosting.layoutSubtreeIfNeeded()
+                roundTripGutterClip = list.contentView.bounds.size
+                let afterReturnElapsed = ProcessInfo.processInfo.systemUptime - mutationStarted
+                roundTripElapsed = afterReturnElapsed
+                let roundTrip: [String: Any] = ["outerBefore": NSStringFromRect(outer),
+                    "outerAfter": NSStringFromRect(window.frame), "scrollBounds": NSStringFromSize(list.bounds.size),
+                    "legacyClip": NSStringFromSize(clip), "expandedClip": NSStringFromSize(expandedClip),
+                    "returnedClip": NSStringFromSize(list.contentView.bounds.size),
+                    "beforeReturnSeconds": beforeReturnElapsed, "afterReturnSeconds": afterReturnElapsed,
+                    "firstID": first.id, "firstOffset": first.offset, "style": list.scrollerStyle.rawValue]
+                fputs("EXPLORER_GUTTER_ROUNDTRIP \(roundTrip)\n", stderr)
+                try JSONSerialization.data(withJSONObject: roundTrip, options: [.prettyPrinted, .sortedKeys])
+                    .write(to: evidence.appendingPathComponent("explorer-gutter-roundtrip.json"))
+                try expect(afterReturnElapsed < 0.6 && window.frame == outer && list.bounds.size == scrollBounds
+                    && abs(list.contentView.bounds.width - clip.width) <= 0.5
+                    && abs(expandedClip.width - list.contentView.bounds.width - gutterWidth) <= 0.5
+                    && abs(list.contentView.bounds.height - clip.height) <= 0.5,
+                    "UNVERIFIED round-trip fixture admission: the actual native gutter returns before 600ms with unchanged outer geometry")
+            }
+            if mode == "user-scroll" {
+                NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+            }
+            // Cross the original and rearmed 600ms protection lifetimes. A
+            // matching first sample alone could hide a later native reflow.
+            try await Task.sleep(for: .milliseconds(700)); await settleNavigation()
+            let final = try visibleAnchor()
+            // Native insertion changes estimated row heights after the explicit
+            // scroll. The immediate virtual AX identity can still be recycled.
+            // Verify delivered input above, then require the new settled reading
+            // item to survive expiry without replaying the old anchor.
+            let keepsReadingPosition = mode == "gutter-only"
+                ? sameAnchor(before, first) && sameAnchor(before, final)
+                : first.id != before.id && sameAnchor(first, final)
+            let keepsContext = state.libraryProject == project && state.workspace.selectedCaptureID == selection
+                && state.route == .library
+            // Both directions were explicitly admitted on the same attached
+            // native viewport. Require the restored legacy width after expiry,
+            // not merely either of the two widths seen during the transition.
+            let returnedGutterWidth = abs(list.contentView.bounds.width - clip.width) <= 0.5
+            let geometryValid = mode == "outer-window-resize"
+                ? window.frame.height > outer.height && list.contentView.bounds.height > clip.height
+                : window.frame == outer && list.bounds.size == scrollBounds
+                    && abs(list.contentView.bounds.height - clip.height) <= 0.5
+                    && (mode == "gutter-only" ? observedGutterClip != nil && roundTripGutterClip != nil && returnedGutterWidth
+                        : abs(list.contentView.bounds.width - clip.width) <= 0.5)
+            let outcome = keepsReadingPosition && keepsContext && geometryValid
+            let receipt: [String: Any] = ["case": mode, "passed": outcome,
+                "beforeID": before.id, "beforeOffset": before.offset,
+                "expectedID": mode == "gutter-only" ? before.id : first.id,
+                "expectedOffset": mode == "gutter-only" ? before.offset : first.offset,
+                "immediateAXID": desired.id, "immediateAXOffset": desired.offset,
+                "requestedScrollY": requestedScrollY ?? -1, "appliedScrollY": appliedScrollY ?? -1,
+                "firstID": first.id, "firstOffset": first.offset,
+                "finalID": final.id, "finalOffset": final.offset,
+                "outerBefore": NSStringFromRect(outer), "outerAfter": NSStringFromRect(window.frame),
+                "clipBefore": NSStringFromSize(clip), "clipAfter": NSStringFromSize(list.contentView.bounds.size),
+                "admittedGutterClip": observedGutterClip.map(NSStringFromSize) ?? "not applicable",
+                "roundTripGutterClip": roundTripGutterClip.map(NSStringFromSize) ?? "not applicable",
+                "roundTripBeforeExpirySeconds": roundTripElapsed ?? -1,
+                "finalScrollerStyle": list.scrollerStyle.rawValue,
+                "scrollBounds": NSStringFromSize(scrollBounds), "nativeLegacyGutterWidth": gutterWidth,
+                "contextPreserved": keepsContext, "geometryValid": geometryValid,
+                "actionBeforeExpirySeconds": actionElapsed]
+            receipts.append(receipt)
+            fputs("EXPLORER_SCROLLER_REGRESSION \(receipt)\n", stderr)
+            try JSONSerialization.data(withJSONObject: ["cases": receipts,
+                "scope": "Real Explorer with fictional data; only local scroller style, native resize and own-scroll notifications. No global preferences or physical-input claim."],
+                options: [.prettyPrinted, .sortedKeys]).write(to: evidence.appendingPathComponent("explorer-scroller-regression.json"))
+            if !outcome {
+                failures.append(mode)
+                try saveImage(hosting, to: evidence.appendingPathComponent("explorer-scroller-\(mode)-failure.png"))
+            }
+        }
+        try expect(failures.isEmpty,
+            "Explorer preserves capture identity/offset across a gutter-only change and releases stale insertion anchoring for resize/user scroll; failed: \(failures.joined(separator: ", "))")
     }
 
     @MainActor private static func checkDetailResizing(state: AppState, hosting: NSView,
@@ -821,10 +1078,14 @@ import SwiftUI
         let task = try state.store.createTask(text: "Fictional responsive task", reminderAt: savedReminder, planning: planning)
         try state.store.update(task, comment: "Saved task context", reminderAt: savedReminder,
                                reminderTimeZoneID: TimeZone.current.identifier)
+        let savedCommentID = task.commentThread[0].id
         _ = try state.store.capture(text: "A related fictional reference", parentTask: task)
         state.openCapture(task.id, focus: "task")
         await settleNavigation()
         guard let draft = state.selectedDraft else { throw NSError(domain: "WorkspaceWindowTests", code: 9) }
+        try expect(try find(hosting, id: "detail-section-comments").press(),
+            "Add comment opens the composer before the user begins an unfinished reply")
+        await settleNavigation()
         draft.comment = "Unsaved note survives every resize"
         draft.commentComposer = "An unposted reply survives every resize"
         draft.reminderDate = savedReminder.addingTimeInterval(3600)
@@ -851,8 +1112,10 @@ import SwiftUI
             try expect(state.detailFocus == "task" && detailNodes.contains { $0.identifier == "detail-pane-task" }
                 && detailNodes.contains { $0.identifier == "task-checklist-new" }
                 && detailNodes.contains { $0.identifier == "detail-section-reminder" }
-                && !detailNodes.contains { $0.identifier == "capture-comment-composer" || $0.identifier == "capture-reminder-panel" },
-                "Resizing retains the exclusive Task pane and native checklist; Comments and Reminder remain separate sections")
+                && detailNodes.contains { $0.identifier == "detail-pane-comments" }
+                && detailNodes.contains { $0.identifier == "capture-comment-composer" }
+                && !detailNodes.contains { $0.identifier == "reminder-editor" },
+                "Resizing retains open Plan, the pending comment composer and inline Comments while Reminder remains collapsed")
             let visible = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
             let save = try find(hosting, id: "detail-save")
             try expect(save.isEnabled && visible.insetBy(dx: -1, dy: -1).contains(save.frame),
@@ -863,9 +1126,9 @@ import SwiftUI
             }
             try saveImage(hosting, to: evidence.appendingPathComponent("detail-task-editing-\(Int(size.width))x\(Int(size.height))-light.png"))
         }
-        // Comments and Reminder are mutually exclusive tabs, not simultaneous
-        // disclosures. Exercise their real actions after the resize/focus checks
-        // and verify neither selecting a tab nor resizing implicitly saves.
+        // The comment composer and independent disclosures retain their drafts.
+        // Exercise actual actions after native resize/focus checks; changing
+        // editor visibility must never implicitly save or hide saved comments.
         try expect(try find(hosting, id: "detail-section-reminder").press(),
             "The retained Reminder section opens its actual scheduling panel")
         await settleNavigation()
@@ -873,25 +1136,47 @@ import SwiftUI
             window.setContentSize(size)
             await settleNavigation()
             let detailNodes = nodes(hosting, includeSubviews: false)
-            try expect(state.detailFocus == "reminder" && detailNodes.contains { $0.identifier == "capture-reminder-panel" }
-                && detailNodes.contains { $0.identifier == "reminder-mode-date" || $0.label == "Date" }
-                && !detailNodes.contains { $0.identifier == "capture-comment-composer" },
-                "The selected Reminder panel and date controls survive compact/expanded resizing")
+            let reminderRow = try find(hosting, id: "detail-section-reminder")
+            let planRow = try find(hosting, id: "detail-section-task")
+            try expect(reminderRow.valueText.hasPrefix("Expanded.") && planRow.valueText.hasPrefix("Expanded.")
+                && detailNodes.contains { $0.identifier == "detail-pane-comments" }
+                && detailNodes.contains { $0.identifier == "capture-comment-composer" },
+                "Reminder and Plan remain independently expanded alongside the pending comment after resize")
+            _ = try await scrollControlIntoView(hosting, id: "reminder-mode-date", window: window)
+            _ = try await scrollControlIntoView(hosting, id: "task-checklist-new", window: window)
             try expect(state.selectedDraft === draft && draft.comment == "Unsaved note survives every resize"
                 && draft.commentComposer == "An unposted reply survives every resize"
                 && draft.reminderDate == savedReminder.addingTimeInterval(3600) && draft.hasChanges,
-                "Tab selection and resizing retain all unpublished changes in the original draft")
+                "Opening sections and resizing retain all unpublished changes in the original draft")
         }
-        try expect(try find(hosting, id: "detail-section-comments").press(),
-            "Comments can be opened without saving or removing the reminder")
+        try expect(try find(hosting, id: "capture-close-comment-composer").press(),
+            "The pending comment composer can be hidden without saving or removing the reminder")
         await settleNavigation()
-        try expect(nodes(hosting, includeSubviews: false).contains { $0.identifier == "capture-comment-composer" }
-            && !nodes(hosting, includeSubviews: false).contains { $0.identifier == "capture-reminder-panel" }
-            && draft.commentComposer == "An unposted reply survives every resize",
-            "Returning to Comments restores its unposted composer")
+        let commentsWithoutComposer = nodes(hosting, includeSubviews: false)
+        try expect(commentsWithoutComposer.contains { $0.identifier == "detail-pane-comments" }
+            && commentsWithoutComposer.contains { $0.identifier == "capture-comment-card-" + savedCommentID.uuidString }
+            && !commentsWithoutComposer.contains { $0.identifier == "capture-comment-composer" },
+            "Hiding the composer keeps the saved legacy task comment visible")
+        try expect(try find(hosting, id: "detail-section-comments").press(),
+            "Continue comment restores the retained composer without saving or removing the reminder")
+        await settleNavigation()
+        for section in ["reminder", "task"] {
+            try expect(try find(hosting, id: "detail-section-" + section).valueText.hasPrefix("Expanded."),
+                "Continuing the comment keeps the independent \(section) disclosure expanded")
+        }
+        for control in ["capture-comment-composer", "reminder-mode-date", "task-checklist-new"] {
+            _ = try await scrollControlIntoView(hosting, id: control, window: window)
+        }
+        try expect(draft.commentComposer == "An unposted reply survives every resize",
+            "Comments retains its unposted reply while all three real editors remain reachable by ordinary scrolling")
         window.setContentSize(expandedSize); await settleNavigation()
         try expect(try find(hosting, id: "detail-section-task").press(),
-            "The real Task section action returns to the retained checklist")
+            "The real Plan disclosure collapses its checklist")
+        await settleNavigation()
+        try expect(!nodes(hosting, includeSubviews: false).contains { $0.identifier == "task-checklist-new" },
+            "Collapsed Plan does not expose a hidden checklist editor")
+        try expect(try find(hosting, id: "detail-section-task").press(),
+            "The Plan disclosure reopens its retained checklist")
         await settleNavigation()
         window.setContentSize(compactSize); await settleNavigation()
         let retainedInput = try findLabeled(hosting, label: "Add a next step")
@@ -899,10 +1184,10 @@ import SwiftUI
         let retainedInputText = (retainedInput.object as? NSTextField)?.stringValue
             ?? (retainedInput.value("accessibilityValue") as? String)
         try expect(retainedInputText == pendingStep,
-            "Switching annotation tabs preserves the unfinished task checklist input")
+            "Collapsing and reopening Plan preserves the unfinished task checklist input")
         try expect(task.comment == "Saved task context" && task.reminderAt == savedReminder
             && task.taskPlanning?.checklist.count == 1 && draft.planning.checklist.count == 1,
-            "Window resizing and annotation tabs neither commit draft edits nor add unfinished checklist input")
+            "Window resizing and independent disclosures neither commit draft edits nor add unfinished checklist input")
     }
 
     @MainActor private static func run() async throws {
@@ -947,6 +1232,20 @@ import SwiftUI
         application.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        // Only observe this fixture's own window. A physical key arriving while
+        // the permanent Search field owns focus can legitimately leave Projects;
+        // distinguish that from a menu or resize unexpectedly changing routes.
+        // Record key codes and lengths, never the text a person may have typed.
+        let inputMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated {
+                if event.windowNumber == window.windowNumber {
+                    let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
+                    fputs("Workspace owned-window key: code=\(event.keyCode) characterCount=\(event.characters?.count ?? 0) modifiers=\(event.modifierFlags.rawValue) route=\(state.route) mode=\(state.workspace.mode) queryLength=\(state.query.count) firstResponder=\(responder)\n", stderr)
+                }
+            }
+            return event
+        }
+        defer { if let inputMonitor { NSEvent.removeMonitor(inputMonitor) } }
         settle()
         let accessibility = await Task.detached {
             let process = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
@@ -1022,6 +1321,8 @@ import SwiftUI
             window.setContentSize(size); settle()
             for mode in WorkspaceMode.allCases {
                 state.workspace.mode = mode; settle()
+                try expect(state.route == .library && state.query.isEmpty,
+                    "Resizing and changing workspace mode retain Projects without entering Search: size=\(size), mode=\(mode), route=\(state.route), queryLength=\(state.query.count), firstResponder=\(String(describing: window.firstResponder.map { String(describing: type(of: $0)) }))")
                 let visibleContent = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
                 if mode == .collection {
                     let picker = try find(hosting, id: "workspace-project-picker")
@@ -1047,7 +1348,7 @@ import SwiftUI
                         "Named-project workspace is available at \(Int(size.width))-point width")
                     try checkProjectOpenTarget(in: hosting, viewport: projectItems.frame,
                         message: "Project content retains a fully visible 32-point open target at \(Int(size.width))-point width")
-                    for id in ["board-search", "project-export", "project-actions"] {
+                    for id in ["global-search", "project-export", "project-actions"] {
                         let action = try find(hosting, id: id)
                         try expect(action.frame.width > 0 && visibleContent.insetBy(dx: -1, dy: -1).contains(action.frame),
                             "\(id) remains inside the \(Int(size.width))×\(Int(size.height)) project workspace")
@@ -1061,20 +1362,30 @@ import SwiftUI
                             || ["Export", "Copy project", "Copy", "Export ZIP"].contains($0.label ?? ""))
                     }, "Projects avoids duplicate day/week export and standalone copy menus at \(Int(size.width))-point width")
                     try await selectProjectFilter("Files", in: hosting, message: "Project Files filter is usable below the compact header")
+                    try expect(state.route == .library && state.query.isEmpty,
+                        "Opening and applying the native Files menu retains Projects: route=\(state.route), queryLength=\(state.query.count)")
                     try expect(state.projectPresentation["Client A"]?.filterRawValue == "Files",
                         "The real Files filter action updates the current project's visible type scope")
                     try expect(try find(hosting, id: "workspace-project-picker").valueText == "4 items",
                         "Filtering the grid never changes the dropdown's whole-project total")
                     if size.width == 380 {
-                        let more = try await nativeWorkspaceMenu(hosting, id: "board-more", containing: "Settings")
+                        let more = try await nativeWorkspaceMenu(hosting, id: "board-more", containing: "Manage projects…")
+                        try expect(state.route == .library && state.query.isEmpty,
+                            "Opening and dismissing Export and manage retains Projects: route=\(state.route), queryLength=\(state.query.count)")
                         let compactActions = menuItems(more)
-                        try expect(["New task", "Toggle Auto Capture", "Settings", "Expand or restore window",
-                                    "Manage projects…", "Archived cards…", "Recently Deleted",
+                        try expect(["Manage projects…", "Archived cards…", "Recently Deleted",
                                     "Back up archive…", "Restore archive backup…"].allSatisfy { title in
                             compactActions.contains { $0.title == title && $0.isEnabled && $0.action != nil }
-                        }, "Compact Projects keeps secondary app actions in its real accessible More menu")
+                        }, "Compact Projects keeps organization and backup actions in its accessible Export and manage menu")
+                        for id in ["timeline-action-add", "timeline-auto-capture", "board-settings", "window-expand"] {
+                            let action = try find(hosting, id: id)
+                            try expect(action.isEnabled && visibleContent.insetBy(dx: -1, dy: -1).contains(action.frame),
+                                "Compact Projects keeps \(id) directly available in the shared toolbar")
+                        }
                     }
                     try await selectProjectFilter("Clear type filter", in: hosting, message: "Restore all project items")
+                    try expect(state.route == .library && state.query.isEmpty,
+                        "Clearing the native project type filter retains Projects: route=\(state.route), queryLength=\(state.query.count)")
                     try expect(state.projectPresentation["Client A"]?.filterRawValue == "All",
                         "Clear type filter restores the complete project's visible type scope")
                 } else {
@@ -1114,13 +1425,13 @@ import SwiftUI
             try saveImage(hosting, to: evidence.appendingPathComponent("workspace-\(mode.rawValue)-380x650-dark.png"))
         }
 
-        // A long client name must never push the task count or actions out of
+        // A long client name must never push the task tabs or actions out of
         // the minimum window. Notes-only projects remain first-class choices.
         let longProject = "Fictional International Creative Studio — Quarterly launch materials, client approvals and follow-up work"
         try state.workspace.setScratchpad(text: "A project can begin with a note before its first task.", project: longProject)
         state.libraryProject = longProject
         theme.setDarkMode(false)
-        for size in [NSSize(width: 380, height: 430), NSSize(width: 760, height: 680)] {
+        for size in [NSSize(width: 380, height: 430), NSSize(width: 400, height: 600), NSSize(width: 760, height: 680)] {
             window.setContentSize(size); state.openLibrary(); settle()
             state.workspace.mode = .collection; settle()
             let projectContent = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
@@ -1150,9 +1461,13 @@ import SwiftUI
                 try expect(!nodes(hosting).contains { $0.identifier == "today-receipts-heading"
                     || $0.identifier?.hasPrefix("today-receipt-card-") == true },
                     "Tasks does not repeat the Captions list in the \(scope) view")
-                let summary = try find(hosting, id: "today-plan-summary")
-                try expect(visible.contains(summary.frame) && summary.label == "0 items in this task view",
-                    "A notes-only project has an accurate visible zero count in \(scope)")
+                try expect(!nodes(hosting).contains { $0.identifier == "today-plan-summary"
+                    || $0.identifier == "caption-selection-count" || $0.identifier == "caption-select-all"
+                    || $0.identifier == "caption-selection-actions" },
+                    "An empty \(scope) task view has no item-count or Select all section")
+                let empty = try find(hosting, id: "task-view-empty")
+                try expect(empty.frame.width > 0 && empty.frame.height > 0 && visible.contains(empty.frame),
+                    "An empty \(scope) task view retains its explanatory empty state")
                 for (id, label) in [("today", "Today"), ("later", "Upcoming"), ("done", "Completed")] {
                     let tab = try find(hosting, id: "task-view-" + id)
                     try expect(tab.label == label && tab.interactionFrame.height >= 32
@@ -1161,16 +1476,18 @@ import SwiftUI
                 }
             }
             state.todayPlanningScope = "today"; settle()
-            let todayProject = try find(hosting, id: "today-project-picker")
+            let todayProject = try find(hosting, id: "workspace-project-picker")
             try expect(visible.insetBy(dx: -1, dy: -1).contains(todayProject.interactionFrame),
                 "Long Tasks project remains inside the \(Int(size.width))-point window")
             try saveImage(hosting, to: evidence.appendingPathComponent("today-long-project-\(Int(size.width))x\(Int(size.height))-light.png"))
             let projectNameDiagnostic = todayProject.label?.contains(longProject) == true ? "" :
                 "; project=\(String(describing: state.libraryProject)), size=\(size), selected={\(todayProject.textDiagnostic)}, same-ID nodes=["
-                + nodes(hosting).filter { $0.identifier == "today-project-picker" }
+                + nodes(hosting).filter { $0.identifier == "workspace-project-picker" }
                     .map(\.textDiagnostic).joined(separator: "; ") + "]"
             try expect(todayProject.label?.contains(longProject) == true,
                 "The visible project picker retains the full project name in accessibility" + projectNameDiagnostic)
+            try expect(!nodes(hosting).contains { $0.identifier == "today-project-picker" },
+                "Tasks uses the shared project picker without a second project menu below the tabs")
             let add = try find(hosting, id: "timeline-action-add")
             try expect(add.frame.width >= 28 && add.frame.height >= 28 && visible.contains(add.frame)
                 && !nodes(hosting).contains { $0.identifier == "today-add-task" },
@@ -1195,10 +1512,10 @@ import SwiftUI
                 "The task card fits the compact content width at \(Int(factor * 100)) percent")
             try expect(!nodes(hosting).contains { $0.identifier?.hasPrefix("today-receipt-card-") == true },
                 "A task captured today has no duplicate receipt card at \(Int(factor * 100)) percent")
-            let summary = try find(hosting, id: "caption-selection-count")
-            try expect(summary.label == "1 item"
-                && !nodes(hosting).contains { $0.identifier == "today-plan-summary" },
-                "The selection toolbar displays the task count once without a duplicate summary")
+            try expect(!nodes(hosting).contains { $0.identifier == "today-plan-summary"
+                || $0.identifier == "caption-selection-count" || $0.identifier == "caption-select-all"
+                || $0.identifier == "caption-selection-actions" },
+                "The populated task view omits its idle item-count and Select all section at \(Int(factor * 100)) percent")
             let openTask = try await scrollControlIntoView(hosting, id: "today-plan-task-\(zoomTask.id.uuidString)", window: window)
             let more = try find(hosting, id: "capture-more-\(zoomTask.id.uuidString)")
             for action in [openTask, more] {
@@ -1217,8 +1534,8 @@ import SwiftUI
         }
         state.workspaceZoom.reset(); await settleNavigation()
         let addTask = try find(hosting, id: "timeline-action-add")
-        try expect(addTask.press(), "The single Board New task action supports native activation")
-        settle()
+        try expect(addTask.press(), "The single Board Plus supports native activation")
+        try await chooseNewTaskFromPlus()
         try expect(state.route == .newTask && state.newTaskProject == longProject
             && state.newTaskDraft.planning == TaskPlanning(),
             "New task preserves its project and starts without an implicit schedule")

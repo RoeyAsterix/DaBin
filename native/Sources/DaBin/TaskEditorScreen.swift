@@ -63,7 +63,7 @@ struct NewTaskScreen: View {
                 }.padding(.horizontal, 16).padding(.bottom, 14)
             }
             HStack(spacing: 10) {
-                Menu {
+                DaBinMenu(.projectChoice) {
                     Button("Manage projects…") { state.presentProjectManagement(project: state.newTaskProject) }
                 } label: {
                     HStack(spacing: 5) {

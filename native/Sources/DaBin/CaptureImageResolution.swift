@@ -111,6 +111,9 @@ final class CaptureProgressiveImageLoader: ObservableObject {
         activeRegionRequest = request
         guard let request else { region = nil; return }
         guard request.file == file, request.expectedFileStamp == fileStamp else { return }
+        // PNG cropping can still decode the whole compressed source. A tighter
+        // viewport already covered by sharp pixels must not repeat that work.
+        if let region, region.satisfies(request) { return }
         let expectedGeneration = generation
         do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
         guard !Task.isCancelled, generation == expectedGeneration, activeRegionRequest == request else { return }

@@ -141,7 +141,7 @@ import SwiftUI
             context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
     }
     private static func accepts(_ source: NativeContentDragView, node: CaptionDragAX, window: NSWindow) -> Bool {
-        source.gestureRecognizer(NSPanGestureRecognizer(), shouldAttemptToRecognizeWith: pressEvent(at: node, in: window))
+        source.acceptsContentDrag(pressEvent(at: node, in: window))
     }
     private static func source(label: String, anchor: CaptionDragAX? = nil,
                                in view: NSView, window: NSWindow) throws -> NativeContentDragView {
@@ -247,6 +247,12 @@ import SwiftUI
         // the same schema validation applied to every saved capture.
         file.contentIndexVersion = ContentIndexService.currentVersion
         try store.save(captures: [note, task, file])
+        // The same saved text and file must transfer from both Captions and
+        // Tasks without converting or changing their reminder-only metadata.
+        for followUp in [note, file] {
+            try store.update(followUp, comment: followUp.comment, reminderAt: at.addingTimeInterval(3_600),
+                             reminderTimeZoneID: TimeZone.current.identifier)
+        }
         let batchAt = at.addingTimeInterval(-300)
         let firstBatch = try await store.importData(Data("First batch original".utf8), filename: "First-batch.bin", at: batchAt)
         let secondBatch = try await store.importData(Data("Second batch original".utf8), filename: "Second-batch.bin", at: batchAt)
@@ -294,13 +300,74 @@ import SwiftUI
         try await withView(DetailScreen(state: state, capture: task, draft: CaptureDraft(capture: task))) { host, window in
             let caption = try await find("detail-task-caption", in: host)
             try checkCapture(source(label: task.title, anchor: caption, in: host, window: window), expected: [task], store: store)
+            let reader = try await find("task-source-text", in: host)
+            let savedText = task.originalText ?? task.title
+            try expect(reader.text == savedText || reader.label == savedText,
+                       "Task source exposes every saved line independently of its editable title")
+            try outsideSources(reader, in: host, window: window,
+                               reason: "Task source retains native text selection outside the task-caption drag source")
+            for identifier in ["detail-title", "capture-task-status-\(task.id.uuidString)",
+                               "task-focus-duration-\(task.id.uuidString)", "detail-section-comments", "detail-section-reminder"] {
+                let control = try await find(identifier, in: host)
+                try outsideSources(control, in: host, window: window,
+                                   reason: "Task \(identifier) keeps its own input outside the static task-caption drag source")
+            }
             let taskSection = try await find("detail-section-task", in: host)
-            try expect(taskSection.press(), "The task inspector opens after checking the visible preview caption")
+            try outsideSources(taskSection, in: host, window: window,
+                               reason: "Plan and steps disclosure remains independent of the task-caption drag source")
+            try expect(taskSection.press(), "Plan and steps opens through the task page's actual disclosure")
             try await settle(host)
-            try expect(state.detailFocus == "task", "The task editor drag check uses the explicitly opened inspector")
+            try expect(state.detailFocus == "task", "The task editor drag check uses the explicitly opened Plan and steps section")
             let editor = try await find("detail-title", in: host)
             try outsideSources(editor, in: host, window: window, reason: "Editable task title stays outside the static task-caption drag source")
+            let checklist = try await find("task-checklist-new", in: host)
+            try outsideSources(checklist, in: host, window: window,
+                               reason: "Checklist editing stays independent after opening Plan and steps")
         }
+        for followUp in [note, file] {
+            state.showReminders(); state.openCapture(followUp.id)
+            try expect(state.route == .detail && state.primaryBoardRoute == .reminders
+                && state.selectedCapture === followUp && followUp.reminderAt != nil && !followUp.isTask,
+                "The actual Tasks route opens the same saved non-task follow-up")
+            guard let draft = state.selectedDraft else { throw failure("Follow-up detail must own a draft") }
+            try await withView(DetailScreen(state: state, capture: followUp, draft: draft)) { host, window in
+                let caption = try await find("detail-follow-up-caption", in: host)
+                try expect(caption.label == captureTypeLabel(followUp.kind) || caption.text == captureTypeLabel(followUp.kind),
+                           "Follow-up drag metadata shows its content type rather than its original filename")
+                try checkCapture(source(label: followUp.title, anchor: caption, in: host, window: window),
+                                 expected: [followUp], store: store)
+                for identifier in ["detail-follow-up-title", "detail-follow-up-complete", "detail-action-copy",
+                                   "detail-section-comments", "detail-section-reminder"] {
+                    let control = try await find(identifier, in: host)
+                    try outsideSources(control, in: host, window: window,
+                                       reason: "Follow-up \(identifier) retains input outside its saved-content drag handle")
+                }
+                if let savedText = followUp.originalText {
+                    let reader = try await find("task-source-text", in: host)
+                    try expect(reader.text == savedText || reader.label == savedText,
+                               "Reminder-only text exposes its complete saved body")
+                    try outsideSources(reader, in: host, window: window,
+                                       reason: "Reminder-only source text keeps native selection independent of capture dragging")
+                } else {
+                    let original = try await find("detail-action-show-original", in: host)
+                    try outsideSources(original, in: host, window: window,
+                                       reason: "Opening a reminder-only original remains independent of capture dragging")
+                }
+                let comments = try await find("detail-section-comments", in: host)
+                try expect(comments.press(), "Follow-up Add comment opens its composer below the persistent thread")
+                try await settle(host)
+                _ = try await find("detail-pane-comments", in: host)
+                let editor = try await find("capture-comment-composer", in: host)
+                try outsideSources(editor, in: host, window: window,
+                                   reason: "Reminder-only comment editing remains outside the saved-content drag handle")
+                let closeComposer = try await find("capture-close-comment-composer", in: host)
+                try outsideSources(closeComposer, in: host, window: window,
+                                   reason: "Hiding a follow-up composer remains independent of its saved-content drag handle")
+            }
+            try expect(try encoder.encode(CaptureSnapshot(followUp)) == snapshots[followUp.id],
+                       "Follow-up dragging and comment controls preserve its source, reminder occurrence and non-task identity")
+        }
+        state.selectWeeklyDay(at)
         try await withView(ExplorerInspector(state: state, workspace: state.workspace, capture: task, height: 900)) { host, window in
             let title = try await find("explorer-inspector-title", in: host)
             try checkCapture(source(label: task.title, anchor: title, in: host, window: window), expected: [task], store: store)

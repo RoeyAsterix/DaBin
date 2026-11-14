@@ -34,10 +34,9 @@ struct TaskPageSections {
             !$0.isCompleted && ($0.reminderAt.map { $0 < nextDay } ?? false) && !taskIDs.contains($0.id)
         }
         today = Self.unique([
-            Section(id: "planned", title: "Today's plan", items: planned, reorderable: true),
+            Section(id: "planned", title: "Today", items: planned + inbox.filter { !unfinishedIDs.contains($0.id) }, reorderable: true),
             Section(id: "unfinished", title: "Needs another look", items: unfinished),
-            Section(id: "reminders", title: "Reminders", items: reminders),
-            Section(id: "unplanned", title: "Unplanned tasks", items: inbox.filter { !unfinishedIDs.contains($0.id) })
+            Section(id: "reminders", title: "Reminders", items: reminders)
         ])
         let later = TaskPlanningPolicy.sorted(active.filter {
             $0.isTask && !$0.isCompleted && (($0.taskPlanning?.plannedDay ?? "") > todayKey

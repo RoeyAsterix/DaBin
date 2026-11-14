@@ -48,6 +48,26 @@ import PDFKit
         capture.title = "Synthetic screenshot"
         try expect(CaptureCardPreviewPolicy.isFilenameTitle(capture),
             "Extensionless import names are recognized without changing saved metadata")
+        try expect(CaptureCardPreviewPolicy.editableTitle(capture).isEmpty
+            && capture.title == "Synthetic screenshot" && capture.originalFilename == "Synthetic screenshot.png",
+            "Imported task headings offer a naming prompt without rewriting the saved title or original filename")
+        let pasted = Capture(kind: .image, originalFilename: "Pasted image.png", title: "  pasted IMAGE  ")
+        pasted.setConvertedToTask(true)
+        try expect(CaptureCardPreviewPolicy.title(pasted) == "Image task"
+            && CaptureCardPreviewPolicy.editableTitle(pasted).isEmpty,
+            "Clipboard-generated names do not become task titles after harmless case or whitespace changes")
+        let legacyPasted = Capture(kind: .image, title: "Pasted image")
+        legacyPasted.setConvertedToTask(true)
+        try expect(CaptureCardPreviewPolicy.isFilenameTitle(legacyPasted)
+            && CaptureCardPreviewPolicy.editableTitle(legacyPasted).isEmpty,
+            "Legacy clipboard images without filename metadata retain the same useful naming prompt")
+        pasted.title = "Pasted image approval"
+        try expect(CaptureCardPreviewPolicy.title(pasted) == pasted.title
+            && CaptureCardPreviewPolicy.editableTitle(pasted) == pasted.title,
+            "A meaningful authored title containing clipboard words remains intact")
+        let authoredText = Capture(kind: .task, originalText: "Pasted image", title: "Pasted image")
+        try expect(CaptureCardPreviewPolicy.editableTitle(authoredText) == "Pasted image",
+            "Text tasks are never mistaken for imported image metadata")
 
         capture.thumbnailRelativePath = "Previews/\(capture.id.uuidString)/thumbnail.png"
         let thumbnailURL = root.appendingPathComponent(capture.thumbnailRelativePath!)
@@ -178,6 +198,7 @@ import PDFKit
         try expect(CaptureCardInteraction.activationModifiers(for: nil).isEmpty,
                    "Programmatic accessibility activation has no invented mouse-selection modifiers")
 
+        try await captionHeadings(store: store)
         try await storeSelectionChanges()
 
         let invalid = Capture(kind: .image, attachmentRelativePath: "../outside.png",
@@ -199,6 +220,34 @@ import PDFKit
         try expect(CaptureCardPreviewPolicy.fallbackFilename(capture) == "Synthetic screenshot.png",
             "A missing original has an explicit filename fallback despite a concise heading")
         print("PASS: \(checks) preview-first card policy and real bounded loader checks")
+    }
+
+    private static func captionHeadings(store: CaptureStore) async throws {
+        let note = try store.capture(text: "Feedback from the project meeting")[0]
+        let link = try store.capture(text: "https://example.invalid/project-review")[0]
+        for capture in [note, link] {
+            let excerpt = CaptureCardPreviewPolicy.contentText(capture)
+            try expect(!excerpt.isEmpty &&
+                CaptureCardPreviewPolicy.heading(for: capture, hasPreview: false, excerpt: excerpt) == nil,
+                "An unnamed text or link card leads with its original content")
+            try expect(CaptureCardPreviewPolicy.heading(for: capture, hasPreview: false, excerpt: excerpt, snippetName: "Review shortcut") == "Review shortcut",
+                "A named snippet supplies the usual heading on a caption without an explicit title")
+            try store.renameCaption(capture, to: "Project review")
+            try expect(CaptureCardPreviewPolicy.heading(for: capture, hasPreview: false, excerpt: excerpt) == "Project review"
+                && CaptureCardPreviewPolicy.contentText(capture) == excerpt,
+                "A renamed card displays its heading and preserves its original text or link")
+            try expect(CaptureCardPreviewPolicy.heading(for: capture, hasPreview: false, excerpt: excerpt, snippetName: "Review shortcut") == "Project review",
+                "A separate snippet name leaves the caption's chosen title visible")
+        }
+        let document = try await store.importData(pdf(), filename: "Client brief.pdf")
+        try store.renameCaption(document, to: "Client brief")
+        try expect(CaptureCardPreviewPolicy.heading(for: document, hasPreview: true, excerpt: "") == "Client brief",
+            "An authored heading matching the source filename stem stays visible above the PDF")
+        try store.renameCaption(document, to: "Client brief.pdf")
+        try store.convertToTask(document)
+        try expect(CaptureCardPreviewPolicy.title(document) == "Client brief.pdf" &&
+            CaptureCardPreviewPolicy.editableTitle(document) == "Client brief.pdf",
+            "A typed filename remains a visible and editable title after conversion to a task")
     }
 
     /// Real store operations replace trashed/restored objects and change child

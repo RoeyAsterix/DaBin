@@ -144,18 +144,68 @@ import QuartzCore
             try expect(stage.hitTest(stage.convert(CGPoint(x: 1, y: 1), to: stage.superview)) == nil,
                        "The unused sign stage never becomes an invisible input blocker")
         }
-        func click(_ count: Int) -> NSEvent {
-            NSEvent.mouseEvent(with: .leftMouseDown, location: stage.convert(clickPoint, to: nil),
+        guard let stageLayer = stage.layer,
+              let plaque = stageLayer.sublayers?.first(where: { $0.name == "autoCaptureSign.plaque" }) else {
+            throw NSError(domain: "AutoCaptureSignRenderTests", code: 4,
+                userInfo: [NSLocalizedDescriptionKey: "The receipt fixture requires its actual plaque layer."])
+        }
+        for time in [0.38, 0.66] {
+            stage.applySample(normalizedTime: time)
+            for local in [CGPoint(x: plaque.bounds.midX, y: plaque.bounds.midY),
+                          CGPoint(x: plaque.bounds.minX + 1, y: plaque.bounds.midY),
+                          CGPoint(x: plaque.bounds.maxX - 1, y: plaque.bounds.midY)] {
+                let point = plaque.convert(local, to: stageLayer)
+                try expect(stage.bounds.contains(point) && stage.containsInteraction(point)
+                    && stage.hitTest(stage.convert(point, to: stage.superview)) === stage,
+                    "The visible plaque center and side edges accept input at compositor sample \(time)")
+            }
+            let outside = plaque.convert(CGPoint(x: plaque.bounds.minX - 1, y: plaque.bounds.midY), to: stageLayer)
+            let roundedCorner = plaque.convert(CGPoint(x: plaque.bounds.minX + 0.5, y: plaque.bounds.minY + 0.5), to: stageLayer)
+            try expect(!steadyTarget.contains(outside) && !stage.containsInteraction(outside)
+                && !steadyTarget.contains(roundedCorner) && !stage.containsInteraction(roundedCorner),
+                "Plaque hit testing follows its transformed rounded outline, not its bounding box")
+        }
+        let plaquePoint = plaque.convert(CGPoint(x: plaque.bounds.minX + 1, y: plaque.bounds.midY), to: stageLayer)
+        let gap = CGPoint(x: stage.signFrame.minX + 12, y: (stage.signFrame.maxY + steadyTarget.maxY) / 2)
+        try expect(steadyTarget.union(stage.signFrame).contains(gap) && !steadyTarget.contains(gap)
+            && !stage.signFrame.contains(gap) && !stage.containsInteraction(gap),
+            "Transparent space inside the body/plaque bounding union stays pass-through")
+        stage.applySample(normalizedTime: 0)
+        try expect(!steadyTarget.contains(plaquePoint) && !stage.containsInteraction(plaquePoint),
+            "A fully hidden plaque cannot retain an invisible pointer target")
+        stage.applySample(normalizedTime: 0.66)
+        func click(_ count: Int, at point: CGPoint) -> NSEvent {
+            NSEvent.mouseEvent(with: .leftMouseDown, location: stage.convert(point, to: nil),
                 modifierFlags: [], timestamp: Double(count), windowNumber: host.windowNumber, context: nil,
                 eventNumber: count, clickCount: count, pressure: 1)!
         }
-        stage.hitTest(stage.convert(clickPoint, to: stage.superview))?.mouseDown(with: click(1))
-        try expect(openCount == 1, "One native confirmation click dispatches the immediate-open callback")
-        stage.mouseDown(with: click(2))
-        try expect(openCount == 1, "A second click in the same sequence does not dispatch another open")
+        stage.hitTest(stage.convert(plaquePoint, to: stage.superview))?.mouseDown(with: click(2, at: plaquePoint))
+        try expect(openCount == 1, "A first delivered clickCount=2 on the plaque opens after an earlier click was lost")
+        stage.mouseDown(with: click(3, at: clickPoint))
+        stage.mouseDown(with: click(1, at: plaquePoint))
+        try expect(!stage.accessibilityPerformPress() && openCount == 1,
+            "Mouse and accessibility activation share one successful-open latch per presentation")
+        stage.updateReceipt(AutoCaptureSignReceipt(kind: .mixed, count: 3))
+        try expect(!stage.accessibilityPerformPress() && openCount == 1,
+            "Refreshing the same receipt does not permit duplicate activation")
+        stage.updateReceipt(AutoCaptureSignReceipt(kind: .mixed, count: 4))
+        try expect(stage.accessibilityPerformPress() && openCount == 2,
+            "A newly configured receipt can be opened through accessibility")
+        stage.begin(performance: AutoCaptureSignPerformance.make(reaction: .happyNod, variation: variation,
+                        entrance: .top, reduceMotion: true),
+                    receipt: AutoCaptureSignReceipt(kind: .mixed, count: 4), islandRect: island, accent: .systemPurple)
+        stage.applySample(normalizedTime: 0.66)
+        stage.mouseDown(with: click(2, at: clickPoint))
+        try expect(openCount == 3, "A new presentation resets activation even when it shows the same receipt")
+        stage.onOpen = { openCount += 1; stage.stop() }
+        stage.updateReceipt(AutoCaptureSignReceipt(kind: .mixed, count: 5))
+        try expect(stage.accessibilityPerformPress() && stage.isHidden && openCount == 4,
+                   "Activation remains safe when its coordinator synchronously hides the receipt")
         stage.stop()
         try expect(stage.hitTest(stage.convert(clickPoint, to: stage.superview)) == nil,
                    "Stopped confirmations cannot retain an invisible native target")
+        try expect(!stage.accessibilityPerformPress() && openCount == 4,
+                   "Stopped receipt accessibility cannot dispatch a stale open")
         stage.onOpen = nil
         stage.stop()
         try expect(!stage.hasActiveAnimations && stage.signMessage.isEmpty && stage.countText == nil,

@@ -101,10 +101,40 @@ import PDFKit
     }
     private static func press(_ id: String, root: NSView) async throws {
         guard let node = nodes(root).first(where: { $0.id == id }) else {
-            throw NSError(domain: "RichNoteEditorTests", code: -1, userInfo: [NSLocalizedDescriptionKey: "Missing \(id)"])
+            let available = nodes(root).compactMap { node -> String? in
+                guard let identifier = node.id else { return nil }
+                return "\(identifier) (\(node.value("accessibilityLabel") as? String ?? ""))"
+            }.joined(separator: ", ")
+            throw NSError(domain: "RichNoteEditorTests", code: -1, userInfo: [NSLocalizedDescriptionKey:
+                "Missing \(id); available identifiers: \(available)"])
         }
         try expect(node.press(), "\(id) is a real reachable action")
         try await settle(root)
+    }
+    private static func checkRecoveryActions(root: NSView, window: NSWindow) throws {
+        let allNodes = nodes(root)
+        let available = allNodes.compactMap { node -> String? in
+            guard let identifier = node.id else { return nil }
+            return "\(identifier) (\(node.value("accessibilityLabel") as? String ?? ""))"
+        }.joined(separator: ", ")
+        try expect(allNodes.contains { $0.id == "note-formatting-toolbar" },
+                   "The formatting toolbar remains a separately identifiable accessibility container; available: \(available)")
+        let visibleContent = window.convertToScreen(root.convert(root.bounds, to: nil)).insetBy(dx: -1, dy: -1)
+        var actionFrames: [NSRect] = []
+        for id in ["note-undo", "note-redo"] {
+            guard let action = allNodes.first(where: { $0.id == id }) else {
+                throw NSError(domain: "RichNoteEditorTests", code: -8, userInfo: [NSLocalizedDescriptionKey:
+                    "Missing separately identified \(id) at width \(Int(root.bounds.width)); available: \(available)"])
+            }
+            try expect(action.value("accessibilityRole") as? String == NSAccessibility.Role.button.rawValue,
+                       "\(id) is exposed as an individual button, not the toolbar container")
+            // Plain SwiftUI image buttons expose their visible glyph bounds,
+            // not the larger label layout, as the native accessibility frame.
+            try expect(!action.frame.isEmpty && visibleContent.contains(action.frame),
+                       "\(id) stays fully visible without horizontal scrolling at width \(Int(root.bounds.width)); action=\(action.frame), visible=\(visibleContent)")
+            actionFrames.append(action.frame)
+        }
+        try expect(!actionFrames[0].intersects(actionFrames[1]), "Undo and Redo have distinct, non-overlapping accessibility frames")
     }
     private static func type(_ value: String, window: NSWindow, command: Bool = false) {
         let codes: [Character: UInt16] = ["a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7,
@@ -236,6 +266,7 @@ import PDFKit
         try expect(descendants(host).contains(where: { $0 === editor }), "Autosave does not replace the focused editor")
         try expect(WorkspaceStore(root: root).scratchpad(project: project) == "Hello notes", "Coalesced autosave survives reopening")
         fputs("CHECKPOINT: initial typing saved\n", stderr)
+        try checkRecoveryActions(root: host, window: window)
         editor.setSelectedRange(NSRange(location: 0, length: 5))
         try await press("note-bold", root: host)
         let boldFont = editor.attributedString().attribute(.font, at: 0, effectiveRange: nil) as? NSFont
@@ -247,6 +278,12 @@ import PDFKit
         let undone = editor.attributedString().attribute(.font, at: 0, effectiveRange: nil) as? NSFont
         try expect(undone.map { NSFontManager.shared.traits(of: $0).contains(.boldFontMask) } != true,
                    "Native Undo reverses text formatting")
+        try await press("note-redo", root: host)
+        let redone = editor.attributedString().attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        try expect(editor.string == "Hello notes"
+            && redone.map { NSFontManager.shared.traits(of: $0).contains(.boldFontMask) } == true,
+                   "Native Redo restores formatting without changing any typed words")
+        try await press("note-undo", root: host)
         editor.setSelectedRange(NSRange(location: 0, length: 5)); window.makeFirstResponder(editor)
         type("b", window: window, command: true)
         let shortcutFont = editor.attributedString().attribute(.font, at: 0, effectiveRange: nil) as? NSFont
@@ -315,6 +352,7 @@ import PDFKit
         fputs("CHECKPOINT: protected document checks complete\n", stderr)
         for size in [NSSize(width: 380, height: 430), NSSize(width: 760, height: 600)] {
             window.setContentSize(size); try await settle(host)
+            try checkRecoveryActions(root: host, window: window)
             try expect(editor.visibleRect.height >= 100 && editor.visibleRect.width >= 250,
                        "Notes remain writable at \(Int(size.width)) by \(Int(size.height))")
             for id in ["note-bold", "note-add-attachment", "note-draw", "workspace-scratchpad-save-status"] {

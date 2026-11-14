@@ -28,6 +28,16 @@ private actor SuspendedPreviewResult<Value: Sendable> {
     func resume(_ value: Value) { continuation?.resume(returning: value); continuation = nil }
 }
 
+private actor RegionDecodeProbe {
+    private(set) var calls = 0
+    let result: DecodedCaptureImageRegion
+    init(result: DecodedCaptureImageRegion) { self.result = result }
+    func decode(_ request: CaptureImageRegionRequest) -> DecodedCaptureImageRegion {
+        calls += 1
+        return result
+    }
+}
+
 @main @MainActor struct CapturePreviewPerformanceTests {
     private static var checks = 0
     private static func expect(_ value: @autoclosure () -> Bool, _ message: String) throws {
@@ -147,6 +157,7 @@ private actor SuspendedPreviewResult<Value: Sendable> {
         guard let first, let replaced, let detail else { throw NSError(domain: "Fixture", code: 5) }
         try await checkProgressiveLoading(file: file, first: first, sharp: detail, replacement: replaced)
         try await checkRegionLoading(file: file, first: first)
+        try await checkRegionReuse(file: file, first: first)
         try await checkRegionPixels(root: root, cache: cache)
         try await checkCacheBudgets(file: file, sample: first)
         try checkRegionGeometry()
@@ -348,6 +359,53 @@ private actor SuspendedPreviewResult<Value: Sendable> {
         await loader.prepare(other, zoom: zoom)
         await gate.resume(result); await obsolete.value
         try expect(loader.region == nil && loader.file == other, "An old file's delayed tile cannot appear over new geometry")
+    }
+
+    private static func checkRegionReuse(file: CapturePreviewFileReference, first: DecodedCapturePreview) async throws {
+        let source = CGRect(x: 4_000, y: 3_000, width: 128, height: 128)
+        let pixels = first.image.cropping(to: CGRect(x: 0, y: 0, width: 128, height: 128))!
+        func request(x: Int = 4_040, stamp: String = "reuse", pixelSide: Int = 64,
+                     file target: CapturePreviewFileReference? = nil) -> CaptureImageRegionRequest {
+            CaptureImageRegionRequest(file: target ?? file, expectedFileStamp: stamp,
+                plan: CaptureImageRegionPlan(tiles: [.init(x: x, y: 3_030, width: 64, height: 64,
+                                                           pixelWidth: pixelSide, pixelHeight: pixelSide)]))
+        }
+        let original = CaptureImageRegionRequest(file: file, expectedFileStamp: "reuse",
+            plan: CaptureImageRegionPlan(tiles: [.init(x: 4_000, y: 3_000, width: 128, height: 128,
+                                                       pixelWidth: 128, pixelHeight: 128)]))
+        let region = DecodedCaptureImageRegion(request: original, tiles: [.init(image: pixels, sourceRect: source)])
+        let probe = RegionDecodeProbe(result: region)
+        let zoom = CaptureZoomState()
+        zoom.updateGeometry(viewport: CGSize(width: 380, height: 430), content: .zero)
+        let loader = CaptureProgressiveImageLoader(metadataLoader: { _ in
+            CapturePreviewImageMetadata(size: CGSize(width: 10_000, height: 7_500), fileStamp: "reuse")
+        }, imageLoader: { _ in first }, regionLoader: { await probe.decode($0) })
+        await loader.prepare(file, zoom: zoom)
+        await loader.load(CapturePreviewImageRequest(file: file, maximumPixelSize: 600, revision: "reuse",
+                                                    expectedFileStamp: "reuse"), zoom: zoom)
+        await loader.loadRegion(original, zoom: zoom)
+        zoom.showNative100(); zoom.setPan(CGSize(width: 300, height: -100))
+        let image = loader.image, pan = zoom.pan
+        await loader.loadRegion(request(), zoom: zoom)
+        let calls = await probe.calls
+        try expect(calls == 1 && loader.region === region && loader.image === image
+            && zoom.scale == 1 && zoom.pan == pan,
+            "A tighter native-resolution viewport reuses the same pixels without another decode or geometry change")
+        try expect(!region.satisfies(request(x: 4_100)) && !region.satisfies(request(pixelSide: 128)),
+            "Uncovered source pixels and insufficient native pixel density require a new region")
+        let other = CapturePreviewFileReference(root: file.root, relativePath: "different-original.png")
+        try expect(!region.satisfies(request(stamp: "replacement")) && !region.satisfies(request(file: other)),
+            "A different original or atomic replacement cannot reuse prior pixels")
+        await loader.loadRegion(nil, zoom: zoom)
+        try expect(loader.region == nil && loader.image === image,
+            "Returning to a base-only Fit releases sharp tiles while keeping its visible image")
+        let context = CGContext(data: nil, width: 1_536, height: 1_536, bitsPerComponent: 8,
+            bytesPerRow: 1_536 * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let large = DecodedCaptureImageRegion(request: original, tiles: [.init(image: context.makeImage()!,
+            sourceRect: CGRect(x: 4_000, y: 3_000, width: 1_536, height: 1_536))])
+        try expect(!large.satisfies(request()),
+            "A tiny viewport does not retain more than the bounded reuse allowance of old sharp pixels")
     }
 
     private static func checkTransparentRegionDrawing(file: CapturePreviewFileReference) throws {

@@ -509,19 +509,29 @@ import SwiftUI
         await settle(hosting)
         try expect(controller.visible == nil, "Hiding a still-mounted board dismisses its tooltip")
 
-        // Projects has the real Search icon; Day and Week keep a mounted text
-        // field instead. Compare tooltip pixels against this route's baseline.
+        // Projects and Tasks use the same permanent field and Settings anchor
+        // as Captions. Help must follow the stable control after tab changes.
         state.isBoardVisible = true
-        state.openLibrary()
-        await settle(hosting)
-        let projectBaseline = try render(hosting)
-        try await checkTooltip(controlID: "board-search", tooltipID: "board-search-tooltip", text: "Search captures",
-                               baseline: projectBaseline, context: name + "-projects")
-        let projectSearch = try await node(hosting, id: "board-search")
-        try expect(projectSearch.press(), "The real Projects Search icon accepts its native primary action")
-        await settle(hosting)
-        try expect(state.route == .search, "The Projects Search icon opens global search")
-        _ = try await node(hosting, id: "global-search")
+        for route in [BoardRoute.library, .reminders] {
+            state.navigate(to: route)
+            await settle(hosting)
+            let projectBaseline = try render(hosting)
+            try await checkTooltip(controlID: "board-settings", tooltipID: "board-settings-tooltip", text: "Settings",
+                                   baseline: projectBaseline, context: name + "-" + String(describing: route))
+            let field = try await node(hosting, id: "global-search")
+            try expect(field.role == "AXTextField" && field.label.hasPrefix("Search everything saved in DaBin")
+                && field.frame.width > 0 && field.frame.height > 0,
+                       "\(route) retains its visible native global search field")
+            try expect(!nodes(in: hosting).contains { $0.identifier == "board-search" },
+                       "\(route) does not duplicate its permanent field with a launch-search icon")
+            state.performSearchCommand()
+            await settle(hosting)
+            let activeField = try await node(hosting, id: "global-search")
+            try expect(state.route == .search && abs(activeField.frame.minX - field.frame.minX) <= 1
+                && abs(activeField.frame.minY - field.frame.minY) <= 1
+                && abs(activeField.frame.width - field.frame.width) <= 1,
+                       "Entering Search from \(route) leaves the visible query control in place")
+        }
 
     }
 

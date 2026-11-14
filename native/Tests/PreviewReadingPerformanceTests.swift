@@ -210,9 +210,12 @@ private final class ReadingPerformancePinch: NSEvent {
         let settings = AutoCaptureSettings(defaults: defaults)
         settings.setClipboardEnabled(true); settings.setScreenshotsEnabled(false)
         var privatePasteboardReads = 0
+        // These private-board arrivals model an external app. The preview
+        // window stays key to exercise reading gestures during ingestion.
         let auto = AutoCaptureService(settings: settings, input: manualInput,
             pasteboardProvider: { privatePasteboardReads += 1; return board },
             sourceApplicationProvider: { AutoCaptureSourceApplication(name: "Fictional reading profile", bundleIdentifier: "invalid.example.dabin-reading-qa") },
+            ownsClipboardInteraction: { false },
             pollInterval: 0.35)
         let workspace = WorkspaceZoomSettings(defaults: defaults)
         let state = AppState(store: store, previews: previews,
@@ -234,7 +237,10 @@ private final class ReadingPerformancePinch: NSEvent {
         defer { controller.shutdown() }
         let resizePreview = state.onCapturePreviewZoomChanged
         var ownerRequests = 0
-        state.onCapturePreviewZoomChanged = { id, change in ownerRequests += 1; resizePreview?(id, change) }
+        var lastOwnerChange: CapturePreviewZoomChange?
+        state.onCapturePreviewZoomChanged = { id, change in
+            ownerRequests += 1; lastOwnerChange = change; resizePreview?(id, change)
+        }
         var committedIDs = Set<UUID>(), captureErrors: [String] = []
         auto.onCommitted = { action in committedIDs.formUnion(action.captures.map(\.id)); state.didAutoCapture(action.captures) }
         auto.onFailure = { captureErrors.append($0) }
@@ -296,6 +302,7 @@ private final class ReadingPerformancePinch: NSEvent {
         var measurements: [[String: Any]] = []
         var imageInputDiagnostics: [[String: Any]] = []
         var inputTimes: [Double] = [], navigationTimes: [Double] = []
+        var expectedPreviewSession: CapturePreviewWindowSession?
         let selection = NSRange(location: (text as NSString).length / 2, length: 24)
         func measure(_ label: String, zoom: CaptureZoomState, change: () -> Void) async {
             let reader = textReader(in: controller.captureHostingView)
@@ -306,6 +313,15 @@ private final class ReadingPerformancePinch: NSEvent {
             let oldSelection = reader?.selectedRange()
             let oldIdentity = reader.map(ObjectIdentifier.init)
             let beforeOwner = ownerRequests, factor = workspace.factor
+            // Own the expected baseline independently of the controller's
+            // pending queue. Clamped growth must still reverse to this frame.
+            if workspace.resizeWindowWithZoom, let id = state.selectedCapture?.id {
+                if expectedPreviewSession?.captureID != id || zoom.mode == .fit {
+                    expectedPreviewSession = CapturePreviewWindowSession(captureID: id, frame: controller.board.frame,
+                                                                          relativeScale: zoom.relativeWindowScale)
+                }
+            } else { expectedPreviewSession = nil }
+            let beforeFrameApplications = controller.boardFrameApplicationCount
             phase = "zoom " + label
             let before = ProcessInfo.processInfo.systemUptime
             change()
@@ -316,6 +332,22 @@ private final class ReadingPerformancePinch: NSEvent {
             let resumed = ProcessInfo.processInfo.systemUptime
             controller.board.contentView?.layoutSubtreeIfNeeded()
             let completed = ProcessInfo.processInfo.systemUptime
+            check(!WorkspaceZoomWindowRendering.hasPendingFrame(for: controller.board),
+                "\(label) input-to-layout measurement includes its completed native preview frame")
+            let continuousFrameExpected = workspace.resizeWindowWithZoom && lastOwnerChange?.isContinuous == true
+            let expectedFrame = continuousFrameExpected
+                ? expectedPreviewSession?.frame(relativeScale: zoom.relativeWindowScale, visible: screen.visibleFrame) : nil
+            func frameMatches(_ expected: CGRect) -> Bool {
+                let actual = controller.board.frame
+                // AppKit outward-rounds native window frames to whole points.
+                let tolerance: CGFloat = 1.000_001
+                return abs(actual.minX - expected.minX) <= tolerance && abs(actual.minY - expected.minY) <= tolerance
+                    && abs(actual.width - expected.width) <= tolerance && abs(actual.height - expected.height) <= tolerance
+            }
+            if continuousFrameExpected {
+                check(expectedFrame.map(frameMatches) == true,
+                    "\(label) reaches its independently predicted native frame before the input stopwatch ends, not merely a drained queue")
+            }
             let milliseconds = (completed - before) * 1_000
             inputTimes.append(milliseconds)
             let currentRSS = rss()
@@ -328,6 +360,10 @@ private final class ReadingPerformancePinch: NSEvent {
                 "firstLayoutMilliseconds": (firstLayout - changed) * 1_000,
                 "schedulingWaitMilliseconds": (resumed - firstLayout) * 1_000,
                 "secondLayoutMilliseconds": (completed - resumed) * 1_000]
+            entry["continuousFrameExpected"] = continuousFrameExpected
+            entry["nativeFrameAtCompletion"] = NSStringFromRect(controller.board.frame)
+            entry["nativeFrameApplications"] = controller.boardFrameApplicationCount - beforeFrameApplications
+            if let expectedFrame { entry["expectedNativeFrame"] = NSStringFromRect(expectedFrame) }
             check(ownerRequests == beforeOwner + 1 && workspace.factor == factor,
                 "\(label) has exactly one preview owner and never changes workspace scale")
             if let oldAnchor, let oldSelection, let oldIdentity {
@@ -350,6 +386,10 @@ private final class ReadingPerformancePinch: NSEvent {
             await pause(100)
             controller.board.contentView?.layoutSubtreeIfNeeded()
             phase = "validation"
+            if let expectedFrame {
+                check(frameMatches(expectedFrame), "\(label) retains its completed native frame after deferred layout settles")
+                entry["nativeFrameAfterSettle"] = NSStringFromRect(controller.board.frame)
+            }
             if let oldAnchor, let oldSelection, let oldIdentity {
                 let current = textReader(in: controller.captureHostingView)
                 let settledAnchor = current.flatMap { anchor(in: $0, character: oldAnchor.character) }

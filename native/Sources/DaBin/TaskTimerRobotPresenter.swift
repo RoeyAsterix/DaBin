@@ -38,9 +38,10 @@ enum TaskTimerRobotGeometry {
               screen.safeAreaTop.isFinite,
               screen.frame.width > 0, screen.frame.height > 0,
               screen.visibleFrame.width > 0, screen.visibleFrame.height > 0 else { return .zero }
-        let scale: CGFloat = reduceMotion ? 1 : TaskTimerAlarmMotion.maximumScale
-        // Reserve the final transparent stage once. Growth stays on the GPU;
-        // native click-through routing prevents the spare area blocking apps.
+        let hasIsland = screen.isBuiltIn && AutoCaptureRobotGeometry.cameraIsland(on: screen) != nil
+        let usesIsland = hasIsland && (target == nil || target == .cameraIsland)
+        // Only corner reminders grow. Keep the island window and robot at their native size.
+        let scale: CGFloat = reduceMotion || usesIsland ? 1 : TaskTimerAlarmMotion.maximumScale
         let size = CGSize(width: TaskTimerRobotView.stageSize.width * scale,
                           height: TaskTimerRobotView.stageSize.height * scale)
         let placement = AutoCaptureRobotScreen(displayID: screen.displayID, frame: screen.frame,
@@ -78,6 +79,8 @@ private final class TaskTimerRobotPanel: NSPanel {
     private(set) var presentationCount = 0
     private(set) var escalationLevel = 0
     var targetProvider: TargetProvider?
+    var islandPerch: (() -> QuietOrbitPerch)?
+    private var navigationAfterReturn: [TaskTimerCompletion]?
     private(set) var presentationTarget: RobotRevealTarget?
     private(set) var presentationScreen: AutoCaptureRobotScreen?
     var onPresentationChanged: ((Bool) -> Void)?
@@ -115,6 +118,9 @@ private final class TaskTimerRobotPanel: NSPanel {
         let content = TaskTimerRobotView(frame: frame, reduceMotion: reduceMotion)
         self.panel = panel
         self.content = content
+        content.onIslandPoseChange = { [weak self] in
+            self?.updatePointerAcceptance(at: NSEvent.mouseLocation)
+        }
         panel.contentView = content
         content.autoresizingMask = [.width, .height]
         content.onDismiss = { [weak self] in self?.acknowledge() }
@@ -181,6 +187,8 @@ private final class TaskTimerRobotPanel: NSPanel {
         pending.removeAll { ids.contains($0.id) }
         isReturning = true
         let reduced = reduceMotion()
+        let waitsForReturn = content.islandPlacement && !reduced
+        if waitsForReturn { navigationAfterReturn = snapshot }
         content.beginReturn(reduceMotion: reduced)
         if let deferred = deferredReconciliation {
             deferredReconciliation = nil
@@ -198,12 +206,11 @@ private final class TaskTimerRobotPanel: NSPanel {
             self.isReturning = false
             self.resetEscalation()
             self.hideSurface(report: false)
+            self.openAcknowledgedAfterReturn()
             self.showNextIfPossible()
             if !self.panel.isVisible { self.reportVisibility(false) }
         }
-        // Opening the requested task/list can legitimately suspend or interrupt
-        // the return. Receipt removal is already committed before navigation.
-        onAcknowledged?(snapshot)
+        if !waitsForReturn { onAcknowledged?(snapshot) }
     }
 
     /// Call after task/reminder edits, deletion or completion. Focus receipts have
@@ -293,18 +300,29 @@ private final class TaskTimerRobotPanel: NSPanel {
             return
         }
         guard panel.isVisible else { showNextIfPossible(); return }
+        if isReturning, presentationScreen != screen || presentationTarget != target {
+            interruptReturnIfNeeded()
+            hideSurface()
+            showNextIfPossible()
+            return
+        }
         guard presentationScreen != screen || presentationTarget != target || panel.frame != frame else { return }
         (panel as? TaskTimerRobotPanel)?.stageDisplayFrame = screen.frame
         panel.setFrame(frame, display: false)
+        configureIslandHome(on: screen)
         content.updatePlacement(target: target, usesLegacyEntrance: targetProvider == nil)
         presentationScreen = screen
         presentationTarget = target
-        updatePointerAcceptance(at: NSEvent.mouseLocation)
+        if !isReturning { startPointerRouting() }
+        resumeEscalation()
     }
     func refreshMotionPreference() {
         guard !isShutDown, panel.isVisible else { return }
         if isReturning {
-            if reduceMotion() { content.beginReturn(reduceMotion: true) }
+            if reduceMotion() {
+                content.beginReturn(reduceMotion: true)
+                openAcknowledgedAfterReturn()
+            }
             return
         }
         // Rebuild native geometry as well as the tracks when this setting changes.
@@ -341,10 +359,12 @@ private final class TaskTimerRobotPanel: NSPanel {
         isShutDown = true
         generation &+= 1
         returnTask?.cancel(); returnTask = nil
+        navigationAfterReturn = nil
         current = nil; pending.removeAll(); isReturning = false
         deferredReconciliation = nil
         hideSurface()
         content.onDismiss = nil
+        content.onIslandPoseChange = nil
         if let displayObserver { NotificationCenter.default.removeObserver(displayObserver) }
         if let motionObserver { NSWorkspace.shared.notificationCenter.removeObserver(motionObserver) }
         displayObserver = nil; motionObserver = nil
@@ -366,6 +386,7 @@ private final class TaskTimerRobotPanel: NSPanel {
         guard let current else { return }
         (panel as? TaskTimerRobotPanel)?.stageDisplayFrame = screen.frame
         panel.setFrame(frame, display: false)
+        configureIslandHome(on: screen)
         presentationScreen = screen
         presentationTarget = target
         escalationLevel = TaskTimerAlarmMotion.level(after: elapsedBeforePause, reduceMotion: reduced)
@@ -387,6 +408,14 @@ private final class TaskTimerRobotPanel: NSPanel {
         AccessibilityAnnouncement.post("\(outstandingReceipts.count) reminder\(outstandingReceipts.count == 1 ? "" : "s"): \(current.title). Press the robot to open.")
     }
 
+    private func configureIslandHome(on screen: AutoCaptureRobotScreen) {
+        guard let island = AutoCaptureRobotGeometry.cameraIsland(on: screen),
+              let layout = QuietOrbitLayout(cameraIsland: island, displayFrame: screen.frame) else { return }
+        let perch = layout.visibleRobotFrame(for: islandPerch?() ?? .right)
+        let home = panel.convertPoint(fromScreen: CGPoint(x: perch.midX, y: perch.midY))
+        content.setIslandHome(content.convert(home, from: nil))
+    }
+
     private func resolvedTarget(on screen: AutoCaptureRobotScreen) -> RobotRevealTarget {
         targetProvider?(screen) ?? (screen.isBuiltIn && AutoCaptureRobotGeometry.cameraIsland(on: screen) != nil
             ? .cameraIsland : .corner(.topRight))
@@ -400,8 +429,12 @@ private final class TaskTimerRobotPanel: NSPanel {
         escalationTask?.cancel(); escalationTask = nil
         guard !reduceMotion(), !isCapturePaused, !isSuspendedForProjectRecording, panel.isVisible, !isReturning,
               !isSuspendedForInteraction, !isSuspendedForBoard else { return }
-        activeSince = ProcessInfo.processInfo.systemUptime
-        let elapsed = elapsedBeforePause
+        if activeSince == nil { activeSince = ProcessInfo.processInfo.systemUptime }
+        // Keep the elapsed time for a later external-display handoff, without waking a fixed-size island.
+        guard !content.islandPlacement else { return }
+        let elapsed = elapsedBeforePause + max(0, ProcessInfo.processInfo.systemUptime - (activeSince ?? 0))
+        escalationLevel = TaskTimerAlarmMotion.level(after: elapsed)
+        content.setEscalation(level: escalationLevel, animated: false)
         escalationTask = Task { @MainActor [weak self] in
             for boundary in 1..<TaskTimerAlarmMotion.scales.count {
                 let target = Double(boundary) * TaskTimerAlarmMotion.stageInterval
@@ -426,7 +459,10 @@ private final class TaskTimerRobotPanel: NSPanel {
     }
     private func startPointerRouting() {
         pointerTimer?.invalidate()
+        pointerTimer = nil
         updatePointerAcceptance(at: NSEvent.mouseLocation)
+        // The island already receives the application's pointer events and its own finite pose updates.
+        guard !content.islandPlacement else { return }
         let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.updatePointerAcceptance(at: NSEvent.mouseLocation) }
         }
@@ -434,6 +470,12 @@ private final class TaskTimerRobotPanel: NSPanel {
         RunLoop.main.add(timer, forMode: .common)
         pointerTimer = timer
     }
+    private func openAcknowledgedAfterReturn() {
+        guard let receipts = navigationAfterReturn else { return }
+        navigationAfterReturn = nil
+        onAcknowledged?(receipts)
+    }
+
     private func interruptReturnIfNeeded() {
         guard isReturning else { return }
         generation &+= 1
@@ -441,6 +483,7 @@ private final class TaskTimerRobotPanel: NSPanel {
         current = nil
         isReturning = false
         resetEscalation()
+        openAcknowledgedAfterReturn()
     }
     private func hideSurface(report: Bool = true) {
         pauseEscalation()

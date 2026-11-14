@@ -165,14 +165,25 @@ enum WorkspaceInputPolicy {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
     private var window: NSWindow? { host?.window }
-    var blocked: Bool {
-        guard let state, let window, window.isVisible else { return true }
-        return state.isWorkspaceInputBlocked || window.attachedSheet != nil || NSApp.modalWindow != nil
+    private var nativeInputBlocked: Bool {
+        guard let window, window.isVisible else { return true }
+        return window.attachedSheet != nil || NSApp.modalWindow != nil
             || (window.firstResponder as? NSTextView)?.hasMarkedText() == true
             || NSEvent.pressedMouseButtons & 1 != 0
     }
+    var blocked: Bool { state?.isWorkspaceInputBlocked != false || nativeInputBlocked }
+    private func isManagementBack(_ command: WorkspaceCommand) -> Bool {
+        command == .back && state?.showingProjectManagement == true
+    }
+    private var managementBackInputBlocked: Bool {
+        nativeInputBlocked || state?.navigationWindowInteractionBlocked != false
+    }
     func enabled(_ command: WorkspaceCommand, target: WorkspaceCommandTarget = .automatic) -> Bool {
-        guard let state, !blocked else { return false }
+        guard let state else { return false }
+        if isManagementBack(command) {
+            return !managementBackInputBlocked && state.canReturnFromProjectManagement
+        }
+        guard !blocked else { return false }
         if target == .automatic, let preview = state.activeCapturePreviewZoom {
             switch command {
             case .zoomIn: return preview.canZoomIn
@@ -192,6 +203,14 @@ enum WorkspaceInputPolicy {
     @discardableResult func perform(_ command: WorkspaceCommand, event: NSEvent? = nil,
                                    target: WorkspaceCommandTarget = .automatic) -> Bool {
         if let event, lastCommandEvent == EventIdentity(event) { return true }
+        // The embedded manager retains its originating route and may cover an
+        // invalid draft. Only Back may dismiss/cancel it through that draft's
+        // navigation block; native modal, composition and mouse guards remain.
+        if isManagementBack(command) {
+            guard !managementBackInputBlocked, let state else { return false }
+            if let event { lastCommandEvent = EventIdentity(event) }
+            return state.handleProjectManagementBack()
+        }
         guard enabled(command, target: target), let state else { return false }
         if let event { lastCommandEvent = EventIdentity(event) }
         switch command {
@@ -221,6 +240,11 @@ enum WorkspaceInputPolicy {
               event.windowNumber == window?.windowNumber,
               let command = WorkspaceInputPolicy.command(characters: event.charactersIgnoringModifiers ?? "", modifiers: event.modifierFlags) else { return false }
         if lastCommandEvent == EventIdentity(event) { return true }
+        if isManagementBack(command) {
+            guard !managementBackInputBlocked else { return false }
+            guard !event.isARepeat else { return true }
+            return perform(command, event: event)
+        }
         guard !blocked else { return false }
         // Child responders get first refusal without recursing back through the
         // hosting view. Document commands keep their native responder chain.
@@ -325,10 +349,18 @@ enum WorkspaceInputPolicy {
             if event.type == .otherMouseDown,
                handledAuxiliaryButtons.contains(event.buttonNumber) { return true }
             if event.type == .otherMouseDown { cancelledAuxiliaryButtons.remove(event.buttonNumber) }
-            guard !blocked else { cancel(); return false }
+            let commandBlocked = isManagementBack(command) ? managementBackInputBlocked : blocked
+            guard !commandBlocked else { cancel(); return false }
             guard perform(command, event: event) else { return false }
             if event.type == .otherMouseDown { handledAuxiliaryButtons.insert(event.buttonNumber) }
             return true
+        }
+        if state.showingProjectManagement, event.type == .swipe {
+            defer { clearOwner() }
+            guard !managementBackInputBlocked, insideWorkspace(event.locationInWindow),
+                  state.workspaceZoom.trackpadNavigationEnabled, !event.modifierFlags.contains(.control),
+                  !event.phase.contains(.cancelled), event.deltaY == 0, event.deltaX == -1 else { return false }
+            return perform(.back, event: event)
         }
         if blocked { cancel(); return false }
         guard [.scrollWheel, .magnify, .swipe].contains(event.type) else { return false }

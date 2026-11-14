@@ -129,18 +129,6 @@ import SwiftUI
     private static func settle(_ view: NSView) async {
         for _ in 0..<5 { view.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(35)) }
     }
-    private static func hierarchy(_ root: LocalFolderAX) -> String {
-        var seen = Set<ObjectIdentifier>(), lines: [String] = []
-        func visit(_ node: LocalFolderAX, depth: Int) {
-            guard depth < 20, seen.insert(ObjectIdentifier(node.object)).inserted else { return }
-            lines.append(String(repeating: "  ", count: depth) + node.diagnostic)
-            for child in node.children {
-                if let object = child as? NSObject { visit(LocalFolderAX(object: object), depth: depth + 1) }
-            }
-        }
-        visit(root, depth: 0)
-        return lines.joined(separator: "\n")
-    }
     private static func find(_ view: NSView, id: String? = nil, label: String? = nil) async throws -> LocalFolderAX {
         for _ in 0..<6 {
             if let node = nodes(view).first(where: {
@@ -345,40 +333,46 @@ import SwiftUI
         state.showProjectFiles()
         try expect(opened.last == unfiledFolder, "Unfiled Files opens only the physical Unfiled directory")
 
-        state.workspace.explorerUnfiledOnly = false; state.libraryProject = "Northstar"
-        let explorer = try await fixture(ExplorerScreen(state: state), size: NSSize(width: 380, height: 800))
-        defer { explorer.close() }
-        let explorerImport = try await find(explorer.hosting, id: "explorer-add-files")
-        try expect(explorerImport.label == "Add files", "Explorer preserves an explicitly named Add files importer")
-        let explorerFolder = try await find(explorer.hosting, id: "explorer-open-files")
-        try expect(explorerFolder.label == "Open folder",
-                   "Explorer distinguishes Open folder from its Add files importer")
-        try expect(!nodes(explorer.hosting).contains { $0.identifier == "explorer-open-project-folder" },
-                   "Explorer exposes one Finder folder opener without a duplicate footer control")
-        await settle(explorer.hosting)
-        let explorerOpens = opened.count
-        try await press(explorer.hosting, id: "explorer-open-files")
-        try expect(opened.count == explorerOpens + 1 && opened.last == northFolder,
-                   "Production Explorer Files button opens its selected local project without invoking intake")
+        state.workspace.mode = .collection
+        state.workspace.explorerUnfiledOnly = false
         state.libraryProject = nil
-        try await press(explorer.hosting, id: "explorer-open-files")
-        try expect(opened.last == store.root, "The mounted Explorer button follows All projects")
+        state.libraryPinnedOnly = true
+        let projects = try await fixture(LibraryScreen(state: state), size: NSSize(width: 400, height: 800))
+        defer { projects.close() }
+        let hiddenControls: Set<String> = ["explorer-paste", "explorer-add-files", "explorer-open-files",
+            "workspace-open-files", "workspace-add-files", "caption-selection-count", "caption-select-all",
+            "project-selection-count", "project-select-all"]
+        func checkFolder(_ expected: URL) async throws {
+            let control = try await find(projects.hosting, id: "project-open-folder")
+            try expect(control.label == "Open folder", "The direct folder action has an accessible Finder label")
+            try expect(!nodes(projects.hosting).contains { hiddenControls.contains($0.identifier ?? "")
+                || $0.label == "Show pinned captures" }, "Projects omit redundant intake, selection headers and the old pin filter")
+            let previousCount = opened.count
+            try await press(projects.hosting, id: "project-open-folder")
+            try expect(opened.count == previousCount + 1 && opened.last == expected,
+                       "One click opens the currently displayed scope's exact directory")
+        }
+        try await checkFolder(store.root)
+        try await press(projects.hosting, id: "caption-select-" + unfiled.id.uuidString)
+        _ = try await find(projects.hosting, id: "caption-copy-selected")
+        try expect(!nodes(projects.hosting).contains { hiddenControls.contains($0.identifier ?? "") },
+                   "Selecting an unpinned card reveals actions without restoring the count or Select all controls")
+        try await press(projects.hosting, id: "caption-clear-selection")
         state.workspace.explorerUnfiledOnly = true
-        try await press(explorer.hosting, id: "explorer-open-files")
-        try expect(opened.last == unfiledFolder, "The mounted Explorer button follows the Unfiled scope")
-
-        state.workspace.explorerUnfiledOnly = false; state.libraryProject = "Northstar"; state.workspace.mode = .shelf
-        let shelf = try await fixture(LibraryScreen(state: state), size: NSSize(width: 380, height: 800))
-        defer { shelf.close() }
-        let shelfImport = try await find(shelf.hosting, id: "workspace-add-files")
-        try expect(shelfImport.label == "Add files", "Shelf preserves the separate Add files importer. Selected ID node hierarchy:\n\(hierarchy(shelfImport))\nAll matching ID nodes:\n\(nodes(shelf.hosting).filter { $0.identifier == "workspace-add-files" }.map(\.diagnostic).joined(separator: "\n"))")
-        let shelfFolder = try await find(shelf.hosting, id: "workspace-open-files")
-        try expect(shelfFolder.label == "Open folder",
-                   "Shelf distinguishes Open folder from its Add files importer")
-        let shelfOpens = opened.count
-        try await press(shelf.hosting, id: "workspace-open-files")
-        try expect(opened.count == shelfOpens + 1 && opened.last == northFolder,
-                   "Production Shelf Files opens the selected local project directory")
+        await settle(projects.hosting)
+        try await checkFolder(unfiledFolder)
+        state.libraryProject = "Northstar"; state.workspace.explorerUnfiledOnly = false
+        await settle(projects.hosting)
+        try await checkFolder(northFolder)
+        state.workspace.mode = .shelf
+        await settle(projects.hosting)
+        try await checkFolder(northFolder)
+        openerSucceeds = false
+        try await press(projects.hosting, id: "project-open-folder")
+        try expect(state.status?.severity == .error && state.status?.text.contains("folder") == true,
+                   "A Finder launch failure is visible in DaBin")
+        openerSucceeds = true
+        state.libraryPinnedOnly = false
 
         let settings = try await fixture(SettingsScreen(state: state, theme: ThemeSettings(defaults: defaults)),
             size: NSSize(width: 600, height: 2_600))
@@ -487,9 +481,8 @@ import SwiftUI
         try expect(!nodes(noteBoard.hosting).contains {
             $0.identifier == "inbox-note-editor" || $0.label == "Open note editor" || $0.label == "Note editor"
         }, "Inbox omits the standalone Note editor button")
-        let originalQuick = try await find(noteBoard.hosting, id: "inbox-quick-text")
-        try expect(originalQuick.valueText == state.newNoteText && state.newNoteProject == noteProject,
-                   "Removing the standalone entry preserves the visible quick draft and its project destination")
+        try expect(state.newNoteText == "An existing shared note draft" && state.newNoteProject == noteProject,
+                   "Opening Inbox preserves the unsaved note draft and its project destination")
         state.openDaily()
         state.selectedDay = capturedAt.addingTimeInterval(-86_400)
         await settle(noteBoard.hosting)
@@ -516,10 +509,8 @@ import SwiftUI
         try expect(state.route == .daily, "Back returns to the existing Daily entry point")
         state.openInbox()
         await settle(noteBoard.hosting)
-        let quick = try await find(noteBoard.hosting, id: "inbox-quick-text")
-        try expect(state.route == .inbox && state.newNoteText == continuedText && state.newNoteProject == noteProject
-            && quick.valueText == continuedText,
-                   "Returning to Inbox restores its visible quick composer with the edited draft and destination intact")
+        try expect(state.route == .inbox && state.newNoteText == continuedText && state.newNoteProject == noteProject,
+                   "Returning to Inbox preserves the note editor's unsaved draft and destination")
         try expect(!noteBoard.window.isKeyWindow && !NSApp.isActive,
                    "Note entry, native typing and Back retain the inactive own-process fixture")
 

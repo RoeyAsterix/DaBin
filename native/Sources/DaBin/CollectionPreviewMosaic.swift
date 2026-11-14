@@ -190,8 +190,10 @@ private struct CollectionPreviewCell: View {
         if let filename = capture.originalFilename, !filename.isEmpty { return filename }
         return "Untitled \(captureTypeLabel(capture.kind).lowercased())"
     }
-    private var excerpt: String {
-        CaptureCardPreviewPolicy.contentText(capture, limit: 600)
+    private var fallbackText: String {
+        if capture.hasCustomTitle { return capture.title }
+        let excerpt = CaptureCardPreviewPolicy.contentText(capture, limit: 600)
+        return excerpt.isEmpty ? CaptureCardPreviewPolicy.title(capture) : excerpt
     }
     private var hasMedia: Bool {
         !CaptureCardPreviewPolicy.requests(store: store, capture: capture).isEmpty
@@ -242,7 +244,7 @@ private struct CollectionPreviewCell: View {
                 Image(systemName: kindSymbol(capture.kind))
                     .font(.system(size: zoom.fontSize(11), weight: .medium))
                     .foregroundStyle(accent)
-                Text(excerpt.isEmpty ? CaptureCardPreviewPolicy.title(capture) : excerpt)
+                Text(fallbackText)
                     .font(.system(size: fontSize, weight: .regular))
                     .foregroundStyle(Palette.foreground)
                     .lineLimit(lines).truncationMode(.middle)
@@ -262,7 +264,7 @@ private struct CollectionPreviewCell: View {
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(accent)
-                Text(excerpt.isEmpty ? CaptureCardPreviewPolicy.title(capture) : excerpt)
+                Text(fallbackText)
                     .font(.system(size: zoom.fontSize(small ? 10 : 13)))
                     .foregroundStyle(Palette.foreground)
                     .lineLimit(small ? 3 : 5)

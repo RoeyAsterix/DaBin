@@ -1,6 +1,13 @@
 import AppKit
 import QuartzCore
 
+/// A transient image of our own clipped robot, in the exact screen coordinates
+/// where the user clicked. No desktop pixels or user captures enter this image.
+struct RobotPerchHandoff {
+    let image: CGImage
+    let screenFrame: CGRect
+}
+
 @MainActor
 final class RobotView: NSView {
     private static let interactionTooltip = "Click to open DaBin · drop here · hover then ⌃V or ⌘V to paste"
@@ -30,6 +37,8 @@ final class RobotView: NSView {
     var recordingSignIsVisible: Bool { !recordingSign.isHidden }
     var recordingSignFrame: CGRect { recordingSign.boardFrame }
     var recordingSignFontSize: CGFloat { recordingSign.fontSize }
+    var recordingShowsVoiceRecorder: Bool { recordingSign.isVoiceRecording }
+    var recordingReelsAreSpinning: Bool { recordingSign.recordingReelsAreSpinning }
     private var feedbackTask: Task<Void, Never>?
     private var hoverTrackingArea: NSTrackingArea?
     private var lastPasteEvent: NSEvent?
@@ -44,27 +53,81 @@ final class RobotView: NSView {
     private var companionEntrance: RobotEntrance?
     private(set) var companionProgress: CGFloat = 0
     private var companionPointer = CGPoint.zero
+    private var edgeRoute: QuietOrbitEdgeRoute?
+    private var edgeDistance: CGFloat = 0
+    private var edgePose: QuietOrbitEdgeRoute.Pose?
+    private var edgeSampleTime: TimeInterval?
+    private var edgeStride: CGFloat = 0
     private(set) var isPresented = false
     private(set) var isIslandStage = false
-    var interactionBounds: NSRect {
+    private var bodyInteractionRegions: [NSRect] {
         if let orbitLayout {
+            if let edgePose {
+                var artwork = edgePose.artwork
+                if character.layer?.animation(forKey: "robot.edge-travel") != nil,
+                   let visible = character.layer?.presentation() {
+                    artwork = artwork.offsetBy(dx: visible.frame.minX - character.frame.minX,
+                                               dy: visible.frame.minY - character.frame.minY)
+                }
+                return orbitLayout.interactionRegions(for: artwork, local: true).map(offsetOrbitFrame)
+            }
             return orbitLayout.interactionRegions(for: orbitPerch, local: true).map(offsetOrbitFrame)
-                .reduce(.null) { $0.union($1) }
         }
-        if let cornerCharacterFrame { return cornerCharacterFrame }
-        return CornerGeometry.robotInteractionFrame(in: bounds, target: isIslandStage ? .cameraIsland : .corner(.topRight))
+        if let cornerCharacterFrame { return [cornerCharacterFrame] }
+        return [CornerGeometry.robotInteractionFrame(in: bounds, target: isIslandStage ? .cameraIsland : .corner(.topRight))]
+    }
+    var interactionBounds: NSRect {
+        let body = bodyInteractionRegions.reduce(NSRect.null) { $0.union($1) }
+        let stable = recordingSignIsVisible ? body.union(recordingSignFrame) : body
+        let plate = recordingSign.visibleBoardBounds
+        return plate.isEmpty ? stable : stable.union(recordingSign.convert(plate, to: self))
     }
     var bodyBounds: NSRect {
-        if let orbitLayout { return offsetOrbitFrame(orbitLayout.visibleRobotFrame(for: orbitPerch, local: true)) }
+        if let orbitLayout {
+            let artwork = edgePose?.artwork ?? orbitLayout.visibleRobotFrame(for: orbitPerch)
+            return offsetOrbitFrame(artwork.offsetBy(dx: -orbitLayout.panelFrame.minX, dy: -orbitLayout.panelFrame.minY))
+        }
         if let cornerCharacterFrame { return cornerCharacterFrame }
         return CornerGeometry.robotBodyFrame(in: bounds, target: isIslandStage ? .cameraIsland : .corner(.topRight))
     }
     var transitionBodyBounds: NSRect {
+        if orbitLayout != nil, companionEntrance != nil, let layer,
+           let visible = character.companionArtworkFrame(in: layer) {
+            return visible
+        }
         let rendererFrame = character.layer?.presentation()?.frame ?? character.frame
         return RobotCharacterView.transitionArtworkFrame(in: rendererFrame,
             mirrored: orbitLayout != nil && orbitPerch.isMirrored)
     }
-    var hoverBounds: NSRect { isIslandStage || cornerCharacterFrame != nil ? interactionBounds : bounds.insetBy(dx: 4, dy: 4) }
+    func perchHandoff() -> RobotPerchHandoff? {
+        guard isPresented, let orbitLayout, let window, let root = layer else { return nil }
+        let source = root.presentation() ?? root
+        // Include reaching hands at the hardware lip and the moving renderer,
+        // even on a click during its initial peek. Keep all allocations bounded.
+        let renderer = character.layer?.presentation()?.frame ?? character.frame
+        let camera = offsetOrbitFrame(orbitLayout.cameraFrameInPanel)
+        let crop = renderer.union(transitionBodyBounds).insetBy(dx: -12, dy: -12)
+            .intersection(bounds).integral
+        let scale = min(3, max(1, window.backingScaleFactor))
+        guard !crop.isEmpty, crop.width.isFinite, crop.height.isFinite,
+              crop.width * scale <= 768, crop.height * scale <= 768 else { return nil }
+        let width = Int(ceil(crop.width * scale)), height = Int(ceil(crop.height * scale))
+        guard let context = CGContext(data: nil, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -crop.minX, y: -crop.minY)
+        // The panel deliberately hides the robot behind the camera. Preserve
+        // that cutout even when this bitmap moves to a separate stage layer.
+        context.addRect(bounds)
+        context.addRect(camera)
+        context.clip(using: .evenOdd)
+        source.render(in: context)
+        guard let image = context.makeImage() else { return nil }
+        return RobotPerchHandoff(image: image, screenFrame: window.convertToScreen(convert(crop, to: nil)))
+    }
+
+    var hoverBounds: NSRect { isIslandStage || cornerCharacterFrame != nil || recordingSignIsVisible ? interactionBounds : bounds.insetBy(dx: 4, dy: 4) }
     var mood: RobotMood { character.mood }
     var motionState: RobotMotionState { character.motionState }
     var hasActiveAmbientMotion: Bool { character.hasActiveAmbientMotion }
@@ -86,7 +149,7 @@ final class RobotView: NSView {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }) {
         self.reduceMotion = reduceMotion
-        let sign = RobotProjectSignView()
+        let sign = RobotProjectSignView(reduceMotion: reduceMotion)
         recordingSign = sign
         // A held-prop pose has one rigid body. The whole native stage can still
         // reveal/retreat together, while a greeting or digest cannot pull the
@@ -121,7 +184,7 @@ final class RobotView: NSView {
     override func layout() {
         super.layout()
         if let orbitLayout {
-            if orbitTask == nil { character.frame = offsetOrbitFrame(orbitLayout.robotFrame(for: orbitPerch, local: true)) }
+            if orbitTask == nil { character.frame = orbitFrame(in: orbitLayout) }
             orbitMask.frame = bounds
             let path = CGMutablePath()
             path.addRect(bounds)
@@ -158,15 +221,17 @@ final class RobotView: NSView {
         }
     }
 
-    /// Only active monitoring holds a destination sign; Pause removes it.
+    /// Monitoring holds a project sign. Audio holds a recorder, which remains
+    /// visible with still reels when paused; pausing monitoring removes its sign.
     func setProjectRecording(projectName: String?, color: NSColor?, isEnabled: Bool,
-                             isPaused: Bool = false, statusText: String? = nil) {
-        if isEnabled && !isPaused && projectName != nil, companionEntrance != nil {
+                             isPaused: Bool = false, statusText: String? = nil,
+                             isVoiceRecording: Bool = false) {
+        if isEnabled && (!isPaused || isVoiceRecording) && projectName != nil, companionEntrance != nil {
             companionEntrance = nil; companionProgress = 0
             character.send(.reveal(.top))
         }
         recordingSign.configure(projectName: isEnabled ? projectName : nil, color: color,
-                                isPaused: isPaused, statusText: statusText)
+                                isPaused: isPaused, statusText: statusText, isVoiceRecording: isVoiceRecording)
         character.refreshMotionPreference()
         character.setNativeArmsHidden(recordingSign.projectName != nil)
         let destination = recordingSign.projectName.map {
@@ -175,6 +240,7 @@ final class RobotView: NSView {
         setAccessibilityLabel("DaBin purple robot" + destination)
         needsLayout = true
         layoutSubtreeIfNeeded()
+        updateTrackingAreas()
     }
 
     private func offsetOrbitFrame(_ frame: CGRect) -> CGRect {
@@ -239,11 +305,19 @@ final class RobotView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard event.clickCount == 1 else { return }
+        // AppKit's click count includes clicks made before this target appeared.
+        // A retry must open too; hiding the robot on open rejects queued repeats.
+        requestOpen()
+    }
+
+    @discardableResult
+    private func requestOpen() -> Bool {
+        guard isPresented, !isHidden, let window, window.isVisible, let onDaily else { return false }
         onFocus?()
-        window?.makeKey()
-        window?.makeFirstResponder(self)
-        onDaily?()
+        window.makeKey()
+        window.makeFirstResponder(self)
+        onDaily()
+        return true
     }
 
     private func updatePointerMotion(for event: NSEvent) {
@@ -257,7 +331,7 @@ final class RobotView: NSView {
 
     override func keyDown(with event: NSEvent) {
         if handlePasteShortcut(event) { return }
-        if event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == " " { onDaily?() }
+        if event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == " " { requestOpen() }
         else if event.keyCode == 53 {
             if let onDismiss { onDismiss() }
             else { window?.orderOut(nil) }
@@ -299,15 +373,21 @@ final class RobotView: NSView {
         if let event = NSApp.currentEvent, handlePasteShortcut(event) { return }
         onPaste?()
     }
-    @objc private func showDaily(_ sender: Any?) { onDaily?() }
-    override func accessibilityPerformPress() -> Bool { onDaily?(); return true }
+    @objc private func showDaily(_ sender: Any?) { requestOpen() }
+    override func accessibilityPerformPress() -> Bool { requestOpen() }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
         let paste = menu.addItem(withTitle: "Paste into DaBin", action: #selector(paste(_:)), keyEquivalent: "")
         paste.target = self
+        paste.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
         let daily = menu.addItem(withTitle: "Open Daily", action: #selector(showDaily(_:)), keyEquivalent: "")
         daily.target = self
+        daily.image = NSImage(systemSymbolName: "calendar", accessibilityDescription: nil)
+        let theme = ThemeSettings()
+        menu.insertItem(.sectionHeader(title: DaBinMenuHeading.robotActions.title), at: 0)
+        DaBinMenuArtwork.apply(to: menu, accent: ThemeSettings.accentNSColor(for: theme.selectedHex),
+                              dark: theme.darkModeEnabled, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         return menu
     }
 
@@ -359,6 +439,7 @@ final class RobotView: NSView {
         companionEntrance = nil
         cancelOrbitTransition()
         orbitLayout = nil
+        edgeRoute = nil; edgePose = nil; edgeSampleTime = nil; edgeStride = 0
         character.setArtworkMirrored(false)
         configureIslandStage(false)
         isPresented = true
@@ -405,42 +486,100 @@ final class RobotView: NSView {
     }
 
     func refreshMotionPreference() {
+        if reduceMotion() { character.layer?.removeAnimation(forKey: "robot.edge-travel") }
         if companionEntrance != nil { applyCompanionPose() }
         else { character.refreshMotionPreference() }
     }
 
-    /// The encounter moves artwork layers inside a fixed native destination.
-    /// The same target remains clickable from the first peek to the last retreat.
+    /// Entry and retreat keep their target. A pointer tracing the edge can
+    /// lead the fully emerged character without moving the native panel.
     func presentCompanion(from entrance: RobotEntrance, orbit: QuietOrbitLayout? = nil,
                           perch: QuietOrbitPerch = .bottom) {
         if let orbit {
             configureOrbit(orbit, perch: perch)
-            character.frame = offsetOrbitFrame(orbit.robotFrame(for: perch, local: true))
+            let route = QuietOrbitEdgeRoute(layout: orbit)
+            edgeRoute = route
+            edgeDistance = route.distance(for: perch)
+            character.frame = orbitFrame(in: orbit)
         } else { present(from: entrance) }
-        let sidePerches: Set<QuietOrbitPerch> = [.upperLeft, .left, .right, .upperRight]
-        companionEntrance = orbit != nil && sidePerches.contains(perch) ? .left : entrance
+        companionEntrance = orbit != nil ? perch.companionEntrance : entrance
         companionProgress = 0
         companionPointer = .zero
         isPresented = true
-        applyCompanionPose()
+        applyCompanionPose(immediate: orbit != nil)
     }
 
-    func updateCompanion(_ snapshot: RobotCompanionEncounter.Snapshot) {
+    func updateCompanion(_ snapshot: RobotCompanionEncounter.Snapshot,
+                         following screenPoint: CGPoint? = nil, at time: TimeInterval? = nil) {
         guard companionEntrance != nil else { return }
         companionProgress = snapshot.progress
         companionPointer = snapshot.pointer
+        edgeStride = 0
+        if let time, time.isFinite {
+            let delta = min(0.15, max(0, time - (edgeSampleTime ?? time)))
+            edgeSampleTime = time
+            if let screenPoint, snapshot.progress >= 0.55, !reduceMotion() {
+                followIslandEdge(toward: screenPoint, elapsed: delta)
+            }
+        }
         applyCompanionPose()
     }
 
-    private func applyCompanionPose() {
+    private func followIslandEdge(toward point: CGPoint, elapsed: TimeInterval) {
+        guard let route = edgeRoute, let layout = orbitLayout,
+              point.x.isFinite, point.y.isFinite, elapsed > 0 else { return }
+        let remaining = route.nearestDistance(to: point) - edgeDistance
+        guard abs(remaining) > 0.4 else { return }
+        let step = min(abs(remaining) * (1 - exp(-7 * elapsed)), 125 * elapsed)
+        let displacement = remaining < 0 ? -step : step
+        edgeDistance += displacement
+        let pose = route.pose(at: edgeDistance)
+        edgePose = pose
+        orbitPerch = pose.perch
+        requestedOrbitPerch = pose.perch
+        companionEntrance = pose.perch.companionEntrance
+        edgeStride = sin(edgeDistance * .pi / 12) * min(1, step / 4)
+        character.setArtworkMirrored(pose.perch.isMirrored)
+        // Animate the drawing between the existing pointer clock's samples.
+        // Read the presented layer for a click or reversal midway through this leg.
+        let underway = character.layer?.animation(forKey: "robot.edge-travel") != nil
+        let start = underway ? (character.layer?.presentation()?.frame.origin ?? character.frame.origin) : character.frame.origin
+        character.frame = orbitFrame(in: layout)
+        let end = character.frame.origin
+        let travel = CABasicAnimation(keyPath: "position")
+        travel.isAdditive = true
+        travel.fromValue = NSValue(point: CGPoint(x: start.x - end.x, y: start.y - end.y))
+        travel.toValue = NSValue(point: .zero)
+        travel.duration = min(0.12, elapsed)
+        travel.timingFunction = CAMediaTimingFunction(name: .linear)
+        character.layer?.add(travel, forKey: "robot.edge-travel")
+        updateTrackingAreas()
+    }
+
+    private func orbitFrame(in layout: QuietOrbitLayout, hidden: Bool = false) -> CGRect {
+        guard let edgePose else {
+            return offsetOrbitFrame(layout.robotFrame(for: orbitPerch, hidden: hidden, local: true))
+        }
+        let artwork = hidden ? edgePose.tuckedArtwork : edgePose.artwork
+        return offsetOrbitFrame(layout.rendererFrame(for: artwork, mirrored: orbitPerch.isMirrored, local: true))
+    }
+
+    private func applyCompanionPose(immediate: Bool = false) {
         guard let entrance = companionEntrance else { return }
         var pointer = companionPointer
         var grip: CGPoint?
+        var islandTuckOffset: CGPoint?
         if let orbitLayout {
             let camera = offsetOrbitFrame(orbitLayout.cameraFrameInPanel)
             let renderer = character.frame
             let scale = min(renderer.width / 64, renderer.height / 78)
             if scale > 0 {
+                // The renderer stays at its clickable perch. Convert the tucked
+                // frame into its mirrored, y-down artwork coordinate system.
+                let tucked = orbitFrame(in: orbitLayout, hidden: true)
+                let dx = (tucked.midX - renderer.midX) / scale
+                islandTuckOffset = CGPoint(x: orbitPerch.isMirrored ? -dx : dx,
+                                           y: (renderer.midY - tucked.midY) / scale)
                 let gripOffset: CGFloat = entrance == .top ? (orbitPerch.isMirrored ? 20 : -20) * scale : 0
                 let contact = CGPoint(x: min(camera.maxX, max(camera.minX, renderer.midX + gripOffset)),
                                       y: min(camera.maxY, max(camera.minY, renderer.midY)))
@@ -450,9 +589,10 @@ final class RobotView: NSView {
             }
             if orbitPerch.isMirrored { pointer.x = -pointer.x }
         }
+        let reduced = reduceMotion()
         character.applyCompanionPose(revealProgress: companionProgress, pointer: pointer,
-            entrance: entrance, expressionOnly: reduceMotion(), duration: reduceMotion() ? 0 : 0.12,
-            gripPoint: grip)
+            entrance: entrance, expressionOnly: reduced, duration: immediate || reduced ? 0 : 0.12,
+            gripPoint: grip, islandTuckOffset: islandTuckOffset, edgeStride: edgeStride)
     }
 
     func stopFeedback() {
@@ -495,14 +635,17 @@ final class RobotView: NSView {
 
     /// Only the small usable target accepts input; measured hardware is excluded.
     func containsInteraction(_ localPoint: NSPoint) -> Bool {
-        if let orbitLayout {
-            let point = CGPoint(x: localPoint.x - orbitContentOffset.x, y: localPoint.y - orbitContentOffset.y)
-            return orbitLayout.containsInteraction(point, perch: orbitPerch, local: true)
-        }
-        return interactionBounds.contains(localPoint)
+        guard bounds.contains(localPoint) else { return false }
+        if let orbitLayout, offsetOrbitFrame(orbitLayout.cameraFrameInPanel).contains(localPoint) { return false }
+        // The board is visible artwork too. Test the separate regions so the
+        // transparent space between robot and board never steals desktop input.
+        return bodyInteractionRegions.contains { $0.contains(localPoint) }
+            || (recordingSignIsVisible && recordingSignFrame.contains(localPoint))
+            || recordingSign.containsVisibleBoard(recordingSign.convert(localPoint, from: self))
     }
 
     func configureOrbit(_ layout: QuietOrbitLayout, perch: QuietOrbitPerch) {
+        edgeRoute = nil; edgePose = nil; edgeSampleTime = nil; edgeStride = 0
         companionEntrance = nil
         cancelOrbitTransition()
         orbitLayout = layout
@@ -533,6 +676,7 @@ final class RobotView: NSView {
     func relocateOrbit(to perch: QuietOrbitPerch) {
         guard let layout = orbitLayout, perch != requestedOrbitPerch, !isSaving, !isOverDrop else { return }
         cancelOrbitTransition()
+        edgePose = nil
         requestedOrbitPerch = perch
         let generation = orbitGeneration
         let oldPerch = orbitPerch
@@ -603,7 +747,7 @@ final class RobotView: NSView {
         guard let layout = orbitLayout else { return }
         cancelOrbitTransition()
         requestedOrbitPerch = orbitPerch
-        character.frame = offsetOrbitFrame(layout.robotFrame(for: orbitPerch, local: true))
+        character.frame = orbitFrame(in: layout)
         updateRecordingSignAttachment()
     }
 
@@ -619,5 +763,15 @@ final class RobotView: NSView {
         indicator.stringValue = feedback ?? (isSaving ? "…" : (isOverDrop ? "↓" : ""))
         indicator.isHidden = indicator.stringValue.isEmpty
         needsDisplay = true
+    }
+}
+
+
+private extension QuietOrbitPerch {
+    var companionEntrance: RobotEntrance {
+        switch self {
+        case .upperLeft, .left, .right, .upperRight: return .left   // Left-side artwork is mirrored.
+        case .lowerLeft, .bottom, .lowerRight: return .top
+        }
     }
 }

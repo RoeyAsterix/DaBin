@@ -237,3 +237,118 @@ enum QuietOrbitBodyArtwork {
         shape(screws, name: "quietOrbit.chest.screws", stroke: 0x544260, width: 1.5 * unit)
     }
 }
+
+/// The same articulated silver arms, palm plates, fingers and shoulder servos
+/// are attached to both the perched and travelling companion.
+@MainActor
+struct QuietOrbitArmArtwork {
+    let headRect: CGRect
+    let canvas: CGSize
+    let topDown: Bool
+
+    private var orbitUnit: CGFloat { headRect.width / 100 }
+    private func orbitPoint(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        QuietOrbitVisualStyle.point(x - 150, y - 57, in: headRect, topDown: topDown)
+    }
+
+    private func orbitRect(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+        QuietOrbitVisualStyle.rectangle(x - 150, y - 57, width, height, in: headRect, topDown: topDown)
+    }
+
+    func install(left: CAShapeLayer, right: CAShapeLayer) {
+        left.name = "quietOrbit.arm.left"
+        right.name = "quietOrbit.arm.right"
+        installArm(left, shoulder: (153, 106), elbow: (151, 90), hand: (151, 66), handOrigin: (139, 57))
+        installArm(right, shoulder: (247, 106), elbow: (264, 113), hand: (259, 138), handOrigin: (247, 133))
+    }
+
+    private func orbitPolygon(_ points: [(CGFloat, CGFloat)], close: Bool = true) -> CGPath {
+        let path = CGMutablePath()
+        guard let first = points.first else { return path }
+        path.move(to: orbitPoint(first.0, first.1))
+        for point in points.dropFirst() { path.addLine(to: orbitPoint(point.0, point.1)) }
+        if close { path.closeSubpath() }
+        return path
+    }
+    private func orbitRoundRect(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat,
+                                radius: CGFloat) -> CGPath {
+        CGPath(roundedRect: orbitRect(x, y, width, height), cornerWidth: radius * orbitUnit,
+               cornerHeight: radius * orbitUnit, transform: nil)
+    }
+    private var orbitMetal: [UInt32] { QuietOrbitVisualStyle.metal }
+    private var orbitSilver: [UInt32] { QuietOrbitVisualStyle.silver }
+
+    @discardableResult
+    private func addOrbitGradient(_ path: CGPath, colors: [UInt32], to parent: CALayer,
+                                  stroke: CGFloat? = nil) -> CAGradientLayer {
+        let mask = CAShapeLayer()
+        mask.path = path
+        if let stroke {
+            mask.fillColor = nil
+            mask.strokeColor = QuietOrbitVisualStyle.color(0xFFFFFF)
+            mask.lineWidth = stroke
+            mask.lineJoin = .round
+            mask.lineCap = .round
+        }
+        let gradient = CAGradientLayer()
+        gradient.frame = CGRect(origin: .zero, size: canvas)
+        gradient.colors = colors.map { QuietOrbitVisualStyle.color($0) }
+        gradient.locations = colors.indices.map { NSNumber(value: Double($0) / Double(max(1, colors.count - 1))) }
+        let bounds = path.boundingBoxOfPath
+        gradient.startPoint = CGPoint(x: bounds.minX / canvas.width, y: (topDown ? bounds.minY : bounds.maxY) / canvas.height)
+        gradient.endPoint = CGPoint(x: bounds.maxX / canvas.width, y: (topDown ? bounds.maxY : bounds.minY) / canvas.height)
+        gradient.mask = mask
+        parent.addSublayer(gradient)
+        return gradient
+    }
+
+    @discardableResult
+    private func addOrbitShape(_ path: CGPath, to parent: CALayer, fill: UInt32? = nil,
+                               stroke: UInt32? = nil, width: CGFloat = 1, alpha: CGFloat = 1) -> CAShapeLayer {
+        let shape = CAShapeLayer()
+        shape.path = path
+        shape.fillColor = fill.map { QuietOrbitVisualStyle.color($0, alpha: alpha) }
+        shape.strokeColor = stroke.map { QuietOrbitVisualStyle.color($0, alpha: alpha) }
+        shape.lineWidth = width
+        shape.lineJoin = .round
+        shape.lineCap = .round
+        parent.addSublayer(shape)
+        return shape
+    }
+
+    private func installArm(_ arm: CAShapeLayer, shoulder: (CGFloat, CGFloat),
+                                   elbow: (CGFloat, CGFloat), hand: (CGFloat, CGFloat),
+                                   handOrigin: (CGFloat, CGFloat)) {
+        let path = orbitPolygon([shoulder, elbow, hand], close: false)
+        arm.path = path
+        arm.fillColor = nil
+        arm.strokeColor = QuietOrbitVisualStyle.color(0x554760)
+        arm.lineWidth = 11 * orbitUnit
+        arm.lineJoin = .round
+        arm.lineCap = .round
+        addOrbitGradient(path, colors: orbitSilver, to: arm, stroke: 7 * orbitUnit)
+        let joint = CGPath(ellipseIn: orbitRect(elbow.0 - 7, elbow.1 - 7, 14, 14), transform: nil)
+        addOrbitGradient(joint, colors: orbitMetal, to: arm)
+        addOrbitShape(joint, to: arm, stroke: 0x655373, width: orbitUnit)
+        addOrbitShape(orbitPolygon([(elbow.0 - 3, elbow.1), (elbow.0 + 3, elbow.1)], close: false),
+                      to: arm, stroke: 0x544260, width: 2 * orbitUnit)
+        let palm = orbitRoundRect(handOrigin.0, handOrigin.1, 25, 18, radius: 5)
+        addOrbitGradient(palm, colors: orbitSilver, to: arm)
+        addOrbitShape(palm, to: arm, stroke: 0x766285, width: orbitUnit)
+        let fingers = CGMutablePath()
+        for offset: CGFloat in [6, 12, 18] {
+            fingers.move(to: orbitPoint(handOrigin.0 + offset, handOrigin.1 + 1))
+            fingers.addLine(to: orbitPoint(handOrigin.0 + offset, handOrigin.1 + 10))
+        }
+        addOrbitShape(fingers, to: arm, stroke: 0x776487, width: 1.2 * orbitUnit)
+        addOrbitShape(orbitPolygon([(handOrigin.0 + 4, handOrigin.1 + 15),
+                                   (handOrigin.0 + 21, handOrigin.1 + 15)], close: false),
+                      to: arm, stroke: 0xF3EDF7, width: orbitUnit)
+        let servo = CGPath(ellipseIn: orbitRect(shoulder.0 - 8, shoulder.1 - 8, 16, 16), transform: nil)
+        addOrbitGradient(servo, colors: orbitSilver, to: arm)
+        addOrbitShape(servo, to: arm, stroke: 0x766285, width: orbitUnit)
+        addOrbitShape(CGPath(ellipseIn: orbitRect(shoulder.0 - 3, shoulder.1 - 3, 6, 6), transform: nil),
+                      to: arm, fill: 0x554760)
+    }
+
+}

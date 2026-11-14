@@ -52,7 +52,7 @@ struct ScratchpadView: View {
                     .disabled(!hasContent || savingCopy)
                     .accessibilityIdentifier("scratchpad-make-task")
                 Spacer(minLength: 0)
-                Menu {
+                DaBinMenu(.note) {
                     Button("Export editable note…", systemImage: "square.and.arrow.up") { exportNote() }.disabled(!hasContent)
                     Button("Find in note", systemImage: "magnifyingglass") { editor.find() }
                     if pending { Button("Retry save", systemImage: "arrow.clockwise") { flush() } }
@@ -111,65 +111,74 @@ struct ScratchpadView: View {
     }
 
     private var formattingToolbar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                Menu {
-                    Button("Title") { editor.font(style: .title1) }
-                    Button("Heading") { editor.font(style: .title2) }
-                    Button("Body") { editor.font(size: 15) }
-                    Divider()
-                    ForEach([11, 13, 15, 18, 24, 32], id: \.self) { value in Button("\(value) pt") { editor.font(size: CGFloat(value)) } }
-                    Button("Fonts…") { editor.focus(); NSFontManager.shared.orderFrontFontPanel(nil) }
-                } label: { Image(systemName: "textformat.size").frame(width: 30, height: 32) }
-                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Text style and font")
-                    .accessibilityIdentifier("note-text-style")
-                tool("bold", "Bold", "note-bold") { editor.perform(NSSelectorFromString("toggleBoldface:")) }
-                tool("italic", "Italic", "note-italic") { editor.perform(NSSelectorFromString("toggleItalics:")) }
-                tool("underline", "Underline", "note-underline") { editor.perform(NSSelectorFromString("underline:")) }
-                Menu {
-                    Button("Left") { editor.perform(NSSelectorFromString("alignLeft:")) }
-                    Button("Center") { editor.perform(NSSelectorFromString("alignCenter:")) }
-                    Button("Right") { editor.perform(NSSelectorFromString("alignRight:")) }
-                    Button("Justified") { editor.perform(NSSelectorFromString("alignJustified:")) }
-                    Divider()
-                    Button("Bullet list") { editor.list("• ") }
-                    Button("Numbered list") { editor.numberedList() }
-                    Button("Checklist") { editor.list("☐ ") }
-                    Button("Indent") { editor.indent(by: 20) }
-                    Button("Outdent") { editor.indent(by: -20) }
-                } label: { Image(systemName: "list.bullet").frame(width: 30, height: 32) }
-                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Paragraphs and lists")
-                    .accessibilityIdentifier("note-paragraphs")
-                Menu {
-                    ForEach(["Default", "Red", "Orange", "Green", "Blue", "Purple"], id: \.self) { name in
-                        Button(name) { editor.apply([.foregroundColor: Self.ink(name)]) }
-                    }
-                    Divider()
-                    Button("Highlight") { editor.apply([.backgroundColor: NSColor.systemYellow.withAlphaComponent(0.35)]) }
-                    Button("Remove highlight") { editor.apply([.backgroundColor: NSColor.clear]) }
-                    Button("Strikethrough") { editor.apply([.strikethroughStyle: NSUnderlineStyle.single.rawValue]) }
-                } label: { Image(systemName: "paintpalette").frame(width: 30, height: 32) }
-                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Text color and highlight")
-                tool("link", "Add link", "note-link") { linkPresented = true }
-                    .popover(isPresented: $linkPresented) {
-                        HStack { TextField("https://", text: $link).frame(width: 220)
-                            Button("Add") {
-                                if let url = URL(string: link), ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
-                                    if editor.hasSelection { editor.apply([.link: url]) }
-                                    else { editor.insert(NSAttributedString(string: link, attributes: [.link: url])) }
-                                    linkPresented = false
+        HStack(spacing: 4) {
+            ScrollView(.horizontal, showsIndicators: true) {
+                HStack(spacing: 2) {
+                    DaBinMenu(.formatting) {
+                        Button("Title") { editor.font(style: .title1) }
+                        Button("Heading") { editor.font(style: .title2) }
+                        Button("Body") { editor.font(size: 15) }
+                        Divider()
+                        ForEach([11, 13, 15, 18, 24, 32], id: \.self) { value in Button("\(value) pt") { editor.font(size: CGFloat(value)) } }
+                        Button("Fonts…") { editor.focus(); NSFontManager.shared.orderFrontFontPanel(nil) }
+                    } label: { Image(systemName: "textformat.size").frame(width: 30, height: 32) }
+                        .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Text style and font")
+                        .accessibilityIdentifier("note-text-style")
+                    tool("bold", "Bold", "note-bold") { editor.perform(NSSelectorFromString("toggleBoldface:")) }
+                    tool("italic", "Italic", "note-italic") { editor.perform(NSSelectorFromString("toggleItalics:")) }
+                    tool("underline", "Underline", "note-underline") { editor.perform(NSSelectorFromString("underline:")) }
+                    DaBinMenu(.paragraph) {
+                        Button("Left") { editor.perform(NSSelectorFromString("alignLeft:")) }
+                        Button("Center") { editor.perform(NSSelectorFromString("alignCenter:")) }
+                        Button("Right") { editor.perform(NSSelectorFromString("alignRight:")) }
+                        Button("Justified") { editor.perform(NSSelectorFromString("alignJustified:")) }
+                        Divider()
+                        Button("Bullet list") { editor.list("• ") }
+                        Button("Numbered list") { editor.numberedList() }
+                        Button("Checklist") { editor.list("☐ ") }
+                        Button("Indent") { editor.indent(by: 20) }
+                        Button("Outdent") { editor.indent(by: -20) }
+                    } label: { Image(systemName: "list.bullet").frame(width: 30, height: 32) }
+                        .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Paragraphs and lists")
+                        .accessibilityIdentifier("note-paragraphs")
+                    DaBinMenu(.color) {
+                        ForEach(["Default", "Red", "Orange", "Green", "Blue", "Purple"], id: \.self) { name in
+                            Button(name) { editor.apply([.foregroundColor: Self.ink(name)]) }
+                        }
+                        Divider()
+                        Button("Highlight") { editor.apply([.backgroundColor: NSColor.systemYellow.withAlphaComponent(0.35)]) }
+                        Button("Remove highlight") { editor.apply([.backgroundColor: NSColor.clear]) }
+                        Button("Strikethrough") { editor.apply([.strikethroughStyle: NSUnderlineStyle.single.rawValue]) }
+                    } label: { Image(systemName: "paintpalette").frame(width: 30, height: 32) }
+                        .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Text color and highlight")
+                    tool("link", "Add link", "note-link") { linkPresented = true }
+                        .daBinPopover(isPresented: $linkPresented) {
+                            HStack { TextField("https://", text: $link).frame(width: 220)
+                                Button("Add") {
+                                    if let url = URL(string: link), ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+                                        if editor.hasSelection { editor.apply([.link: url]) }
+                                        else { editor.insert(NSAttributedString(string: link, attributes: [.link: url])) }
+                                        linkPresented = false
+                                    }
                                 }
-                            }
-                        }.padding(12)
-                    }
-                tool("photo.badge.plus", "Add images or files", "note-add-attachment") { editor.attachFiles() }
-                tool("pencil.tip.crop.circle", "Draw", "note-draw") { drawingPresented = true }
-                Divider().frame(height: 18).padding(.horizontal, 3)
+                            }.padding(12)
+                        }
+                    tool("photo.badge.plus", "Add images or files", "note-add-attachment") { editor.attachFiles() }
+                    tool("pencil.tip.crop.circle", "Draw", "note-draw") { drawingPresented = true }
+                }
+            }
+            // Keep recovery actions visible even when formatting tools need
+            // horizontal scrolling in a narrow project panel.
+            Divider().frame(height: 18)
+            HStack(spacing: 2) {
                 tool("arrow.uturn.backward", "Undo", "note-undo") { editor.undo() }
                 tool("arrow.uturn.forward", "Redo", "note-redo") { editor.redo() }
-            }
+            }.fixedSize()
         }
         .padding(.horizontal, 4).background(Palette.soft, in: RoundedRectangle(cornerRadius: 8))
+        // Give the toolbar its own accessibility node so its identifier does
+        // not replace the individual actions outside the scroll view.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("note-formatting-toolbar")
     }
 

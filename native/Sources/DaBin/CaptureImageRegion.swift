@@ -72,6 +72,28 @@ final class DecodedCaptureImageRegion: @unchecked Sendable {
     /// Visible ownership is separate from the thumbnail cache budget. A viewport
     /// larger than one tile can own multiple tiles at full source fidelity.
     var cost: Int { tiles.reduce(0) { $0 + $1.image.bytesPerRow * $1.image.height } }
+
+    /// Zooming further into an existing sharp tile needs no new original decode.
+    /// Reuse only complete source coverage at sufficient density, and do not keep
+    /// a large old viewport alive merely to show a very small part of it.
+    func satisfies(_ next: CaptureImageRegionRequest) -> Bool {
+        guard request.file == next.file, request.expectedFileStamp == next.expectedFileStamp,
+              !next.plan.tiles.isEmpty, !tiles.isEmpty else { return false }
+        let usefulBytes = next.plan.outputBytes
+        let reuseLimit = usefulBytes > Int.max / 4 ? Int.max : max(8 * 1_024 * 1_024, usefulBytes * 4)
+        guard cost <= reuseLimit else { return false }
+        return next.plan.tiles.allSatisfy { needed in
+            guard needed.width > 0, needed.height > 0,
+                  needed.pixelWidth > 0, needed.pixelHeight > 0 else { return false }
+            return tiles.contains { current in
+                current.sourceRect.contains(needed.rect)
+                    && CGFloat(current.image.width) / current.sourceRect.width
+                        >= CGFloat(needed.pixelWidth) / CGFloat(needed.width)
+                    && CGFloat(current.image.height) / current.sourceRect.height
+                        >= CGFloat(needed.pixelHeight) / CGFloat(needed.height)
+            }
+        }
+    }
 }
 
 enum CaptureImageRegionDecoder {

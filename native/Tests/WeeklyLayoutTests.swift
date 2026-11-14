@@ -182,7 +182,7 @@ import SwiftUI
         var headerIdentifierFallbacks: [String] = []
         for day in state.weeklyVisibleDays {
             let key = CaptureCalendar.dayString(day)
-            let headerLabel = "\(day.formatted(date: .complete, time: .omitted)), \(state.captures(for: day).count) captures, open Daily"
+            let headerLabel = "\(day.formatted(date: .complete, time: .omitted)), \(state.weeklyCaptureSnapshot.days.first(where: { $0.date == day })!.captures.count) captures, open Daily"
             // Parent accessibility identifiers may be inherited by SwiftUI's
             // virtual children on some macOS builds; the full date/action
             // label independently identifies exactly this real day button.
@@ -313,6 +313,9 @@ import SwiftUI
                 receipt: .automatic(.automaticClipboard, actionID: UUID(), sourceApplicationName: "Fictional Source Application"))
         }
         let projectCapture = try store.capture(text: "Fictional project capture whose title can wrap to several lines", at: days[5])[0]
+        // Keep an unfinished task early in the range. Placing every fixture
+        // task on the last day would miss cross-column carryover regressions.
+        _ = try store.createTask(text: "Fictional unfinished sprint saved on the first day", at: days[0].addingTimeInterval(600))
         let task = try store.createTask(text: "Fictional task with a long title and focus controls", at: days[6])
         task.comment = "Task comment remains readable in the seven day view."
         try store.save(captures: [note, image, task])
@@ -395,7 +398,7 @@ import SwiftUI
                 await settle(view)
                 let all = nodes(view)
                 let key = CaptureCalendar.dayString(day)
-                let label = "\(day.formatted(date: .complete, time: .omitted)), \(state.captures(for: day).count) captures, open Daily"
+                let label = "\(day.formatted(date: .complete, time: .omitted)), \(state.weeklyCaptureSnapshot.days.first(where: { $0.date == day })!.captures.count) captures, open Daily"
                 let matches = all.filter { $0.label == label && $0.frame.width > 0 }
                 guard let header = matches.first(where: { $0.identifier == "weekly-day-" + key }) ?? matches.first else {
                     throw failure("Narrow week cannot scroll to selected day \(key)")
@@ -409,7 +412,7 @@ import SwiftUI
                 try expect(clipFrame.insetBy(dx: -1, dy: -1).contains(header.frame),
                            "Native horizontal scrolling brings the whole \(key) header into view")
                 var dayControls = 0
-                for capture in state.allCaptures(for: day) {
+                for capture in state.projectReceiptCaptures(for: day) {
                     for prefix in prefixes {
                         for node in all where node.identifier == prefix + capture.id.uuidString
                             && node.frame.width > 0 && node.frame.height > 0 {

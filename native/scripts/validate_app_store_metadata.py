@@ -45,7 +45,26 @@ def validate(path, require_complete=False):
     for field, info_key in [("bundleIdentifier", "CFBundleIdentifier"), ("version", "CFBundleShortVersionString"), ("build", "CFBundleVersion")]:
         check(metadata["candidate"].get(field) == info.get(info_key),
               f"candidate {field} matches source Info.plist")
-    check(page.get("privacyPolicyURL") == info.get("DaBinPrivacyPolicyURL"),
+    # A Store archive can override the Direct build's support and policy links.
+    # Verify the Store link against that build's Info.plist, while keeping the
+    # source identity checks above for both current and historical drafts.
+    privacy_info = info
+    if "storeBuildInfo" in metadata:
+        privacy_info = {}
+        qa_root = (ROOT.parent / "docs/qa").resolve()
+        archived = metadata["storeBuildInfo"]
+        try:
+            store_path = (qa_root / archived).resolve()
+            if store_path.name != "Store-Info.plist" or not store_path.is_relative_to(qa_root):
+                raise ValueError("Expected a retained Store plist under docs/qa")
+            candidate_info = plistlib.loads(store_path.read_bytes())
+            identity_keys = ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion")
+            if not isinstance(candidate_info, dict) or any(candidate_info.get(key) != info.get(key) for key in identity_keys):
+                raise ValueError("The Store plist and source identify different builds")
+            privacy_info = candidate_info
+        except (OSError, TypeError, ValueError, plistlib.InvalidFileException):
+            check(False, "retained Store build configuration is readable and matches the source build")
+    check(bool(privacy_info.get("DaBinPrivacyPolicyURL")) and page.get("privacyPolicyURL") == privacy_info.get("DaBinPrivacyPolicyURL"),
           "draft privacy URL matches source bundle configuration")
     description = text(page.get("description"))
     check("<" not in description and ">" not in description,

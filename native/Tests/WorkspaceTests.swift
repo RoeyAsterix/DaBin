@@ -262,12 +262,15 @@ import UniformTypeIdentifiers
         try WorkspaceClipboard.copyPlainText(old, to: pasteboard)
         let writtenTypes = pasteboard.types ?? []
         // AppKit publishes the legacy NSStringPboardType alias alongside the
-        // modern plain-text UTI. Neither representation carries rich formatting.
-        try expect(writtenTypes.contains(.string) && writtenTypes.allSatisfy {
-            $0.rawValue == "NSStringPboardType" || UTType($0.rawValue)?.conforms(to: .plainText) == true
+        // modern plain-text UTI. DaBin also marks its own Copy actions so
+        // Auto Capture cannot record them again; that marker carries no text.
+        try expect(writtenTypes.contains(.string) && writtenTypes.contains(AppClipboard.originType)
+            && writtenTypes.allSatisfy {
+            $0 == AppClipboard.originType || $0.rawValue == "NSStringPboardType"
+                || UTType($0.rawValue)?.conforms(to: .plainText) == true
         } && !writtenTypes.contains(.html) && !writtenTypes.contains(.rtf) && !writtenTypes.contains(.rtfd)
             && pasteboard.string(forType: .string) == old.originalText,
-            "Copy as plain text writes exact text using only macOS plain-text representations")
+            "Copy as plain text preserves exact text with only plain-text representations and DaBin-origin metadata")
         let source = root.appendingPathComponent("Client brief.txt")
         try Data("Client file bytes".utf8).write(to: source)
         let file = try await store.importFile(source)

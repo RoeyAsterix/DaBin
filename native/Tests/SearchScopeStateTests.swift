@@ -573,6 +573,124 @@ import Foundation
         try expect(state.route == .library && state.libraryProject == "Alpha", "A closed note session preserves its project return context")
     }
 
+    @MainActor private static func composerDestinationCases(_ state: AppState) throws {
+        state.newTaskDraft.reset()
+        state.clearNewNoteDraft()
+        state.libraryProject = "Alpha"
+        state.route = .library
+        state.performSearchCommand()
+        state.query = "scope beacon"
+        state.selectSearchProject("Beta")
+        state.openNewTask()
+        try expect(state.route == .newTask && state.newTaskProject == "Beta",
+                   "A fresh task from project-refined Search uses the displayed search project")
+        try expect(state.libraryProject == "Alpha" && state.searchProject == "Beta" && state.query == "scope beacon",
+                   "Opening a scoped task never changes the library project or search refinements")
+        state.newTaskDraft.text = "Preserve this Beta task draft"
+        state.performSearchCommand()
+        state.selectSearchProject("Alpha")
+        state.openNewTask()
+        try expect(state.newTaskProject == "Beta" && state.newTaskDraft.text == "Preserve this Beta task draft",
+                   "An authored task keeps its destination when Search switches projects")
+        state.newTaskDraft.reset()
+        state.performSearchCommand()
+        state.selectSearchProject("Beta")
+        state.openNewNote()
+        try expect(state.newNoteProject == "Beta", "A fresh note follows the displayed search project too")
+        state.newNoteText = "Preserve this Beta note draft"
+        state.performSearchCommand()
+        state.selectSearchProject("Alpha")
+        state.openNewNote()
+        try expect(state.newNoteProject == "Beta" && state.newNoteText == "Preserve this Beta note draft",
+                   "An authored note keeps its destination when Search switches projects")
+        state.clearNewNoteDraft()
+        state.performSearchCommand()
+        state.searchUnfiledProject()
+        state.openNewTask()
+        try expect(state.newTaskDraft.destination != nil && state.newTaskProject == nil,
+                   "A fresh task in Unfiled search has an explicit Unfiled destination")
+        state.newTaskDraft.text = "Keep this explicitly Unfiled task"
+        state.performSearchCommand()
+        state.selectSearchProject("Beta")
+        state.openNewTask()
+        try expect(state.newTaskDraft.destination != nil && state.newTaskProject == nil,
+                   "An authored Unfiled task never inherits a subsequently selected search project")
+        state.newTaskDraft.reset()
+        state.performSearchCommand()
+        state.selectSearchProject(nil)
+        state.openNewTask()
+        try expect(state.newTaskDraft.destination != nil && state.newTaskProject == nil && state.libraryProject == "Alpha",
+                   "All-project Search creates in Unfiled without inheriting the hidden library selection")
+        state.newTaskDraft.reset()
+        for route in [BoardRoute.library, .reminders, .inbox, .daily, .weekly] {
+            state.route = route
+            state.openNewTask()
+            try expect(state.newTaskProject == "Alpha", "A fresh task from \(route) follows the shared project selector")
+            state.newTaskDraft.reset()
+        }
+    }
+
+    @MainActor private static func captureDayJumpCases(_ state: AppState) throws {
+        let day = date("2024-06-07", time: "09:30")
+        let store = state.store
+        let source = "Jump source", destination = "Jump destination"
+        let parent = try store.createTask(text: "Receipt jump parent", at: day, projectName: destination)
+        let target = try store.capture(text: "Receipt jump attachment", at: day,
+            receipt: .automatic(.automaticClipboard), projectName: source)[0]
+        try store.attachCapture(target, to: parent)
+        for offset in 1...3 {
+            _ = try store.capture(text: "Other project action \(offset)", at: day.addingTimeInterval(Double(offset)),
+                                  receipt: .automatic(.automaticClipboard), projectName: source)
+        }
+        state.openDaily()
+        try expect(state.navigateProject(source), "The originating Day has a project selected")
+        state.performSearchCommand()
+        state.query = "Receipt jump attachment"
+        try expect(matches(state).contains(target.id), "Global search finds the attachment owned by the other project")
+        state.openCapture(target.id)
+        state.showCaptureDay(target)
+        func renderedCards() -> [CaptureFeedCard] {
+            HourlyCaptureFeed.cards(from: state.projectReceiptCaptures(for: state.selectedDay), filter: state.filter)
+        }
+        let openedTarget = state.route == .daily && state.dayKey == target.captureDay
+            && state.libraryProject == destination && state.todayTimelineCaptures.contains { $0.id == target.id }
+        // Check the grouping independently so the baseline exposes both failures in one run.
+        try expect(state.navigateProject(destination), "The attachment owner's project is selectable")
+        state.showCaptureDay(target)
+        let hour = AutomaticHourKey(capture: target)
+        let targetID = CaptureFeedCardID.capture(.capture(target.id))
+        let anchoredTarget = state.dailyScrollID == targetID && renderedCards().contains { $0.id == targetID }
+            && !state.isHourlyGroupExpanded(hour)
+        try expect(openedTarget && anchoredTarget,
+                   "Show capture day reveals the effective project (\(openedTarget)) and anchors the rendered single action (\(anchoredTarget))")
+        state.back()
+        try expect(state.route == .detail && state.selectedCapture?.id == target.id && state.libraryProject == source,
+                   "Back restores the search result detail and its original workspace project")
+        state.back()
+        try expect(state.route == .search && state.query == "Receipt jump attachment" && matches(state).contains(target.id),
+                   "Back to Search keeps the query and result")
+        try expect(state.navigateProject(nil), "All projects is selectable")
+        state.showCaptureDay(target)
+        try expect(state.libraryProject == nil && !state.workspace.explorerUnfiledOnly
+            && state.dailyScrollID == .automaticHour(hour) && state.isHourlyGroupExpanded(hour)
+            && renderedCards().contains { $0.id == .automaticHour(hour) },
+            "A matching All projects scope stays selected and expands the real four-action hour")
+        let unfiled = try store.capture(text: "Receipt jump unfiled", at: day)[0]
+        try expect(state.navigateProject(source), "The source project can be selected again")
+        state.showCaptureDay(unfiled)
+        try expect(state.libraryProject == nil && state.workspace.explorerUnfiledOnly
+            && state.todayTimelineCaptures.contains { $0.id == unfiled.id },
+            "A jump from a named project to an unfiled result opens Unfiled")
+        state.showCaptureDay(target)
+        try expect(state.libraryProject == destination && !state.workspace.explorerUnfiledOnly,
+                   "A jump out of Unfiled selects the attachment owner's project and clears Unfiled")
+        _ = try store.manageCards(captureIDs: [parent.id], notes: [], action: .archive, workspace: state.workspace)
+        state.showCaptureDay(target)
+        try expect(state.route == .daily && state.dayKey == target.captureDay && state.dailyScrollID == nil
+            && state.status?.severity == .warning && !state.todayTimelineCaptures.contains { $0.id == target.id },
+            "An archived task attachment opens its receipt date, explains its absence, and never anchors an invisible card")
+    }
+
     @MainActor static func main() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinSearchScopeQA-\(UUID())")
         let preferencesName = "DaBinSearchScopeQA.\(UUID())"
@@ -606,6 +724,8 @@ import Foundation
         try expect(state.copySearchNote(note) && pasteboard.string(forType: .string) == "  Current note ✨\nsecond line  ",
             "Copy note uses exact current edited text through the isolated clipboard, not a stale result snapshot")
         try expect(state.libraryProject == "Alpha", "Copying a note does not change the capture destination")
+        try composerDestinationCases(state)
+        try captureDayJumpCases(state)
         print("PASS: \(checks) scoped-search checks; project/type/source intersection, live attachment inheritance, capture-day ranges, scratchpads, DST and Back restoration")
     }
 }

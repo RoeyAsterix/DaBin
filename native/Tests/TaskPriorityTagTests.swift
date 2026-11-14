@@ -179,9 +179,7 @@ import SwiftUI
         }
         try png.write(to: url, options: .atomic)
     }
-    /// Test the live geometry, not a source-level HStack declaration: priority
-    /// must remain adjacent to the project after real SwiftUI compression. This
-    /// catches row wrapping, hidden labels and accidental flexible spacers.
+    /// Native frames verify reading order even when the compact footer wraps.
     private static func assertProjectPriority(_ capture: Capture, fixture: Fixture) async throws {
         let project = try await find(fixture.hosting, id: "capture-project-picker-\(capture.id.uuidString)")
         let header = try await find(fixture.hosting, id: "capture-project-priority-\(capture.id.uuidString)")
@@ -191,23 +189,24 @@ import SwiftUI
                    "Project chip has a usable target and stays on one compact line")
         try expect(header.frame.insetBy(dx: -1, dy: -1).contains(project.frame),
                    "Project stays inside its metadata row at compact and expanded widths")
+        let clock = try await find(fixture.hosting, id: "capture-receipt-time-\(capture.id.uuidString)")
+        let category = try await find(fixture.hosting, id: "capture-receipt-category-\(capture.id.uuidString)")
+        let sameLine = project.frame.minY < clock.frame.maxY && clock.frame.minY < project.frame.maxY
+        try expect(sameLine ? project.frame.maxX <= clock.frame.minX + 1 : clock.frame.maxY <= project.frame.minY + 1,
+                   "Date and time follow the project horizontally or on the next row at compact widths")
+        try expect(header.frame.insetBy(dx: -1, dy: -1).contains(clock.frame),
+                   "The original capture date and time fit inside the same metadata footer")
         let priority = capture.taskPlanning?.priority ?? .none
         if capture.isTask && priority != .none {
             let badge = try await find(fixture.hosting, id: "task-priority-tag-\(capture.id.uuidString)")
-            try expect(abs(project.frame.midY - badge.frame.midY) <= 2,
-                       "Priority and project share one row rather than adding card height")
-            let gap = badge.frame.minX - project.frame.maxX
-            try expect(gap >= -0.5 && gap <= 12,
-                       "Priority follows the project immediately without overlap or flexible empty space; gap \(gap)")
+            let categoryBesidePriority = category.frame.minY < badge.frame.maxY && badge.frame.minY < category.frame.maxY
+            try expect(categoryBesidePriority ? category.frame.maxX <= badge.frame.minX + 1 : badge.frame.maxY <= category.frame.minY + 1,
+                       "Priority follows the capture receipt and remains distinct when it wraps")
             try expect(header.frame.insetBy(dx: -1, dy: -1).contains(badge.frame),
                        "Long project names reserve room for the complete priority label")
-            try expect(header.frame.height <= 32,
-                       "Project and priority do not inflate the compact card header")
         } else {
             try expect(!nodes(fixture.hosting).contains { $0.identifier == "task-priority-tag-\(capture.id.uuidString)" },
                        "No priority and ordinary captures add no inactive priority target")
-            try expect(header.frame.height <= 32,
-                       "Absent priority leaves no blank metadata row or placeholder")
         }
         if let name = capture.projectName, name.count > 100 {
             let intrinsic = (name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width
@@ -278,9 +277,12 @@ import SwiftUI
         let originalPlan = draft.planning
         let detail = try await fixture(DetailScreen(state: state, capture: task, draft: draft), size: NSSize(width: 380, height: 1_100))
         defer { detail.close() }
-        let reading = try await find(detail.hosting, id: "capture-preview-text-body")
-        try expect((reading.object as? NSTextView)?.string.contains(task.title) == true,
-                   "Explicit task-priority editing keeps the primary task reading surface mounted")
+        let title = try await find(detail.hosting, id: "detail-title")
+        try expect((title.object as? NSTextField)?.stringValue == task.title || title.accessibleValue == task.title,
+                   "Explicit priority editing keeps the complete task title in its native editor")
+        try expect(!nodes(detail.hosting).contains { $0.identifier == "capture-extended-canvas"
+            || $0.identifier == "detail-section-picker" },
+            "Task priority controls use the single task page without a duplicate zoom canvas or tabs menu")
         let mountedCard = try await fixture(CaptureRow(state: state, capture: task, featured: false), size: NSSize(width: 380, height: 480))
         defer { mountedCard.close() }
         try expect(!nodes(mountedCard.hosting).contains { $0.identifier == "task-priority-tag-\(task.id.uuidString)" },

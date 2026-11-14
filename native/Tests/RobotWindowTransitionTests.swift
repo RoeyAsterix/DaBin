@@ -23,6 +23,22 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
         }
     }
     private static func wait(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+
+    /// Compare visible ink (including transparent borders) in the source panel and
+    /// its first workspace texture. Sampling a tiny fixed bitmap bounds readback.
+    private static func visiblePixels(_ image: CGImage) throws -> [UInt8] {
+        let width = 96, height = 64
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        try bytes.withUnsafeMutableBytes { storage in
+            guard let context = CGContext(data: storage.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return bytes
+    }
     private static func companionEncounterChecks() throws {
         var encounter = RobotCompanionEncounter()
         let pointer = CGPoint(x: 0.6, y: -0.4)
@@ -127,8 +143,9 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
             let housing = CGRect(x: screen.frame.midX - 72, y: screen.frame.maxY - 34, width: 144, height: 34)
             let layout = QuietOrbitLayout(cameraIsland: housing, displayFrame: screen.frame)!
             controller.bin.setFrame(layout.panelFrame, display: true)
-            controller.robot.presentCompanion(from: .top, orbit: layout, perch: .bottom)
-            let target = layout.interactionRegions(for: .bottom, local: true).first!
+            let perch: QuietOrbitPerch = retreating ? .left : .bottom
+            controller.robot.presentCompanion(from: .top, orbit: layout, perch: perch)
+            let target = layout.interactionRegions(for: perch, local: true).first!
             let local = CGPoint(x: target.midX, y: target.midY)
             let stableTarget = controller.robot.interactionBounds
             var encounter = RobotCompanionEncounter()
@@ -143,6 +160,10 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
                 try expect(snapshot.phase == .peeking, "The first-click fixture begins during the eyes-first reveal")
             }
             controller.robot.updateCompanion(snapshot)
+            // Let the renderer display this partially revealed pose before simulating
+            // a click. The two fixtures exercise normal and mirrored source artwork.
+            CATransaction.flush()
+            await wait(0.15)
             try expect(controller.robot.interactionBounds == stableTarget
                        && controller.robot.containsInteraction(local),
                        "The fixed companion target remains usable while \(retreating ? "retreating" : "revealing")")
@@ -155,17 +176,173 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
                     windowNumber: controller.bin.windowNumber, context: nil, eventNumber: count,
                     clickCount: count, pressure: 1)!
             }
+            guard let handoff = controller.robot.perchHandoff() else {
+                throw NSError(domain: "RobotWindowTransitionTests", code: 6,
+                    userInfo: [NSLocalizedDescriptionKey: "The visible perch had no artwork before opening"])
+            }
+            let expectedPose = try visiblePixels(handoff.image)
             receiver?.mouseDown(with: click(1))
             try expect(opens == 1 && controller.board.isVisible && !controller.bin.isVisible
-                       && controller.robotLifecycle.state == .fullScreen && !controller.appFrame.isTransitioning,
-                       "One native click opens usable content immediately during companion motion")
+                       && controller.appFrame.isTransitioning,
+                       "One island click shows the workspace panel immediately and starts the visible handoff")
+            try expect(controller.appFrame.perchHandoffIsInstalled,
+                       "Clicking a live \(perch.rawValue) perch carries its clipped robot pose into the workspace")
+            let transfer = controller.appFrame.layer?.sublayers?.first { $0.name == "robotFrame.perchHandoff" }
+            // CA owns an image in this layer. Confirm type before unwrapping a CF
+            // object, so a change to a different kind of contents reports a failure.
+            guard let contents = transfer?.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else {
+                throw NSError(domain: "RobotWindowTransitionTests", code: 7,
+                    userInfo: [NSLocalizedDescriptionKey: "The first workspace frame has no source image"])
+            }
+            let transferredImage = contents as! CGImage
+            if let transfer {
+                // CA's model transform is already at the destination. Inspect the
+                // layer's untransformed bounds to check registration at the perch.
+                let origin = CGPoint(x: transfer.position.x - transfer.bounds.width * transfer.anchorPoint.x,
+                                     y: transfer.position.y - transfer.bounds.height * transfer.anchorPoint.y)
+                let sourceRect = CGRect(origin: origin, size: transfer.bounds.size)
+                let screenFrame = controller.board.convertToScreen(controller.appFrame.convert(sourceRect, to: nil))
+                try expect(abs(screenFrame.midX - handoff.screenFrame.midX) <= 1 &&
+                           abs(screenFrame.midY - handoff.screenFrame.midY) <= 1 &&
+                           screenFrame.size == handoff.screenFrame.size,
+                           "The first workspace frame stays aligned with the clicked perch")
+            }
+            let actualPose = try visiblePixels(transferredImage)
+            let visible = stride(from: 3, to: expectedPose.count, by: 4).filter {
+                max(expectedPose[$0], actualPose[$0]) > 24
+            }
+            try expect(visible.count >= 5, "The handoff contains visible robot artwork")
+            var byteDifference = 0
+            for alpha in visible {
+                for channel in (alpha - 3)...alpha {
+                    byteDifference += abs(Int(actualPose[channel]) - Int(expectedPose[channel]))
+                }
+            }
+            try expect(Double(byteDifference) / Double(max(1, visible.count * 4)) < 12,
+                       "The first workspace texture matches the actual \(perch.rawValue) robot appearance")
             controller.robot.mouseDown(with: click(2))
             try expect(opens == 1, "The second click in a double-click sequence cannot reopen content")
-            await wait(0.55)
-            try expect(opens == 1 && controller.board.isVisible && !controller.bin.isVisible
-                       && controller.robotLifecycle.state == .fullScreen,
-                       "An interrupted companion completion cannot hide or reopen the user's content")
+            if retreating {
+                // Reverse twice while the original texture is still mounted. A stale
+                // close completion must not remove the workspace after it reopens.
+                await wait(0.085)
+                controller.dismiss()
+                try expect((transfer?.contents as AnyObject?) === transferredImage && controller.appFrame.isTransitioning,
+                           "Returning early retains the same clipped perch artwork")
+                controller.showBoard()
+                try expect((transfer?.contents as AnyObject?) === transferredImage && controller.appFrame.isTransitioning,
+                           "Reopening the moving panel retains its original handoff")
+            }
+            await wait(RobotAppFrameView.islandOpenDuration + 0.15)
+            try expect(opens == (retreating ? 2 : 1) && controller.board.isVisible && !controller.bin.isVisible
+                       && controller.robotLifecycle.state == .fullScreen && !controller.appFrame.isTransitioning,
+                       "A second island click cannot cancel or duplicate the original workspace opening")
+            try expect(!controller.appFrame.perchHandoffIsInstalled,
+                       "The completed opening releases its temporary perch artwork")
         }
+
+        let previousHome = state.robotPlacement.home
+        state.robotPlacement.setHome(.corners)
+        defer { state.robotPlacement.setHome(previousHome) }
+        let corner = CornerController(state: state, input: InputService(store: store),
+            placementDefaults: nil, robotReduceMotion: { false })
+        defer { corner.shutdown() }
+        corner.reveal(on: screen, corner: .topRight)
+        let body = corner.robot.bodyBounds
+        let local = CGPoint(x: body.midX, y: body.midY)
+        let event = NSEvent.mouseEvent(with: .leftMouseDown,
+            location: corner.robot.convert(local, to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: corner.bin.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        corner.bin.sendEvent(event)
+        try expect(corner.board.isVisible && !corner.bin.isVisible && !corner.appFrame.isTransitioning
+                   && corner.robotLifecycle.state == .fullScreen,
+                   "A corner click opens the workspace immediately with normal animations enabled")
+    }
+
+    /// macOS can deliver clickCount 2 or 3 as the first event received by a
+    /// newly revealed panel. Route real own-window events through AppKit;
+    /// presentation state, rather than the global click sequence, owns opening.
+    private static func continuedClickSequenceChecks(screen: NSScreen, state: AppState,
+                                                       store: CaptureStore) throws {
+        state.robotPlacement.setHome(.corners)
+        state.robotPlacement.setExternalCorner(.topRight)
+        let controller = CornerController(state: state, input: InputService(store: store),
+            placementDefaults: nil, animateRobotTransitions: false, robotReduceMotion: { true })
+        defer { controller.shutdown() }
+        var opens = 0
+        controller.onWillOpenBoard = { opens += 1 }
+        func event(_ type: NSEvent.EventType, count: Int, point: NSPoint) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: controller.robot.convert(point, to: nil),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: controller.bin.windowNumber, context: nil, eventNumber: count,
+                clickCount: count, pressure: type == .leftMouseDown ? 1 : 0)!
+        }
+        for count in [2, 3] {
+            for visit in 0..<2 {
+                controller.reveal(on: screen, corner: .topRight)
+                let body = controller.robot.bodyBounds
+                let point = NSPoint(x: body.midX, y: body.midY)
+                try expect(controller.bin.isVisible && controller.robot.isPresented
+                    && !controller.bin.ignoresMouseEvents,
+                    "A fresh or reopened corner panel accepts the next delivered pointer event")
+                let before = opens
+                let down = event(.leftMouseDown, count: count, point: point)
+                controller.bin.sendEvent(down)
+                controller.bin.sendEvent(event(.leftMouseUp, count: count, point: point))
+                try expect(opens == before + 1 && controller.board.isVisible
+                    && !controller.bin.isVisible && !controller.robot.isPresented,
+                    "Native clickCount \(count) opens once on \(visit == 0 ? "first reveal" : "close and reveal")")
+                // A queued destination event may outlive its window's visibility.
+                controller.bin.sendEvent(event(.leftMouseDown, count: count + 1, point: point))
+                controller.robot.mouseDown(with: down)
+                try expect(opens == before + 1 && controller.board.isVisible && !controller.bin.isVisible,
+                    "A hidden duplicate destination event cannot reopen the already visible workspace")
+                controller.dismiss()
+                try expect(!controller.board.isVisible && !controller.robot.isPresented,
+                    "Closing the workspace resets presentation before the next click sequence")
+            }
+        }
+    }
+
+    private static func nativePanelLevels(state: AppState, store: CaptureStore) throws {
+        let controller = CornerController(state: state, input: InputService(store: store),
+            placementDefaults: nil, animateRobotTransitions: false, robotReduceMotion: { true })
+        defer { controller.shutdown() }
+        var islandPanels = 0
+        for screen in NSScreen.screens {
+            state.robotPlacement.setHome(.corners)
+            state.robotPlacement.setExternalCorner(.topRight)
+            controller.reveal(on: screen, target: .corner(.topRight))
+            try expect(controller.bin.level == .floating && controller.board.level == .floating,
+                "The normal corner robot and workspace retain their ordinary floating window level")
+            try expect(controller.bin.acceptsMouseMovedEvents,
+                "The native robot panel delivers pointer movement to keep its small hit region current")
+            guard CornerGeometry.cameraIslandRect(on: screen) != nil else { continue }
+            state.robotPlacement.setHome(.cameraIsland)
+            let frame = CornerGeometry.robotFrame(target: .cameraIsland, on: screen)
+            controller.reveal(on: screen, target: .cameraIsland,
+                pointer: NSPoint(x: frame.midX, y: frame.minY + 10))
+            guard controller.companionRevealTarget == .cameraIsland else { continue }
+            islandPanels += 1
+            try expect(controller.bin.level.rawValue > NSWindow.Level.mainMenu.rawValue
+                && controller.board.level == .floating,
+                "The real island panel receives clicks above the menu bar while its workspace stays floating")
+            let orbit = controller.robot.orbitLayout!
+            let region = orbit.interactionRegions(for: controller.robot.orbitPerch, local: true).first!
+            let offset = controller.robot.orbitContentOffset
+            let local = NSPoint(x: region.midX + offset.x, y: region.midY + offset.y)
+            try expect(controller.robot.containsInteraction(local), "The live island probe lies inside its native target")
+            let pointer = controller.bin.convertPoint(toScreen: controller.robot.convert(local, to: nil))
+            let outside = NSPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY)
+            controller.reveal(on: screen, target: .cameraIsland, pointer: outside)
+            try expect(controller.bin.ignoresMouseEvents,
+                "An explicit reveal pointer outside the island leaves its panel pass-through immediately")
+            controller.reveal(on: screen, target: .cameraIsland, pointer: pointer)
+            try expect(!controller.bin.ignoresMouseEvents,
+                "An explicit reveal pointer inside the island target determines native acceptance immediately")
+            controller.dismiss()
+        }
+        print("ISLAND_PANEL_LEVEL_COVERAGE actualNotchedDisplays=\(islandPanels); synthetic geometry is covered separately, absent hardware is not qualified")
     }
     private static func frameInScreen(_ view: NSView, window: NSWindow) -> NSRect {
         window.convertToScreen(view.convert(view.bounds, to: nil))
@@ -321,9 +498,25 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
                    "The expanded fixture mounts the full-width production capture content")
         try savePresentation(controller.appFrame, named: "closing-expanded-start", maximumPixelDimension: 1_600)
         let closingDestination = controller.board.frame
-        state.onDismiss?()
+        let head = controller.appFrame.headInteractionBounds
+        let headPoint = controller.board.convertPoint(toScreen: controller.appFrame.convert(
+            CGPoint(x: head.midX, y: head.midY), to: nil))
+        func headEvent(_ type: NSEvent.EventType, clicks: Int) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: controller.board.convertPoint(fromScreen: headPoint),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: controller.board.windowNumber, context: nil,
+                eventNumber: clicks, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1)!
+        }
+        controller.appFrame.mouseDown(with: headEvent(.leftMouseDown, clicks: 1))
+        controller.appFrame.mouseUp(with: headEvent(.leftMouseUp, clicks: 1))
+        try expect(controller.board.frame == closingDestination && controller.board.isVisible
+            && controller.robotLifecycle.state == .fullScreen && !controller.isBoardReleaseWatchdogActive,
+            "The first head click keeps an expanded app stable without a temporary restore or drag watchdog")
+        controller.appFrame.mouseDown(with: headEvent(.leftMouseDown, clicks: 2))
+        controller.appFrame.mouseUp(with: headEvent(.leftMouseUp, clicks: 2))
         try checkTransitionStage(controller, source: source, destination: closingDestination)
-        try expect(controller.robotLifecycle.state == .collapsingApp, "X starts the reverse transformation")
+        try expect(controller.robotLifecycle.state == .collapsingApp,
+                   "The second head click starts the existing reverse transformation to the configured robot home")
         let closingGeneration = controller.robotLifecycle.generation
         let closeStarted = ProcessInfo.processInfo.systemUptime
         var closingFrames: [[String: Any]] = []
@@ -405,6 +598,8 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
                    "No delayed work resurrects a terminated controller")
         try expect(closeCount == 3, "Shutdown invalidates delayed callbacks without replaying close feedback")
         try await immediateCompanionClicks(screen: screen, state: state, store: store)
+        try continuedClickSequenceChecks(screen: screen, state: state, store: store)
+        try nativePanelLevels(state: state, store: store)
         print("PASS \(checks) robot window transition checks")
     }
 }

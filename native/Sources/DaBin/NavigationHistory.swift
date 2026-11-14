@@ -1,5 +1,48 @@
 import Foundation
 
+/// Board selections are civil dates. A timezone change gives each date a new
+/// local midnight, while a visit later than the destination's today maps to today.
+struct BoardCalendarZoneChange {
+    private let source: Calendar
+    private let destination: Calendar
+    private let today: Date
+
+    init?(from previous: TimeZone, to current: TimeZone, now: Date) {
+        guard previous != current else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = previous
+        source = calendar
+        calendar.timeZone = current
+        destination = calendar
+        today = calendar.startOfDay(for: now)
+    }
+
+    func day(_ date: Date) -> Date {
+        let civilDate = source.dateComponents([.era, .year, .month, .day], from: date)
+        let localDate = destination.date(from: civilDate) ?? date
+        return min(destination.startOfDay(for: localDate), today)
+    }
+
+    func days(_ dates: [Date]) -> [Date] {
+        Array(Set(dates.map(day))).sorted()
+    }
+}
+
+/// Stable identities shared by saved-task layout and history reconciliation.
+/// Only a live detail's own sections are eligible when restoring its viewport;
+/// Tasks also presents reminder follow-ups without converting their capture.
+enum TaskDetailScrollAnchor {
+    static func heading(_ id: UUID) -> String { "capture:" + id.uuidString }
+    static func preview(_ id: UUID) -> String { "task-preview:" + id.uuidString }
+    static func attachments(_ id: UUID) -> String { "task-attachments:" + id.uuidString }
+    static func section(_ id: UUID, _ name: String) -> String { "task-section:" + id.uuidString + ":" + name }
+
+    static func identifiers(for id: UUID) -> Set<String> {
+        Set([heading(id), preview(id), attachments(id)]
+            + ["comments", "reminder", "task", "text", "details"].map { section(id, $0) })
+    }
+}
+
 /// Presentation-only anchors. Neighbors let a deleted row fall back to an
 /// adjacent surviving identity, never to whichever item occupies an old index.
 struct NavigationViewportAnchor: Equatable {
@@ -21,6 +64,7 @@ struct ProjectNavigationPresentation: Equatable {
     var dateFilter: WorkspaceDateFilter = .anytime
     var selectedDateRange: ProjectDateSelection?
     var compact = false
+    var previewedItemID: String?
     var selectedIDs: Set<String> = []
     var selectionAnchor: String?
     var focusedID: String?
@@ -138,6 +182,19 @@ struct NavigationHistory {
     var current: NavigationSnapshot? { entries.indices.contains(index) ? entries[index] : nil }
     var canGoBack: Bool { index > 0 && !entries.isEmpty }
     var canGoForward: Bool { index + 1 < entries.count }
+
+    mutating func rebaseBoardDays(for change: BoardCalendarZoneChange) {
+        for position in entries.indices {
+            entries[position].day = change.day(entries[position].day)
+            if let days = entries[position].weeklyDays {
+                let rebased = change.days(days)
+                entries[position].weeklyDays = rebased
+                if let last = rebased.last { entries[position].weekEndingDay = last }
+            } else {
+                entries[position].weekEndingDay = change.day(entries[position].weekEndingDay)
+            }
+        }
+    }
 
     mutating func updateCurrent(_ snapshot: NavigationSnapshot) {
         if entries.isEmpty { entries = [snapshot]; index = 0 }

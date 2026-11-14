@@ -543,23 +543,17 @@ import SwiftUI
         defer { previews.shutdown(); auto.shutdown(); state.focusSessions.shutdown(); store.cancelArchiveRepair() }
         let before = ReadabilityCaptureSnapshot(capture)
         for (width, factor, dark) in [(CGFloat(380), CGFloat(1), false), (600, 2, true), (1_200, 1, false)] {
-            // Narrow layouts expose Text through the section menu. Exercise its
-            // production deep-link route; wide layouts use the visible button.
-            let wideSections = DetailLayout(viewport: CGSize(width: width, height: 900), factor: factor).contentWidth / factor >= 610
-            state.detailFocus = wideSections ? "capture-preview" : "recognized-text"
+            state.detailFocus = "capture-preview"
             let content = AnyView(DetailScreen(state: state, capture: capture, draft: CaptureDraft(capture: capture))
                 .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
                 .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2)
                 .preferredColorScheme(dark ? .dark : .light).background(Palette.background))
             try await withFixture(content, size: CGSize(width: width, height: 900)) { host, window in
-                if wideSections {
-                    let textSection = try await find(host, id: "detail-section-text")
-                    try expect(textSection.press(), "Wide Full Detail opens recognized text through its visible section button")
-                } else {
-                    let picker = try await find(host, id: "detail-section-picker")
-                    try expect(picker.label == "Capture section: Recognized text",
-                               "Narrow Full Detail restores the recognized-text section through its deep-link focus")
-                }
+                let details = try await find(host, id: "detail-section-details")
+                try expect(details.press(), "The Details tab opens at every window width")
+                await settle(host)
+                let textSection = try await find(host, id: "detail-section-text")
+                try expect(textSection.press(), "Recognized text opens from Details at every width")
                 await settle(host)
                 try expect(state.detailFocus == "recognized-text", "Full Detail selects the recognized-text inspector")
                 _ = try await find(host, id: "capture-extended-canvas")
@@ -588,10 +582,15 @@ import SwiftUI
                     && reader.frame.width <= scroll.contentView.bounds.width + 1 && !scroll.hasHorizontalScroller,
                            "Full Detail's native recognized-text document wraps within the actual reading-pane width")
                 let copy = try await find(host, id: "detail-action-copy")
+                let original = try await find(host, id: "detail-action-show-original")
                 let convert = try await find(host, id: "capture-convert-to-task-" + capture.id.uuidString)
-                try expect(copy.label == "Copy capture" && convert.label == "Turn \(capture.title) into a task",
-                           "Full Detail retains labeled Copy and Make task actions in its fixed header")
-                for action in [copy, convert] {
+                try expect(copy.label == "Copy capture" && original.label == "Show original"
+                    && convert.label == "Turn \(capture.title) into a task",
+                           "Full Detail exposes labeled Copy, Show original and Make task actions in its fixed header")
+                try expect(original.frame.minX >= copy.frame.maxX - 1
+                    && abs(original.frame.midY - copy.frame.midY) < 1,
+                           "Show original remains immediately right of Copy on the same row at every tested width and zoom")
+                for action in [copy, original, convert] {
                     try expect(action.frame.width > 32 && action.frame.height >= 32
                         && action.frame.minX >= contentBounds.minX - 1 && action.frame.maxX <= contentBounds.maxX + 1
                         && viewport.insetBy(dx: -1, dy: -1).contains(action.frame),
@@ -638,8 +637,8 @@ import SwiftUI
                     try expect(reachable,
                                "Full Detail retains reachable labeled \(label) through its native More menu")
                 }
-                let actionCount = 2 + expectedMenuActions.count
-                try expect(actionCount == 5, "Full Detail retains all five capture actions through its compact header and More menu")
+                let actionCount = 3 + expectedMenuActions.count
+                try expect(actionCount == 6, "Full Detail exposes three primary actions while preserving all three original More destinations")
                 try render(host, name: "detail-integration-\(Int(width))-zoom\(Int(factor * 100))-\(dark ? "dark" : "light")", output: output)
                 evidence.append(["context": "detail-integration", "viewportWidth": width, "zoom": factor,
                     "inferredPanelHorizontalBounds": NSStringFromRect(panelHorizontalBounds),
@@ -650,6 +649,75 @@ import SwiftUI
             }
         }
         try expect(ReadabilityCaptureSnapshot(capture) == before, "Selecting Full Detail sections never mutates capture metadata or original text")
+    }
+
+    private static func checkPreviewZoomObservation(output: URL) async throws {
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinDetailZoomQA-\(UUID().uuidString)")
+        let suite = "DaBinDetailZoomQA.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.set(false, forKey: PreviewService.linkPreviewPreference)
+        defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: temporary) }
+        let store = try CaptureStore(root: temporary, repairArchiveOnOpen: false)
+        let previews = PreviewService(store: store, defaults: defaults)
+        let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
+            pasteboardProvider: { fatalError("Detail zoom QA must not read the clipboard") }, sourceApplicationProvider: { nil })
+        let state = AppState(store: store, previews: previews,
+            reminders: ReminderService(store: store, client: ReadabilityReminderClient()), autoCapture: auto,
+            captureClipboard: CaptureClipboardService(writer: { _ in fatalError("Detail zoom QA must not copy") }))
+        defer { previews.shutdown(); auto.shutdown(); state.focusSessions.shutdown(); store.cancelArchiveRepair() }
+        let text = String(repeating: "Fictional preview text keeps its exact words and native selection. שלום · 日本語.\n", count: 90)
+        let capture = Capture(kind: .text, originalText: text, title: "Fictional preview observation")
+        let draft = CaptureDraft(capture: capture)
+        draft.commentComposer = "An unsaved inspector comment must remain intact."
+        let originalComposer = draft.commentComposer
+        let before = ReadabilityCaptureSnapshot(capture)
+        let owner = state.captureZoomState(for: capture)
+        state.detailFocus = "comment"
+        let content = AnyView(DetailScreen(state: state, capture: capture, draft: draft)
+            .environment(\.daBinTooltipsEnabled, false).background(Palette.background))
+        try await withFixture(content, size: CGSize(width: 1_200, height: 900)) { host, _ in
+            let body = try await find(host, id: "capture-preview-text-body")
+            guard let reader = body.object as? NSTextView else {
+                throw NSError(domain: "CaptureDetailReadabilityTests", code: 12)
+            }
+            let identity = ObjectIdentifier(reader), selection = NSRange(location: 40, length: 24)
+            reader.setSelectedRange(selection)
+            await settle(host)
+            let originalFont = reader.font?.pointSize ?? 0
+            let originalScale = owner.scale
+            let header = try await find(host, id: "detail-context-bar")
+            let save = try await find(host, id: "detail-save")
+            let headerFrame = header.frame, saveFrame = save.frame
+            try expect(originalFont > 0 && reader.string == text && owner.textSelections == [NSValue(range: selection)],
+                       "Full Detail mounts the complete native preview and tracks its actual selection")
+            let larger = try await find(host, id: "capture-zoom-in")
+            try expect(larger.press(), "Full Detail's child zoom control receives its native accessible press")
+            await settle(host)
+            let enlarged = try await find(host, id: "capture-preview-text-body")
+            let enlargedHeader = try await find(host, id: "detail-context-bar")
+            let enlargedSave = try await find(host, id: "detail-save")
+            try expect(owner.scale > originalScale && (reader.font?.pointSize ?? 0) > originalFont,
+                       "The child canvas observes its shared owner and updates native font after zoom")
+            try expect(enlarged.object === reader && ObjectIdentifier(reader) == identity
+                && reader.selectedRange() == selection && reader.string == text,
+                       "Preview zoom retains its mounted reader, exact text and selection")
+            try expect(enlargedHeader.frame == headerFrame && enlargedSave.frame == saveFrame
+                && draft.commentComposer == originalComposer && state.detailFocus == "comment",
+                       "Preview-only zoom preserves action geometry, the active inspector and its unsaved comment")
+            let fit = try await find(host, id: "capture-zoom-fit")
+            try expect(fit.press(), "Full Detail retains its independently observed Fit control")
+            await settle(host)
+            let fitted = try await find(host, id: "capture-preview-text-body")
+            try expect(owner.mode == .fit && abs((reader.font?.pointSize ?? 0) - originalFont) < 0.05
+                && fitted.object === reader && reader.selectedRange() == selection,
+                       "Fit updates the same child reader back to its original font without losing selection")
+            try expect(draft.commentComposer == originalComposer && ReadabilityCaptureSnapshot(capture) == before,
+                       "Zoom and Fit never save or discard the inspector draft or mutate the capture")
+            evidence.append(["context": "detail-preview-child-zoom-observation", "previewCharacters": text.count,
+                "originalFontPoints": originalFont, "selectionPreserved": true,
+                "readerIdentityPreserved": true, "inspectorDraftPreserved": true,
+                "headerFrame": NSStringFromRect(headerFrame), "saveFrame": NSStringFromRect(saveFrame)])
+        }
     }
 
     private static func run() async throws {
@@ -663,9 +731,12 @@ import SwiftUI
         let tail = "\nEND OF COMPLETE RECOGNIZED TEXT · שלום · 日本語"
         let full = String(String(repeating: paragraph, count: 100).prefix(5_000 - tail.count)) + tail
         try expect(full.count == 5_000, "Long multilingual fixture has exactly 5,000 characters")
-        let capture = Capture(capturedAt: Date(timeIntervalSince1970: 1_791_108_660),
+        let captureID = UUID()
+        let capture = Capture(id: captureID, capturedAt: Date(timeIntervalSince1970: 1_791_108_660),
                               timeZone: TimeZone(secondsFromGMT: 0)!, kind: .image,
-                              originalText: "Fictional immutable original", title: "Fictional recognized text image")
+                              originalText: "Fictional immutable original",
+                              attachmentRelativePath: "Originals/\(captureID.uuidString)/Fictional.png",
+                              title: "Fictional recognized text image")
         capture.indexedText = full; capture.contentIndexState = "ready"; capture.projectName = "Fictional North Studio"
         try await checkButtons(output: output)
         try await checkReminderLabel(output: output)
@@ -683,6 +754,7 @@ import SwiftUI
         try await checkContinuousResize(capture, factor: 1, dark: false, output: output)
         try await checkContinuousResize(capture, factor: 2, dark: true, output: output)
         try await checkDetailIntegration(capture, output: output)
+        try await checkPreviewZoomObservation(output: output)
         let report: [String: Any] = ["suite": "CaptureDetailReadabilityTests", "checks": checks,
             "fixtures": evidence, "privacy": "Synthetic records, own-process accessibility and window-local clicks only; no clipboard or personal archive access."]
         try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])

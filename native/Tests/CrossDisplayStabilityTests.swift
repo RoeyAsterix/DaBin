@@ -287,11 +287,18 @@ import QuartzCore
                 await Self.settle(fixture.controller.appFrame)
                 let reads = fixture.probe.pasteboardReads
                 for header in [true, false] {
-                    for round in 0..<3 {
+                    // Exercise the compact toolbar people actually drag as well as the
+                    // wider layout. A wide-only test misses a grip squeezed out by buttons.
+                    for width: CGFloat in [600, 400, 600] {
+                        fixture.controller.resizeBoardFromUser(to: Self.baseFrame(on: source, width: width))
+                        fixture.controller.finishBoardResize()
+                        await Self.settle(fixture.controller.appFrame)
                         for target in [destination, source] {
-                            let label = "\(active ? "active-sign" : "paused")-\(header ? "header" : "chrome")-\(round)-\(target.backingScaleFactor)x"
+                            let label = "\(active ? "active-sign" : "paused")-\(header ? "header" : "chrome")-\(Int(width))pt-\(target.backingScaleFactor)x"
                             try Self.drag(fixture.controller, state: fixture.state, to: target, header: header)
                             await Self.settle(fixture.controller.appFrame)
+                            try Self.expect(abs(fixture.controller.board.frame.width - width) < 0.5,
+                                "\(label): crossing displays preserves the chosen workspace width")
                             try Self.expect(abs(fixture.controller.board.backingScaleFactor - target.backingScaleFactor) < 0.01,
                                 "\(label): the actual window adopts the destination display's backing scale")
                             try Self.expect(target.visibleFrame.contains(fixture.controller.board.frame), "\(label): the released board remains on the destination display")
@@ -345,8 +352,8 @@ import QuartzCore
     private static func finite(_ rect: CGRect) -> Bool {
         [rect.origin.x, rect.origin.y, rect.width, rect.height].allSatisfy(\.isFinite)
     }
-    private static func baseFrame(on screen: NSScreen) -> CGRect {
-        CGRect(x: floor(screen.visibleFrame.midX - 300), y: floor(screen.visibleFrame.midY - 350), width: 600, height: 700)
+    private static func baseFrame(on screen: NSScreen, width: CGFloat = 600) -> CGRect {
+        CGRect(x: floor(screen.visibleFrame.midX - width / 2), y: floor(screen.visibleFrame.midY - 350), width: width, height: 700)
     }
     private static func settle(_ view: NSView) async {
         for _ in 0..<4 { view.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(40)) }
@@ -394,8 +401,11 @@ import QuartzCore
             func handles(_ view: NSView) -> [WindowDragHandleView] {
                 (view as? WindowDragHandleView).map { [$0] } ?? view.subviews.flatMap(handles)
             }
-            let candidates = handles(controller.captureHostingView).filter {
-                !$0.isHiddenOrHasHiddenAncestor && $0.window === board && $0.visibleRect.width > 12 && $0.visibleRect.height > 8
+            let compact = board.frame.width <= 400
+            let candidates = handles(controller.captureHostingView).filter { handle in
+                guard !handle.isHiddenOrHasHiddenAncestor, handle.window === board else { return false }
+                if compact { return handle.showsGrip && handle.visibleRect.width >= 27 && handle.visibleRect.height >= 27 }
+                return !handle.showsGrip && handle.visibleRect.width > 12 && handle.visibleRect.height > 8
             }.sorted { $0.visibleRect.width > $1.visibleRect.width }
             var target: (WindowDragHandleView, CGPoint)?
             var samples: [String] = []
@@ -425,13 +435,20 @@ import QuartzCore
             surface = handle; local = point
         } else {
             surface = frame
-            let region = BoardResizeGeometry.dragRegion(in: frame.bounds)
-            local = CGPoint(x: region.midX, y: region.midY)
+            if board.frame.width <= 400 {
+                // The visible forehead overlaps the native top resize band.
+                // Dragging this pixel must move the compact window on either scale.
+                let head = frame.headInteractionBounds
+                local = CGPoint(x: head.midX, y: head.maxY - 2)
+            } else {
+                let region = BoardResizeGeometry.dragRegion(in: frame.bounds)
+                local = CGPoint(x: region.midX, y: region.midY)
+            }
         }
         let start = board.convertPoint(toScreen: surface.convert(local, to: nil))
         let hitPoint = frameHitPoint(from: surface, point: local)
         try expect(frame.hitTest(hitPoint) === surface, "The chosen \(header ? "header" : "chrome") drag point hits the real native target")
-        let target = baseFrame(on: screen)
+        let target = baseFrame(on: screen, width: board.frame.width)
         let finish = CGPoint(x: start.x + target.minX - board.frame.minX, y: start.y + target.minY - board.frame.minY)
         func event(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
             guard let event = NSEvent.mouseEvent(with: type, location: board.convertPoint(fromScreen: point), modifierFlags: [],
@@ -439,17 +456,29 @@ import QuartzCore
                 eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw failure("Native drag event creation failed") }
             return event
         }
+        let startsOnHead = surface === frame && frame.headInteractionBounds.contains(local)
+        let frameBeforePress = board.frame
         surface.mouseDown(with: try event(.leftMouseDown, start))
-        try expect(state.navigationWindowInteractionBlocked, "A real drag start blocks navigation until release")
+        if startsOnHead {
+            try expect(!state.navigationWindowInteractionBlocked && board.frame == frameBeforePress,
+                       "The first robot-head press preserves geometry and remains a click until movement starts")
+        } else {
+            try expect(state.navigationWindowInteractionBlocked, "A header drag start blocks navigation until release")
+        }
         // No run-loop yield while synthetic down is held: the production
         // release watchdog correctly observes that no physical button is down.
         for step in 1...16 {
             let fraction = CGFloat(step) / 16
             let point = CGPoint(x: start.x + (finish.x - start.x) * fraction, y: start.y + (finish.y - start.y) * fraction)
             surface.mouseDragged(with: try event(.leftMouseDragged, point))
+            if !startsOnHead || hypot(point.x - start.x, point.y - start.y) >= 3 {
+                try expect(state.navigationWindowInteractionBlocked,
+                           "An active cross-display drag blocks navigation after the head click threshold")
+            }
             try expect(finite(board.frame), "Every intermediate native drag frame remains finite")
         }
         surface.mouseUp(with: try event(.leftMouseUp, finish))
+        try expect(!state.navigationWindowInteractionBlocked, "Releasing the cross-display drag restores navigation")
         drags += 1
     }
 
@@ -489,7 +518,7 @@ import QuartzCore
                    "\(context): exact unsaved title/comment/checklist text survives")
         let selection = try await find(host, id: "caption-selection-count")
         try expect(selection.label.contains("1 selected"), "\(context): the actual task card remains selected")
-        for id in ["today-project-picker", "task-view-done", "caption-select-\(content.capture.id.uuidString)"] {
+        for id in ["workspace-project-picker", "global-search", "task-view-done", "caption-select-\(content.capture.id.uuidString)"] {
             let control = try await find(host, id: id), rect = control.frame
             try expect(finite(rect) && rect.width > 0 && rect.height > 0 && controller.board.frame.contains(CGPoint(x: rect.midX, y: rect.midY)),
                        "\(context): \(id) has a visible finite accessible target")

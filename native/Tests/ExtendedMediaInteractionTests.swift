@@ -195,7 +195,7 @@ private struct MediaAXNode {
     @ObservedObject var zoom: CaptureZoomState
     var body: some View {
         VStack(spacing: 8) {
-            CaptureZoomControls(zoom: zoom)
+            CaptureZoomControls(zoom: zoom, contentKind: content.capture.kind)
             ExtendedCaptureCanvas(store: store, capture: content.capture, zoom: zoom, textContentOverride: content.text)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }.padding(8)
@@ -303,7 +303,7 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
                                    onOpenOriginal: (() -> Void)? = nil,
                                    body: (NSHostingView<AnyView>, NSWindow) async throws -> Void) async throws {
         let root = AnyView(VStack(spacing: 8) {
-            CaptureZoomControls(zoom: zoom)
+            CaptureZoomControls(zoom: zoom, contentKind: capture.kind)
             ExtendedCaptureCanvas(store: store, capture: capture, zoom: zoom, onOpenOriginal: onOpenOriginal)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -433,7 +433,7 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         for (index, size) in [CGSize(width: 640, height: 900), CGSize(width: 900, height: 640)].enumerated() {
             let image = NSImage(size: size, flipped: false) { bounds in
                 NSColor.white.setFill(); bounds.fill()
-                let colors: [NSColor] = [.systemRed, .systemGreen, .systemBlue, .systemYellow]
+                let colors = markerColors
                 let points = [CGPoint(x: 0, y: 0), CGPoint(x: bounds.width - 72, y: 0),
                               CGPoint(x: 0, y: bounds.height - 72),
                               CGPoint(x: bounds.width - 72, y: bounds.height - 72)]
@@ -642,6 +642,68 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
             sendMagnify(window: window, location: center, magnification: 0.2) { interaction.magnify(with: $0) }
             try expect(zoom.mode == .custom, "Reenabled image magnification accepts a fresh gesture")
         }
+    }
+
+    /// Exercise PDFKit's authored page drawing independently of its layer-backed
+    /// screen composite. This proves the source/page renderer contains all four
+    /// corner markers and title ink; it cannot qualify a live window screenshot.
+    private static func checkAuthoredPDFPixels(_ page: PDFPage, name: String) throws {
+        let box = page.bounds(for: .mediaBox)
+        let width = Int(ceil(box.width)), height = Int(ceil(box.height))
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let image = pixels.withUnsafeMutableBytes { bytes -> CGImage? in
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.setFillColor(NSColor.white.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            context.translateBy(x: -box.minX, y: -box.minY)
+            page.draw(with: .mediaBox, to: context)
+            return context.makeImage()
+        }
+        guard let image else { throw NSError(domain: "ExtendedMediaInteractionTests", code: 142) }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        let counts = try markerPixelCounts(in: bitmap)
+        try expect(counts.allSatisfy { $0 > 4_000 }
+            && Double(counts.max() ?? 0) / Double(max(1, counts.min() ?? 0)) <= 1.10,
+            "Authored PDF page drawing retains all four complete equal corner markers: \(counts); not a screen-composite assertion")
+        let titleInk = stride(from: 0, to: pixels.count, by: 4).filter {
+            pixels[$0 + 3] > 220 && pixels[$0] < 40 && pixels[$0 + 1] < 40 && pixels[$0 + 2] < 40
+        }.count
+        try expect(titleInk > 200,
+            "Authored PDF title has actual dark ink in PDFKit's page draw (\(titleInk) pixels); not text metadata alone")
+        let output = URL(fileURLWithPath: ProcessInfo.processInfo.environment["DABIN_EXTENDED_MEDIA_QA_OUTPUT"]
+            ?? "/private/tmp/dabin-extended-media-qa", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "ExtendedMediaInteractionTests", code: 143)
+        }
+        try png.write(to: output.appendingPathComponent(name + "-authored-page-draw.png"), options: .atomic)
+    }
+
+    private static func checkPDFInitialGeometry(store: CaptureStore, capture: Capture) async throws {
+        for size in [CGSize(width: 380, height: 430), CGSize(width: 1_200, height: 760)] {
+            let zoom = CaptureZoomState(settings: WorkspaceZoomSettings(defaults: nil))
+            try await withCanvas(store: store, capture: capture, zoom: zoom, size: size) { hosting, _ in
+                let loaded = await waitUntil(hosting) {
+                    descendants(of: PDFView.self, in: hosting).first?.document?.pageCount == 2
+                }
+                guard loaded, let pdf = descendants(of: PDFView.self, in: hosting).first,
+                      let document = pdf.document, let first = document.page(at: 0) else {
+                    throw NSError(domain: "ExtendedMediaInteractionTests", code: 144)
+                }
+                let pageRect = pdf.convert(first.bounds(for: .mediaBox), from: first)
+                try expect(pdf.autoScales && zoom.mode == .fit && pdf.currentPage === first
+                    && pdf.bounds.width > 0 && pdf.bounds.height > 0
+                    && pageRect.width > 10 && pageRect.height > 10
+                    && pdf.bounds.insetBy(dx: -1, dy: -1).contains(pageRect),
+                    "Initial PDF Fit keeps its complete authored media box inside the actual \(Int(size.width))pt viewport: \(pageRect); geometry only")
+                try checkAuthoredPDFPixels(first, name: "pdf-\(Int(size.width))-initial-fit")
+                _ = try render(hosting, name: "pdf-\(Int(size.width))-initial-fit-cache-unqualified")
+            }
+        }
+        print("UNVERIFIED VISUAL GATE: PDF page-draw pixels and fitted viewport geometry do not prove PDFKit's live layer-backed window composite; cache-display snapshots are retained separately")
     }
 
     private static func checkPDF(store: CaptureStore, capture: Capture) async throws {
@@ -1292,6 +1354,31 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
                    "Width reflow retains complete text, native identity, selected words and the visible character anchor")
         try expect(container.containerSize.width < originalWidth && probe.layouts > beforeWidthLayouts,
                    "Real native width changes invalidate and complete line layout instead of reusing stale cached heights")
+        // Check the settled, nonzero reading position after a real reflow. The
+        // top-of-document no-op checks above do not exercise anchor restoration.
+        let settledAnchor = try anchor(), settledOrigin = scroll.contentView.bounds.origin
+        let settledFont = reader.font?.pointSize, settledEdits = probe.edits
+        var noOpOrigins: [CGPoint] = []
+        let boundsObserver = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification,
+            object: scroll.contentView, queue: .main) { _ in
+                MainActor.assumeIsolated { noOpOrigins.append(scroll.contentView.bounds.origin) }
+            }
+        for _ in 0..<5 {
+            zoom.objectWillChange.send()
+            scroll.setFrameSize(scroll.frame.size)
+            scroll.needsLayout = true
+            await settle(host, rounds: 1)
+        }
+        NotificationCenter.default.removeObserver(boundsObserver)
+        let settledAfter = try anchor(settledAnchor.0)
+        try expect(retained() && reader.string == text && reader.selectedRange() == selected
+            && reader.font?.pointSize == settledFont && probe.edits == settledEdits
+            && abs(settledAfter.1 - settledAnchor.1) <= 0.5,
+                   "No-op deliveries after actual width reflow retain the native reading character, selection, font and complete text")
+        try expect(close(scroll.contentView.bounds.minY, settledOrigin.y, tolerance: 0.5)
+            && noOpOrigins.allSatisfy { close($0.x, settledOrigin.x, tolerance: 0.5)
+                && close($0.y, settledOrigin.y, tolerance: 0.5) },
+                   "An already restored reading anchor never takes a transient scroll away and back during unchanged native geometry")
         scrollTo(max(0, reader.frame.height - scroll.contentView.bounds.height)); await settle(host, rounds: 1)
         window.setContentSize(CGSize(width: 560, height: 640)); await settle(host, rounds: 2)
         try expect(scroll.contentView.bounds.minY >= 0
@@ -1403,6 +1490,66 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         }
     }
 
+    private static func checkQuickLookPanRecovery(_ preview: QLPreviewView,
+        hosting: NSHostingView<AnyView>, zoom: CaptureZoomState) async throws {
+        guard let scroll = preview.enclosingScrollView,
+              scroll.documentView === preview.superview else {
+            throw NSError(domain: "ExtendedMediaInteractionTests", code: 145)
+        }
+        zoom.fitToScreen(); await settle(hosting)
+        zoom.zoom(by: 2); await settle(hosting)
+        zoom.setPan(.zero); await settle(hosting)
+        // Shrink enough that the previous clip origin is outside its new scroll
+        // range. NSClipView constrains that intermediate origin synchronously;
+        // it must not feed an unintended edge pan back into the zoom model.
+        zoom.zoom(by: 0.625)
+        let requestedPan = zoom.pan
+        await settle(hosting)
+        let hostSize = scroll.documentView!.frame.size
+        let center = CGPoint(x: max(0, (hostSize.width - scroll.contentView.bounds.width) / 2),
+                             y: max(0, (hostSize.height - scroll.contentView.bounds.height) / 2))
+        try expect(close(zoom.pan.width, requestedPan.width, tolerance: 0.5)
+            && close(zoom.pan.height, requestedPan.height, tolerance: 0.5)
+            && close(scroll.contentView.bounds.minX, center.x - requestedPan.width / zoom.scale, tolerance: 1)
+            && close(scroll.contentView.bounds.minY, center.y + requestedPan.height / zoom.scale, tolerance: 1)
+            && close(scroll.magnification, zoom.scale),
+            "Quick Look shrink installs native scale and screen-point pan without intermediate clip-bound feedback")
+        for direction in [CGFloat(1), -1] {
+            zoom.setPan(CGSize(width: 10_000 * direction, height: 10_000 * direction))
+            await settle(hosting)
+            let limits = CGSize(width: max(0, scroll.documentView!.frame.width - scroll.contentView.bounds.width),
+                                height: max(0, scroll.documentView!.frame.height - scroll.contentView.bounds.height))
+            let expected = CGPoint(x: direction > 0 ? 0 : limits.width,
+                                   y: direction > 0 ? limits.height : 0)
+            try expect(close(scroll.contentView.bounds.minX, expected.x, tolerance: 1)
+                && close(scroll.contentView.bounds.minY, expected.y, tolerance: 1),
+                "Both document edges remain reachable after zoom via bounded pan: direction=\(direction)")
+        }
+        let limits = CGSize(width: max(0, scroll.documentView!.frame.width - scroll.contentView.bounds.width),
+                            height: max(0, scroll.documentView!.frame.height - scroll.contentView.bounds.height))
+        let nativeOrigin = CGPoint(x: limits.width * 0.25, y: limits.height * 0.75)
+        scroll.contentView.scroll(to: nativeOrigin)
+        scroll.reflectScrolledClipView(scroll.contentView)
+        await settle(hosting)
+        try expect(close(zoom.pan.width, (limits.width / 2 - nativeOrigin.x) * zoom.scale, tolerance: 1)
+            && close(zoom.pan.height, (nativeOrigin.y - limits.height / 2) * zoom.scale, tolerance: 1)
+            && close(scroll.contentView.bounds.minX, nativeOrigin.x, tolerance: 1)
+            && close(scroll.contentView.bounds.minY, nativeOrigin.y, tolerance: 1),
+            "Native document scrolling round-trips through screen-point pan at nonunit magnification without drift")
+        zoom.fitToScreen(); await settle(hosting)
+        try expect(zoom.pan == .zero && zoom.mode == .fit
+            && close(scroll.magnification, 1)
+            && close(scroll.contentView.bounds.minX, 0, tolerance: 1)
+            && close(scroll.contentView.bounds.minY, 0, tolerance: 1)
+            && close(preview.frame.minX, 0, tolerance: 1)
+            && close(preview.frame.minY, 0, tolerance: 1)
+            && close(preview.frame.width, zoom.viewportSize.width, tolerance: 1)
+            && close(preview.frame.height, zoom.viewportSize.height, tolerance: 1),
+            "Document Reset restores the native surface at 100% after zoom and edge pan without claiming internal page fit")
+        _ = try render(hosting, name: "document-fit-after-edge-pan-cache")
+        print("Quick Look pan/Reset assertions qualify native geometry, not DOCX helper pixels, native selection retention or physical trackpad delivery")
+    }
+
     private static func checkQuickLook(store: CaptureStore, capture: Capture) async throws {
         let settings = WorkspaceZoomSettings(defaults: nil)
         let zoom = CaptureZoomState(settings: settings)
@@ -1415,11 +1562,32 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
             guard let preview = descendants(of: QLPreviewView.self, in: hosting).first else {
                 throw NSError(domain: "ExtendedMediaInteractionTests", code: 112)
             }
+            guard let scroll = preview.enclosingScrollView else {
+                throw NSError(domain: "ExtendedMediaInteractionTests", code: 146)
+            }
+            try expect(close(zoom.viewportSize.width, scroll.contentView.frame.width, tolerance: 0.5)
+                && close(zoom.viewportSize.height, scroll.contentView.frame.height, tolerance: 0.5),
+                "Document pan geometry uses the actual native viewport including scroller space")
+            let reset = await node("capture-zoom-fit", in: hosting)
+            try expect(reset?.label == "Reset document preview",
+                "Documents expose an honest Reset preview action rather than generic page Fit")
             let initial = preview.frame.size
+            let initialBounds = preview.bounds
+            let initialItem = preview.previewItem as AnyObject?
+            let initialScreen = preview.convert(preview.bounds, to: hosting)
             zoom.zoomIn()
             await settle(hosting)
-            try expect(preview.frame.width > initial.width && preview.frame.height > initial.height,
-                       "Quick Look redraws a larger native document surface when zooming")
+            let enlargedScreen = preview.convert(preview.bounds, to: hosting)
+            try expect(preview.frame.size == initial && preview.bounds == initialBounds
+                && close(scroll.magnification, 1.25)
+                && close(enlargedScreen.width, initialScreen.width * 1.25, tolerance: 1)
+                && close(enlargedScreen.height, initialScreen.height * 1.25, tolerance: 1),
+                "Quick Look keeps its logical viewport while real native content coordinates magnify by 125%")
+            try expect(descendants(of: QLPreviewView.self, in: hosting).first === preview
+                && (preview.previewItem as AnyObject?) === initialItem,
+                "Zoom retains the exact native document and preview item that own text selection and reading position")
+            try expect(!scroll.allowsMagnification,
+                "DaBin retains one gesture owner while driving native document magnification programmatically")
             try expect(zoom.mode == .custom && zoom.scale > 1,
                        "Quick Look zoom is retained in the shared capture state")
             zoom.fitToScreen(); await settle(hosting)
@@ -1450,6 +1618,7 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
             try expect(zoom.viewportSize.width > reference.width && zoom.viewportSize.height > reference.height,
                        "The document fixture actually resizes its mounted viewport during custom zoom")
             try expect(zoom.contentSize == reference && close(zoom.scale, customScale)
+                && close(scroll.magnification, customScale)
                 && close(preview.frame.width, scaledSurface.width, tolerance: 1)
                 && close(preview.frame.height, scaledSurface.height, tolerance: 1),
                        "Window growth retains Quick Look's source extent instead of magnifying it a second time")
@@ -1457,18 +1626,85 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
             try expect(zoom.mode == .fit && close(zoom.scale, 1)
                 && zoom.contentSize == zoom.viewportSize
                 && close(preview.frame.width, zoom.viewportSize.width, tolerance: 1),
-                       "Fit adopts the resized Quick Look viewport as its new centered reference")
+                       "Document Reset adopts the actual resized native viewport as its new 100% reference")
+            for style in [NSScroller.Style.legacy, .overlay] {
+                scroll.scrollerStyle = style
+                for width in [CGFloat(380), 760] {
+                    window.setContentSize(CGSize(width: width, height: 520))
+                    zoom.fitToScreen(); await settle(hosting)
+                    let reference = zoom.contentSize
+                    zoom.zoom(by: 1.5); await settle(hosting)
+                    let transformed = preview.convert(preview.bounds, to: hosting)
+                    try expect(zoom.contentSize == reference && preview.bounds.size == reference
+                        && close(scroll.magnification, 1.5)
+                        && close(zoom.viewportSize.width, scroll.contentView.frame.width, tolerance: 0.5)
+                        && close(zoom.viewportSize.height, scroll.contentView.frame.height, tolerance: 0.5)
+                        && close(transformed.width, reference.width * 1.5, tolerance: 1),
+                        "Document \(Int(width)) pt native scale/viewport stays exact with scroller style \(style.rawValue)")
+                    zoom.fitToScreen(); await settle(hosting)
+                    try expect(close(scroll.magnification, 1) && zoom.contentSize == zoom.viewportSize
+                        && close(preview.frame.width, scroll.contentView.frame.width, tolerance: 1)
+                        && close(preview.frame.height, scroll.contentView.frame.height, tolerance: 1),
+                        "Document Reset resolves scroller space at \(Int(width)) pt without clipping its logical viewport")
+                }
+            }
+            try await checkQuickLookPanRecovery(preview, hosting: hosting, zoom: zoom)
             settings.isZoomEnabled = false
-            let lockedScale = zoom.scale, lockedFrame = preview.frame
+            let lockedScale = zoom.scale, lockedFrame = preview.frame, lockedNativeScale = scroll.magnification
             try sendMagnify(window: window, location: centerInWindow(passive), magnification: 0.3) {
                 try sendPassivePolicy($0, in: hosting)
             }
             try sendPassivePolicy(SyntheticCanvasEvent(type: .scrollWheel, window: window,
                 location: centerInWindow(passive), scrollY: 3, flags: .command), in: hosting)
             await settle(hosting)
-            try expect(zoom.scale == lockedScale && preview.frame == lockedFrame && zoom.mode == .fit,
-                "Disabled document pinch and modified wheel leave the mounted Quick Look surface fitted")
+            try expect(zoom.scale == lockedScale && preview.frame == lockedFrame && zoom.mode == .fit
+                && scroll.magnification == lockedNativeScale,
+                "Disabled document pinch and modified wheel leave actual native magnification unchanged")
         }
+    }
+
+    private static func checkQuickLookReplacement(store: CaptureStore, capture: Capture) async throws {
+        let replacement = try fixture(store: store, kind: .document, filename: "replacement-preview.rtf",
+            data: Data("{\\rtf1\\ansi Fictional replacement document.}".utf8), contentType: "application/rtf")
+        guard let originalURL = store.managedURL(for: capture), let replacementURL = store.managedURL(for: replacement) else {
+            throw NSError(domain: "ExtendedMediaInteractionTests", code: 147)
+        }
+        let window = NSWindow(contentRect: CGRect(x: -9_000, y: -9_000, width: 380, height: 520),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let scroll = ExtendedQuickLookScrollView(frame: CGRect(x: 0, y: 0, width: 380, height: 520))
+        window.contentView = scroll; window.orderFront(nil)
+        defer { scroll.stop(); window.orderOut(nil); window.contentView = nil; window.close() }
+        let retired = CaptureZoomState(), current = CaptureZoomState()
+        scroll.configure(url: originalURL, viewport: scroll.frame.size, zoom: retired)
+        scroll.configure(url: originalURL, viewport: scroll.frame.size, zoom: current)
+        await settle(scroll)
+        try expect(retired.viewportSize == .zero && current.viewportSize.width > 0,
+            "A replaced Quick Look owner cannot receive queued viewport publication")
+        guard let preview = descendants(of: QLPreviewView.self, in: scroll).first else {
+            throw NSError(domain: "ExtendedMediaInteractionTests", code: 148)
+        }
+        current.zoom(by: 2)
+        scroll.configure(url: originalURL, viewport: scroll.frame.size, zoom: current)
+        await settle(scroll)
+        let logicalBounds = preview.bounds
+        try expect(close(scroll.magnification, 2)
+            && close(preview.convert(preview.bounds, to: window.contentView).width, logicalBounds.width * 2, tolerance: 1),
+            "The direct native document bridge applies actual 200% coordinate scaling")
+        let replacementOwner = CaptureZoomState()
+        scroll.configure(url: replacementURL, viewport: scroll.frame.size, zoom: replacementOwner)
+        await settle(scroll)
+        try expect(descendants(of: QLPreviewView.self, in: scroll).first === preview
+            && (preview.previewItem?.previewItemURL ?? nil) == replacementURL
+            && close(scroll.magnification, 1)
+            && replacementOwner.contentSize == replacementOwner.viewportSize,
+            "Replacing the document updates the existing native item and owner at 100% without stale magnification")
+        let stoppedOwner = CaptureZoomState()
+        scroll.configure(url: originalURL, viewport: scroll.frame.size, zoom: stoppedOwner)
+        scroll.stop(); scroll.stop()
+        await settle(scroll)
+        try expect(stoppedOwner.viewportSize == .zero,
+            "Stopping a native document cancels queued geometry publication and remains idempotent")
     }
 
     private static func run() async throws {
@@ -1497,6 +1733,7 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         fputs("Extended media QA: coupled text reading anchor\n", stderr)
         try await checkCoupledTextReadingAnchor(store: store)
         fputs("Extended media QA: PDF\n", stderr)
+        try await checkPDFInitialGeometry(store: store, capture: pdf)
         try await checkPDF(store: store, capture: pdf)
         fputs("Extended media QA: text\n", stderr)
         try await checkText(store: store)
@@ -1504,6 +1741,7 @@ private final class ExtendedMediaInteractionTests: NSObject, NSApplicationDelega
         try await checkFailedVideo(store: store)
         fputs("Extended media QA: Quick Look\n", stderr)
         try await checkQuickLook(store: store, capture: rtf)
+        try await checkQuickLookReplacement(store: store, capture: rtf)
         print("Extended media interaction QA passed (\(checks) checks); renders: /private/tmp/dabin-extended-media-qa")
     }
 }

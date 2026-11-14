@@ -231,24 +231,24 @@ import Foundation
         try expect(navigation.route == .settings, "An auxiliary page opened while browsing does not replace the original search return page")
         navigation.back()
         try expect(navigation.route == .library, "Search restores the original auxiliary return slot after result navigation replaces it")
-        // Composer destinations belong to the draft, not the last project
-        // visited elsewhere. Use an independent synthetic archive for recovery.
+        // Fresh composers follow the visible shared project; authored drafts
+        // keep that destination. Use an independent archive for recovery.
         let composerStore = try CaptureStore(root: root.appendingPathComponent("ComposerDestinations"))
         let composerPreviews = PreviewService(store: composerStore, defaults: preferences)
         defer { composerPreviews.shutdown() }
         let composerReminders = ReminderService(store: composerStore, client: FoundationNotifications())
         let composer = AppState(store: composerStore, previews: composerPreviews, reminders: composerReminders)
         composer.libraryProject = "Client Amber"; composer.openLibrary(); composer.openInbox()
-        composer.openNewTask(); composer.newTaskDraft.text = "An unassigned Inbox task"
-        try expect(composer.newTaskProject == nil, "Inbox task composer ignores a remembered Workspace project")
+        composer.openNewTask(); composer.newTaskDraft.text = "An Amber Inbox task"
+        try expect(composer.newTaskProject == "Client Amber", "Inbox task composer follows the visible shared project")
         composer.saveNewTask()
-        try expect(composerStore.captures.first?.projectName == nil && composer.route == .inbox,
-            "Inbox task stays discoverable in Inbox after save")
-        composer.openNewNote(); composer.newNoteText = "An unassigned Inbox note"
-        try expect(composer.newNoteProject == nil, "Inbox note composer ignores a remembered Workspace project")
+        try expect(composerStore.captures.first?.projectName == "Client Amber" && composer.route == .inbox,
+            "Inbox task saves to its visible project and returns to Inbox")
+        composer.openNewNote(); composer.newNoteText = "An Amber Inbox note"
+        try expect(composer.newNoteProject == "Client Amber", "Inbox note composer follows the visible shared project")
         composer.saveNewNote()
-        try expect(composerStore.captures.first { $0.originalText == "An unassigned Inbox note" }?.projectName == nil,
-            "Inbox note saves without a hidden client assignment")
+        try expect(composerStore.captures.first { $0.originalText == "An Amber Inbox note" }?.projectName == "Client Amber",
+            "Inbox note saves to the project shown in the shared header")
         composer.openLibrary(); composer.openNewNote(); composer.newNoteText = "Amber draft"
         composer.back(); composer.libraryProject = "Client Blue"; composer.openNewNote()
         try expect(composer.newNoteProject == "Client Amber", "Returning to an unfinished note cannot retarget its project")
@@ -272,20 +272,28 @@ import Foundation
             "Recovered drafts save to their original projects after navigation changes")
         recoveredComposer.showReminders(); recoveredComposer.openNewNote()
         recoveredComposer.newNoteText = "Cancel this project note"; recoveredComposer.cancelNewNote()
-        recoveredComposer.openInbox(); recoveredComposer.openNewNote()
-        try expect(recoveredComposer.newNoteProject == nil, "Cancel clears a note's former destination before a fresh Inbox composer")
+        recoveredComposer.openInbox()
+        try expect(recoveredComposer.navigateProject(nil, unfiledOnly: true), "The fresh Inbox note explicitly selects Unfiled")
+        recoveredComposer.openNewNote()
+        try expect(recoveredComposer.newNoteProject == nil, "Cancel clears the former note destination before a fresh Unfiled composer")
+        try expect(recoveredComposer.navigateProject("Client Green"), "Tasks explicitly restores its named shared project")
         recoveredComposer.showReminders(); recoveredComposer.openNewTask()
         try expect(recoveredComposer.newTaskProject == "Client Green", "Today uses its visible selected project for a fresh task")
         recoveredComposer.newTaskDraft.text = "Canceled"; recoveredComposer.cancelNewTask()
-        recoveredComposer.openInbox(); recoveredComposer.openNewTask()
-        try expect(recoveredComposer.newTaskProject == nil, "Cancel clears the old task destination before an Inbox composer")
+        recoveredComposer.openInbox()
+        try expect(recoveredComposer.navigateProject(nil, unfiledOnly: true), "The fresh Inbox task explicitly selects Unfiled")
+        recoveredComposer.openNewTask()
+        try expect(recoveredComposer.newTaskProject == nil, "Cancel clears the former task destination before a fresh Unfiled composer")
         recoveredComposer.newTaskDraft.text = "Inbox recovery"
         recoveredComposer.newNoteText = "Inbox inline recovery"
+        try expect(recoveredComposer.navigateProject("Client Green"), "Browsing changes to a named project after both Unfiled drafts are authored")
+        try expect(recoveredComposer.newTaskProject == nil && recoveredComposer.newNoteProject == nil,
+            "Changing the shared project cannot retarget authored Unfiled task or note drafts")
         recoveredComposer.persistDrafts()
         let recoveredInbox = AppState(store: composerStore, previews: composerPreviews, reminders: composerReminders)
         try expect(recoveredInbox.newNoteProject == nil && recoveredInbox.newTaskProject == nil
             && recoveredInbox.libraryProject == "Client Green",
-            "Explicit Inbox destinations remain unassigned after restart despite a saved selected project")
+            "Explicit Unfiled Inbox destinations survive restart despite a different saved shared project")
         var legacyDraft = DraftArchiveSnapshot()
         legacyDraft.note = "Legacy note"; legacyDraft.task.text = "Legacy task"
         try DraftArchive(root: composerStore.root).save(legacyDraft)
@@ -297,8 +305,8 @@ import Foundation
             && migratedComposer.quickCapturePlaceholder == "An Idea/Task for Client Green",
             "The Captions composer discloses a recovered legacy draft's frozen project instead of the newly selected project")
 
-        // The inline Captions composer uses the selected project for a new
-        // draft, while the standalone Inbox composers above remain unfiled.
+        // Inline and standalone Captions composers follow the shared project
+        // for fresh drafts while preserving an authored draft's destination.
         let inlineStore = try CaptureStore(root: root.appendingPathComponent("InlineComposerDestinations"))
         let inlinePreviews = PreviewService(store: inlineStore, defaults: preferences)
         defer { inlinePreviews.shutdown() }

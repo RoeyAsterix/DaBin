@@ -103,6 +103,41 @@ final class RobotCharacterView: NSView {
                       width: art.width * scale, height: art.height * scale)
     }
 
+    /// The companion's native frame is a fixed click target. Opening the
+    /// workspace instead starts where the eyes or body are currently drawn.
+    func companionArtworkFrame(in parent: CALayer) -> CGRect? {
+        guard currentCompanionPose != nil else { return nil }
+        let destination: CALayer, torso: CALayer, face: CALayer, peekEyes: [CAShapeLayer]
+        let presentedEyes = companionPeekEyes.compactMap { $0.presentation() }
+        if let presentedParent = parent.presentation(), let presentedTorso = bodyLayer.presentation(),
+           let presentedFace = faceLayer.presentation(), presentedEyes.count == companionPeekEyes.count {
+            (destination, torso, face, peekEyes) = (presentedParent, presentedTorso, presentedFace, presentedEyes)
+        } else {
+            // A first click can arrive before Core Animation commits the new
+            // surface. Coordinate conversions must use a single layer tree.
+            (destination, torso, face, peekEyes) = (parent, bodyLayer, faceLayer, companionPeekEyes)
+        }
+        let body = torso.convert(Self.quietOrbitArtworkBounds, to: destination)
+        // During the first peek only two eyes are outside the housing. Fit
+        // a compact robot to their span, then follow the body as it emerges.
+        var eyes = CGRect.null
+        for eye in peekEyes {
+            if let path = eye.path {
+                eyes = eyes.union(eye.convert(path.boundingBoxOfPath, to: destination))
+            }
+        }
+        guard !body.isEmpty, !eyes.isEmpty else { return nil }
+        let headAlpha = CGFloat(face.opacity)
+        let eyeAlpha = CGFloat(peekEyes[0].opacity)
+        let bodyWeight = headAlpha / max(0.001, headAlpha + eyeAlpha)
+        let width = eyes.width + (body.width - eyes.width) * bodyWeight
+        let eyeHeight = eyes.width * Self.quietOrbitArtworkBounds.height / Self.quietOrbitArtworkBounds.width
+        let height = eyeHeight + (body.height - eyeHeight) * bodyWeight
+        let centerX = eyes.midX + (body.midX - eyes.midX) * bodyWeight
+        let centerY = eyes.midY + (body.midY - eyes.midY) * bodyWeight
+        return CGRect(x: centerX - width / 2, y: centerY - height / 2, width: width, height: height)
+    }
+
     /// Quiet Orbit has no idle animation timer. Pointer gaze, capture feedback,
     /// and deliberate greeting tracks still use the existing event renderer.
     func configureQuietOrbit(_ enabled: Bool) {
@@ -444,7 +479,8 @@ final class RobotCharacterView: NSView {
         bodyLayer.addSublayer(intakeLayer)
         bodyLayer.addSublayer(lidLayer)
 
-        configureArms()
+        QuietOrbitArmArtwork(headRect: orbitRect(150, 57, 100, 68), canvas: Self.designSize, topDown: true)
+            .install(left: leftArmLayer, right: rightArmLayer)
         configureShell()
         configureContainer(feetLayer, anchor: CGPoint(x: 32, y: 62))
         configureFace()
@@ -480,102 +516,6 @@ final class RobotCharacterView: NSView {
     private func orbitRect(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
         CGRect(origin: orbitPoint(x, y), size: CGSize(width: width * orbitUnit, height: height * orbitUnit))
     }
-    private func orbitPolygon(_ points: [(CGFloat, CGFloat)], close: Bool = true) -> CGPath {
-        let path = CGMutablePath()
-        guard let first = points.first else { return path }
-        path.move(to: orbitPoint(first.0, first.1))
-        for point in points.dropFirst() { path.addLine(to: orbitPoint(point.0, point.1)) }
-        if close { path.closeSubpath() }
-        return path
-    }
-    private func orbitRoundRect(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat,
-                                radius: CGFloat) -> CGPath {
-        CGPath(roundedRect: orbitRect(x, y, width, height), cornerWidth: radius * orbitUnit,
-               cornerHeight: radius * orbitUnit, transform: nil)
-    }
-    private var orbitMetal: [UInt32] { QuietOrbitVisualStyle.metal }
-    private var orbitSilver: [UInt32] { QuietOrbitVisualStyle.silver }
-
-    @discardableResult
-    private func addOrbitGradient(_ path: CGPath, colors: [UInt32], to parent: CALayer,
-                                  stroke: CGFloat? = nil) -> CAGradientLayer {
-        let mask = CAShapeLayer()
-        mask.path = path
-        if let stroke {
-            mask.fillColor = nil
-            mask.strokeColor = Self.color(0xFFFFFF)
-            mask.lineWidth = stroke
-            mask.lineJoin = .round
-            mask.lineCap = .round
-        }
-        let gradient = CAGradientLayer()
-        gradient.frame = CGRect(origin: .zero, size: Self.designSize)
-        gradient.colors = colors.map { Self.color($0) }
-        gradient.locations = colors.indices.map { NSNumber(value: Double($0) / Double(max(1, colors.count - 1))) }
-        let bounds = path.boundingBoxOfPath
-        gradient.startPoint = CGPoint(x: bounds.minX / Self.designSize.width, y: bounds.minY / Self.designSize.height)
-        gradient.endPoint = CGPoint(x: bounds.maxX / Self.designSize.width, y: bounds.maxY / Self.designSize.height)
-        gradient.mask = mask
-        parent.addSublayer(gradient)
-        return gradient
-    }
-
-    @discardableResult
-    private func addOrbitShape(_ path: CGPath, to parent: CALayer, fill: UInt32? = nil,
-                               stroke: UInt32? = nil, width: CGFloat = 1, alpha: CGFloat = 1) -> CAShapeLayer {
-        let shape = CAShapeLayer()
-        shape.path = path
-        shape.fillColor = fill.map { Self.color($0, alpha: alpha) }
-        shape.strokeColor = stroke.map { Self.color($0, alpha: alpha) }
-        shape.lineWidth = width
-        shape.lineJoin = .round
-        shape.lineCap = .round
-        parent.addSublayer(shape)
-        return shape
-    }
-
-    private func configureArms() {
-        configureOrbitArm(leftArmLayer, shoulder: (153, 106), elbow: (151, 90), hand: (151, 66),
-                          handOrigin: (139, 57))
-        configureOrbitArm(rightArmLayer, shoulder: (247, 106), elbow: (264, 113), hand: (259, 138),
-                          handOrigin: (247, 133))
-    }
-
-    private func configureOrbitArm(_ arm: CAShapeLayer, shoulder: (CGFloat, CGFloat),
-                                   elbow: (CGFloat, CGFloat), hand: (CGFloat, CGFloat),
-                                   handOrigin: (CGFloat, CGFloat)) {
-        let path = orbitPolygon([shoulder, elbow, hand], close: false)
-        arm.path = path
-        arm.fillColor = nil
-        arm.strokeColor = Self.color(0x554760)
-        arm.lineWidth = 11 * orbitUnit
-        arm.lineJoin = .round
-        arm.lineCap = .round
-        addOrbitGradient(path, colors: orbitSilver, to: arm, stroke: 7 * orbitUnit)
-        let joint = CGPath(ellipseIn: orbitRect(elbow.0 - 7, elbow.1 - 7, 14, 14), transform: nil)
-        addOrbitGradient(joint, colors: orbitMetal, to: arm)
-        addOrbitShape(joint, to: arm, stroke: 0x655373, width: orbitUnit)
-        addOrbitShape(orbitPolygon([(elbow.0 - 3, elbow.1), (elbow.0 + 3, elbow.1)], close: false),
-                      to: arm, stroke: 0x544260, width: 2 * orbitUnit)
-        let palm = orbitRoundRect(handOrigin.0, handOrigin.1, 25, 18, radius: 5)
-        addOrbitGradient(palm, colors: orbitSilver, to: arm)
-        addOrbitShape(palm, to: arm, stroke: 0x766285, width: orbitUnit)
-        let fingers = CGMutablePath()
-        for offset: CGFloat in [6, 12, 18] {
-            fingers.move(to: orbitPoint(handOrigin.0 + offset, handOrigin.1 + 1))
-            fingers.addLine(to: orbitPoint(handOrigin.0 + offset, handOrigin.1 + 10))
-        }
-        addOrbitShape(fingers, to: arm, stroke: 0x776487, width: 1.2 * orbitUnit)
-        addOrbitShape(orbitPolygon([(handOrigin.0 + 4, handOrigin.1 + 15),
-                                   (handOrigin.0 + 21, handOrigin.1 + 15)], close: false),
-                      to: arm, stroke: 0xF3EDF7, width: orbitUnit)
-        let servo = CGPath(ellipseIn: orbitRect(shoulder.0 - 8, shoulder.1 - 8, 16, 16), transform: nil)
-        addOrbitGradient(servo, colors: orbitSilver, to: arm)
-        addOrbitShape(servo, to: arm, stroke: 0x766285, width: orbitUnit)
-        addOrbitShape(CGPath(ellipseIn: orbitRect(shoulder.0 - 3, shoulder.1 - 3, 6, 6), transform: nil),
-                      to: arm, fill: 0x554760)
-    }
-
     private func configureShell() {
         QuietOrbitBodyArtwork.install(in: shellLayer, canvas: Self.designSize,
             headRect: orbitRect(150, 57, 100, 68), topDown: true, feet: feetLayer)
@@ -626,7 +566,7 @@ final class RobotCharacterView: NSView {
     /// clickable region throughout a peek, reach, interruption or retreat.
     func applyCompanionPose(revealProgress: CGFloat, pointer: CGPoint, entrance: RobotEntrance,
                             expressionOnly: Bool = false, duration: TimeInterval = 0.12,
-                            gripPoint: CGPoint? = nil) {
+                            gripPoint: CGPoint? = nil, islandTuckOffset: CGPoint? = nil, edgeStride: CGFloat = 0) {
         if currentCompanionPose == nil {
             cancelIslandCompletion()
             stopAmbientMotion()
@@ -638,7 +578,8 @@ final class RobotCharacterView: NSView {
             motionState.send(.hide)
         }
         let pose = RobotCompanionPose.make(revealProgress: revealProgress, pointer: pointer,
-            entrance: entrance, expressionOnly: expressionOnly || reduceMotionProvider(), gripPoint: gripPoint)
+            entrance: entrance, expressionOnly: expressionOnly || reduceMotionProvider(),
+            gripPoint: gripPoint, islandTuckOffset: islandTuckOffset, edgeStride: edgeStride)
         // The encounter timer also observes an unmoving pointer. Let its current
         // interpolation finish instead of continually starting the same pose.
         guard pose != currentCompanionPose || duration == 0 else { return }
