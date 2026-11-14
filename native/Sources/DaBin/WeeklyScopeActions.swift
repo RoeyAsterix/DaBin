@@ -126,11 +126,8 @@ struct WeeklyDayPicker: View {
     @Binding var selection: Date
 
     var body: some View {
-        DaBinChoiceMenu("Day", heading: .day, selection: $selection) {
-            ForEach(days, id: \.self) { day in
-                Text(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                    .tag(day)
-            }
+        DaBinChoiceMenu("Day", heading: .day, selection: $selection, values: days) {
+            $0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
         }
         .pickerStyle(.menu)
         .controlSize(.small)

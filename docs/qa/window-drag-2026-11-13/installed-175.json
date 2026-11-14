@@ -1,0 +1,33 @@
+{
+  "version": "0.4.108",
+  "build": "175",
+  "sourceFingerprint": "93a417984831f4828eea037bb2e7a5129e3b81c8a4992a9940c039552a50ffb5",
+  "installedPath": "/Users/roeylibfeld/Applications/DaBin.app",
+  "backupPath": "/Users/roeylibfeld/Applications/.DaBinBackups/20261113-132556-54fbec23.app",
+  "strictSignatureVerified": true,
+  "mainAndBothHelperBytesMatch": true,
+  "liveWindow": {
+    "before": {
+      "X": 901,
+      "Y": 84,
+      "Width": 400,
+      "Height": 941
+    },
+    "onMacBook": {
+      "X": 2961,
+      "Y": 41,
+      "Width": 400,
+      "Height": 941
+    },
+    "backOnVG27A": {
+      "Height": 941,
+      "Width": 400,
+      "X": 901,
+      "Y": 84
+    },
+    "pid": 23229,
+    "onscreen": true
+  },
+  "autoCapture": "paused",
+  "guide": "../../DaBin-reMarkable-Quick-Guide.pdf"
+}

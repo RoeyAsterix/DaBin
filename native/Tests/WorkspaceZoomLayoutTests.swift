@@ -186,6 +186,7 @@ private struct ZoomCardContentRegion {
 }
 
 @main @MainActor final class WorkspaceZoomLayoutTests: NSObject, NSApplicationDelegate {
+    private static let bubble = EnvironmentValues().daBinWorkspaceStyle == .bubble
     private static var checks = 0
     private var result: Int32 = 1
     static func main() {
@@ -658,12 +659,12 @@ private struct ZoomCardContentRegion {
             }
         }
         try await narrowFixture(AnyView(ZoomCompactProjectFixture(state: state, capture: task)),
-            identifiers: ["project-select-capture:" + task.id.uuidString, "project-details-capture:" + task.id.uuidString,
+            identifiers: ["project-select-capture:" + task.id.uuidString, (bubble ? "capture-open-title-" : "project-details-capture:") + task.id.uuidString,
                           "project-task-toggle-capture:" + task.id.uuidString, "task-priority-tag-" + task.id.uuidString],
             name: "project-compact-380-200", height: 440, output: output)
         for width in [CGFloat(320), 380, 760] {
             try await narrowFixture(AnyView(TodayTaskCard(state: state, capture: task, reorderIndex: 1, reorderCount: 3)),
-                identifiers: ["capture-project-picker-", "task-priority-tag-", "capture-task-status-", "today-plan-task-",
+                identifiers: ["capture-project-picker-", "task-priority-tag-", "capture-task-status-", bubble ? "capture-open-title-" : "today-plan-task-",
                               "capture-more-", "caption-select-", "capture-receipt-time-", "capture-receipt-category-"]
                     .map { $0 + task.id.uuidString }, name: "today-\(Int(width))-200", height: 720, output: output, width: width)
         }
@@ -760,12 +761,14 @@ private struct ZoomCardContentRegion {
                         let more = targets.first { $0.identifier == "capture-more-" + suffix }!
                         let selectionTarget = targets.first { $0.identifier == "caption-select-" + suffix }!
                         let actionsAboveContent = more.frame.minY >= open.frame.maxY - 1
-                        try expect(actionsAboveContent && open.frame.width >= card.frame.width - 24 - 1,
+                        try expect(bubble ? !more.frame.intersects(open.frame) && !selectionTarget.frame.intersects(open.frame)
+                            : actionsAboveContent && open.frame.width >= card.frame.width - 24 - 1,
                                    "Every card gives content its full padded width below independent upper controls")
-                        try expect(abs(selectionTarget.frame.minX - (card.frame.minX + 12)) <= 1
+                        let insets = bubble ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
+                        try expect(abs(selectionTarget.frame.minX - (card.frame.minX + insets.leading)) <= 1
                             // CaptureRow's accessible outer bounds include its
                             // existing two-point vertical inter-card spacing.
-                            && abs(selectionTarget.frame.maxY - (card.frame.maxY - 14)) <= 1
+                            && abs(selectionTarget.frame.maxY - (card.frame.maxY - insets.top - 2)) <= 1
                             && abs(selectionTarget.frame.midY - more.frame.midY) <= 1
                             && !selectionTarget.frame.intersects(more.frame),
                             "Selection is always at the upper-left, independent from More at the upper-right")
@@ -793,17 +796,17 @@ private struct ZoomCardContentRegion {
                         let mediaActions = nodes.filter { $0.identifier == "card-media-open-" + suffix }
                         if capture.kind == .pdf {
                             let expectedHeight = mediaActions.first.map {
-                                min(260, max(160, $0.frame.width * 0.67)) * min(1.15, factor)
+                                bubble ? min(86 * factor, $0.frame.width / 0.75) : min(260, max(160, $0.frame.width * 0.67)) * min(1.15, factor)
                             } ?? 0
                             try expect(mediaActions.count == 1 && abs((mediaActions.first?.frame.height ?? 0) - expectedHeight) <= 1,
                                        "A missing PDF retains one bounded width-driven preview action")
                             try expect(CaptureCardPreviewPolicy.requests(store: state.store, capture: capture).isEmpty,
                                        "The missing PDF fixture has no original or thumbnail request")
                             if let media = mediaActions.first {
-                                try expect(media.frame.minY >= open.frame.maxY - 1,
+                                try expect(bubble ? !media.frame.intersects(open.frame) : media.frame.minY >= open.frame.maxY - 1,
                                     "The media preview leads its short content label and metadata")
                                 try expect(media.frame.height > (targets.map(\.frame.height).max() ?? 0)
-                                    && media.frame.width >= card.frame.width - 25,
+                                    && (bubble ? abs(media.frame.width / media.frame.height - 0.75) < 0.05 : media.frame.width >= card.frame.width - 25),
                                     "The width-filling media preview remains the card's largest content region")
                                 try await assertUnavailableThumbnail(store: state.store, capture: capture,
                                     width: media.frame.width, height: media.frame.height, factor: factor, dark: dark,
@@ -989,23 +992,26 @@ private struct ZoomCardContentRegion {
             let moreID = identifiers.first { $0.hasPrefix("capture-more-") }!
             let suffix = String(moreID.dropFirst("capture-more-".count))
             let more = nodes.first { $0.identifier == moreID }!
-            let open = nodes.first { $0.identifier == "today-plan-task-" + suffix }!
-            for prefix in ["today-plan-task-", "capture-task-status-", "capture-more-", "caption-select-", "capture-project-picker-"] {
+            let openPrefix = bubble ? "capture-open-title-" : "today-plan-task-"
+            guard let open = nodes.first(where: { $0.identifier == openPrefix + suffix }) else {
+                throw NSError(domain: "WorkspaceZoomLayoutTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing task opener \(openPrefix)\(suffix)"])
+            }
+            for prefix in [openPrefix, "capture-task-status-", "capture-more-", "caption-select-", "capture-project-picker-"] {
                 let target = nodes.first { $0.identifier == prefix + suffix }
                 try expect(target.map { $0.frame.width >= 31.5 && $0.frame.height >= 31.5 } == true,
                     "The native \(prefix) action retains its 32-point target at 200%")
             }
             try expect(!nodes.contains { node in
-                ["task-focus-duration-", "task-focus-play-", "today-plan-day-", "capture-copy-", "capture-trash-"]
+                ((bubble ? [] : ["task-focus-duration-", "task-focus-play-"]) + ["today-plan-day-", "capture-copy-", "capture-trash-"])
                     .contains { node.identifier == $0 + suffix && node.frame.width > 0 && node.frame.height > 0 }
             }, "Task scheduling, focus, copy and deletion remain secondary native More actions")
             let selection = nodes.first { $0.identifier == "caption-select-" + suffix }!
             let completion = nodes.first { $0.identifier == "capture-task-status-" + suffix }!
             let rail = selection.frame.union(more.frame)
             let project = nodes.first { $0.identifier == "capture-project-picker-" + suffix }!
-            let heading = nodes.first { $0.identifier == "capture-card-title-" + suffix }
-            try expect(heading.map { $0.frame.width > 0 && selection.frame.maxX <= $0.frame.minX + 1
-                && $0.frame.minY < selection.frame.maxY && selection.frame.minY < $0.frame.maxY } == true,
+            let heading = nodes.first { $0.identifier == (bubble ? "capture-open-title-" : "capture-card-title-") + suffix }
+            try expect(heading.map { $0.frame.width > 0 && (bubble ? !selection.frame.intersects($0.frame) : selection.frame.maxX <= $0.frame.minX + 1
+                && $0.frame.minY < selection.frame.maxY && selection.frame.minY < $0.frame.maxY) } == true,
                 "At 200%, the selection circle still precedes the task title in the header")
             for prefix in ["capture-receipt-time-", "capture-receipt-category-"] {
                 let receipt = nodes.first { $0.identifier == prefix + suffix }!
@@ -1015,10 +1021,9 @@ private struct ZoomCardContentRegion {
                     && window.frame.insetBy(dx: -1, dy: -1).contains(receipt.frame),
                     "The task's \(prefix) receipt follows its project and fits below the content at 200%")
             }
-            try expect(open.frame.maxY <= rail.minY + 1
-                && completion.frame.maxX <= open.frame.minX
-                && abs(completion.frame.maxY - open.frame.maxY) <= 1
-                && window.frame.insetBy(dx: -1, dy: -1).contains(completion.frame),
+            let separateCompletion = bubble ? !open.frame.intersects(completion.frame) && completion.frame.maxY <= rail.minY + 1
+                : open.frame.maxY <= rail.minY + 1 && completion.frame.maxX <= open.frame.minX && abs(completion.frame.maxY - open.frame.maxY) <= 1
+            try expect(separateCompletion && window.frame.insetBy(dx: -1, dy: -1).contains(completion.frame),
                 "Readable task content follows the title row, with its completion action alongside the first line at 200%")
             for prefix in ["capture-project-picker-", "task-priority-tag-"] {
                 let metadata = nodes.first { $0.identifier == prefix + suffix }!

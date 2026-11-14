@@ -18,9 +18,7 @@ struct ClipboardRetentionSettings: View {
                     try service.setPeriod(value)
                     Task { _ = await service.cleanup() }
                 } catch { /* The service keeps the old preference and exposes the failure. */ }
-            })) {
-                ForEach(ClipboardRetentionPeriod.allCases) { period in Text(period.title).tag(period) }
-            }.pickerStyle(.menu).controlSize(.small).font(.system(size: 12))
+            }), values: ClipboardRetentionPeriod.allCases, name: \.title).pickerStyle(.menu).controlSize(.small).font(.system(size: 12))
                 .disabled(service.isRunning).accessibilityIdentifier("settings-clipboard-retention")
             Text("Automatic copies that have been inactive for this long move to Recently Deleted. Tasks, reminders, pinned items, snippets, projects, the shelf and items kept from Captions are protected.")
                 .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)

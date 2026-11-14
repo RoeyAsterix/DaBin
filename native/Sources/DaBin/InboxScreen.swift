@@ -74,8 +74,9 @@ struct InboxScreen: View {
                     ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: zoom.value(9)) {
-                            ForEach(items) { item in
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                 CaptureRow(state: state, capture: item, featured: false)
+                                    .environment(\.bubbleStackIndex, index)
                                     .id("capture:" + item.id.uuidString)
 
                             }

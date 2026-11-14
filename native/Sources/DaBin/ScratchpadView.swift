@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 struct ScratchpadView: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.workspaceZoom) private var zoom
     @ObservedObject var state: AppState
     @ObservedObject var workspace: WorkspaceStore
@@ -53,11 +54,11 @@ struct ScratchpadView: View {
                     .accessibilityIdentifier("scratchpad-make-task")
                 Spacer(minLength: 0)
                 DaBinMenu(.note) {
-                    Button("Export editable note…", systemImage: "square.and.arrow.up") { exportNote() }.disabled(!hasContent)
-                    Button("Find in note", systemImage: "magnifyingglass") { editor.find() }
-                    if pending { Button("Retry save", systemImage: "arrow.clockwise") { flush() } }
+                    DaBinMenuAction("Export editable note…", systemImage: "square.and.arrow.up") { exportNote() }.disabled(!hasContent)
+                    DaBinMenuAction("Find in note", systemImage: "magnifyingglass") { editor.find() }
+                    if pending { DaBinMenuAction("Retry save", systemImage: "arrow.clockwise") { flush() } }
                     Divider()
-                    Button("Delete notes…", systemImage: "trash", role: .destructive) { pendingDeletion = note }
+                    DaBinMenuAction("Delete notes…", systemImage: "trash", role: .destructive) { pendingDeletion = note }
                         .disabled(!hasContent).accessibilityIdentifier("scratchpad-delete")
                 } label: { Image(systemName: "ellipsis").frame(width: 32, height: 32) }
                     .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Note options")
@@ -70,8 +71,8 @@ struct ScratchpadView: View {
             }, onError: { error in
                 message = "Couldn’t save this change. " + error.localizedDescription
             }, onEndEditing: { flush() })
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 0.75))
+                .background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line, lineWidth: 0.75))
                 .frame(minHeight: 120, maxHeight: .infinity)
             if let message = message ?? successPresentation.visibleMessage {
                 Text(message).font(.system(size: 12)).foregroundStyle(Palette.muted)
@@ -81,7 +82,7 @@ struct ScratchpadView: View {
                 .font(.system(size: 11)).foregroundStyle(Palette.muted)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(Palette.background)
+        .background(workspaceStyle == .bubble ? Color.clear : Palette.background)
         .onChange(of: project) { _, _ in
             flush(); saveGeneration = UUID(); savingCopy = false
             savedCaptureID = nil; savedDocument = nil; message = nil
@@ -115,12 +116,12 @@ struct ScratchpadView: View {
             ScrollView(.horizontal, showsIndicators: true) {
                 HStack(spacing: 2) {
                     DaBinMenu(.formatting) {
-                        Button("Title") { editor.font(style: .title1) }
-                        Button("Heading") { editor.font(style: .title2) }
-                        Button("Body") { editor.font(size: 15) }
+                        DaBinMenuAction("Title") { editor.font(style: .title1) }
+                        DaBinMenuAction("Heading") { editor.font(style: .title2) }
+                        DaBinMenuAction("Body") { editor.font(size: 15) }
                         Divider()
-                        ForEach([11, 13, 15, 18, 24, 32], id: \.self) { value in Button("\(value) pt") { editor.font(size: CGFloat(value)) } }
-                        Button("Fonts…") { editor.focus(); NSFontManager.shared.orderFrontFontPanel(nil) }
+                        ForEach([11, 13, 15, 18, 24, 32], id: \.self) { value in DaBinMenuAction("\(value) pt") { editor.font(size: CGFloat(value)) } }
+                        DaBinMenuAction("Fonts…") { editor.focus(); NSFontManager.shared.orderFrontFontPanel(nil) }
                     } label: { Image(systemName: "textformat.size").frame(width: 30, height: 32) }
                         .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Text style and font")
                         .accessibilityIdentifier("note-text-style")
@@ -128,27 +129,27 @@ struct ScratchpadView: View {
                     tool("italic", "Italic", "note-italic") { editor.perform(NSSelectorFromString("toggleItalics:")) }
                     tool("underline", "Underline", "note-underline") { editor.perform(NSSelectorFromString("underline:")) }
                     DaBinMenu(.paragraph) {
-                        Button("Left") { editor.perform(NSSelectorFromString("alignLeft:")) }
-                        Button("Center") { editor.perform(NSSelectorFromString("alignCenter:")) }
-                        Button("Right") { editor.perform(NSSelectorFromString("alignRight:")) }
-                        Button("Justified") { editor.perform(NSSelectorFromString("alignJustified:")) }
+                        DaBinMenuAction("Left") { editor.perform(NSSelectorFromString("alignLeft:")) }
+                        DaBinMenuAction("Center") { editor.perform(NSSelectorFromString("alignCenter:")) }
+                        DaBinMenuAction("Right") { editor.perform(NSSelectorFromString("alignRight:")) }
+                        DaBinMenuAction("Justified") { editor.perform(NSSelectorFromString("alignJustified:")) }
                         Divider()
-                        Button("Bullet list") { editor.list("• ") }
-                        Button("Numbered list") { editor.numberedList() }
-                        Button("Checklist") { editor.list("☐ ") }
-                        Button("Indent") { editor.indent(by: 20) }
-                        Button("Outdent") { editor.indent(by: -20) }
+                        DaBinMenuAction("Bullet list") { editor.list("• ") }
+                        DaBinMenuAction("Numbered list") { editor.numberedList() }
+                        DaBinMenuAction("Checklist") { editor.list("☐ ") }
+                        DaBinMenuAction("Indent") { editor.indent(by: 20) }
+                        DaBinMenuAction("Outdent") { editor.indent(by: -20) }
                     } label: { Image(systemName: "list.bullet").frame(width: 30, height: 32) }
                         .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Paragraphs and lists")
                         .accessibilityIdentifier("note-paragraphs")
                     DaBinMenu(.color) {
                         ForEach(["Default", "Red", "Orange", "Green", "Blue", "Purple"], id: \.self) { name in
-                            Button(name) { editor.apply([.foregroundColor: Self.ink(name)]) }
+                            DaBinMenuAction(name) { editor.apply([.foregroundColor: Self.ink(name)]) }
                         }
                         Divider()
-                        Button("Highlight") { editor.apply([.backgroundColor: NSColor.systemYellow.withAlphaComponent(0.35)]) }
-                        Button("Remove highlight") { editor.apply([.backgroundColor: NSColor.clear]) }
-                        Button("Strikethrough") { editor.apply([.strikethroughStyle: NSUnderlineStyle.single.rawValue]) }
+                        DaBinMenuAction("Highlight") { editor.apply([.backgroundColor: NSColor.systemYellow.withAlphaComponent(0.35)]) }
+                        DaBinMenuAction("Remove highlight") { editor.apply([.backgroundColor: NSColor.clear]) }
+                        DaBinMenuAction("Strikethrough") { editor.apply([.strikethroughStyle: NSUnderlineStyle.single.rawValue]) }
                     } label: { Image(systemName: "paintpalette").frame(width: 30, height: 32) }
                         .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Text color and highlight")
                     tool("link", "Add link", "note-link") { linkPresented = true }
@@ -175,7 +176,7 @@ struct ScratchpadView: View {
                 tool("arrow.uturn.forward", "Redo", "note-redo") { editor.redo() }
             }.fixedSize()
         }
-        .padding(.horizontal, 4).background(Palette.soft, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 4).background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 8))
         // Give the toolbar its own accessibility node so its identifier does
         // not replace the individual actions outside the scroll view.
         .accessibilityElement(children: .contain)

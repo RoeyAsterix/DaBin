@@ -1,0 +1,16 @@
+{
+  "version": "0.4.107",
+  "build": "172",
+  "platform": "macOS",
+  "appleUploadConfirmed": true,
+  "uploadedPackageSHA256": "7bf98412dfc18d03e439866aed6e8be431d18188b67203d8b525ebdf68fbd37c",
+  "sourceFingerprint": "2c1ec9f21e1dce0788ef61b0a619ff2bb7aa570caeee341b6157e88d1d6e3002",
+  "exactPackageValidated": true,
+  "group": "Personal Testing",
+  "groupStatus": "Testing",
+  "whatToTestSavedOnApple": true,
+  "groupType": "Internal",
+  "numberOfTestersInGroup": 1,
+  "expires": "in 90 days",
+  "verifiedAtUTC": "2026-11-12T17:24:45.551610+00:00"
+}

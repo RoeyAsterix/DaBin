@@ -387,7 +387,8 @@ final class RobotView: NSView {
         let theme = ThemeSettings()
         menu.insertItem(.sectionHeader(title: DaBinMenuHeading.robotActions.title), at: 0)
         DaBinMenuArtwork.apply(to: menu, accent: ThemeSettings.accentNSColor(for: theme.selectedHex),
-                              dark: theme.darkModeEnabled, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                              dark: theme.darkModeEnabled, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                              bubble: theme.workspaceStyle == .bubble)
         return menu
     }
 

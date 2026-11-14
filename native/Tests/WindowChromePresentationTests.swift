@@ -1,4 +1,6 @@
 import AppKit
+import ApplicationServices
+import Combine
 import Foundation
 import QuartzCore
 import SwiftUI
@@ -20,8 +22,24 @@ import SwiftUI
     func removeDelivered(_ identifiers: [String]) { writes += identifiers.count }
 }
 
-/// Production chrome and direct own-window input only. No global events, mouse
-/// movement, app activation, desktop screenshots, personal archive or clipboard.
+/// The standard fixture uses offscreen own-window input. The optional routing
+/// fixture posts marked wheel events only over its checked pair of test windows.
+private final class ChromeFixtureMagnify: NSEvent {
+    weak var panel: NSWindow?
+    let location: CGPoint
+    init(window: NSWindow, location: CGPoint) { panel = window; self.location = location; super.init() }
+    required init?(coder: NSCoder) { fatalError("Unused fixture decoder") }
+    override var type: NSEvent.EventType { .magnify }
+    override var window: NSWindow? { panel }
+    override var windowNumber: Int { panel?.windowNumber ?? 0 }
+    override var locationInWindow: CGPoint { location }
+    override var phase: NSEvent.Phase { [] }
+    override var momentumPhase: NSEvent.Phase { [] }
+    override var modifierFlags: NSEvent.ModifierFlags { [] }
+    override var magnification: CGFloat { 0.12 }
+}
+
+
 @main @MainActor private final class WindowChromePresentationTests: NSObject, NSApplicationDelegate {
     private static var checks = 0
     private static var evidence: [[String: Any]] = []
@@ -296,13 +314,398 @@ import SwiftUI
         return (bitmap, fractional)
     }
 
+    /// Compare the mounted SwiftUI content away from the robot layers. Tiny
+    /// time/caret differences shouldn't count as a successful theme change.
+    private static func changedPixelRatio(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> Double {
+        guard a.pixelsWide == b.pixelsWide, a.pixelsHigh == b.pixelsHigh,
+              a.bitsPerPixel == 32, b.bitsPerPixel == 32,
+              let first = a.bitmapData, let second = b.bitmapData else {
+            throw failure("Expected equally sized RGBA theme screenshots")
+        }
+        var changed = 0, compared = 0
+        for y in stride(from: 40, to: a.pixelsHigh - 40, by: 3) {
+            for x in stride(from: 16, to: a.pixelsWide - 16, by: 3) {
+                let left = y * a.bytesPerRow + x * 4, right = y * b.bytesPerRow + x * 4
+                if (0..<4).contains(where: { abs(Int(first[left + $0]) - Int(second[right + $0])) > 12 }) {
+                    changed += 1
+                }
+                compared += 1
+            }
+        }
+        return Double(changed) / Double(max(1, compared))
+    }
+
+    /// Exercise controls in the same mounted compact board that supplies the screenshot.
+    /// Looking only under this host avoids operating any real desktop application.
+    private static func bubbleControl(in view: NSView, named name: String, role: NSAccessibility.Role = .button) async throws -> NSObject {
+        func find() -> NSObject? {
+            var seen = Set<ObjectIdentifier>()
+            func inspect(_ value: Any) -> NSObject? {
+                guard let object = value as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { return nil }
+                func read(_ key: String) -> Any? {
+                    let selector = NSSelectorFromString(key)
+                    return object.responds(to: selector) ? object.perform(selector)?.takeUnretainedValue() : nil
+                }
+                if ["accessibilityIdentifier", "accessibilityLabel", "accessibilityTitle"].contains(where: {
+                    (read($0) as? String) == name
+                }), (read("accessibilityRole") as? String) == role.rawValue {
+                    return object
+                }
+                for child in (read("accessibilityChildren") as? [Any] ?? []) + ((object as? NSView)?.subviews ?? []) {
+                    if let match = inspect(child) { return match }
+                }
+                return nil
+            }
+            return inspect(view)
+        }
+        for _ in 0..<4 {
+            if let found = find() { return found }
+            await settle(view)
+        }
+        throw failure("Missing compact Bubble control: " + name)
+    }
+
+    private static func pressBubbleControl(_ name: String, in view: NSView) async throws {
+        let control = try await bubbleControl(in: view, named: name)
+        let selector = NSSelectorFromString("accessibilityPerformPress")
+        guard control.responds(to: selector) else { throw failure("Missing press action: " + name) }
+        typealias Press = @convention(c) (AnyObject, Selector) -> Bool
+        try expect(unsafeBitCast(control.method(for: selector), to: Press.self)(control, selector), "Activate " + name)
+        await settle(view)
+    }
+
+    private static func styleChecks(state: AppState, defaults: UserDefaults, task: Capture, output: URL) async throws {
+        defaults.set(WorkspaceStyle.classic.rawValue, forKey: ThemeSettings.workspaceStyleKey)
+        let theme = ThemeSettings(defaults: defaults, systemDarkMode: true, offersBubbleStyle: true)
+        try expect(theme.workspaceStyle == .classic, "Local Bubble support starts with Classic")
+        theme.setDarkMode(true)
+        let hosting = NSHostingView(rootView: BoardView(state: state, theme: theme)
+            .environment(\.displayScale, 1).transaction { $0.animation = nil; $0.disablesAnimations = true })
+        let frame = RobotAppFrameView(contentView: hosting)
+        let window = ChromeFixtureWindow(contentRect: CGRect(x: -10_000, y: -10_000, width: 400, height: 480),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.fixtureScale = 1; window.isReleasedWhenClosed = false; window.isOpaque = false
+        window.backgroundColor = .clear; window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = frame; frame.autoresizingMask = [.width, .height]
+        window.orderFront(nil); frame.setVisible(true)
+        let chromeSubscription = theme.$workspaceStyle.sink { frame.setBubbleChromeEnabled($0 == .bubble) }
+        defer { chromeSubscription.cancel(); window.orderOut(nil); window.contentView = nil; window.close() }
+
+        let bounds = window.frame
+        func snapshot(_ name: String) async throws -> NSBitmapImageRep {
+            await settle(frame)
+            let pixels = try bitmap(frame, scale: 1)
+            try expect(frame.contentView === hosting && window.contentView === frame && window.frame == bounds
+                && hosting.frame == hosting.superview?.bounds && pixels.pixelsWide == 400 && pixels.pixelsHigh == 480,
+                       "The \(name) workspace uses the same compact window and hosting view")
+            try save(pixels, filename: name + ".png", output: output)
+            return pixels
+        }
+        state.openDaily()
+        _ = try await snapshot("classic-captions")
+        theme.setWorkspaceStyle(.bubble)
+        _ = try await snapshot("bubble-captions")
+        theme.setWorkspaceStyle(.classic)
+        state.openCapture(task.id)
+        guard let draft = state.selectedDraft else { throw failure("The selected task should mount its local draft") }
+        let originalText = task.originalText, savedTitle = task.title
+        let editedTitle = "Review the proof on ivory stock"
+        draft.title = editedTitle
+        draft.commentComposer = "Check the ink density."
+        let classic = try await snapshot("classic-task")
+        theme.setWorkspaceStyle(.bubble)
+        let bubble = try await snapshot("bubble-task")
+        // SwiftUI publishes the mounted window's accessibility children lazily.
+        let activation = await Task.detached {
+            let process = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+            AXUIElementSetMessagingTimeout(process, 3)
+            var windows: CFTypeRef?
+            return AXUIElementCopyAttributeValue(process, kAXWindowsAttribute as CFString, &windows)
+        }.value
+        try expect(activation == .success, "Own-process compact board accessibility initializes")
+        await settle(hosting)
+        try await pressBubbleControl("Project", in: hosting)
+        _ = try await bubbleControl(in: hosting, named: "Close project menu")
+        _ = try await snapshot("bubble-task-project-menu")
+        try await pressBubbleControl("Close project menu", in: hosting)
+        try await pressBubbleControl("task-focus-duration-" + task.id.uuidString, in: hosting)
+        _ = try await bubbleControl(in: hosting, named: "Close focus duration")
+        _ = try await snapshot("bubble-task-focus-controls")
+        try await pressBubbleControl("Close focus duration", in: hosting)
+        let outline = try named("robotFrame.outline", in: frame.layer)
+        let persisted = ThemeSettings(defaults: defaults, offersBubbleStyle: true)
+        try expect(theme.workspaceStyle == .bubble && persisted.workspaceStyle == .bubble && outline.isHidden,
+                   "Bubble persists and the hosted window drops its external metal rim")
+        func expectDraft() throws {
+            try expect(state.route == .detail && state.selectedCapture?.id == task.id && state.selectedDraft === draft
+                && draft.title == editedTitle && draft.commentComposer == "Check the ink density."
+                && task.originalText == originalText && task.title == savedTitle,
+                       "Switching styles preserves the unsaved detail draft, the original capture and current route")
+        }
+        try expectDraft()
+        let difference = try changedPixelRatio(classic, bubble)
+        try expect(difference > 0.06, "The mounted task changes appearance when switching to Bubble (\(difference))")
+        theme.setWorkspaceStyle(.classic)
+        let returned = try await snapshot("restored-classic-task")
+        try expectDraft()
+        let restoredDifference = try changedPixelRatio(classic, returned)
+        try expect(!outline.isHidden && restoredDifference < 0.025
+                   && ThemeSettings(defaults: defaults, offersBubbleStyle: true).workspaceStyle == .classic,
+                   "Switching back restores the Classic task artwork, chrome and saved preference (\(restoredDifference))")
+        evidence.append(["file": "bubble-task.png", "classic": "classic-task.png",
+                         "classicDifference": difference, "restoreDifference": restoredDifference,
+                         "width": 400, "height": 480])
+    }
+
+    /// The actual board owns these pickers and sheets. The archive, app state,
+    /// saved preferences and export writer are all isolated to this test.
+    private static func secondaryControls(state: AppState, defaults: UserDefaults, output: URL) async throws {
+        let theme = ThemeSettings(defaults: defaults, offersBubbleStyle: true)
+        theme.setWorkspaceStyle(.bubble)
+        theme.setDarkMode(true)
+        var copiedExports = 0
+        let export = DayExportActionController(pasteboardWriter: { _ in copiedExports += 1; return true },
+            destinationChooser: { _, _ in .cancelled }, fileWriter: { _, _ in })
+        let tutorial = DaBinTutorialController()
+        let host = NSHostingView(rootView: BoardView(state: state, theme: theme, dayExportController: export, tutorial: tutorial)
+            .environment(\.displayScale, 1).transaction { $0.animation = nil; $0.disablesAnimations = true })
+        let win = ChromeFixtureWindow(contentRect: CGRect(x: -10_000, y: -10_000, width: 400, height: 480),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        win.fixtureScale = 1
+        win.isReleasedWhenClosed = false
+        win.contentView = host
+        win.orderFront(nil)
+        defer { win.orderOut(nil); win.contentView = nil; win.close() }
+
+        let accessibility = await Task.detached {
+            let app = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+            AXUIElementSetMessagingTimeout(app, 3)
+            var windows: CFTypeRef?
+            return AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows)
+        }.value
+        try expect(accessibility == .success, "Own-process accessibility activates for secondary screens")
+        func snap(_ name: String, _ view: NSView) async throws {
+            await settle(view)
+            try save(try bitmap(view, scale: 1), filename: "bubble-" + name + ".png", output: output)
+        }
+        func sheet(_ id: String) async throws -> NSView {
+            for _ in 0..<8 {
+                if let view = win.attachedSheet?.contentView { return view }
+                await settle(host)
+            }
+            throw failure("Missing board sheet: " + id)
+        }
+        state.openDaily()
+        await settle(host)
+        func bounds(of control: NSObject) -> CGRect {
+            let selector = NSSelectorFromString("accessibilityFrame")
+            typealias Frame = @convention(c) (AnyObject, Selector) -> CGRect
+            return unsafeBitCast(control.method(for: selector), to: Frame.self)(control, selector)
+        }
+        win.setContentSize(CGSize(width: 380, height: 480))
+        await settle(host)
+        let search = try await bubbleControl(in: host, named: "global-search", role: .textField)
+        let searchFrame = bounds(of: search)
+        let forward = try await bubbleControl(in: host, named: "board-forward")
+        try expect(searchFrame.width >= 100 && searchFrame.minX >= bounds(of: forward).maxX
+                   && win.frame.insetBy(dx: -1, dy: -1).contains(searchFrame),
+                   "The Search text and history buttons fit a 380-point board together")
+        state.updateGlobalSearch("Compact search")
+        await settle(host)
+        let populated = try await bubbleControl(in: host, named: "global-search", role: .textField)
+        let clear = try await bubbleControl(in: host, named: "Clear search")
+        try expect(bounds(of: populated) == searchFrame && bounds(of: clear).minX >= searchFrame.maxX,
+                   "Typing retains the compact search field's position and leaves room for its Clear button")
+        state.openDaily()
+        await settle(host)
+        let add = try await bubbleControl(in: host, named: "timeline-action-add")
+        let addFrame = bounds(of: add)
+        try expect(addFrame.width >= 28 && addFrame.height >= 28,
+                   "The Plus orb keeps its full accessible target in the compact header")
+        try await pressBubbleControl("timeline-date", in: host)
+        let today = try await bubbleControl(in: host, named: "calendar-today")
+        try expect(win.frame.insetBy(dx: -1, dy: -1).contains(bounds(of: today)),
+                   "The bottom action fits on the compact board with the calendar open")
+        try await snap("calendar", host)
+        try await pressBubbleControl("calendar-today", in: host)
+        try expect(state.route == .daily && Calendar.current.isDateInToday(state.selectedDay), "Calendar chooses today in the same board")
+
+        try await pressBubbleControl("timeline-action-add", in: host)
+        try await snap("new-capture-menu", host)
+        try await pressBubbleControl("new-menu-voice", in: host)
+        let voice = try await sheet("voice")
+        _ = try await bubbleControl(in: voice, named: "voice-start")
+        try expect(!state.voiceRecording.hasActiveSession, "Opening voice controls does not start audio capture")
+        try await snap("voice-setup", voice)
+        try await pressBubbleControl("voice-panel-close", in: voice)
+        try expect(!state.showingVoiceRecording, "Close voice returns to the compact board")
+
+        state.showSettings()
+        await settle(host)
+        for category in SettingsCategory.allCases {
+            let tab = try await bubbleControl(in: host, named: "settings-tab-" + category.rawValue)
+            let frame = bounds(of: tab)
+            try expect(frame.width >= 32 && frame.height >= 32 && win.frame.contains(frame),
+                       "Every Settings category keeps a 32-point target inside the compact Bubble board")
+            try await pressBubbleControl("settings-tab-" + category.rawValue, in: host)
+            try await snap("settings-" + category.rawValue, host)
+        }
+        try await pressBubbleControl("settings-tab-storage", in: host)
+        _ = try await bubbleControl(in: host, named: "settings-backup-archive")
+        _ = try await bubbleControl(in: host, named: "settings-restore-archive")
+        try await pressBubbleControl("settings-copy-day", in: host)
+        try expect(copiedExports == 1, "Bubble settings dispatches the selected day export to the isolated writer exactly once")
+        try await pressBubbleControl("settings-archived-cards", in: host)
+        let archive = try await sheet("archived cards")
+        try await snap("archived-cards", archive)
+        try await pressBubbleControl("archived-cards-done", in: archive)
+        try expect(!state.showingArchivedCards, "The archived list closes without changing the archive")
+        try await pressBubbleControl("settings-tab-buddy", in: host)
+        let originalHome = state.robotPlacement.home
+        let nextHome = RobotHome.allCases.first { $0 != originalHome }!
+        try await pressBubbleControl("settings-robot-home", in: host)
+        try await snap("settings-robot-home-menu", host)
+        try await pressBubbleControl(nextHome.title, in: host)
+        try expect(state.robotPlacement.home == nextHome, "The floating picker persists its typed selection")
+        state.robotPlacement.setHome(originalHome)
+
+        tutorial.start(in: state)
+        await settle(host)
+        try await snap("walkthrough", host)
+        _ = try await bubbleControl(in: host, named: "tutorial-next")
+        try await pressBubbleControl("tutorial-exit", in: host)
+        try expect(!tutorial.isPresented && !win.isKeyWindow, "Walkthrough exits without claiming the desktop keyboard")
+    }
+
+    /// Optional native WindowServer regression. The receiver is an opaque test
+    /// window immediately behind the real panel. Before posting each wheel,
+    /// verify both the recipient and the first opaque fallback are ours.
+    private static func windowServerScroll(state: AppState, theme: ThemeSettings) async throws {
+        guard CGPreflightPostEventAccess(), let screen = NSScreen.screens.first else {
+            throw failure("Native window routing requires an unlocked GUI and permission to post test events")
+        }
+        let size = RobotAppFrameView.outerSize(forContentSize: CGSize(width: 380, height: 430))
+        let area = screen.visibleFrame
+        let rect = CGRect(x: area.midX - size.width / 2, y: area.maxY - size.height - 66,
+                          width: size.width, height: size.height)
+        let receiver = NSWindow(contentRect: rect.insetBy(dx: -18, dy: -18), styleMask: .borderless,
+                                backing: .buffered, defer: false)
+        receiver.isOpaque = true
+        receiver.backgroundColor = .darkGray
+        let board = DailyCapturePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                                      backing: .buffered, defer: false)
+        let host = DailyCaptureHostingView(state: state, theme: theme)
+        let frame = RobotAppFrameView(contentView: host)
+        board.isOpaque = false
+        board.backgroundColor = .clear
+        board.becomesKeyOnlyIfNeeded = false
+        board.captureHostingView = host
+        board.contentView = frame
+        frame.setBubbleChromeEnabled(true)
+        frame.setVisible(true)
+        for win in [receiver, board] {
+            win.isReleasedWhenClosed = false
+            win.hasShadow = false
+            win.level = .screenSaver
+            win.hidesOnDeactivate = false
+            win.orderFrontRegardless()
+        }
+        defer {
+            board.orderOut(nil); receiver.orderOut(nil)
+            board.contentView = nil; board.close(); receiver.close()
+        }
+        await settle(host)
+        var delivered: [(Int, CGPoint)] = []
+        let marker: Int64 = 0x444142494e
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
+            if e.cgEvent?.getIntegerValueField(.eventSourceUserData) == marker {
+                delivered.append((e.windowNumber, e.locationInWindow))
+            }
+            return e
+        }
+        defer { if let monitor { NSEvent.removeMonitor(monitor) } }
+
+        func sendWheel(at point: CGPoint, expected: NSWindow, delta: Int32 = -24, flags: CGEventFlags = []) async throws {
+            let physicalPoint = CGPoint(x: point.x, y: screen.frame.maxY - point.y)
+            guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                      kCGNullWindowID) as? [[String: Any]] else {
+                throw failure("Cannot check window ownership before test input")
+            }
+            let stack = rows.filter { row in
+                guard let r = row[kCGWindowBounds as String] as? NSDictionary,
+                      let b = CGRect(dictionaryRepresentation: r) else { return false }
+                return b.contains(physicalPoint) && (row[kCGWindowAlpha as String] as? Double ?? 0) > 0
+            }
+            let firstHit = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+            let frontID = board.frame.contains(point) ? board.windowNumber : receiver.windowNumber
+            guard let front = stack.firstIndex(where: { $0[kCGWindowNumber as String] as? Int == frontID }),
+                  let back = stack.firstIndex(where: { $0[kCGWindowNumber as String] as? Int == receiver.windowNumber }),
+                  front <= back, stack[front...back].allSatisfy({ $0[kCGWindowOwnerPID as String] as? Int32 == getpid() }),
+                  [board.windowNumber, receiver.windowNumber].contains(firstHit) else {
+                throw failure("Both the frontmost hittable surface and its opaque fallback must belong to this fixture")
+            }
+            let origin = delivered.count
+            guard let event = CGEvent(scrollWheelEvent2Source: CGEventSource(stateID: .privateState),
+                                      units: .pixel, wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0) else {
+                throw failure("Native scroll creation failed")
+            }
+            event.location = physicalPoint
+            event.flags = flags
+            event.setIntegerValueField(.eventSourceUserData, value: marker)
+            event.post(tap: .cghidEventTap)
+            for _ in 0..<30 where delivered.count == origin { try await Task.sleep(for: .milliseconds(15)) }
+            try expect(delivered.count == origin + 1 && delivered.last?.0 == expected.windowNumber,
+                       "Wheel at \(point) reached \(delivered.last?.0 ?? -1); expected \(expected.windowNumber); board=\(board.windowNumber), underlay=\(receiver.windowNumber)")
+        }
+
+        func scrollViews(_ view: NSView) -> [NSScrollView] {
+            ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+        }
+        func scrollPosition() -> [CGFloat] { scrollViews(host).map { $0.contentView.bounds.minY } }
+        let outside = CGPoint(x: rect.minX - 8, y: rect.midY)
+        try await sendWheel(at: outside, expected: receiver)
+        let points = [CGPoint(x: rect.minX + 2, y: rect.midY), CGPoint(x: rect.midX, y: rect.maxY - 2),
+                      CGPoint(x: rect.maxX - 2, y: rect.minY + 2),
+                      CGPoint(x: rect.minX + 16, y: rect.midY)]
+        for point in points { try await sendWheel(at: point, expected: board) }
+        let center = CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.38)
+        let old = scrollPosition()
+        for _ in 0..<3 { try await sendWheel(at: center, expected: board, delta: -66) }
+        await settle(host)
+        try expect(zip(old, scrollPosition()).contains { abs($0 - $1) > 1 },
+                   "A real wheel scrolls the mounted captions list while the panel is non-key")
+        let factorBeforeWheel = state.workspaceZoom.factor
+        try await sendWheel(at: center, expected: board, delta: 24, flags: .maskCommand)
+        await settle(host)
+        try expect(state.workspaceZoom.factor > factorBeforeWheel,
+                   "A real Command-wheel changes the pointed-to board's zoom while another window has keyboard focus")
+        let factorBeforePinch = state.workspaceZoom.factor
+        // AppKit exposes no public constructor for a hardware trackpad pinch.
+        // Dispatch its recorded event shape into the panel that WindowServer
+        // selected above; independently assert actual zoom and keyboard ownership.
+        board.sendEvent(ChromeFixtureMagnify(window: board, location: board.convertPoint(fromScreen: center)))
+        await settle(host)
+        try expect(state.workspaceZoom.factor > factorBeforePinch,
+                   "The non-key panel admits a pointer-local magnify event through its normal sendEvent route")
+        try expect(!board.isKeyWindow && delivered.filter { $0.0 == receiver.windowNumber }.count == 1,
+                   "Only the outside positive control scrolls the underlying window; the board does not take keyboard focus")
+        evidence.append(["test": "WindowServer scroll routing", "boardWindow": board.windowNumber,
+                         "underlyingWindow": receiver.windowNumber, "deliveredWindowIDs": delivered.map { $0.0 },
+                         "initialScrollPositions": old, "finalScrollPositions": scrollPosition(),
+                         "initialZoom": factorBeforeWheel, "commandWheelZoom": factorBeforePinch,
+                         "syntheticPinchZoom": state.workspaceZoom.factor, "boardTookKeyboardFocus": board.isKeyWindow])
+        print("WindowServer wheel ownership: board \(board.windowNumber), underlay \(receiver.windowNumber), \(delivered.count) actual deliveries")
+    }
+
     private static func visualChecks(output: URL) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinChromeQA-\(UUID().uuidString)")
         let suite = "DaBinChromeQA.\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
         defaults.set(false, forKey: PreviewService.linkPreviewPreference)
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
         let store = try CaptureStore(root: root)
-        _ = try store.capture(text: "Fictional corner review. Preserve this original capture.")
+        _ = try store.capture(text: "Use warm ivory.", projectName: "Field Notes")
+        let proof = try store.createTask(text: "Review the proof", projectName: "Juniper Coffee")
+        _ = try store.appendComment(proof, text: "Check the wordmark on uncoated stock.")
         let previews = PreviewService(store: store, defaults: defaults), client = ChromeFixtureReminders()
         let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
             pasteboardProvider: { fatalError("Chrome QA must not read the clipboard") }, sourceApplicationProvider: { nil })
@@ -310,6 +713,20 @@ import SwiftUI
             reminders: ReminderService(store: store, client: client), autoCapture: auto,
             captureClipboard: CaptureClipboardService(writer: { _ in fatalError("Chrome QA must not write the clipboard") }))
         defer { state.shutdownNotificationPresentation(); state.focusSessions.shutdown(); auto.shutdown(); previews.shutdown() }
+        if ProcessInfo.processInfo.environment["DABIN_WINDOW_SERVER_SCROLL_QA"] == "1" {
+            for i in 0..<30 { _ = try store.capture(text: "Fictional scroll item \(i)", projectName: "Input fixture") }
+            let inputTheme = ThemeSettings(defaults: defaults, offersBubbleStyle: true)
+            inputTheme.setWorkspaceStyle(.bubble)
+            state.workspaceZoom.isZoomEnabled = true
+            state.workspaceZoom.isEnabled = true
+            state.workspaceZoom.reset()
+            inputTheme.setBoardOpacity(ThemeSettings.minimumBoardOpacity)
+            state.openInbox(); state.isBoardVisible = true
+            try await windowServerScroll(state: state, theme: inputTheme)
+            return
+        }
+        try state.workspace.setProjectColor(hex: "558F71", for: "Juniper Coffee")
+        try state.workspace.setProjectColor(hex: "A97742", for: "Field Notes")
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let baseline = try store.captures.map { try encoder.encode(CaptureSnapshot($0)) }
         state.openDaily(); state.isBoardVisible = true
@@ -373,6 +790,8 @@ import SwiftUI
                 }
             }
         }
+        try await styleChecks(state: state, defaults: defaults, task: proof, output: output)
+        try await secondaryControls(state: state, defaults: defaults, output: output)
         let after = try store.captures.map { try encoder.encode(CaptureSnapshot($0)) }
         try expect(after == baseline && client.writes == 0, "Window/corner presentation preserves full fictional capture originals and never requests notification access")
     }

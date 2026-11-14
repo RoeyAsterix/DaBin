@@ -13,6 +13,7 @@ struct TaskAttachmentsView: View {
     var minimumCardWidth: CGFloat = 125
     var thumbnailHeight: CGFloat = 100
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     private var attachments: [Capture] { state.store.attachments(for: task) }
 
     var body: some View {
@@ -65,15 +66,24 @@ struct TaskAttachmentsView: View {
                                 Spacer(minLength: 0)
                                 CaptureTrashButton(state: state, capture: item)
                             }
-                        }.padding(8).background(Palette.surface, in: RoundedRectangle(cornerRadius: 11))
+                        }.padding(workspaceStyle == .bubble ? 6 : 8)
+                            .background {
+                                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+                                else { RoundedRectangle(cornerRadius: 11).fill(Palette.surface) }
+                            }
                             .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("task-attachment-card-\(item.id.uuidString)")
                     }
                 }
             }
-        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(accent.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(accent.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: attachments.isEmpty ? [4, 4] : [])))
+        }.padding(workspaceStyle == .bubble ? 3 : 12).frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if workspaceStyle == .classic {
+                    RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.035))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(accent.opacity(0.2),
+                            style: StrokeStyle(lineWidth: 1, dash: attachments.isEmpty ? [4, 4] : [])))
+                }
+            }
             .accessibilityElement(children: .contain).accessibilityLabel("Task attachments")
         }
     }

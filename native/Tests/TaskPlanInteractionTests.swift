@@ -320,6 +320,7 @@ import Darwin
     private static func withHost(_ view: AnyView, size: CGSize, factor: CGFloat = 1,
         body: (NSHostingView<AnyView>, NSWindow) async throws -> Void) async throws {
         let host = NSHostingView(rootView: AnyView(view
+            .daBinBubbleMenuHost()
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
             .environment(\.displayScale, 2).environment(\.daBinTooltipsEnabled, false)
             .preferredColorScheme(factor == 2 ? .dark : .light)))
@@ -469,6 +470,18 @@ import Darwin
         return menu
     }
     private static func selectMenu(_ host: NSView, id: String, title: String) async throws {
+        if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+            let trigger = try await find(host, id: id)
+            try expect(trigger.press(), "The Bubble menu opens from the recurrence control")
+            _ = try await find(host, id: "bubble-action-menu")
+            guard let recurrence = TaskRecurrence.allCases.first(where: { $0.title == title }) else {
+                throw NSError(domain: "TaskPlanInteractionTests", code: 11)
+            }
+            let choice = try await find(host, id: "task-recurrence-choice-" + recurrence.rawValue)
+            try expect(choice.press(), "The Bubble recurrence option is actionable")
+            await settle(host)
+            return
+        }
         let menu = try await nativeMenu(host, id: id, containing: title)
         guard let item = menuItems(menu).first(where: { $0.title == title }), let owner = item.menu else {
             throw NSError(domain: "TaskPlanInteractionTests", code: 11)

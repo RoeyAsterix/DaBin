@@ -88,7 +88,7 @@ struct PrivacyPolicySheet: View {
                 Text("Privacy & your data").font(.system(size: 19, weight: .semibold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 12)
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Done") { dismiss() }.readerButtonStyle(.automatic).keyboardShortcut(.cancelAction)
             }.padding(18)
             Divider()
             ScrollView {

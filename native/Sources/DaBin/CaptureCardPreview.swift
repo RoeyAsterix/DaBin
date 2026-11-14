@@ -161,6 +161,13 @@ private struct CapturePreviewZoomFont: ViewModifier {
     }
 }
 
+struct CaptureThumbnailAspect: PreferenceKey {
+    static var defaultValue: CGFloat? { nil }
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = nextValue() ?? value
+    }
+}
+
 @MainActor struct CaptureCardThumbnail: View {
     let store: CaptureStore
     @ObservedObject var capture: Capture
@@ -230,6 +237,9 @@ private struct CapturePreviewZoomFont: ViewModifier {
         .accessibilityElement(children: capture.voiceMetadata != nil ? .contain : ready || loading || !excerpt.isEmpty ? .ignore : .contain)
         .accessibilityLabel(capture.voiceMetadata.map { "Voice caption, " + $0.durationLabel + ". " + String($0.searchableText.prefix(220)) } ?? (ready ? "\(captureTypeLabel(capture.kind)) preview" : loading ? "Loading preview" : !excerpt.isEmpty ? "Content excerpt: \(excerpt)" : unavailableLabel))
         .accessibilityIdentifier("card-media-\(capture.voiceMetadata != nil ? "voice" : ready ? "ready" : loading ? "loading" : "unavailable")-\(capture.id.uuidString)")
+        .preference(key: CaptureThumbnailAspect.self, value: ready ? image.flatMap {
+            $0.size.height > 0 ? max(0.5, min(2.5, $0.size.width / $0.size.height)) : nil
+        } : nil)
         .task(id: requests) {
             image = nil
             completedRequests = nil
@@ -307,17 +317,29 @@ private struct CapturePreviewZoomFont: ViewModifier {
     }
 }
 
+private struct CaptureCardOpenBackground: ViewModifier {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    let state: AppState
+    let capture: Capture
+    let open: (() -> Void)?
+    let select: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        content.background {
+            CaptureCardOpenButton(state: state, capture: capture, open: open, select: select) {
+                Color.clear.contentShape(workspaceStyle == .bubble
+                    ? AnyShape(DaBinBubbleShape(role: capture.isTask ? .task : .card)) : AnyShape(Rectangle()))
+            }
+            .focusable(false).accessibilityHidden(true)
+        }
+    }
+}
+
 extension View {
-    /// A background button receives only otherwise unhandled card space; it
-    /// never wraps menus, completion controls, native previews or drag buttons.
     @MainActor func captureCardOpenBackground(state: AppState, capture: Capture,
                                               open: (() -> Void)? = nil,
                                               select: (() -> Void)? = nil) -> some View {
-        background {
-            CaptureCardOpenButton(state: state, capture: capture, open: open, select: select) {
-                Color.clear.contentShape(Rectangle())
-            }.accessibilityHidden(true)
-        }
+        modifier(CaptureCardOpenBackground(state: state, capture: capture, open: open, select: select))
     }
 }
 
@@ -326,9 +348,15 @@ extension View {
 struct CaptureCardMediaLayout: Layout {
     var compact = false
     var factor: CGFloat = 1
+    var bubbleAspect: CGFloat?
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 320
         let scale = factor.isFinite ? min(2, max(0.75, factor)) : 1
+        if let ratio = bubbleAspect {
+            let heightLimit = (compact ? 64.0 : 86.0) * scale
+            let imageWidth = min(width, heightLimit * ratio, 164 * scale)
+            return CGSize(width: imageWidth, height: min(heightLimit, imageWidth / ratio))
+        }
         return CGSize(width: width, height: compact ? min(150, max(100, width * 0.58))
             : min(260, max(160, width * 0.67)) * min(1.15, scale))
     }
@@ -343,6 +371,8 @@ struct CaptureCardMediaLayout: Layout {
 /// destinations remain explicit and accessible in the count menu below it.
 @MainActor struct CaptureCardMedia: View {
     @Environment(\.workspaceZoom) private var zoom
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @State private var loadedAspect: CGFloat?
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     var compact = false
@@ -357,9 +387,13 @@ struct CaptureCardMediaLayout: Layout {
             CaptureCardOpenButton(state: state, capture: capture,
                                   open: open.map { callback in { callback(capture) } }, select: select,
                                   exposesPreviewContents: true) {
-                CaptureCardMediaLayout(compact: compact, factor: zoom.factor) {
+                CaptureCardMediaLayout(compact: compact, factor: zoom.factor,
+                    bubbleAspect: workspaceStyle == .bubble ? loadedAspect ?? (media.kind == .pdf ? 0.75 : 1.32) : nil) {
                     CaptureCardThumbnail(store: state.store, capture: media, compactFallback: compact)
-                }.clipShape(RoundedRectangle(cornerRadius: 9)).contentShape(Rectangle())
+                }
+                .onPreferenceChange(CaptureThumbnailAspect.self) { loadedAspect = $0 }
+                .clipShape(RoundedRectangle(cornerRadius: workspaceStyle == .bubble ? 16 : 9))
+                .contentShape(Rectangle())
             }.accessibilityLabel("Open \(CaptureCardPreviewPolicy.title(capture))")
                 .accessibilityIdentifier(previewIdentifier ?? "card-media-open-\(capture.id.uuidString)")
                 .captureDragSource(state: state, capture: media)
@@ -377,7 +411,7 @@ struct CaptureCardMediaLayout: Layout {
         if !attachments.isEmpty {
             DaBinMenu(.attachments) {
                 ForEach(attachments) { attachment in
-                    Button(attachment.originalFilename ?? CaptureCardPreviewPolicy.title(attachment),
+                    DaBinMenuAction(attachment.originalFilename ?? CaptureCardPreviewPolicy.title(attachment),
                            systemImage: kindSymbol(attachment.kind)) { state.openCapture(attachment.id) }
                         .accessibilityIdentifier("card-attachment-open-\(attachment.id.uuidString)")
                 }
@@ -408,6 +442,7 @@ struct CaptureCardMediaLayout: Layout {
 }
 
 @MainActor struct CaptureCardContent: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     var compact = false
@@ -424,45 +459,58 @@ struct CaptureCardMediaLayout: Layout {
         let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: attachments)
         let text = CaptureCardPreviewPolicy.contentText(capture, attachments: attachments)
         let heading = CaptureCardPreviewPolicy.heading(for: capture, hasPreview: media != nil, excerpt: text, snippetName: snippetName)
+        let hasText = (heading != nil && CaptureCardPreviewPolicy.cardTitle(capture) == nil)
+            || (snippetName != nil && snippetName != heading)
+            || (media == nil && !text.isEmpty && text != heading)
+            || (media == nil && capture.isTask && !(capture.taskPlanning?.checklist.isEmpty ?? true))
         VStack(alignment: .leading, spacing: 6) {
-            if showsMedia {
-                CaptureCardMedia(state: state, capture: capture, compact: compact,
-                                 previewIdentifier: previewIdentifier,
-                                 open: open.map { callback in { _ in callback() } }, select: select,
-                                 attachments: attachments)
+            let layout = workspaceStyle == .bubble && showsMedia && media != nil
+                ? AnyLayout(BuddyActionFlow(spacing: 7))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            layout {
+                if showsMedia {
+                    CaptureCardMedia(state: state, capture: capture, compact: compact,
+                                     previewIdentifier: previewIdentifier,
+                                     open: open.map { callback in { _ in callback() } }, select: select,
+                                     attachments: attachments)
+                }
+                if workspaceStyle == .classic || hasText {
+                    CaptureCardOpenButton(state: state, capture: capture, open: open, select: select) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            if let heading, CaptureCardPreviewPolicy.cardTitle(capture) == nil {
+                                Text(heading).modifier(CapturePreviewZoomFont(size: media == nil ? 15 : 13, maximum: 22, weight: .semibold))
+                                    .strikethrough(capture.isTask && capture.isCompleted)
+                                    .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
+                                    .lineLimit(compact ? 2 : 3)
+                            }
+                            if let snippetName, snippetName != heading {
+                                Text("Snippet · \(snippetName)").modifier(CapturePreviewZoomFont(size: 12, maximum: 18))
+                                    .foregroundStyle(Palette.muted).lineLimit(1)
+                            }
+                            if media == nil, !text.isEmpty, text != heading {
+                                Text(text).modifier(CapturePreviewZoomFont(size: 14, maximum: 22))
+                                    .foregroundStyle(Palette.foreground).lineSpacing(2)
+                                    .lineLimit(compact ? 4 : 6)
+                            }
+                            if media == nil, capture.isTask {
+                                ForEach(Array((capture.taskPlanning?.checklist ?? []).prefix(compact ? 2 : 3))) { entry in
+                                    Label(entry.text, systemImage: entry.isCompleted ? "checkmark.square" : "square")
+                                        .modifier(CapturePreviewZoomFont(size: 12, maximum: 18)).foregroundStyle(Palette.muted).lineLimit(2)
+                                }
+                            }
+                        }.frame(minWidth: workspaceStyle == .bubble ? 32 : nil, maxWidth: workspaceStyle == .bubble ? nil : .infinity,
+                                minHeight: 32,
+                                alignment: .leading)
+                            .multilineTextAlignment(.leading).contentShape(Rectangle())
+                    }.accessibilityLabel("Open \(heading ?? CaptureCardPreviewPolicy.title(capture))")
+                        .accessibilityValue([snippetName.flatMap { $0 == heading ? nil : "Snippet \($0)" } ?? "",
+                            String(text.prefix(900)), captureReceiptText(capture),
+                            capture.isTask ? "Task" : captureTypeLabel(capture.kind)]
+                            .filter { !$0.isEmpty }.joined(separator: ", "))
+                        .accessibilityIdentifier(openIdentifier ?? "capture-open-\(capture.id.uuidString)")
+                        .captureDragSource(state: state, capture: capture)
+                }
             }
-            CaptureCardOpenButton(state: state, capture: capture, open: open, select: select) {
-                VStack(alignment: .leading, spacing: 5) {
-                    if let heading, CaptureCardPreviewPolicy.cardTitle(capture) == nil {
-                        Text(heading).modifier(CapturePreviewZoomFont(size: media == nil ? 15 : 13, maximum: 22, weight: .semibold))
-                            .strikethrough(capture.isTask && capture.isCompleted)
-                            .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
-                            .lineLimit(compact ? 2 : 3)
-                    }
-                    if let snippetName, snippetName != heading {
-                        Text("Snippet · \(snippetName)").modifier(CapturePreviewZoomFont(size: 12, maximum: 18))
-                            .foregroundStyle(Palette.muted).lineLimit(1)
-                    }
-                    if media == nil, !text.isEmpty, text != heading {
-                        Text(text).modifier(CapturePreviewZoomFont(size: 14, maximum: 22))
-                            .foregroundStyle(Palette.foreground).lineSpacing(2)
-                            .lineLimit(compact ? 4 : 6)
-                    }
-                    if media == nil, capture.isTask {
-                        ForEach(Array((capture.taskPlanning?.checklist ?? []).prefix(compact ? 2 : 3))) { entry in
-                            Label(entry.text, systemImage: entry.isCompleted ? "checkmark.square" : "square")
-                                .modifier(CapturePreviewZoomFont(size: 12, maximum: 18)).foregroundStyle(Palette.muted).lineLimit(2)
-                        }
-                    }
-                }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                    .multilineTextAlignment(.leading).contentShape(Rectangle())
-            }.accessibilityLabel("Open \(heading ?? CaptureCardPreviewPolicy.title(capture))")
-                .accessibilityValue([snippetName.flatMap { $0 == heading ? nil : "Snippet \($0)" } ?? "",
-                    String(text.prefix(900)), captureReceiptText(capture),
-                    capture.isTask ? "Task" : captureTypeLabel(capture.kind)]
-                    .filter { !$0.isEmpty }.joined(separator: ", "))
-                .accessibilityIdentifier(openIdentifier ?? "capture-open-\(capture.id.uuidString)")
-                .captureDragSource(state: state, capture: capture)
             CaptureCardCommentPreview(state: state, capture: capture)
             if showsAttachments {
                 CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
@@ -509,7 +557,7 @@ struct CaptureCardMediaLayout: Layout {
         if !files.isEmpty {
             DaBinMenu(.files) {
                 ForEach(files) { capture in
-                    Button(capture.originalFilename ?? capture.title) { state.openOriginalFolder(capture) }
+                    DaBinMenuAction(capture.originalFilename ?? capture.title) { state.openOriginalFolder(capture) }
                 }
             } label: { Label("Original folders", systemImage: "folder").frame(minHeight: 32) }
             .font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted)

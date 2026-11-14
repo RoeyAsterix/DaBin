@@ -12,6 +12,7 @@ struct TaskDetailContent: View {
     var previewReloadRevision: UInt = 0
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @State private var titleFocused = false
     @State private var expanded: Set<CapturePageSection> = []
     @State private var localFocusRequest: String?
@@ -44,10 +45,10 @@ struct TaskDetailContent: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let width = min(780, max(0, geometry.size.width - 32))
+            let width = min(780, max(0, geometry.size.width - (workspaceStyle == .bubble ? 20 : 32)))
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: workspaceStyle == .bubble ? 8 : 14) {
                         heading.id("task-title")
                             .workspaceZoomItem(TaskDetailScrollAnchor.heading(capture.id))
                         sourceContent(width: width).id("capture-preview")
@@ -105,7 +106,7 @@ struct TaskDetailContent: View {
                             .accessibilityIdentifier("task-detail-sections")
                     }
                     .frame(width: width, alignment: .leading)
-                    .padding(.vertical, 16).frame(maxWidth: .infinity)
+                    .padding(.vertical, workspaceStyle == .bubble ? 7 : 16).frame(maxWidth: .infinity)
                 }
                 .taskAttachmentDropTarget(state: state, task: capture)
                 .accessibilityIdentifier("task-detail-scroll")
@@ -146,13 +147,7 @@ struct TaskDetailContent: View {
         VStack(alignment: .leading, spacing: 10) {
             // Tasks and reminder-only captures keep a separate saved-content
             // drag handle, leaving title editing and text selection untouched.
-            Text(capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : capture.voiceMetadata != nil ? "Voice caption" : captureTypeLabel(capture.kind))
-                .font(.system(size: min(12, zoom.fontSize(11)))).foregroundStyle(Palette.muted)
-                .padding(.vertical, 3)
-                .accessibilityIdentifier(capture.isTask ? "detail-task-caption" : "detail-follow-up-caption")
-                .accessibilityHint("Drag the saved content into another app")
-                .captureDragSource(state: state, capture: capture)
-                .buddyHelp("Drag the saved content into another app")
+            if workspaceStyle == .classic || !capture.isTask { captureHandle }
             HStack(alignment: .top, spacing: 9) {
                 if capture.isTask {
                     TaskStatusButton(state: state, capture: capture)
@@ -160,6 +155,16 @@ struct TaskDetailContent: View {
                         isFocused: $titleFocused, placeholder: "Name this task")
                         .background(NavigationEditorRegion(target: .detailTitle))
                         .accessibilityIdentifier("detail-title")
+                    if workspaceStyle == .bubble {
+                        Image(systemName: "hand.draw").font(.system(size: 12))
+                            .foregroundStyle(Palette.muted).frame(width: 32, height: 32)
+                            .background { DaBinBubbleSurface(tint: accent, role: .orb) }
+                            .contentShape(Circle())
+                            .accessibilityLabel("Drag saved task")
+                            .accessibilityIdentifier("detail-task-caption")
+                            .captureDragSource(state: state, capture: capture)
+                            .buddyHelp("Drag the saved content into another app")
+                    }
                 } else {
                     if capture.reminderAt != nil || completedFollowUpHere { followUpCompletion }
                     CaptionTitleEditor(state: state, capture: capture, draft: draft,
@@ -168,9 +173,26 @@ struct TaskDetailContent: View {
                         .accessibilityIdentifier("detail-follow-up-title")
                 }
             }
+            .padding(capture.isTask && workspaceStyle == .bubble ? DaBinBubbleShape.contentInsets(for: .task) : EdgeInsets())
+            .background {
+                if capture.isTask && workspaceStyle == .bubble {
+                    DaBinBubbleSurface(tint: accent, role: .task, highlighted: titleFocused)
+                        .modifier(BubbleCardMotionModifier(completed: capture.isCompleted, task: true))
+                }
+            }
         }.frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(capture.isTask ? "detail-task-heading" : "detail-follow-up-heading")
+    }
+
+    private var captureHandle: some View {
+        Text(capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : capture.voiceMetadata != nil ? "Voice caption" : captureTypeLabel(capture.kind))
+            .font(.system(size: min(12, zoom.fontSize(11)))).foregroundStyle(Palette.muted)
+            .padding(.vertical, 3)
+            .accessibilityIdentifier(capture.isTask ? "detail-task-caption" : "detail-follow-up-caption")
+            .accessibilityHint("Drag the saved content into another app")
+            .captureDragSource(state: state, capture: capture)
+            .buddyHelp("Drag the saved content into another app")
     }
 
     private var followUpCompletion: some View {
@@ -180,7 +202,9 @@ struct TaskDetailContent: View {
         } label: {
             Image(systemName: capture.reminderAt == nil ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 21)).foregroundStyle(capture.reminderAt == nil ? accent : Palette.muted)
-                .frame(width: 32, height: 32).contentShape(Rectangle())
+                .frame(width: 32, height: 32)
+                .background { if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb) } }
+                .contentShape(workspaceStyle == .bubble ? AnyShape(Circle()) : AnyShape(Rectangle()))
         }.buttonStyle(.plain).disabled(capture.reminderAt == nil)
             .accessibilityLabel(capture.reminderAt == nil ? "Follow-up completed" : "Complete follow-up")
             .accessibilityHint("Clear this capture's reminder without turning it into a task")
@@ -194,7 +218,7 @@ struct TaskDetailContent: View {
             VoiceCaptionDetailView(state: state, capture: source)
         } else if CaptureCardPreviewPolicy.hasMedia(source) {
             TaskAttachmentPreview(store: state.store, capture: source,
-                                  height: min(400, max(180, width * 0.65)),
+                                  height: workspaceStyle == .bubble ? min(188, max(100, width * 0.34)) : min(400, max(180, width * 0.65)),
                                   onOpenOriginal: { state.openOriginal(source) })
                 .id(source.id.uuidString + "-" + String(previewReloadRevision))
                 .accessibilityIdentifier("detail-pane-preview")
@@ -207,8 +231,12 @@ struct TaskDetailContent: View {
                 Text(showsFullSource ? text : String(text.prefix(4_000))).font(.system(size: min(17, zoom.fontSize(14))))
                     .lineSpacing(4).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                    .background(Palette.soft, in: RoundedRectangle(cornerRadius: 12))
+                    .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
+                    .captureCardPadding(style: workspaceStyle, role: .card, classic: 14)
+                    .background {
+                        if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+                        else { RoundedRectangle(cornerRadius: 12).fill(Palette.soft) }
+                    }
                     .accessibilityIdentifier("task-source-text")
                 if text.count > 4_000 {
                     HStack {

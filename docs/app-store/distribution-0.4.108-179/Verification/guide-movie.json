@@ -1,0 +1,301 @@
+{
+  "file": "Guide/DaBin-walkthrough.mp4",
+  "sha256": "a195616c4fe8d05e4a0e33030459f6394020e373adfd7aa46b034b90db69059a",
+  "method": "Actual ScreenCaptureKit own-window footage with a fictional archive. Audio is silent.",
+  "fullDecode": "passed",
+  "streams": [
+    {
+      "index": 0,
+      "codec_name": "h264",
+      "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+      "profile": "High",
+      "codec_type": "video",
+      "codec_tag_string": "avc1",
+      "codec_tag": "0x31637661",
+      "width": 1920,
+      "height": 1080,
+      "coded_width": 1920,
+      "coded_height": 1088,
+      "closed_captions": 0,
+      "film_grain": 0,
+      "has_b_frames": 2,
+      "sample_aspect_ratio": "1:1",
+      "display_aspect_ratio": "16:9",
+      "pix_fmt": "yuv420p",
+      "level": 40,
+      "color_range": "tv",
+      "color_space": "bt470bg",
+      "chroma_location": "center",
+      "field_order": "progressive",
+      "refs": 4,
+      "is_avc": "true",
+      "nal_length_size": "4",
+      "id": "0x1",
+      "r_frame_rate": "20/1",
+      "avg_frame_rate": "20/1",
+      "time_base": "1/10240",
+      "start_pts": 0,
+      "start_time": "0.000000",
+      "duration_ts": 614400,
+      "duration": "60.000000",
+      "bit_rate": "404919",
+      "bits_per_raw_sample": "8",
+      "nb_frames": "1200",
+      "nb_read_frames": "1200",
+      "extradata_size": 50,
+      "disposition": {
+        "default": 1,
+        "dub": 0,
+        "original": 0,
+        "comment": 0,
+        "lyrics": 0,
+        "karaoke": 0,
+        "forced": 0,
+        "hearing_impaired": 0,
+        "visual_impaired": 0,
+        "clean_effects": 0,
+        "attached_pic": 0,
+        "timed_thumbnails": 0,
+        "captions": 0,
+        "descriptions": 0,
+        "metadata": 0,
+        "dependent": 0,
+        "still_image": 0
+      },
+      "tags": {
+        "language": "und",
+        "handler_name": "VideoHandler",
+        "vendor_id": "[0][0][0][0]",
+        "encoder": "Lavc59.37.100 libx264"
+      }
+    },
+    {
+      "index": 1,
+      "codec_name": "bin_data",
+      "codec_long_name": "binary data",
+      "codec_type": "data",
+      "codec_tag_string": "text",
+      "codec_tag": "0x74786574",
+      "id": "0x2",
+      "r_frame_rate": "0/0",
+      "avg_frame_rate": "0/0",
+      "time_base": "1/1000",
+      "start_pts": 0,
+      "start_time": "0.000000",
+      "duration_ts": 60000,
+      "duration": "60.000000",
+      "bit_rate": "77",
+      "nb_frames": "15",
+      "extradata_size": 63,
+      "disposition": {
+        "default": 0,
+        "dub": 0,
+        "original": 0,
+        "comment": 0,
+        "lyrics": 0,
+        "karaoke": 0,
+        "forced": 0,
+        "hearing_impaired": 0,
+        "visual_impaired": 0,
+        "clean_effects": 0,
+        "attached_pic": 0,
+        "timed_thumbnails": 0,
+        "captions": 0,
+        "descriptions": 0,
+        "metadata": 0,
+        "dependent": 0,
+        "still_image": 0
+      },
+      "tags": {
+        "language": "eng",
+        "handler_name": "SubtitleHandler"
+      }
+    }
+  ],
+  "chapters": [
+    {
+      "id": 0,
+      "time_base": "1/1000",
+      "start": 0,
+      "start_time": "0.000000",
+      "end": 4000,
+      "end_time": "4.000000",
+      "tags": {
+        "title": "Give this job a home"
+      }
+    },
+    {
+      "id": 1,
+      "time_base": "1/1000",
+      "start": 4000,
+      "start_time": "4.000000",
+      "end": 8000,
+      "end_time": "8.000000",
+      "tags": {
+        "title": "Drop the proof on me"
+      }
+    },
+    {
+      "id": 2,
+      "time_base": "1/1000",
+      "start": 8000,
+      "start_time": "8.000000",
+      "end": 12000,
+      "end_time": "12.000000",
+      "tags": {
+        "title": "Let me catch the next copy"
+      }
+    },
+    {
+      "id": 3,
+      "time_base": "1/1000",
+      "start": 12000,
+      "start_time": "12.000000",
+      "end": 16000,
+      "end_time": "16.000000",
+      "tags": {
+        "title": "Send the proof to Mail"
+      }
+    },
+    {
+      "id": 4,
+      "time_base": "1/1000",
+      "start": 16000,
+      "start_time": "16.000000",
+      "end": 20000,
+      "end_time": "20.000000",
+      "tags": {
+        "title": "Make the proof a task"
+      }
+    },
+    {
+      "id": 5,
+      "time_base": "1/1000",
+      "start": 20000,
+      "start_time": "20.000000",
+      "end": 24000,
+      "end_time": "24.000000",
+      "tags": {
+        "title": "Set an approval reminder"
+      }
+    },
+    {
+      "id": 6,
+      "time_base": "1/1000",
+      "start": 24000,
+      "start_time": "24.000000",
+      "end": 28000,
+      "end_time": "28.000000",
+      "tags": {
+        "title": "Keep the client\u2019s exact words"
+      }
+    },
+    {
+      "id": 7,
+      "time_base": "1/1000",
+      "start": 28000,
+      "start_time": "28.000000",
+      "end": 32000,
+      "end_time": "32.000000",
+      "tags": {
+        "title": "File the loose reference"
+      }
+    },
+    {
+      "id": 8,
+      "time_base": "1/1000",
+      "start": 32000,
+      "start_time": "32.000000",
+      "end": 36000,
+      "end_time": "36.000000",
+      "tags": {
+        "title": "Bring the sketchbook off the tablet"
+      }
+    },
+    {
+      "id": 9,
+      "time_base": "1/1000",
+      "start": 36000,
+      "start_time": "36.000000",
+      "end": 40000,
+      "end_time": "40.000000",
+      "tags": {
+        "title": "What was that ink called?"
+      }
+    },
+    {
+      "id": 10,
+      "time_base": "1/1000",
+      "start": 40000,
+      "start_time": "40.000000",
+      "end": 44000,
+      "end_time": "44.000000",
+      "tags": {
+        "title": "Find just the task"
+      }
+    },
+    {
+      "id": 11,
+      "time_base": "1/1000",
+      "start": 44000,
+      "start_time": "44.000000",
+      "end": 48000,
+      "end_time": "48.000000",
+      "tags": {
+        "title": "Revisit Tuesday\u2019s captures"
+      }
+    },
+    {
+      "id": 12,
+      "time_base": "1/1000",
+      "start": 48000,
+      "start_time": "48.000000",
+      "end": 52000,
+      "end_time": "52.000000",
+      "tags": {
+        "title": "See the week\u2019s task history"
+      }
+    },
+    {
+      "id": 13,
+      "time_base": "1/1000",
+      "start": 52000,
+      "start_time": "52.000000",
+      "end": 56000,
+      "end_time": "56.000000",
+      "tags": {
+        "title": "Make the workspace fit"
+      }
+    },
+    {
+      "id": 14,
+      "time_base": "1/1000",
+      "start": 56000,
+      "start_time": "56.000000",
+      "end": 60000,
+      "end_time": "60.000000",
+      "tags": {
+        "title": "Choose where to find me"
+      }
+    }
+  ],
+  "format": {
+    "nb_streams": 2,
+    "nb_programs": 0,
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "format_long_name": "QuickTime / MOV",
+    "start_time": "0.000000",
+    "duration": "60.000000",
+    "size": "3053341",
+    "bit_rate": "407112",
+    "probe_score": 100,
+    "tags": {
+      "major_brand": "isom",
+      "minor_version": "512",
+      "compatible_brands": "isomiso2avc1mp41",
+      "title": "DaBin guided walkthrough",
+      "encoder": "Lavf59.27.100"
+    }
+  },
+  "moduleSHA256": "fa6becd899d2306c0e257380194037cea13a601b2d9c3e6a066c8c6083afa6b8"
+}

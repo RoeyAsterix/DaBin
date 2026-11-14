@@ -1,263 +1,326 @@
 {
-  "checks" : 1107,
+  "checks" : 1285,
   "fixtures" : [
     {
       "context" : "full-board-380-zoom200-long-title",
       "height" : 680,
-      "readingPaneFrame" : "{{-9968, -9894}, {316, 361}}",
-      "readingPaneHeight" : 361,
+      "readingPaneFrame" : "{{-9992.5, -10276.5}, {348, 226.5}}",
+      "readingPaneHeight" : 226.5,
       "width" : 380,
       "zoom" : 2
     },
     {
-      "context" : "navigation-380-zoom75-before-menu",
-      "file" : "navigation-380-zoom75-before-menu@2x.png",
-      "renderedOrangeSamples" : 8712,
-      "renderedTealSamples" : 8613,
+      "context" : "task-page-400-zoom75-initial",
+      "file" : "task-page-400-zoom75-initial@2x.png",
+      "renderedOrangeSamples" : 8892,
+      "renderedTealSamples" : 9090,
       "sampleStride" : 4
     },
     {
-      "context" : "navigation-380-zoom75",
-      "destinations" : [
-        "preview",
-        "task",
-        "comments",
-        "reminder",
-        "text",
-        "details"
-      ],
+      "context" : "task-page-400-zoom75-restored",
+      "file" : "task-page-400-zoom75-restored@2x.png",
+      "renderedOrangeSamples" : 8892,
+      "renderedTealSamples" : 9090,
+      "sampleStride" : 4
+    },
+    {
+      "context" : "task-page-400-zoom75",
       "fixedControlFrames" : {
-        "copy" : "{{-9877.5, -9360}, {71, 32}}",
-        "detail-actions-more" : "{{-9800.5, -9360}, {68, 32}}",
-        "detail-context-bar" : "{{-9985.5, -9360}, {96, 32}}",
-        "detail-save" : "{{-9741, -9987}, {108, 24}}",
-        "detail-section-navigation" : "{{-9985.5, -9406}, {351, 32}}"
+        "copy" : "{{-9985, -9260}, {71, 32}}",
+        "detail-actions-more" : "{{-9985, -9298}, {68, 32}}",
+        "detail-context-bar" : "{{-9985, -9298}, {316.5, 110}}",
+        "detail-save" : "{{-9721, -9987}, {108, 24}}"
       },
-      "height" : 680,
-      "width" : 380,
+      "height" : 820,
+      "readingOrderFrames" : {
+        "detail-pane-comments" : "{{-9992.5, -9850.5}, {368, 208.18392944335938}}",
+        "detail-pane-preview" : "{{-9992.5, -9620.5}, {368, 239.5}}",
+        "detail-section-comments" : "{{-9992.5, -9743.5}, {105.5, 32}}",
+        "detail-section-reminder" : "{{-9981.5, -9807.5}, {346, 36}}",
+        "detail-section-task" : "{{-9981.5, -9874.5}, {346, 36}}",
+        "detail-task-heading" : "{{-9992.5, -9367}, {368, 61}}"
+      },
+      "singleTaskScroll" : true,
+      "width" : 400,
       "zoom" : 0.75
     },
     {
-      "context" : "navigation-380-zoom100-before-menu",
-      "file" : "navigation-380-zoom100-before-menu@2x.png",
-      "renderedOrangeSamples" : 8526,
-      "renderedTealSamples" : 8526,
+      "context" : "task-page-400-zoom100-initial",
+      "file" : "task-page-400-zoom100-initial@2x.png",
+      "renderedOrangeSamples" : 8877,
+      "renderedTealSamples" : 9090,
       "sampleStride" : 4
     },
     {
-      "context" : "navigation-380-zoom100",
-      "destinations" : [
-        "preview",
-        "task",
-        "comments",
-        "reminder",
-        "text",
-        "details"
-      ],
+      "context" : "task-page-400-zoom100-restored",
+      "file" : "task-page-400-zoom100-restored@2x.png",
+      "renderedOrangeSamples" : 8877,
+      "renderedTealSamples" : 9090,
+      "sampleStride" : 4
+    },
+    {
+      "context" : "task-page-400-zoom100",
       "fixedControlFrames" : {
-        "copy" : "{{-9874, -9360}, {73, 32}}",
-        "detail-actions-more" : "{{-9795, -9360}, {70.5, 32}}",
-        "detail-context-bar" : "{{-9984, -9360}, {98, 32}}",
-        "detail-save" : "{{-9741, -9987}, {108, 24}}",
-        "detail-section-navigation" : "{{-9984, -9406}, {348, 32}}"
+        "copy" : "{{-9983.5, -9260}, {73, 32}}",
+        "detail-actions-more" : "{{-9983.5, -9298}, {70.5, 32}}",
+        "detail-context-bar" : "{{-9983.5, -9298}, {326.5, 110}}",
+        "detail-save" : "{{-9721, -9987}, {108, 24}}"
       },
-      "height" : 680,
-      "width" : 380,
+      "height" : 820,
+      "readingOrderFrames" : {
+        "detail-pane-comments" : "{{-9992.5, -9851.5}, {368, 208.18392944335938}}",
+        "detail-pane-preview" : "{{-9992.5, -9621.5}, {368, 239.5}}",
+        "detail-section-comments" : "{{-9992.5, -9744.5}, {105.5, 32}}",
+        "detail-section-reminder" : "{{-9981.5, -9808.5}, {346, 36}}",
+        "detail-section-task" : "{{-9981.5, -9875.5}, {346, 36}}",
+        "detail-task-heading" : "{{-9992.5, -9368}, {368, 62}}"
+      },
+      "singleTaskScroll" : true,
+      "width" : 400,
       "zoom" : 1
     },
     {
-      "context" : "navigation-380-zoom200-before-menu",
-      "file" : "navigation-380-zoom200-before-menu@2x.png",
-      "renderedOrangeSamples" : 6952,
-      "renderedTealSamples" : 7031,
+      "context" : "task-page-400-zoom200-initial",
+      "file" : "task-page-400-zoom200-initial@2x.png",
+      "renderedOrangeSamples" : 8892,
+      "renderedTealSamples" : 9090,
       "sampleStride" : 4
     },
     {
-      "context" : "navigation-380-zoom200",
-      "destinations" : [
-        "preview",
-        "task",
-        "comments",
-        "reminder",
-        "text",
-        "details"
-      ],
+      "context" : "task-page-400-zoom200-restored",
+      "file" : "task-page-400-zoom200-restored@2x.png",
+      "renderedOrangeSamples" : 8892,
+      "renderedTealSamples" : 9090,
+      "sampleStride" : 4
+    },
+    {
+      "context" : "task-page-400-zoom200",
       "fixedControlFrames" : {
-        "copy" : "{{-9848, -9360}, {82, 32}}",
-        "detail-actions-more" : "{{-9760, -9360}, {79, 32}}",
-        "detail-context-bar" : "{{-9968, -9360}, {108, 32}}",
-        "detail-save" : "{{-9741, -9987}, {108, 24}}",
-        "detail-section-navigation" : "{{-9968, -9406}, {316, 32}}"
+        "copy" : "{{-9968, -9260}, {82, 32}}",
+        "detail-actions-more" : "{{-9825.5, -9298}, {79, 32}}",
+        "detail-context-bar" : "{{-9968.5, -9298.5}, {229, 110.5}}",
+        "detail-save" : "{{-9721, -9987}, {108, 24}}"
       },
-      "height" : 680,
-      "width" : 380,
+      "height" : 820,
+      "readingOrderFrames" : {
+        "detail-pane-comments" : "{{-9992.5, -9886.5}, {368, 208.18392944335938}}",
+        "detail-pane-preview" : "{{-9992.5, -9656.5}, {368, 239.5}}",
+        "detail-section-comments" : "{{-9992.5, -9779.5}, {105.5, 32}}",
+        "detail-section-reminder" : "{{-9981.5, -9843.5}, {346, 36}}",
+        "detail-section-task" : "{{-9981.5, -9910.5}, {346, 36}}",
+        "detail-task-heading" : "{{-9992.5, -9403}, {368, 97}}"
+      },
+      "singleTaskScroll" : true,
+      "width" : 400,
       "zoom" : 2
     },
     {
-      "context" : "navigation-600-zoom75-before-menu",
-      "file" : "navigation-600-zoom75-before-menu@2x.png",
-      "renderedOrangeSamples" : 22260,
-      "renderedTealSamples" : 22419,
+      "context" : "task-page-600-zoom75-initial",
+      "file" : "task-page-600-zoom75-initial@2x.png",
+      "renderedOrangeSamples" : 21990,
+      "renderedTealSamples" : 22120,
       "sampleStride" : 4
     },
     {
-      "context" : "navigation-600-zoom75",
-      "destinations" : [
-        "preview",
-        "task",
-        "comments",
-        "reminder",
-        "text",
-        "details"
-      ],
+      "context" : "task-page-600-zoom75-restored",
+      "file" : "task-page-600-zoom75-restored@2x.png",
+      "renderedOrangeSamples" : 21990,
+      "renderedTealSamples" : 22120,
+      "sampleStride" : 4
+    },
+    {
+      "context" : "task-page-600-zoom75",
       "fixedControlFrames" : {
-        "copy" : "{{-9874, -9360}, {71, 32}}",
-        "detail-actions-more" : "{{-9797, -9360}, {68, 32}}",
-        "detail-context-bar" : "{{-9982, -9360}, {96, 32}}",
-        "detail-save" : "{{-9521, -9987}, {108, 24}}",
-        "detail-section-navigation" : "{{-9895.5, -9406}, {391.5, 32}}"
+        "copy" : "{{-9878, -9220}, {71, 32}}",
+        "detail-actions-more" : "{{-9556, -9220}, {68, 32}}",
+        "detail-context-bar" : "{{-9982, -9220.5}, {494, 33}}",
+        "detail-save" : "{{-9521, -9987}, {108, 24}}"
       },
-      "height" : 680,
+      "height" : 820,
+      "readingOrderFrames" : {
+        "detail-pane-comments" : "{{-9992.5, -9902.5}, {568, 208.1839599609375}}",
+        "detail-pane-preview" : "{{-9992.5, -9672.5}, {568, 369.5}}",
+        "detail-section-comments" : "{{-9992.5, -9795.5}, {105.5, 32}}",
+        "detail-section-reminder" : "{{-9981.5, -9859.5}, {546, 36}}",
+        "detail-section-task" : "{{-9981.5, -9926.5}, {546, 36}}",
+        "detail-task-heading" : "{{-9992.5, -9289}, {568, 61}}"
+      },
+      "singleTaskScroll" : true,
       "width" : 600,
       "zoom" : 0.75
     },
     {
-      "context" : "navigation-600-zoom100-before-menu",
-      "file" : "navigation-600-zoom100-before-menu@2x.png",
-      "renderedOrangeSamples" : 21684,
-      "renderedTealSamples" : 21684,
+      "context" : "task-page-600-zoom100-initial",
+      "file" : "task-page-600-zoom100-initial@2x.png",
+      "renderedOrangeSamples" : 21852,
+      "renderedTealSamples" : 21980,
       "sampleStride" : 4
     },
     {
-      "context" : "navigation-600-zoom100",
-      "destinations" : [
-        "preview",
-        "task",
-        "comments",
-        "reminder",
-        "text",
-        "details"
-      ],
+      "context" : "task-page-600-zoom100-restored",
+      "file" : "task-page-600-zoom100-restored@2x.png",
+      "renderedOrangeSamples" : 21852,
+      "renderedTealSamples" : 21980,
+      "sampleStride" : 4
+    },
+    {
+      "context" : "task-page-600-zoom100",
       "fixedControlFrames" : {
-        "copy" : "{{-9868.5, -9360}, {73, 32}}",
-        "detail-actions-more" : "{{-9789.5, -9360}, {70.5, 32}}",
-        "detail-context-bar" : "{{-9978.5, -9360}, {98, 32}}",
-        "detail-save" : "{{-9521, -9987}, {108, 24}}",
-        "detail-section-navigation" : "{{-9978.5, -9406}, {557, 32}}"
+        "copy" : "{{-9872.5, -9220}, {73, 32}}",
+        "detail-actions-more" : "{{-9540.5, -9220}, {70.5, 32}}",
+        "detail-context-bar" : "{{-9978.5, -9220.5}, {508.5, 33}}",
+        "detail-save" : "{{-9521, -9987}, {108, 24}}"
       },
-      "height" : 680,
+      "height" : 820,
+      "readingOrderFrames" : {
+        "detail-pane-comments" : "{{-9992.5, -9903.5}, {568, 208.1839599609375}}",
+        "detail-pane-preview" : "{{-9992.5, -9673.5}, {568, 369.5}}",
+        "detail-section-comments" : "{{-9992.5, -9796.5}, {105.5, 32}}",
+        "detail-section-reminder" : "{{-9981.5, -9860.5}, {546, 36}}",
+        "detail-section-task" : "{{-9981.5, -9927.5}, {546, 36}}",
+        "detail-task-heading" : "{{-9992.5, -9290}, {568, 62}}"
+      },
+      "singleTaskScroll" : true,
       "width" : 600,
       "zoom" : 1
     },
     {
-      "context" : "navigation-600-zoom200-before-menu",
-      "file" : "navigation-600-zoom200-before-menu@2x.png",
-      "renderedOrangeSamples" : 19950,
-      "renderedTealSamples" : 20100,
+      "context" : "task-page-600-zoom200-initial",
+      "file" : "task-page-600-zoom200-initial@2x.png",
+      "renderedOrangeSamples" : 21852,
+      "renderedTealSamples" : 21980,
       "sampleStride" : 4
     },
     {
-      "context" : "navigation-600-zoom200",
-      "destinations" : [
-        "preview",
-        "task",
-        "comments",
-        "reminder",
-        "text",
-        "details"
-      ],
+      "context" : "task-page-600-zoom200-restored",
+      "file" : "task-page-600-zoom200-restored@2x.png",
+      "renderedOrangeSamples" : 21852,
+      "renderedTealSamples" : 21980,
+      "sampleStride" : 4
+    },
+    {
+      "context" : "task-page-600-zoom200",
       "fixedControlFrames" : {
-        "copy" : "{{-9848, -9360}, {82, 32}}",
-        "detail-actions-more" : "{{-9760, -9360}, {79, 32}}",
-        "detail-context-bar" : "{{-9968, -9360}, {108, 32}}",
-        "detail-save" : "{{-9521, -9987}, {108, 24}}",
-        "detail-section-navigation" : "{{-9968, -9406}, {536, 32}}"
+        "copy" : "{{-9968, -9260}, {82, 32}}",
+        "detail-actions-more" : "{{-9591, -9260}, {79, 32}}",
+        "detail-context-bar" : "{{-9968, -9260.5}, {456, 72.5}}",
+        "detail-save" : "{{-9521, -9987}, {108, 24}}"
       },
-      "height" : 680,
+      "height" : 820,
+      "readingOrderFrames" : {
+        "detail-pane-comments" : "{{-9992.5, -9949.5}, {568, 208.1839599609375}}",
+        "detail-pane-preview" : "{{-9992.5, -9719.5}, {568, 369.5}}",
+        "detail-section-comments" : "{{-9992.5, -9842.5}, {105.5, 32}}",
+        "detail-section-reminder" : "{{-9981.5, -9906.5}, {546, 36}}",
+        "detail-section-task" : "{{-9981.5, -9973.5}, {546, 36}}",
+        "detail-task-heading" : "{{-9992.5, -9336}, {568, 68}}"
+      },
+      "singleTaskScroll" : true,
       "width" : 600,
       "zoom" : 2
     },
     {
-      "context" : "navigation-1200-zoom75-before-menu",
-      "file" : "navigation-1200-zoom75-before-menu@2x.png",
-      "renderedOrangeSamples" : 42288,
-      "renderedTealSamples" : 42288,
+      "context" : "task-page-1200-zoom75-initial",
+      "file" : "task-page-1200-zoom75-initial@2x.png",
+      "renderedOrangeSamples" : 34092,
+      "renderedTealSamples" : 34104,
       "sampleStride" : 4
     },
     {
-      "context" : "navigation-1200-zoom75",
-      "destinations" : [
-        "preview",
-        "task",
-        "comments",
-        "reminder",
-        "text",
-        "details"
-      ],
+      "context" : "task-page-1200-zoom75-restored",
+      "file" : "task-page-1200-zoom75-restored@2x.png",
+      "renderedOrangeSamples" : 34092,
+      "renderedTealSamples" : 34104,
+      "sampleStride" : 4
+    },
+    {
+      "context" : "task-page-1200-zoom75",
       "fixedControlFrames" : {
-        "copy" : "{{-9874, -9360}, {71, 32}}",
-        "detail-actions-more" : "{{-9797, -9360}, {68, 32}}",
-        "detail-context-bar" : "{{-9982, -9360}, {96, 32}}",
-        "detail-save" : "{{-8921, -9987}, {108, 24}}",
-        "detail-section-navigation" : "{{-9595.5, -9406}, {391.5, 32}}"
+        "copy" : "{{-9878, -9220}, {71, 32}}",
+        "detail-actions-more" : "{{-9556, -9220}, {68, 32}}",
+        "detail-context-bar" : "{{-9982, -9220.5}, {494, 33}}",
+        "detail-save" : "{{-8921, -9987}, {108, 24}}"
       },
-      "height" : 680,
+      "height" : 820,
+      "readingOrderFrames" : {
+        "detail-pane-comments" : "{{-9798.5, -9933}, {780, 208.033935546875}}",
+        "detail-pane-preview" : "{{-9798.5, -9703}, {780, 400}}",
+        "detail-section-comments" : "{{-9798.5, -9826}, {105.5, 32}}",
+        "detail-section-reminder" : "{{-9787.5, -9890}, {758, 36}}",
+        "detail-section-task" : "{{-9787.5, -9957}, {758, 36}}",
+        "detail-task-heading" : "{{-9798.5, -9289}, {780, 61}}"
+      },
+      "singleTaskScroll" : true,
       "width" : 1200,
       "zoom" : 0.75
     },
     {
-      "context" : "navigation-1200-zoom100-before-menu",
-      "file" : "navigation-1200-zoom100-before-menu@2x.png",
-      "renderedOrangeSamples" : 41874,
-      "renderedTealSamples" : 41874,
+      "context" : "task-page-1200-zoom100-initial",
+      "file" : "task-page-1200-zoom100-initial@2x.png",
+      "renderedOrangeSamples" : 34092,
+      "renderedTealSamples" : 34104,
       "sampleStride" : 4
     },
     {
-      "context" : "navigation-1200-zoom100",
-      "destinations" : [
-        "preview",
-        "task",
-        "comments",
-        "reminder",
-        "text",
-        "details"
-      ],
+      "context" : "task-page-1200-zoom100-restored",
+      "file" : "task-page-1200-zoom100-restored@2x.png",
+      "renderedOrangeSamples" : 34092,
+      "renderedTealSamples" : 34104,
+      "sampleStride" : 4
+    },
+    {
+      "context" : "task-page-1200-zoom100",
       "fixedControlFrames" : {
-        "copy" : "{{-9866, -9360}, {73, 32}}",
-        "detail-actions-more" : "{{-9787, -9360}, {70.5, 32}}",
-        "detail-context-bar" : "{{-9976, -9360}, {98, 32}}",
-        "detail-save" : "{{-8921, -9987}, {108, 24}}",
-        "detail-section-navigation" : "{{-9601.5, -9406}, {403, 32}}"
+        "copy" : "{{-9870, -9220}, {73, 32}}",
+        "detail-actions-more" : "{{-9538, -9220}, {70.5, 32}}",
+        "detail-context-bar" : "{{-9976, -9220.5}, {508.5, 33}}",
+        "detail-save" : "{{-8921, -9987}, {108, 24}}"
       },
-      "height" : 680,
+      "height" : 820,
+      "readingOrderFrames" : {
+        "detail-pane-comments" : "{{-9798.5, -9934}, {780, 208.033935546875}}",
+        "detail-pane-preview" : "{{-9798.5, -9704}, {780, 400}}",
+        "detail-section-comments" : "{{-9798.5, -9827}, {105.5, 32}}",
+        "detail-section-reminder" : "{{-9787.5, -9891}, {758, 36}}",
+        "detail-section-task" : "{{-9787.5, -9958}, {758, 36}}",
+        "detail-task-heading" : "{{-9798.5, -9290}, {780, 62}}"
+      },
+      "singleTaskScroll" : true,
       "width" : 1200,
       "zoom" : 1
     },
     {
-      "context" : "navigation-1200-zoom200-before-menu",
-      "file" : "navigation-1200-zoom200-before-menu@2x.png",
-      "renderedOrangeSamples" : 41256,
-      "renderedTealSamples" : 41256,
+      "context" : "task-page-1200-zoom200-initial",
+      "file" : "task-page-1200-zoom200-initial@2x.png",
+      "renderedOrangeSamples" : 34092,
+      "renderedTealSamples" : 34104,
       "sampleStride" : 4
     },
     {
-      "context" : "navigation-1200-zoom200",
-      "destinations" : [
-        "preview",
-        "task",
-        "comments",
-        "reminder",
-        "text",
-        "details"
-      ],
+      "context" : "task-page-1200-zoom200-restored",
+      "file" : "task-page-1200-zoom200-restored@2x.png",
+      "renderedOrangeSamples" : 34092,
+      "renderedTealSamples" : 34104,
+      "sampleStride" : 4
+    },
+    {
+      "context" : "task-page-1200-zoom200",
       "fixedControlFrames" : {
-        "copy" : "{{-9837, -9360}, {82, 32}}",
-        "detail-actions-more" : "{{-9749, -9360}, {79, 32}}",
-        "detail-context-bar" : "{{-9957, -9360}, {108, 32}}",
-        "detail-save" : "{{-8921, -9987}, {108, 24}}",
-        "detail-section-navigation" : "{{-9957, -9406}, {1114, 32}}"
+        "copy" : "{{-9841, -9220}, {82, 32}}",
+        "detail-actions-more" : "{{-9464, -9220}, {79, 32}}",
+        "detail-context-bar" : "{{-9957, -9220.5}, {572, 33}}",
+        "detail-save" : "{{-8921, -9987}, {108, 24}}"
       },
-      "height" : 680,
+      "height" : 820,
+      "readingOrderFrames" : {
+        "detail-pane-comments" : "{{-9798.5, -9940}, {780, 208.033935546875}}",
+        "detail-pane-preview" : "{{-9798.5, -9710}, {780, 400}}",
+        "detail-section-comments" : "{{-9798.5, -9833}, {105.5, 32}}",
+        "detail-section-reminder" : "{{-9787.5, -9897}, {758, 36}}",
+        "detail-section-task" : "{{-9787.5, -9964}, {758, 36}}",
+        "detail-task-heading" : "{{-9798.5, -9296}, {780, 68}}"
+      },
+      "singleTaskScroll" : true,
       "width" : 1200,
       "zoom" : 2
     },
@@ -265,8 +328,20 @@
       "context" : "native-more-menu-metadata",
       "items" : [
         {
+          "accessibilityIdentifier" : "",
+          "accessibilityLabel" : "DaBin  ·  Capture actions",
+          "enabled" : false,
+          "hasAction" : false,
+          "hidden" : false,
+          "identifier" : "",
+          "resolvedAccessibilityLabel" : "DaBin  ·  Capture actions",
+          "role" : "AXMenuItem",
+          "supportsAccessibilityLabel" : true,
+          "title" : "DaBin  ·  Capture actions"
+        },
+        {
           "accessibilityIdentifier" : "detail-action-reload-preview",
-          "accessibilityLabel" : "",
+          "accessibilityLabel" : "Reload preview",
           "enabled" : true,
           "hasAction" : true,
           "hidden" : false,
@@ -278,7 +353,7 @@
         },
         {
           "accessibilityIdentifier" : "arrow.up.left.and.arrow.down.right",
-          "accessibilityLabel" : "",
+          "accessibilityLabel" : "Open Extended View",
           "enabled" : true,
           "hasAction" : true,
           "hidden" : false,
@@ -290,7 +365,7 @@
         },
         {
           "accessibilityIdentifier" : "detail-action-open-original",
-          "accessibilityLabel" : "",
+          "accessibilityLabel" : "Open original",
           "enabled" : true,
           "hasAction" : true,
           "hidden" : false,
@@ -302,7 +377,7 @@
         },
         {
           "accessibilityIdentifier" : "detail-action-folder",
-          "accessibilityLabel" : "",
+          "accessibilityLabel" : "Saved folder",
           "enabled" : true,
           "hasAction" : true,
           "hidden" : false,
@@ -325,8 +400,8 @@
           "title" : ""
         },
         {
-          "accessibilityIdentifier" : "capture-trash-A29CA30B-4711-4B50-89E4-677990281432",
-          "accessibilityLabel" : "",
+          "accessibilityIdentifier" : "capture-trash-88633527-594E-44DE-BFD7-D9E289455B3A",
+          "accessibilityLabel" : "Trash",
           "enabled" : true,
           "hasAction" : true,
           "hidden" : false,
@@ -339,10 +414,10 @@
       ]
     },
     {
-      "context" : "task-two-attachments-before-menu",
-      "file" : "task-two-attachments-before-menu@2x.png",
-      "renderedOrangeSamples" : 21684,
-      "renderedTealSamples" : 21684,
+      "context" : "task-two-attachments",
+      "file" : "task-two-attachments@2x.png",
+      "renderedOrangeSamples" : 21852,
+      "renderedTealSamples" : 21980,
       "sampleStride" : 4
     }
   ],

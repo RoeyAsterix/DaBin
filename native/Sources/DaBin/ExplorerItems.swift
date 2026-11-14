@@ -113,6 +113,7 @@ struct ExplorerCaptureActionsLayout: Layout {
 }
 
 @MainActor struct ExplorerCaptureRow: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.workspaceZoom) private var zoom
     @ObservedObject var state: AppState
     @ObservedObject var workspace: WorkspaceStore
@@ -130,8 +131,13 @@ struct ExplorerCaptureActionsLayout: Layout {
     }
 
     var body: some View {
+        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble) { cardContent }
+    }
+
+    private var cardContent: some View {
         VStack(alignment: .leading, spacing: 7) {
-            CaptureCardHeader(state: state, capture: capture) {
+            CaptureCardHeader(state: state, capture: capture,
+                              open: openContent, select: select) {
                 CaptionSelectionButton(state: state, captures: [capture])
             } actions: {
                 DaBinMenu(.capture) { ExplorerCaptureActions(state: state, workspace: workspace, capture: capture) } label: {
@@ -155,11 +161,11 @@ struct ExplorerCaptureActionsLayout: Layout {
                     .font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted).allowsHitTesting(false)
             }
             CaptureConversionUndo(state: state, capture: capture)
-        }.padding(12)
+        }.captureCardPadding(style: workspaceStyle, role: capture.isTask ? .task : .card, classic: 12)
             .captureCardOpenBackground(state: state, capture: capture,
                                       open: openContent, select: select)
             .projectCardBackground(workspace: workspace, projectName: projectName, cornerRadius: 12,
-                                   baseColor: workspace.selectedCaptureID == capture.id ? Palette.soft : Palette.surface)
+                                   baseColor: workspace.selectedCaptureID == capture.id ? Palette.soft : Palette.surface, bubbleRole: capture.isTask ? .task : .card, completed: capture.isCompleted)
             .projectCardFrame(workspace: workspace, projectName: projectName, activeProject: state.libraryProject,
                               cornerRadius: 12, fallbackColor: workspace.selectedCaptureID == capture.id ? accent.opacity(0.45) : Palette.line,
                               fallbackWidth: 1)
@@ -301,27 +307,27 @@ struct ExplorerCaptureActionsLayout: Layout {
     var taskConversion: (() -> Void)? = nil
     var body: some View {
         if includesInspectorButtons {
-            Button("Open details", systemImage: "rectangle.and.text.magnifyingglass") { state.openCapture(capture.id) }
-            Button("Copy", systemImage: "doc.on.doc") { state.copyCapturesToClipboard([capture]) }
+            DaBinMenuAction("Open details", systemImage: "rectangle.and.text.magnifyingglass") { state.openCapture(capture.id) }
+            DaBinMenuAction("Copy", systemImage: "doc.on.doc") { state.copyCapturesToClipboard([capture]) }
         }
         CaptionTitleMenuItem(state: state, capture: capture)
         if WorkspaceQuery.plainText(capture) != nil {
-            Button("Copy as plain text", systemImage: "text.alignleft") {
+            DaBinMenuAction("Copy as plain text", systemImage: "text.alignleft") {
                 do { try WorkspaceClipboard.copyPlainText(capture); state.status = AppStatusMessage(text: "Plain text copied.", severity: .success) }
                 catch { state.reportFailure(error.localizedDescription) }
             }
         }
         if capture.attachmentRelativePath != nil || capture.kind == .link {
-            Button("Open in default app", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
+            DaBinMenuAction("Open in default app", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
         }
         if capture.attachmentRelativePath != nil {
-            Button("Reveal saved file", systemImage: "folder") {
+            DaBinMenuAction("Reveal saved file", systemImage: "folder") {
                 guard let url = state.store.managedURL(for: capture) else {
                     state.reportFailure("The saved file is unavailable. Your capture details are kept."); return
                 }
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             }
-            Button("Copy saved path", systemImage: "link") {
+            DaBinMenuAction("Copy saved path", systemImage: "link") {
                 do { try WorkspaceClipboard.copyManagedPath(capture, store: state.store); state.status = AppStatusMessage(text: "Saved path copied.", severity: .success) }
                 catch { state.reportFailure(error.localizedDescription) }
             }
@@ -329,17 +335,17 @@ struct ExplorerCaptureActionsLayout: Layout {
         Divider()
         CaptureProjectMenu(state: state, capture: capture)
         CaptureReturnToInboxMenuItem(state: state, capture: capture)
-        Button(workspace.shelfCaptureIDs.contains(capture.id) ? "Remove from shelf; keep capture" : "Add to shelf", systemImage: "tray") {
+        DaBinMenuAction(workspace.shelfCaptureIDs.contains(capture.id) ? "Remove from shelf; keep capture" : "Add to shelf", systemImage: "tray") {
             do { try workspace.setOnShelf([capture.id], included: !workspace.shelfCaptureIDs.contains(capture.id)) }
             catch { state.reportFailure(error.localizedDescription) }
         }
         if !capture.isTask {
-            Button("Turn into task", systemImage: "checkmark.circle") {
+            DaBinMenuAction("Turn into task", systemImage: "checkmark.circle") {
                 if let taskConversion { taskConversion() } else { state.convertToTask(capture) }
             }
             if capture.parentTaskID == nil { DaBinMenu(.taskChoice) {
                 ForEach(state.store.captures.filter { $0.isTask && !$0.isCompleted }) { task in
-                    Button(task.title, systemImage: "paperclip") {
+                    DaBinMenuAction(task.title, systemImage: "paperclip") {
                         do { try state.store.attachCapture(capture, to: task) }
                         catch { state.reportFailure(error.localizedDescription) }
                     }
@@ -351,17 +357,19 @@ struct ExplorerCaptureActionsLayout: Layout {
         if capture.isTask {
             CaptureTaskFocusMenuItems(state: state, capture: capture)
         }
-        Button("Source and file details", systemImage: "info.circle") { state.openCapture(capture.id, focus: "details") }
-        Button("Comment", systemImage: "text.bubble") { state.openCapture(capture.id, focus: "comment") }
-        Button("Reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
+        DaBinMenuAction("Source and file details", systemImage: "info.circle") { state.openCapture(capture.id, focus: "details") }
+        DaBinMenuAction("Comment", systemImage: "text.bubble") { state.openCapture(capture.id, focus: "comment") }
+        DaBinMenuAction("Reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
         Divider()
         CaptureArchiveMenuItem(state: state, capture: capture)
-        Button("Move to Recently Deleted…", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
+        DaBinMenuAction("Move to Recently Deleted…", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
     }
 
 }
 
 @MainActor struct ExplorerProjectPicker: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.daBinAccent) private var accent
     @ObservedObject var state: AppState
     @ObservedObject var workspace: WorkspaceStore
     @State private var summaryCache: ProjectWorkspaceSummaryCache
@@ -385,6 +393,7 @@ struct ExplorerCaptureActionsLayout: Layout {
         _summaryCache = State(initialValue: ProjectWorkspaceSummaryCache(store: state.store, workspace: workspace))
     }
     var body: some View {
+        let compactBubble = compact && workspaceStyle == .bubble
         let summary = presentationTitle == nil ? selectedProject.map { summaryCache.summary(for: $0) } : nil
         let projectColor = summary.map { ProjectColorChoice.color(for: $0.colorHex) }
         let countLabel = workspace.mode == .collection ? summary.map {
@@ -400,19 +409,28 @@ struct ExplorerCaptureActionsLayout: Layout {
                     .overlay(RoundedRectangle(cornerRadius: 8)
                         .strokeBorder((projectColor ?? Palette.line).opacity(projectColor == nil ? 1 : 0.7))) }
                 VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(title).font(.system(size: compact ? 12 : 18, weight: .semibold, design: .rounded))
+                    HStack(spacing: compactBubble ? 3 : 6) {
+                        Text(title).font(.system(size: compactBubble ? 11.5 : compact ? 12 : 18, weight: .semibold, design: .rounded))
                             .lineLimit(1).truncationMode(.middle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(Palette.muted)
+                            .frame(maxWidth: compactBubble ? nil : .infinity, alignment: .leading)
+                        Image(systemName: "chevron.down").font(.system(size: compactBubble ? 7 : 9)).foregroundStyle(Palette.muted)
                     }
                     if !compact, let countLabel {
                         Text(countLabel).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
                     }
                 }
             }.padding(.horizontal, compact ? 6 : 0)
-                .frame(maxWidth: .infinity, minHeight: compact ? 32 : 36, alignment: .leading)
-                .background(compact ? Palette.soft : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                .frame(maxWidth: compactBubble ? nil : .infinity, minHeight: compact ? 32 : 36, alignment: .leading)
+                .background {
+                    if compactBubble {
+                        DaBinBubbleSurface(tint: projectColor ?? accent, role: .control).padding(.vertical, 4)
+                    } else {
+                        RoundedRectangle(cornerRadius: 8).fill(compact ? Palette.soft : Color.clear)
+                    }
+                }
+                // The film follows its label while the header's click target and
+                // subsequent toolbar buttons stay in the same place across scopes.
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).foregroundStyle(Palette.foreground).focused($focused)
             .buddyHelp("\(title) · Choose a project or drag items onto a project")
@@ -425,7 +443,7 @@ struct ExplorerCaptureActionsLayout: Layout {
                 try? await Task.sleep(for: .milliseconds(350))
                 if !Task.isCancelled && dragHovered && !state.isNavigationBlocked { presented = true }
             }
-            .daBinPopover(isPresented: $presented, arrowEdge: .bottom) {
+            .daBinPopover(isPresented: $presented, arrowEdge: .bottom, floatingChoices: true) {
                 ProjectPickerPanel(state: state, selectedProject: selectedProject, allowsAll: true,
                     allSelected: selectedProject == nil && !unfiledOnly, allowsDrop: true,
                     validateSelection: {

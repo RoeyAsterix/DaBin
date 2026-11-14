@@ -157,6 +157,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--configuration", choices=["Release", "Debug"], default="Release")
     parser.add_argument("--debug", action="store_true", help="Shortcut for --configuration Debug")
+    parser.add_argument("--local-bubble-theme", action="store_true",
+                        help="Enable the optional Bubble workspace style in this local app")
     args = parser.parse_args()
     configuration = "Debug" if args.debug else args.configuration
     os.chdir(ROOT)
@@ -189,6 +191,8 @@ def main():
         else:
             run(["xcrun", "dsymutil", executable, "-o", symbols])
         info = plistlib.loads((ROOT / "Resources/Info.plist").read_bytes())
+        if args.local_bubble_theme:
+            info["DaBinLocalBubbleTheme"] = True
         info["DaBinBuildConfiguration"] = configuration
         info["DaBinSourceFingerprint"] = source_hash
         info["DaBinDistributionChannel"] = "github"
@@ -223,6 +227,7 @@ def main():
         copy_tree_without_metadata(build / "DaBin.app", verified)
         run(["codesign", "--verify", "--deep", "--strict", verified])
         receipt = {
+            "localBubbleThemeEnabled": args.local_bubble_theme,
             "schemaVersion": 1, "builtAtUTC": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "configuration": configuration, "target": TARGET, "swiftVersion": compiler_version,
             "sdkVersion": output(["xcrun", "--sdk", "macosx", "--show-sdk-version"]),

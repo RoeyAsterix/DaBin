@@ -122,8 +122,10 @@ enum WorkspaceInputPolicy {
             characters = event.type == .keyDown ? event.charactersIgnoringModifiers : nil
         }
     }
-    init(state: AppState, host: NSView) {
-        self.state = state; self.host = host
+    private weak var theme: ThemeSettings?
+
+    init(state: AppState, host: NSView, theme: ThemeSettings? = nil) {
+        self.state = state; self.host = host; self.theme = theme
         zoomAvailabilitySubscription = state.workspaceZoom.$isEnabled
             .combineLatest(state.workspaceZoom.$isZoomEnabled)
             .map { $0 && $1 }.removeDuplicates().dropFirst().sink { [weak self] enabled in
@@ -312,7 +314,8 @@ enum WorkspaceInputPolicy {
             if event.type == .scrollWheel,
                !event.modifierFlags.intersection([.command, .option]).isEmpty { return .consumed }
         }
-        guard let window, event.window === window, window.isKeyWindow, window.isVisible, !blocked else { return .consumed }
+        guard let window, event.window === window, window.isVisible, !blocked,
+              window.isKeyWindow || theme?.workspaceStyle == .bubble else { return .consumed }
         guard !consumed, routedGestureEvent === event, routedGestureBelongsToDocument else { return .consumed }
         if let view {
             guard view.window === window, !view.isHiddenOrHasHiddenAncestor else { return .native }
@@ -333,8 +336,11 @@ enum WorkspaceInputPolicy {
         return .preview
     }
     private func handleUncached(_ event: NSEvent) -> Bool {
-        guard let window, let state, event.windowNumber == window.windowNumber,
-              window.isKeyWindow, window.isVisible else { return false }
+        guard let window, let state, event.windowNumber == window.windowNumber, window.isVisible else { return false }
+        // AppKit can target a visible nonactivating panel under the pointer
+        // while the application underneath retains keyboard focus.
+        let pointerGesture = event.type == .magnify || event.type == .scrollWheel
+        guard window.isKeyWindow || (pointerGesture && theme?.workspaceStyle == .bubble) else { return false }
         if (event.type == .otherMouseDown || event.type == .otherMouseUp),
            let command = WorkspaceInputPolicy.auxiliaryButton(event.buttonNumber) {
             if lastCommandEvent == EventIdentity(event) { return true }
@@ -479,7 +485,7 @@ enum WorkspaceInputPolicy {
         if owner == .zoom { if ended { finish() }; return true }
         if owner == .swipe { return true }
         if owner == .scrolling { if ended { owner = nil }; return false }
-        guard event.momentumPhase.isEmpty, event.hasPreciseScrollingDeltas,
+        guard window.isKeyWindow, event.momentumPhase.isEmpty, event.hasPreciseScrollingDeltas,
               !event.phase.isEmpty, state.workspaceZoom.trackpadNavigationEnabled, swipePreference() else {
             owner = ended || event.phase.isEmpty ? nil : .scrolling
             return false

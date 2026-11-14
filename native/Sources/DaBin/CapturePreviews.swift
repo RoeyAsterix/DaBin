@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import AVKit
 import ImageIO
 import SwiftUI
@@ -204,7 +205,11 @@ private struct CachedCapturePreviewImage<Placeholder: View>: View {
 
     var body: some View {
         Group {
-            if let image { FittedPreviewImage(image: image) }
+            if let image {
+                FittedPreviewImage(image: image)
+                    .preference(key: CaptureDetailMediaAspect.self, value: image.size.height > 0
+                        ? image.size.width / image.size.height : nil)
+            }
             else { placeholder() }
         }
         .task(id: request) {
@@ -266,14 +271,45 @@ private struct FittedPreviewImage: View {
     }
 }
 
+struct CaptureDetailMediaAspect: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        if let next = nextValue(), next.isFinite, next > 0 { value = next }
+    }
+}
+
+/// Height is a ceiling in Bubble. Use the decoded image or current page ratio
+/// to fit the preview to the column without taking empty space beside it.
+private struct DetailMediaLayout: Layout {
+    let maxHeight: CGFloat
+    let aspect: CGFloat
+    let bubble: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let media = subviews.first else { return .zero }
+        if !bubble { return media.sizeThatFits(.init(width: proposal.width, height: maxHeight)) }
+        let idealWidth = maxHeight * aspect
+        let width = min(idealWidth, proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? idealWidth)
+        return CGSize(width: width, height: width / aspect)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 @MainActor
 struct DetailPreview: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.daBinAccent) private var accent
     let store: CaptureStore
     @ObservedObject var capture: Capture
     var height: CGFloat? = nil
     var onOpenOriginal: (() -> Void)? = nil
     var openLabel: String? = nil
     var showsPDFPageControls = true
+    @State private var mediaAspect: CGFloat?
+
     var body: some View {
         Group {
             if capture.voiceMetadata != nil {
@@ -282,7 +318,8 @@ struct DetailPreview: View {
                [.image, .video, .pdf, .document, .ai, .file].contains(capture.kind) {
                 if let onOpenOriginal {
                     Button(action: onOpenOriginal) {
-                        preview(file: file).contentShape(Rectangle())
+                        preview(file: file).contentShape(workspaceStyle == .bubble
+                            ? AnyShape(DaBinBubbleShape(role: .card)) : AnyShape(Rectangle()))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(openLabel ?? "Open original file: \(capture.title)")
@@ -292,7 +329,9 @@ struct DetailPreview: View {
                     preview(file: file)
                 }
             } else if capture.thumbnailRelativePath != nil {
-                CaptureThumbnail(store: store, capture: capture).frame(height: height ?? 250).clipShape(RoundedRectangle(cornerRadius: 11))
+                mediaSurface(height: height ?? 250, classic: .clear) {
+                    CaptureThumbnail(store: store, capture: capture)
+                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -303,16 +342,14 @@ struct DetailPreview: View {
     @ViewBuilder private func preview(file: CapturePreviewFileReference) -> some View {
         switch capture.kind {
         case .image:
-            CachedCapturePreviewImage(request: CapturePreviewImageRequest(file: file,
-                maximumPixelSize: 1_600, revision: "original"),
-                placeholder: { CaptureThumbnail(store: store, capture: capture) })
-                .frame(height: height ?? 310).background(Palette.soft)
-                .clipShape(RoundedRectangle(cornerRadius: 11)).accessibilityLabel(capture.title)
+            mediaSurface(height: height ?? 310) {
+                CachedCapturePreviewImage(request: CapturePreviewImageRequest(file: file,
+                    maximumPixelSize: 1_600, revision: "original"),
+                    placeholder: { CaptureThumbnail(store: store, capture: capture) })
+            }.accessibilityLabel(capture.title)
         case .video, .pdf:
-            Group {
+            mediaSurface(height: height ?? (capture.kind == .video ? 280 : 310)) {
                 if capture.kind == .video, onOpenOriginal != nil {
-                    // The preview opens the full player in the file's normal
-                    // application; it must not display inactive controls.
                     CaptureThumbnail(store: store, capture: capture)
                 } else {
                     ResolvedCaptureMediaPreview(file: file, kind: capture.kind,
@@ -320,15 +357,29 @@ struct DetailPreview: View {
                         placeholder: { CaptureThumbnail(store: store, capture: capture) })
                 }
             }
-            .frame(height: height ?? (capture.kind == .video ? 280 : 310))
-            .background(Palette.soft).clipShape(RoundedRectangle(cornerRadius: 11))
         case .document, .ai, .file:
-            // The cached page thumbnail fits the complete document preview.
-            CaptureThumbnail(store: store, capture: capture).frame(height: height ?? 280)
-                .clipShape(RoundedRectangle(cornerRadius: 11))
+            mediaSurface(height: height ?? 280, classic: .clear) {
+                CaptureThumbnail(store: store, capture: capture)
+            }
         default: EmptyView()
         }
     }
+    private func mediaSurface<Media: View>(height: CGFloat, classic: Color = Palette.soft,
+                                            @ViewBuilder content: () -> Media) -> some View {
+        let bubble = workspaceStyle == .bubble
+        let insets = bubble ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets()
+        let suggestedAspect: CGFloat = capture.kind == .pdf ? 0.75 : capture.kind == .video ? 16.0 / 9 : 1.33
+        return DetailMediaLayout(maxHeight: max(1, height - insets.top - insets.bottom),
+                                aspect: mediaAspect ?? suggestedAspect, bubble: bubble) {
+            content()
+        }
+        .background(bubble ? .clear : classic)
+        .clipShape(RoundedRectangle(cornerRadius: bubble ? 0 : 11))
+        .padding(insets)
+        .background { if bubble { DaBinBubbleSurface(tint: accent, role: .card) } }
+        .onPreferenceChange(CaptureDetailMediaAspect.self) { mediaAspect = $0 }
+    }
+
 }
 
 @MainActor
@@ -359,7 +410,15 @@ private struct ResolvedCaptureMediaPreview<Placeholder: View>: View {
 private struct NativeVideo: View {
     let url: URL
     @State private var player: AVPlayer?
+    @State private var aspect: CGFloat?
     var body: some View {
-        VideoPlayer(player: player).onAppear { player = AVPlayer(url: url) }.onDisappear { player?.pause(); player = nil }
+        VideoPlayer(player: player)
+            .onReceive(player?.currentItem?.publisher(for: \.presentationSize)
+                .eraseToAnyPublisher() ?? Empty<CGSize, Never>().eraseToAnyPublisher()) { size in
+                aspect = size.height > 0 ? size.width / size.height : nil
+            }
+            .preference(key: CaptureDetailMediaAspect.self, value: aspect)
+            .onAppear { player = AVPlayer(url: url) }
+            .onDisappear { player?.pause(); player = nil; aspect = nil }
     }
 }

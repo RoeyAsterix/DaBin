@@ -32,6 +32,17 @@ struct WorkspaceZoomLayout: Equatable {
     }
 }
 
+private struct WorkspaceGestureActiveKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var workspaceGestureActive: Bool {
+        get { self[WorkspaceGestureActiveKey.self] }
+        set { self[WorkspaceGestureActiveKey.self] = newValue }
+    }
+}
+
 private struct WorkspaceZoomLayoutKey: EnvironmentKey {
     static let defaultValue = WorkspaceZoomLayout()
 }
@@ -53,6 +64,7 @@ private struct WorkspaceZoomEnvironment: ViewModifier {
         content.environment(\.workspaceZoom, enabled
             ? WorkspaceZoomLayout(factor: settings.factor, isInteracting: settings.isInteracting)
             : WorkspaceZoomLayout())
+            .environment(\.workspaceGestureActive, enabled && settings.isInteracting)
     }
 }
 

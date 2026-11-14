@@ -145,7 +145,7 @@ struct CaptureExtendedScreen: View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 Button(action: onClose) { Label("Back", systemImage: "chevron.backward") }
-                    .buttonStyle(.bordered).accessibilityLabel("Back to capture page")
+                    .readerButtonStyle(.bordered).accessibilityLabel("Back to capture page")
                     .accessibilityIdentifier("extended-close")
                 VStack(alignment: .leading, spacing: 4) {
                     Text(capture.title).font(.system(size: 17, weight: .semibold, design: .rounded)).lineLimit(2)
@@ -154,22 +154,24 @@ struct CaptureExtendedScreen: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if let onReminderList {
                     Button(action: onReminderList) { Image(systemName: "list.bullet").frame(width: 30, height: 30) }
-                        .buttonStyle(.plain).accessibilityLabel("Completed reminders")
+                        .readerButtonStyle(.plain, iconOnly: true).accessibilityLabel("Completed reminders")
                         .buddyHelp("Return to completed reminders")
                 }
             }.padding(14)
-            Divider()
+            if theme.workspaceStyle == .classic { Divider() }
             GeometryReader { geometry in
                 let wide = geometry.size.width >= 820
                 let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
                 layout {
                     canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Divider()
+                    if theme.workspaceStyle == .classic { Divider() }
                     panel.frame(width: wide ? min(360, geometry.size.width * 0.34) : nil,
                                 height: wide ? nil : min(310, max(190, geometry.size.height * 0.43)))
                 }
             }
         }.background(Palette.background).foregroundStyle(Palette.foreground)
+            .daBinBubbleMenuHost()
+            .environment(\.daBinWorkspaceStyle, theme.workspaceStyle)
             .environment(\.daBinAccent, theme.accent).tint(theme.accent)
             .environment(\.daBinTooltipsEnabled, theme.showTooltips)
             .daBinMenuAppearance(theme).preferredColorScheme(theme.darkModeEnabled ? .dark : .light)
@@ -190,7 +192,7 @@ struct CaptureExtendedScreen: View {
         let primary = CaptureCardPreviewPolicy.primaryReadingCapture(store: state.store, capture: capture)
         return VStack(spacing: 0) {
             CaptureZoomControls(zoom: zoom, contentKind: primary.kind).padding(.horizontal, 10).padding(.vertical, 8)
-            Divider()
+            if theme.workspaceStyle == .classic { Divider() }
             ExtendedCaptureCanvas(store: state.store, capture: primary, zoom: zoom,
                 textContentOverride: primary.id == capture.id && capture.kind == .task
                     ? DetailTaskReadingContent.text(capture: capture, draft: draft) : nil,
@@ -211,7 +213,7 @@ struct CaptureExtendedScreen: View {
                 }
                 if draft.hasChanges {
                     Button("Save changes") { state.saveDetail(capture: capture, draft: draft) }
-                        .buttonStyle(.borderedProminent).keyboardShortcut("s", modifiers: .command)
+                        .readerButtonStyle(.borderedProminent).keyboardShortcut("s", modifiers: .command)
                 }
             }.padding(14)
         }.accessibilityElement(children: .contain).accessibilityIdentifier("extended-capture-side-panel")
@@ -231,14 +233,16 @@ private struct CompletedReminderList: View {
                 Label("\(receipts.count) completed reminders", systemImage: "alarm")
                     .font(.system(size: 21, weight: .semibold, design: .rounded))
                 Spacer()
-                Button("Close", action: close)
+                Button("Close", action: close).readerButtonStyle(.automatic)
             }
             Text("Acknowledged. Open a capture to review it or set another reminder.")
                 .font(.system(size: 13)).foregroundStyle(Palette.muted)
             ScrollView {
-                LazyVStack(spacing: 10) {
+                LazyVStack(alignment: theme.workspaceStyle == .bubble ? .leading : .center, spacing: 10) {
                     ForEach(receipts) { receipt in
                         let capture = state.store.captures.first { $0.id == receipt.taskID }
+                        let project = capture.flatMap { ExplorerQuery.project(of: $0, in: state.store.captures) }
+                        let tint = project.map { ProjectColorChoice.color(for: state.workspace.projectColorHex(for: $0) ?? WorkspaceStore.defaultProjectColorHex) } ?? theme.accent
                         Button { open(receipt) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: receipt.reminderRevision == nil ? "timer" : "alarm")
@@ -251,10 +255,14 @@ private struct CompletedReminderList: View {
                                     }
                                     if capture == nil { Text("Capture no longer available").font(.system(size: 12)) }
                                 }
-                                Spacer()
+                                if theme.workspaceStyle == .classic { Spacer() }
                                 Image(systemName: "chevron.right").foregroundStyle(Palette.muted)
-                            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Palette.soft, in: RoundedRectangle(cornerRadius: 12))
+                            }.padding(theme.workspaceStyle == .bubble ? 9 : 14)
+                                .frame(maxWidth: theme.workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
+                                .background {
+                                    if theme.workspaceStyle == .bubble { DaBinBubbleSurface(tint: tint, role: .card) }
+                                    else { RoundedRectangle(cornerRadius: 12).fill(Palette.soft) }
+                                }
                                 .contentShape(RoundedRectangle(cornerRadius: 12))
                         }.buttonStyle(.plain).disabled(capture == nil)
                             .accessibilityLabel("Open reminder: \(capture?.title ?? receipt.title)")
@@ -262,7 +270,39 @@ private struct CompletedReminderList: View {
                 }
             }
         }.padding(22).background(Palette.background).foregroundStyle(Palette.foreground)
+            .environment(\.daBinWorkspaceStyle, theme.workspaceStyle)
             .environment(\.daBinAccent, theme.accent).daBinMenuAppearance(theme).preferredColorScheme(theme.darkModeEnabled ? .dark : .light)
             .accessibilityElement(children: .contain).accessibilityIdentifier("completed-reminder-list").onExitCommand(perform: close)
+    }
+}
+
+private struct BubbleReaderButton: ButtonStyle {
+    let iconOnly: Bool
+    @Environment(\.daBinAccent) private var accent
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, iconOnly ? 0 : 9)
+            .padding(.vertical, iconOnly ? 0 : 4)
+            .background { DaBinBubbleSurface(tint: accent, role: iconOnly ? .orb : .control, pressed: configuration.isPressed) }
+            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+    }
+}
+
+private struct ReaderButtonAppearance<Classic: PrimitiveButtonStyle>: ViewModifier {
+    let classic: Classic
+    let iconOnly: Bool
+    @Environment(\.daBinWorkspaceStyle) private var style
+
+    func body(content: Content) -> some View {
+        if style == .bubble { content.buttonStyle(BubbleReaderButton(iconOnly: iconOnly)) }
+        else { content.buttonStyle(classic) }
+    }
+}
+
+extension View {
+    func readerButtonStyle<Classic: PrimitiveButtonStyle>(_ classic: Classic, iconOnly: Bool = false) -> some View {
+        modifier(ReaderButtonAppearance(classic: classic, iconOnly: iconOnly))
     }
 }

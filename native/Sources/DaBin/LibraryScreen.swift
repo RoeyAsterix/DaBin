@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 struct LibraryScreen: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     @ObservedObject private var workspace: WorkspaceStore
     @StateObject private var shelfCapture: ShelfCaptureController
@@ -78,18 +79,23 @@ struct LibraryScreen: View {
                         HStack(spacing: 4) {
                             Image(systemName: mode.symbol).font(.system(size: 13, weight: .medium)).accessibilityHidden(true)
                             Text(mode.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                        }.frame(maxWidth: .infinity, minHeight: 32)
+                        }.padding(.horizontal, workspaceStyle == .bubble ? 5 : 0)
+                         .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, minHeight: 32)
                             .contentShape(RoundedRectangle(cornerRadius: 10))
                     }.buttonStyle(.plain).disabled(state.isNavigationBlocked)
                         .foregroundStyle(workspace.mode == mode ? Palette.foreground : Palette.muted)
-                        .background(workspace.mode == mode ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(workspace.mode == mode ? Palette.line : .clear, lineWidth: 0.6))
+                        .background {
+                            if workspaceStyle == .bubble {
+                                if workspace.mode == mode { DaBinBubbleSurface(tint: accent, role: .control) }
+                            } else { RoundedRectangle(cornerRadius: 7).fill(workspace.mode == mode ? Palette.surface : .clear) }
+                        }
+                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(workspaceStyle == .classic && workspace.mode == mode ? Palette.line : .clear, lineWidth: 0.6))
                         .accessibilityLabel(mode.title).accessibilityIdentifier("workspace-mode-\(mode.rawValue)")
                         .accessibilityAddTraits(workspace.mode == mode ? .isSelected : [])
                         .buddyHelp(mode == .scratchpad ? "Autosaving notes for this project" : "Open \(mode.title)")
                 }
             }
-            .padding(3).background(Palette.soft, in: RoundedRectangle(cornerRadius: 9))
+            .padding(3).background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 9))
             .daBinTutorialAnchor(.projectModes)
             if workspace.mode != .scratchpad {
                 ViewThatFits(in: .horizontal) {
@@ -127,29 +133,29 @@ struct LibraryScreen: View {
         DaBinMenu(.filters) {
             DaBinMenu(.date) {
                 ForEach(WorkspaceDateFilter.allCases) { value in
-                    Button { workspace.dateFilter = value } label: {
+                    DaBinMenuAction { workspace.dateFilter = value } label: {
                         Label(value.title, systemImage: workspace.dateFilter == value ? "checkmark" : "calendar")
                     }
                 }
             } label: { Label("Date: \(workspace.dateFilter.title)", systemImage: "calendar") }
             DaBinMenu(.source) {
-                Button("All applications", systemImage: "square.grid.2x2") { workspace.sourceApplication = nil }
+                DaBinMenuAction("All applications", systemImage: "square.grid.2x2") { workspace.sourceApplication = nil }
                 ForEach(applications, id: \.self) { application in
-                    Button { workspace.sourceApplication = application } label: {
+                    DaBinMenuAction { workspace.sourceApplication = application } label: {
                         Label(application, systemImage: workspace.sourceApplication == application ? "checkmark" : "app")
                     }
                 }
             } label: { Label(workspace.sourceApplication ?? "Source application", systemImage: "app") }
             DaBinMenu(.origin) {
                 ForEach(WorkspaceOriginFilter.allCases) { origin in
-                    Button { workspace.originFilter = origin } label: {
+                    DaBinMenuAction { workspace.originFilter = origin } label: {
                         Label(origin.title, systemImage: workspace.originFilter == origin ? "checkmark" : "arrow.down.doc")
                     }
                 }
             } label: { Label(workspace.originFilter.title, systemImage: "arrow.down.doc") }
             if hasMetadataFilters {
                 Divider()
-                Button("Clear extra filters", systemImage: "line.3.horizontal.decrease.circle") { clearFilters() }
+                DaBinMenuAction("Clear extra filters", systemImage: "line.3.horizontal.decrease.circle") { clearFilters() }
             }
         } label: {
             Label(hasMetadataFilters ? "Filtered" : "Date & source", systemImage: "line.3.horizontal.decrease.circle")
@@ -172,8 +178,12 @@ struct LibraryScreen: View {
                     .accessibilityIdentifier("workspace-export-shelf")
                     .buddyHelp("Export \(shelfItems.count) shelf items for this project as a ZIP")
             }.disabled(shelfCapture.isBusy)
-        }.padding(12).background(accent.opacity(targeted ? 0.13 : 0.04), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(accent.opacity(targeted ? 0.7 : 0.2), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+        }.padding(workspaceStyle == .bubble ? 8 : 12)
+            .background {
+                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card).opacity(targeted ? 1 : 0.7) }
+                else { RoundedRectangle(cornerRadius: 12).fill(accent.opacity(targeted ? 0.13 : 0.04)) }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : accent.opacity(targeted ? 0.7 : 0.2), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
             .padding(.horizontal, 16).padding(.bottom, 8)
             .onDrop(of: TaskAttachmentTypes.identifiers, isTargeted: $targeted) { shelfCapture.receive($0) }
             .accessibilityElement(children: .contain)

@@ -1,0 +1,48 @@
+DaBin Tasks section cleanup — 2026-11-03
+Candidate: 0.4.98 (154)
+Status: LOCAL_UPDATE_VERIFIED
+
+Scope
+Removes the separate Unplanned tasks section. Open undated tasks join the
+Today list, retaining project filtering, selection and existing actions.
+Tasks retain their saved dates and priorities. Only tasks explicitly planned
+for today participate in manual reordering. Upcoming, Completed, overdue and
+reminder groups retain their existing membership rules.
+
+Validation
+Four targeted Direct Release suites passed 2,823 checks on frozen source:
+TaskPagePolicyTests 21, TaskPlanningTests 45, TodayTaskCardTests 1,213 and the
+canonical local build's fresh SearchInputTests gate 1,544. Native task tests
+cover compact and wide card/toolbar layouts, task scopes, project filtering,
+selection and native menu/reorder persistence. Policy checks retain all
+eligible task identities, exact counts, uniqueness and unchanged undated
+metadata. Independent read-only code review found no actionable issues.
+
+Build and local delivery
+Canonical Release compilation and strict local signatures passed. Installed
+app/updater bytes match the build receipt; version 0.4.98 (154) is running at
+/Users/roeylibfeld/Applications/DaBin.app. The previous app was retained by the
+installer; see install-2.log. Source fingerprint:
+70d116ccd3c9af00c9b570294216ffb343c58d013bcadccf86f226b86e65c269
+
+Installed smoke
+Native accessibility inspection confirms Today, Upcoming and Completed,
+the Today group, seven items in All projects, and Select all. The Unplanned
+tasks heading is absent. Recording remains paused. No task, archive, date
+or completion state was modified. The native screenshot tool returned a
+blank image, so no screenshot-based visual approval is claimed. The isolated
+native layout/control checks above passed.
+
+Retained attempts
+The first compiler attempt was blocked by sandbox-exec preventing Xcode's
+SwiftUI macro plug-in from starting. Rerunning outside the command sandbox
+passed without changing app code. The first installer attempt refused while
+DaBin was still running; after standard Quit, the guarded install passed.
+Both attempts and the successful reruns remain alongside this record.
+
+Limits
+Targeted validation only; earlier physical second-display, minimum-supported
+Mac, battery and large-archive performance gates retain their original scope.
+No Git push, TestFlight upload or public App Store submission was performed.
+Build 153 remains the last distributed internal TestFlight version.
+Evidence: /Users/roeylibfeld/Documents/ChatGPT/DaBin/tasks-section-2026-11-03

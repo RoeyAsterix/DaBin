@@ -1,0 +1,71 @@
+{
+  "status": "LOCAL_DRAFT_CHECKS_PASS",
+  "submissionReady": false,
+  "checks": [
+    {
+      "result": "PASS",
+      "check": "name contains 1-30 characters"
+    },
+    {
+      "result": "PASS",
+      "check": "subtitle contains 1-30 characters"
+    },
+    {
+      "result": "PASS",
+      "check": "promotionalText contains 1-170 characters"
+    },
+    {
+      "result": "PASS",
+      "check": "description contains 1-4000 characters"
+    },
+    {
+      "result": "PASS",
+      "check": "keywords fit Apple's 100-byte limit"
+    },
+    {
+      "result": "PASS",
+      "check": "each keyword is longer than two characters"
+    },
+    {
+      "result": "PASS",
+      "check": "review notes fit Apple's 4000-byte limit"
+    },
+    {
+      "result": "PASS",
+      "check": "draft matches the no-account implementation"
+    },
+    {
+      "result": "PASS",
+      "check": "candidate bundleIdentifier matches source Info.plist"
+    },
+    {
+      "result": "PASS",
+      "check": "candidate version matches source Info.plist"
+    },
+    {
+      "result": "PASS",
+      "check": "candidate build matches source Info.plist"
+    },
+    {
+      "result": "PASS",
+      "check": "draft privacy URL matches source bundle configuration"
+    },
+    {
+      "result": "PASS",
+      "check": "description is plain text, without HTML"
+    }
+  ],
+  "errors": [],
+  "pendingGates": [
+    "Stage the 163 public version in App Store Connect when an editable version is available. Confirm the selected binary includes all publicly described features before submitting for review.",
+    "Reconcile the public privacy policy with the bundled voice/audio and model-download disclosures before public release.",
+    "Internal testers are still evaluating live audio permissions, physical input and zoom responsiveness on supported Macs. See the build 163 QA report for scope."
+  ],
+  "limits": {
+    "descriptionCharacters": 2089,
+    "promotionalTextCharacters": 161,
+    "keywordBytes": 96,
+    "reviewNoteBytes": 1999
+  },
+  "boundary": "This offline check does not verify Apple approval, declarations, signing, screenshots, public URLs or owner identity."
+}

@@ -338,7 +338,7 @@ private final class VideoCompletion: @unchecked Sendable {
         return digest!
     }
 
-    private static func exercise(_ probe: VideoPlayerProbe, mount: VideoMount, label: String) async throws {
+    private static func exercise(_ probe: VideoPlayerProbe, mount: VideoMount, kind: VideoMount.Kind, label: String) async throws {
         guard let player = probe.retainedPlayer, let item = player.currentItem else { throw failure("\(label): no retained production player") }
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
@@ -387,9 +387,19 @@ private final class VideoCompletion: @unchecked Sendable {
             mount.resize(size)
             let fitted = await wait(mount, timeout: 3) {
                 guard let view = probe.nativeView, let root = mount.root else { return false }
+                var expectedWidth = root.bounds.width
+                if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+                    let padding = DaBinBubbleShape.contentInsets(for: .card)
+                    expectedWidth -= padding.leading + padding.trailing
+                    if kind == .fittedPreview {
+                        let media = item.presentationSize
+                        guard media.width > 0 && media.height > 0 else { return false }
+                        expectedWidth = min(expectedWidth, (root.bounds.height - padding.top - padding.bottom) * media.width / media.height)
+                    }
+                }
                 return view.videoBounds.width > 0 && view.videoBounds.height > 0
                     && view.bounds.insetBy(dx: -1, dy: -1).contains(view.videoBounds)
-                    && abs(view.bounds.width - root.bounds.width) < 1
+                    && abs(view.bounds.width - expectedWidth) < 1
             }
             try expect(fitted && probe.nativeView?.videoGravity == .resizeAspect,
                 "\(label): the complete real video fits its native bounds after resizing to\(Int(size.width))×\(Int(size.height))")
@@ -431,7 +441,7 @@ private final class VideoCompletion: @unchecked Sendable {
             let firstURL = store.managedURL(for: captures[0])!
             mount.show(kind: kind, store: store, capture: captures[0], zoom: zoom, size: NSSize(width: 380, height: 240))
             let first = try await mountedPlayer(mount, url: firstURL, label: "\(kind.rawValue) landscape")
-            try await exercise(first, mount: mount, label: "\(kind.rawValue) landscape")
+            try await exercise(first, mount: mount, kind: kind, label: "\(kind.rawValue) landscape")
             try await seek(first.retainedPlayer!, seconds: 0, mount: mount, label: "Outgoing landscape")
             first.retainedPlayer!.play()
             let firstMoving = await wait(mount, timeout: 5, { first.retainedPlayer!.rate > 0 && first.retainedPlayer!.currentTime().seconds > 0.1 })
@@ -443,7 +453,7 @@ private final class VideoCompletion: @unchecked Sendable {
             try expect(second.player !== first.player && sourceURL(second.retainedPlayer!) == secondURL.standardizedFileURL,
                 "Capture replacement displays the second movie through a distinct production-owned player")
             try await released(first, mount: mount, label: "\(kind.rawValue) capture replacement")
-            try await exercise(second, mount: mount, label: "\(kind.rawValue) portrait")
+            try await exercise(second, mount: mount, kind: kind, label: "\(kind.rawValue) portrait")
             try await seek(second.retainedPlayer!, seconds: 0, mount: mount, label: "Closing portrait")
             second.retainedPlayer!.play()
             let secondMoving = await wait(mount, timeout: 5, { second.retainedPlayer!.rate > 0 && second.retainedPlayer!.currentTime().seconds > 0.1 })

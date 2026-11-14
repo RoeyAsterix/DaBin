@@ -374,7 +374,9 @@ import SwiftUI
         var expansions = 0
         state.onToggleExpandedWindow = { expansions += 1 }
         let hosting = NSHostingView(rootView: BoardView(state: state, theme: theme, tooltipController: controller)
-            .environment(\.displayScale, 2).frame(width: size.width, height: size.height))
+            .environment(\.displayScale, 2).frame(width: size.width, height: size.height)
+            // Compare stationary tooltip artwork once the board's navigation transition has settled.
+            .transaction { $0.animation = nil; $0.disablesAnimations = true })
         let frame = RobotAppFrameView(contentView: hosting)
         frame.frame = CGRect(origin: .zero, size: RobotAppFrameView.outerSize(forContentSize: size))
         let window = panel(frame)

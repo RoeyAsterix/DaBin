@@ -4,6 +4,7 @@ import SwiftUI
 /// so closing it never throws away a meeting or silently stops its recording.
 @MainActor
 struct VoiceRecordingPanel: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     @ObservedObject private var recording: VoiceRecordingCoordinator
     @ObservedObject private var transcription: VoiceTranscriptionController
@@ -26,10 +27,10 @@ struct VoiceRecordingPanel: View {
                 Spacer(minLength: 0)
                 Button { state.showingVoiceRecording = false } label: {
                     Image(systemName: "xmark").frame(width: 28, height: 28)
-                }.buttonStyle(.plain).accessibilityLabel("Hide recording controls")
+                }.readerButtonStyle(.plain, iconOnly: true).accessibilityLabel("Hide recording controls")
                     .accessibilityIdentifier("voice-panel-close")
-            }.padding(20)
-            Divider()
+            }.padding(workspaceStyle == .bubble ? 14 : 20)
+            if workspaceStyle == .classic { Divider() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let id = recording.savedCaptureID, let capture = state.store.captures.first(where: { $0.id == id }) {
@@ -50,10 +51,10 @@ struct VoiceRecordingPanel: View {
                     if !recording.hasActiveSession && !recording.recoverableSessions.isEmpty {
                         recovery
                     }
-                }.padding(20)
+                }.padding(workspaceStyle == .bubble ? 14 : 20)
             }
         }.frame(width: 380).frame(maxHeight: 620)
-            .foregroundStyle(Palette.foreground).background(Palette.background)
+            .foregroundStyle(Palette.foreground).background(workspaceStyle == .bubble ? Palette.bubbleBackdrop : Palette.background)
             .accessibilityElement(children: .contain).accessibilityIdentifier("voice-recording-panel")
             .task { await transcription.refreshAvailability() }
             .onExitCommand { state.showingVoiceRecording = false }
@@ -80,8 +81,8 @@ struct VoiceRecordingPanel: View {
             }
             Button { Task { await recording.start() } } label: {
                 Label("Start recording", systemImage: "record.circle")
-                    .frame(maxWidth: .infinity).padding(.vertical, 5)
-            }.buttonStyle(.borderedProminent).tint(.red)
+                    .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity).padding(.vertical, 5)
+            }.readerButtonStyle(.borderedProminent).tint(.red)
                 .accessibilityIdentifier("voice-start")
                 .disabled(transcription.activity == .installing)
             Text("Saved on this Mac. Up to 1 hour or 1 GB of recorded audio per session. Protected audio may be unavailable. macOS asks for audio and microphone access when you start.")
@@ -100,10 +101,10 @@ struct VoiceRecordingPanel: View {
                 HStack(spacing: 10) {
                     Button(recording.isPaused ? "Resume" : "Pause", systemImage: recording.isPaused ? "play.fill" : "pause.fill") {
                         Task { await recording.pauseOrResume() }
-                    }.accessibilityIdentifier("voice-pause-resume")
+                    }.readerButtonStyle(.automatic).accessibilityIdentifier("voice-pause-resume")
                     Button("Stop & save", systemImage: "stop.fill") {
                         Task { await recording.stopAndSave() }
-                    }.buttonStyle(.borderedProminent).tint(.red).accessibilityIdentifier("voice-stop-save")
+                    }.readerButtonStyle(.borderedProminent).tint(.red).accessibilityIdentifier("voice-stop-save")
                 }
                 Text("You can hide these controls and keep working. The red ear and the robot’s recorder show that audio is recording.")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
@@ -125,12 +126,12 @@ struct VoiceRecordingPanel: View {
                 Button("Open caption") {
                     state.showingVoiceRecording = false
                     state.openCapture(capture.id)
-                }.accessibilityIdentifier("voice-open-caption")
+                }.readerButtonStyle(.automatic).accessibilityIdentifier("voice-open-caption")
                 if !capture.isTask && capture.parentTaskID == nil {
                     Button("Make a task", systemImage: "checklist") {
                         state.showingVoiceRecording = false
                         state.convertToTask(capture, openDetails: true)
-                    }.accessibilityIdentifier("voice-make-task")
+                    }.readerButtonStyle(.automatic).accessibilityIdentifier("voice-make-task")
                 }
             }
             Button("New recording", systemImage: "plus") {
@@ -160,6 +161,7 @@ struct VoiceRecordingPanel: View {
 /// Only this small readout observes the one-second elapsed clock.
 @MainActor
 private struct VoiceRecordingClock: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var recorder: VoiceAudioRecorder
     let paused: Bool
     var body: some View {
@@ -169,6 +171,10 @@ private struct VoiceRecordingClock: View {
             Text(VoiceCaptionMetadata.clock(recorder.elapsedTime))
                 .font(.system(size: 32, weight: .medium, design: .monospaced)).monospacedDigit()
                 .accessibilityLabel("Recording time").accessibilityIdentifier("voice-recording-duration")
+        }
+        .padding(workspaceStyle == .bubble ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets())
+        .background {
+            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: paused ? .orange : .red, role: .card) }
         }
     }
 }

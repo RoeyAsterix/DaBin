@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Darwin
 import Foundation
 
@@ -204,6 +205,11 @@ import Foundation
         let theme = ThemeSettings(defaults: defaults, systemDarkMode: false)
         let hosting = DailyCaptureHostingView(state: state, theme: theme)
         let frame = RobotAppFrameView(contentView: hosting)
+        // The fixture mounts the native frame directly, outside CornerController.
+        let chromeSubscription = theme.$workspaceStyle.removeDuplicates().sink { style in
+            frame.setBubbleChromeEnabled(style == .bubble)
+        }
+        defer { chromeSubscription.cancel() }
         let original = CGRect(x: -10_000, y: -10_000, width: 940, height: 750)
         let window = ZoomPerformanceWindow(contentRect: original, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = frame

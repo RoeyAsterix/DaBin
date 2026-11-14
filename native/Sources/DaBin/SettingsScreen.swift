@@ -101,7 +101,7 @@ struct SettingsScreen: View {
                 VStack(alignment: .leading, spacing: 20) {
                     settingsHeader.id("settings-top")
                     categoryTabs
-                    Divider()
+                    if theme.workspaceStyle == .classic { Divider() }
                     categoryContent
                 }
                 .padding(18)
@@ -128,6 +128,7 @@ struct SettingsScreen: View {
         .sheet(isPresented: $showPrivacyPolicy) {
             PrivacyPolicySheet(dataFolder: state.store.root)
                 .environment(\.daBinAccent, accent)
+                .environment(\.daBinWorkspaceStyle, theme.workspaceStyle)
                 .hoverTooltips()
         }
         .sheet(isPresented: $showAutoCaptureExplanation) {
@@ -140,11 +141,13 @@ struct SettingsScreen: View {
                 showAutoCaptureExplanation = false
             }
             .environment(\.daBinAccent, accent)
+            .environment(\.daBinWorkspaceStyle, theme.workspaceStyle)
             .hoverTooltips()
         }
         .sheet(isPresented: $showExcludedApplications) {
             ExcludedApplicationsSheet(settings: autoCaptureSettings)
                 .environment(\.daBinAccent, accent)
+                .environment(\.daBinWorkspaceStyle, theme.workspaceStyle)
                 .hoverTooltips()
         }
         .onAppear { beginRequestedAutoCaptureSetup() }
@@ -163,7 +166,7 @@ struct SettingsScreen: View {
                 Label("Back", systemImage: "arrow.left")
                     .font(.system(size: 14, weight: .medium))
                     .frame(minHeight: 32).contentShape(Rectangle())
-            }.buttonStyle(.plain).foregroundStyle(Palette.foreground)
+            }.readerButtonStyle(.plain).foregroundStyle(Palette.foreground)
                 .disabled(!state.canGoBack || state.isNavigationBlocked)
                 .accessibilityIdentifier("settings-back")
                 .buddyHelp("Return to the previous view")
@@ -196,10 +199,21 @@ struct SettingsScreen: View {
                             .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundStyle(selected ? Palette.foreground : Palette.muted)
-                    .padding(.horizontal, 2)
-                    .frame(maxWidth: .infinity, minHeight: 42)
-                    .background(selected ? Palette.surface : Color.clear, in: RoundedRectangle(cornerRadius: 11))
-                    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? Palette.line : .clear, lineWidth: 1))
+                    .padding(.horizontal, theme.workspaceStyle == .bubble ? 7 : 2)
+                    .padding(.vertical, theme.workspaceStyle == .bubble ? 4 : 0)
+                    .background {
+                        if theme.workspaceStyle == .bubble {
+                            DaBinBubbleSurface(tint: accent, role: .control, highlighted: selected)
+                                .opacity(selected ? 1 : 0.65)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: theme.workspaceStyle == .bubble ? 32 : 42)
+                    .background {
+                        if theme.workspaceStyle == .classic, selected {
+                            RoundedRectangle(cornerRadius: 11).fill(Palette.surface)
+                                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.line, lineWidth: 1))
+                        }
+                    }
                     .contentShape(RoundedRectangle(cornerRadius: 11))
                 }.buttonStyle(.plain)
                     .disabled(state.isNavigationBlocked || showPrivacyPolicy || showAutoCaptureExplanation || showExcludedApplications)
@@ -272,9 +286,17 @@ struct SettingsScreen: View {
 
     private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content().frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+            .padding(theme.workspaceStyle == .bubble ? 8 : 18)
+            .background {
+                if theme.workspaceStyle == .classic {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.surface)
+                }
+            }
+            .overlay {
+                if theme.workspaceStyle == .classic {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line, lineWidth: 1)
+                }
+            }
     }
 
     private func informationBanner(_ text: String) -> some View {
@@ -282,7 +304,11 @@ struct SettingsScreen: View {
             Image(systemName: "shield.lefthalf.filled").font(.system(size: 17)).accessibilityHidden(true)
             Text(text).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
         }.foregroundStyle(Palette.muted).frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14).background(Palette.soft, in: RoundedRectangle(cornerRadius: 12))
+            .padding(theme.workspaceStyle == .bubble ? 9 : 14)
+            .background {
+                if theme.workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+                else { RoundedRectangle(cornerRadius: 12).fill(Palette.soft) }
+            }
     }
 
     private func tutorialScrollID(for target: DaBinTutorialTarget?) -> String {
@@ -505,6 +531,16 @@ struct SettingsScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Appearance").font(.system(size: 22, weight: .semibold, design: .rounded))
                 .daBinTutorialAnchor(.appearance)
+            if theme.offersBubbleStyle {
+                Picker("Workspace style", selection: Binding(
+                    get: { theme.workspaceStyle }, set: { theme.setWorkspaceStyle($0) }
+                )) {
+                    ForEach(WorkspaceStyle.allCases) { style in Text(style.title).tag(style) }
+                }
+                .pickerStyle(.segmented)
+                .font(.system(size: 14))
+                .accessibilityIdentifier("settings-workspace-style")
+            }
             Toggle("Dark mode", isOn: Binding(
                 get: { theme.darkModeEnabled },
                 set: { theme.setDarkMode($0) }
@@ -675,7 +711,8 @@ struct SettingsScreen: View {
             Text("Robot home").font(.system(size: 14))
             ViewThatFits(in: .horizontal) {
                 robotHomePicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
-                DaBinChoiceMenu("Robot home", heading: .robot, selection: robotHomeSelection) { robotHomeOptions }
+                DaBinChoiceMenu("Robot home", heading: .robot, selection: robotHomeSelection,
+                                values: RobotHome.allCases, showsTitle: false, name: \.title)
                     .labelsHidden().accessibilityLabel("Robot home")
                     .accessibilityIdentifier("settings-robot-home")
                     .accessibilityHint("Choose corners, the camera island, or both approach locations")
@@ -688,9 +725,7 @@ struct SettingsScreen: View {
             DaBinChoiceMenu("External display corner", heading: .corner, selection: Binding(
                 get: { robotPlacement.externalCorner },
                 set: { robotPlacement.setExternalCorner($0) }
-            )) {
-                ForEach(ScreenCorner.allCases) { corner in Text(corner.title).tag(corner) }
-            }
+            ), values: ScreenCorner.allCases, showsTitle: false, name: \.title)
             .pickerStyle(.menu)
             .labelsHidden()
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -829,11 +864,7 @@ struct SettingsScreen: View {
             DaBinChoiceMenu("Search and clipboard keys", heading: .shortcut, selection: Binding(
                 get: { state.quickAccessSettings.shortcutStyle },
                 set: { state.quickAccessSettings.setShortcutStyle($0) }
-            )) {
-                ForEach(GlobalShortcutStyle.allCases) { style in
-                    Text(style.title).tag(style)
-                }
-            }
+            ), values: GlobalShortcutStyle.allCases, showsTitle: false, name: \.title)
             .font(.system(size: 14)).controlSize(.small)
             .labelsHidden()
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -944,6 +975,7 @@ private struct SettingsShortcutRowLayout: Layout {
 
 @MainActor
 private struct SettingsTutorialSection: View {
+    @Environment(\.daBinWorkspaceStyle) private var style
     @Environment(\.daBinAccent) private var accent
     let runTutorial: @MainActor () -> Void
 
@@ -973,10 +1005,12 @@ private struct SettingsTutorialSection: View {
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
-        .background(Palette.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Palette.line, lineWidth: 0.75)
+        .background {
+            if style == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+            else {
+                RoundedRectangle(cornerRadius: 12).fill(Palette.background)
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.75) }
+            }
         }
         .accessibilityLabel("Run DaBin tutorial")
         .accessibilityHint("Shows an animated guide over the real DaBin interface")
@@ -988,6 +1022,7 @@ private struct SettingsTutorialSection: View {
 
 @MainActor
 struct SettingsSoftwareUpdateSection: View {
+    @Environment(\.daBinWorkspaceStyle) private var style
     static let title = "Get updates"
     static let accessibilityIdentifier = "settings-software-updates"
     static let checkAccessibilityLabel = "Check for DaBin updates"
@@ -1046,12 +1081,11 @@ struct SettingsSoftwareUpdateSection: View {
         }
         .padding(11)
         .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Palette.background)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Palette.line, lineWidth: 0.75)
+            if style == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+            else {
+                RoundedRectangle(cornerRadius: 12).fill(Palette.background)
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.75) }
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Self.accessibilityIdentifier)
@@ -1065,7 +1099,7 @@ struct SettingsSoftwareUpdateSection: View {
             Text(updates.phase == .checking ? "Checking…" : "Check for updates")
                 .frame(minHeight: 32).contentShape(Rectangle())
         }
-        .buttonStyle(.bordered)
+        .readerButtonStyle(.bordered)
         .controlSize(.small)
         .disabled(!updates.canCheck)
         .accessibilityLabel(Self.checkAccessibilityLabel)
@@ -1076,7 +1110,7 @@ struct SettingsSoftwareUpdateSection: View {
             Button { updates.downloadAndInstall() } label: {
                 Text("Download & install").frame(minHeight: 32).contentShape(Rectangle())
             }
-                .buttonStyle(.borderedProminent)
+                .readerButtonStyle(.borderedProminent)
                 .controlSize(.small)
                 .accessibilityLabel(Self.installAccessibilityLabel)
                 .accessibilityHint("Downloads, verifies, and opens the DaBin updater")
@@ -1119,7 +1153,7 @@ struct SettingsQuitSection: View {
                 Label(Self.buttonTitle, systemImage: "power")
                     .frame(minHeight: 32).contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
+            .readerButtonStyle(.bordered)
             .controlSize(.small)
             .accessibilityLabel(Self.accessibilityLabel)
             .accessibilityHint(Self.accessibilityHint)
@@ -1160,10 +1194,10 @@ private struct AutoCaptureExplanationSheet: View {
                 .font(.system(size: 14)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Not now", action: cancel).keyboardShortcut(.cancelAction)
+                Button("Not now", action: cancel).readerButtonStyle(.automatic).keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(channel == .clipboard ? "Turn on clipboard capture" : "Choose screenshot folder…", action: continueAction)
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .readerButtonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         }
         .padding(22).frame(width: 390)
@@ -1184,7 +1218,7 @@ private struct ExcludedApplicationsSheet: View {
                 Text("Excluded applications")
                     .font(.system(size: 20, weight: .semibold, design: .rounded))
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.readerButtonStyle(.automatic).keyboardShortcut(.defaultAction)
             }
             Text("DaBin consumes clipboard changes from these apps without reading their contents.")
                 .font(.system(size: 14)).foregroundStyle(Palette.muted)

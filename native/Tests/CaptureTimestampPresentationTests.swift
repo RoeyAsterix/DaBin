@@ -72,6 +72,7 @@ import SwiftUI
 /// app activation. UI checks use offscreen production views with their real AX
 /// geometry, including compact cards and the detail date navigation button.
 @main @MainActor private final class CaptureTimestampPresentationTests: NSObject, NSApplicationDelegate {
+    private static let bubble = EnvironmentValues().daBinWorkspaceStyle == .bubble
     private static var checks = 0
     private var result = 1
 
@@ -175,7 +176,7 @@ import SwiftUI
                                       category: String, context: String, fontSize: CGFloat = 11) async throws -> CGFloat {
         let time = try await find(view, id: "capture-receipt-time-\(capture.id.uuidString)")
         let kind = try await find(view, id: "capture-receipt-category-\(capture.id.uuidString)")
-        let receipt = captureReceiptText(capture)
+        let receipt = captureReceiptText(capture, includeWeekday: bubble)
         try expect(time.label == receipt, "\(context): full original capture date and clock are exposed")
         try expect(kind.label == category, "\(context): category remains alongside the receipt")
         let frames = [time.frame, kind.frame]
@@ -190,7 +191,8 @@ import SwiftUI
         // the real frame against the complete string's wrapped glyph height
         // catches a clipped one-line date or a two-line receipt that needs more.
         let font = NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .regular)
-        let completeHeight = (receipt as NSString).boundingRect(
+        let displayedReceipt = bubble ? captureClock(capture) : receipt
+        let completeHeight = (displayedReceipt as NSString).boundingRect(
             with: NSSize(width: time.frame.width + 0.5, height: 1_000),
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height
         try expect(time.frame.height + 1 >= completeHeight,
@@ -414,26 +416,28 @@ import SwiftUI
                     .environment(\.captionSelection, selection).preferredColorScheme(.light)
                 try await withView(card, size: NSSize(width: width, height: 550)) { view, window in
                     let suffix = item.id.uuidString
+                    let headingID = (bubble ? "capture-open-title-" : "capture-card-title-") + suffix
                     if item === caption && width == 250 {
-                        try expect(!nodes(view).contains { $0.identifier == "capture-card-title-" + suffix },
+                        try expect(!nodes(view).contains { $0.identifier == headingID },
                                    "An automatic title creates no header on an ordinary text capture")
                         try state.store.renameCaption(caption, to: "Paper stock for the invitations")
                         await settle(view)
                     }
-                    let heading = try await find(view, id: "capture-card-title-" + suffix)
+                    let heading = try await find(view, id: headingID)
                     let select = try await find(view, id: "caption-select-" + suffix)
                     let project = try await find(view, id: "capture-project-picker-" + suffix)
                     let clock = try await find(view, id: "capture-receipt-time-" + suffix)
                     let frame = try await find(view, id: "capture-card-" + suffix).frame
-                    try expect((heading.label == item.title || heading.stringValue == item.title)
-                        && heading.frame.width > 0 && select.frame.maxX <= heading.frame.minX + 1
-                        && heading.frame.minY < select.frame.maxY && select.frame.minY < heading.frame.maxY,
+                    try expect((heading.label == item.title || heading.stringValue == item.title || heading.label == "Open " + item.title)
+                        && heading.frame.width > 0 && (bubble ? !select.frame.intersects(heading.frame) : select.frame.maxX <= heading.frame.minX + 1
+                        && heading.frame.minY < select.frame.maxY && select.frame.minY < heading.frame.maxY),
                         "The upper-left selection circle precedes the author's full \(name) title at \(width) points")
                     // The accessibility frame may include the 2-point outer margin, depending on the task drop target.
-                    try expect(abs(select.frame.minX - frame.minX - 12) <= 1
-                        && (11.5...14.5).contains(frame.maxY - select.frame.maxY),
+                    let inset = bubble ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
+                    try expect(abs(select.frame.minX - frame.minX - inset.leading) <= 1
+                        && ((inset.top - 0.5)...(inset.top + 2.5)).contains(frame.maxY - select.frame.maxY),
                         "A named card keeps selection at its top-left padding at \(width) points: selector=\(select.frame) card=\(frame)")
-                    try expect(clock.label == captureReceiptText(item) && captureClock(item) == "14:00",
+                    try expect(clock.label == captureReceiptText(item, includeWeekday: bubble) && captureClock(item) == "14:00",
                                "The footer displays the saved day and time after a title edit")
                     let sameLine = project.frame.minY < clock.frame.maxY && clock.frame.minY < project.frame.maxY
                     if width >= 400 {
@@ -442,7 +446,7 @@ import SwiftUI
                     } else {
                         try expect(sameLine && project.frame.maxX <= clock.frame.minX + 1,
                                    "A short project and the date stay adjacent even in a narrow grid column")
-                        try expect(project.frame.width >= 116 && clock.frame.height < 32,
+                        try expect(project.frame.width >= (bubble ? 80 : 116) && clock.frame.height < 32,
                                    "A 250-point card preserves room for the short project and at most two lines of date/time: project=\(project.frame), date=\(clock.frame)")
                     }
                     try expect([project, clock, heading, select].allSatisfy {

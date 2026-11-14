@@ -1,0 +1,15 @@
+{
+  "build": 179,
+  "productionQA": "app-store-40dc47525d94b7b8d3c75bbc67b95b51e399f153a788a50226b0d6c584f250ab",
+  "pages": 2,
+  "dimensionsPt": [
+    620,
+    792
+  ],
+  "pdfSHA256": "9404fbdfb40f459aec120cffe5e9ff5fb2bd3befb1644ec9ddd765a27013d21c",
+  "robotAtlasSHA256": "febf4f29d555b8db5dab4ea033491fc7e6d37a2610b1726b4de478a73b637eb8",
+  "taskScreenshotSHA256": "6cced8b64030dd66eaec24d03f6439abab8818389243bea31c483bb2476cd195",
+  "notebookScreenshotSHA256": "6b45eff65fe21d1273b2babab318ee1f18c28492be888dfac3707ddd198c92cc",
+  "verified": "Rendered both pages with Poppler; inspected latest native task and reMarkable reader images, headings, robot art and margins. Confirmed current tour and notebook controls in extractable text.",
+  "onePageNotebookGuideVerified": true
+}

@@ -30,8 +30,8 @@ import SwiftUI
         }
     }
 
-    private func schedule(after delay: TimeInterval, _ action: @escaping @MainActor () -> Void) -> Timer {
-        let timer = Timer(timeInterval: delay, repeats: false) { _ in MainActor.assumeIsolated { action() } }
+    private func schedule(after delay: TimeInterval, repeats: Bool = false, _ action: @escaping @MainActor () -> Void) -> Timer {
+        let timer = Timer(timeInterval: delay, repeats: repeats) { _ in MainActor.assumeIsolated { action() } }
         RunLoop.main.add(timer, forMode: .eventTracking)
         return timer
     }
@@ -105,7 +105,7 @@ import SwiftUI
         }
         func track(_ action: @escaping @MainActor () -> Void) -> Bool {
             let keys = schedule(after: 0.14, action)
-            let watchdog = schedule(after: 1.5) { menu.cancelTrackingWithoutAnimation() }
+            let watchdog = schedule(after: 3) { menu.cancelTrackingWithoutAnimation() }
             defer { keys.invalidate(); watchdog.invalidate() }
             return menu.popUp(positioning: nil, at: NSPoint(x: 15, y: 100), in: host)
         }
@@ -114,18 +114,126 @@ import SwiftUI
             _ = self.schedule(after: 0.08) { keyEvent(36, "\r") }
         }
         try expect(byKey && selections == 2, "Down and Return reach a themed command and dispatch it once")
+        var steps: [String] = []
+        var nestedTimer: Timer?
         let nestedByKey = track {
-            keyEvent(125, "\u{f701}")
-            _ = self.schedule(after: 0.06) { keyEvent(125, "\u{f701}") }
-            _ = self.schedule(after: 0.12) { keyEvent(125, "\u{f701}") }
-            _ = self.schedule(after: 0.18) { keyEvent(124, "\u{f703}") }
-            _ = self.schedule(after: 0.31) { keyEvent(36, "\r") }
+            // AppKit highlights the actual menu item when each key is
+            // processed. Sequence further keys from that state so tracking
+            // remains deterministic during a slower repaint or submenu reveal.
+            var stage = 0
+            nestedTimer = self.schedule(after: 0.025, repeats: true) {
+                switch stage {
+                case 0:
+                    keyEvent(125, "\u{f701}")
+                case 1 where menu.highlightedItem === one:
+                    keyEvent(125, "\u{f701}")
+                case 2 where menu.highlightedItem === two:
+                    keyEvent(125, "\u{f701}")
+                case 3 where menu.highlightedItem === parent:
+                    keyEvent(124, "\u{f703}")
+                case 4 where sub.highlightedItem === child:
+                    keyEvent(36, "\r")
+                    nestedTimer?.invalidate()
+                default: return
+                }
+                steps.append(menu.highlightedItem?.title ?? sub.highlightedItem?.title ?? "initial")
+                stage += 1
+            }
         }
-        try expect(nestedByKey && selections == 3, "Right and Return enter the nested menu and activate its first enabled item")
+        nestedTimer?.invalidate()
+        try expect(nestedByKey && selections == 3,
+                   "Right and Return enter the nested menu and activate its first enabled item (\(steps))")
         let escaped = track { keyEvent(53, "\u{1b}") }
         try expect(!escaped && selections == 3, "Escape cancels a real menu without dispatch")
         DaBinMenuArtwork.apply(to: menu, accent: .systemTeal, dark: true, reduceMotion: true)
         try expect(menu.appearance?.name == .darkAqua && sub.appearance?.name == .darkAqua,
                    "Nested and parent menus adopt the window's dark appearance")
+
+        let bubble = NSHostingView(rootView: DaBinMenu(.capture) {
+            DaBinMenuAction("First") { self.selections += 1 }
+            DaBinMenuAction("Unavailable") { self.selections += 100 }.disabled(true)
+            DaBinMenu(.projectChoice) {
+                DaBinMenuAction("File in Studio") { self.selections += 10 }
+            } label: { Label("Projects", systemImage: "folder") }
+        } label: { Text("More").padding(6) }
+            .accessibilityIdentifier("qa-more")
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .daBinBubbleMenuHost()
+            .environment(\.daBinWorkspaceStyle, .bubble))
+        window.setContentSize(CGSize(width: 400, height: 480))
+        window.contentView = bubble
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        for _ in 0..<5 {
+            bubble.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(35))
+        }
+        let activated = await Task.detached {
+            let process = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+            AXUIElementSetMessagingTimeout(process, 3)
+            var windows: CFTypeRef?
+            return AXUIElementCopyAttributeValue(process, kAXWindowsAttribute as CFString, &windows)
+        }.value
+        try expect(activated == .success, "Enable this process’s accessibility bridge")
+        func find(_ identifier: String) -> NSObject? {
+            var visited = Set<ObjectIdentifier>()
+            func walk(_ item: NSObject) -> NSObject? {
+                guard visited.insert(ObjectIdentifier(item)).inserted else { return nil }
+                func read(_ key: String) -> Any? {
+                    let selector = NSSelectorFromString(key)
+                    return item.responds(to: selector) ? item.perform(selector)?.takeUnretainedValue() : nil
+                }
+                let attributeSelector = NSSelectorFromString("accessibilityAttributeValue:")
+                func attribute(_ name: String) -> Any? {
+                    guard item.responds(to: attributeSelector),
+                          (read("accessibilityAttributeNames") as? [String])?.contains(name) == true else { return nil }
+                    return item.perform(attributeSelector, with: name as NSString)?.takeUnretainedValue()
+                }
+                if ((read("accessibilityIdentifier") ?? attribute("AXIdentifier")) as? String) == identifier { return item }
+                var children = ["accessibilityChildren", "accessibilityChildrenInNavigationOrder", "accessibilityContents"]
+                    .flatMap { read($0) as? [NSObject] ?? [] }
+                children.append(contentsOf: attribute("AXChildren") as? [NSObject] ?? [])
+                children.append(contentsOf: (item as? NSView)?.subviews ?? [])
+                for child in children {
+                    if let match = walk(child) { return match }
+                }
+                return nil
+            }
+            if let found = walk(bubble) { return found }
+            for child in NSAccessibility.unignoredChildren(from: [bubble]) {
+                if let node = child as? NSObject, let found = walk(node) { return found }
+            }
+            return nil
+        }
+        func openMore() async throws {
+            guard let control = find("qa-more") else {
+                throw NSError(domain: "DaBinMenuInteractionTests", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "The hosted menu has no accessible trigger"])
+            }
+            let selector = NSSelectorFromString("accessibilityPerformPress")
+            let accepts = control.responds(to: selector)
+            typealias Press = @convention(c) (AnyObject, Selector) -> Bool
+            try expect(accepts && unsafeBitCast(control.method(for: selector), to: Press.self)(control, selector),
+                       "Open the accessible Bubble menu trigger")
+            try await Task.sleep(for: .milliseconds(150))
+            try expect(find("bubble-action-menu") != nil, "More opens an in-board menu")
+        }
+        func keyAndSettle(_ code: UInt16, _ chars: String) async throws {
+            keyEvent(code, chars)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let beforeBubble = selections
+        try await openMore()
+        try await keyAndSettle(125, "\u{f701}")
+        try await keyAndSettle(36, "\r")
+        try expect(find("bubble-action-menu") != nil && selections == beforeBubble,
+                   "Down skips the disabled option and Return opens the Projects submenu")
+        try await keyAndSettle(36, "\r")
+        try expect(find("bubble-action-menu") == nil && selections == beforeBubble + 10,
+                   "Return dispatches the nested project exactly once and closes the stack")
+        try await openMore()
+        try await keyAndSettle(53, "\u{1b}")
+        try expect(find("bubble-action-menu") == nil && selections == beforeBubble + 10,
+                   "Escape dismisses the floating menu without activating a row")
     }
 }

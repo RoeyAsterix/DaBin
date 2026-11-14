@@ -63,8 +63,9 @@ struct DailyScreen: View {
                     ScrollView {
                         LazyVGrid(columns: layout.columns, alignment: .leading,
                                   spacing: max(0, layout.spacing - 12)) {
-                            ForEach(cards) { card in
+                            ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
                                 feedCard(card)
+                                    .environment(\.bubbleStackIndex, index)
                                     .frame(maxWidth: .infinity, alignment: .topLeading)
                                     .accessibilityElement(children: .contain)
                                     .accessibilityIdentifier("daily-card-" + (card.captures.first?.id.uuidString ?? ""))

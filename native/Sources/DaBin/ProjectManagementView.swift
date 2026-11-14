@@ -4,6 +4,7 @@ import SwiftUI
 /// stays mounted underneath. Storage owns every mutation.
 @MainActor
 struct ProjectManagementView: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     @ObservedObject private var workspace: WorkspaceStore
     @ObservedObject private var store: CaptureStore
@@ -75,7 +76,7 @@ struct ProjectManagementView: View {
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-        .background(Palette.background).foregroundStyle(Palette.foreground).tint(accent)
+        .background(workspaceStyle == .bubble ? Color.clear : Palette.background).foregroundStyle(Palette.foreground).tint(accent)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-management-screen")
         .onAppear { reconcileSelection() }
@@ -142,8 +143,8 @@ struct ProjectManagementView: View {
                 Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(Palette.muted).frame(width: 16, height: 16)
                 ProjectManagementSearchField(text: $query, wantsFocus: form == nil && !isBusy)
                     .frame(height: 18)
-            }.padding(10).background(Palette.surface, in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.line))
+            }.padding(10).background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line))
             Picker("Project status", selection: $scope) {
                 ForEach(Scope.allCases) { value in Text(value.rawValue).tag(value) }
             }.pickerStyle(.segmented).labelsHidden()
@@ -178,8 +179,8 @@ struct ProjectManagementView: View {
                 }.padding(4)
             }
             .frame(height: 190)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line))
+            .background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line))
             .accessibilityIdentifier("project-management-list")
             .onChange(of: selectedProject) { _, project in
                 if let project { proxy.scrollTo(project) }
@@ -206,7 +207,10 @@ struct ProjectManagementView: View {
                         .foregroundStyle(Palette.muted).accessibilityHidden(true)
                 }
             }.padding(8).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                .background(selected ? accent.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                .background {
+                    if workspaceStyle == .bubble { DaBinBubbleSurface(tint: color, role: .control).opacity(selected ? 1 : 0.74) }
+                    else { RoundedRectangle(cornerRadius: 9).fill(selected ? accent.opacity(0.10) : Color.clear) }
+                }
         }.buttonStyle(.plain)
             .accessibilityLabel("Manage project \(project)")
             .accessibilityValue(scope.rawValue)
@@ -323,7 +327,7 @@ struct ProjectManagementView: View {
                 }
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.soft, in: RoundedRectangle(cornerRadius: 12))
+            .background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func projectShortcut(for project: String) -> some View {
@@ -363,7 +367,7 @@ struct ProjectManagementView: View {
                     .accessibilityIdentifier("project-management-shortcut-unavailable")
             }
         }
-        .padding(10).background(Palette.surface, in: RoundedRectangle(cornerRadius: 9))
+        .padding(10).background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 9))
         .disabled(isBusy)
     }
 
@@ -394,9 +398,8 @@ struct ProjectManagementView: View {
                 Text("Your project content and color stay together.")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted)
             case .move:
-                DaBinChoiceMenu("Move to", heading: .projectChoice, selection: $destination) {
-                    ForEach(destinations, id: \.self) { Text($0).tag($0) }
-                }.accessibilityIdentifier("project-management-destination")
+                DaBinChoiceMenu("Move to", heading: .projectChoice, selection: $destination,
+                                values: destinations, name: { $0 }).accessibilityIdentifier("project-management-destination")
                 Text("Move all captures, tasks, files and notes to \(destination). Existing destination notes are kept and combined. \(project) stays as an empty project.")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)

@@ -2,6 +2,7 @@ import SwiftUI
 
 @MainActor
 struct DaBinTutorialOverlay: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var tutorial: DaBinTutorialController
     let state: AppState
     let anchors: [DaBinTutorialTarget: [Anchor<CGRect>]]
@@ -175,9 +176,13 @@ struct DaBinTutorialOverlay: View {
         }
         .padding(12)
         .frame(width: layout.cardWidth, alignment: .leading)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Palette.line)
+        .background {
+            if workspaceStyle == .bubble {
+                DaBinBubbleSurface(tint: accent, role: .card)
+            } else {
+                RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Palette.surface)
+                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Palette.line))
+            }
         }
         .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
         .accessibilityElement(children: .contain)

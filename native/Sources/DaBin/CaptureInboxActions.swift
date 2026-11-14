@@ -43,7 +43,7 @@ struct CaptureReturnToInboxMenuItem: View {
 
     var body: some View {
         if state.canReturnCaptureToInbox(capture) {
-            Button("Return to Captions", systemImage: "tray.and.arrow.down") {
+            DaBinMenuAction("Return to Captions", systemImage: "tray.and.arrow.down") {
                 state.returnCaptureToInbox(capture)
             }
             .accessibilityIdentifier("capture-return-to-inbox-\(capture.id.uuidString)")

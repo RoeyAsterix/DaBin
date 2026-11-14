@@ -154,6 +154,9 @@ import SwiftUI
     @MainActor private static func choose(_ title: String) async throws {
         try await press(id: "workspace-project-picker")
         try await press(label: "Project " + title)
+        for _ in 0..<12 where allNodes().contains(where: { $0.identifier == "project-picker-search" }) {
+            await settle()
+        }
         try expect(!allNodes().contains { $0.identifier == "project-picker-search" },
             "Successful project selection closes only its own picker")
     }

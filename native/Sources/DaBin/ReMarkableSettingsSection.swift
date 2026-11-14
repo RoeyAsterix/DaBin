@@ -108,19 +108,18 @@ struct ReMarkableSettingsSection: View {
 
     private var projectPicker: some View {
         VStack(alignment: .leading, spacing: 5) {
-            DaBinChoiceMenu("New notes go to", heading: .fileProject, selection: $sync.selectedProject) {
-                Text("Unfiled").tag(String?.none)
-                ForEach(availableProjects, id: \.self) { name in
-                    Text(name).lineLimit(1).tag(Optional(name))
-                }
-                if let selected = sync.selectedProject, !availableProjects.contains(selected) {
-                    Text(selected).lineLimit(1).tag(Optional(selected))
-                }
-            }
+            DaBinChoiceMenu("New notes go to", heading: .fileProject, selection: $sync.selectedProject,
+                            values: projectChoices) { $0 ?? "Unfiled" }
             .accessibilityIdentifier("remarkable-project")
             Text("Existing notes keep the project you choose in DaBin.")
                 .font(.caption).foregroundStyle(Palette.muted)
         }
+    }
+
+    private var projectChoices: [String?] {
+        var choices: [String?] = [nil] + availableProjects.map(Optional.some)
+        if let selected = sync.selectedProject, !choices.contains(selected) { choices.append(selected) }
+        return choices
     }
 
     private var availableProjects: [String] { projectNames.isEmpty ? workspace.projectNames : projectNames }

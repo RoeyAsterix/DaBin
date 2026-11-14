@@ -1,0 +1,189 @@
+DaBin 0.4.90 (146) — robot-head double-click return
+2026-11-02; selected native QA passed; 0.4.90 (146) built, installed and launched locally.
+
+Later internal TestFlight delivery — 2 November 2026
+The same frozen production candidate is now Apple-validated and shows Testing
+in the existing Personal Testing internal group. The exact uploaded package was
+independently validated and the original keychain search list restored. See
+../internal-testing-2026-11-02/READINESS.txt for the final delivery record,
+screenshots, installation instructions and per-Mac acceptance limits.
+The subsequent fresh full Store run was 145/148; two test-fixture corrections
+passed focused reruns without production changes. The 5,000-record workspace
+zoom p95 remains 46.729 ms against the unchanged 33 ms budget. Separate sandbox
+and synthetic 86-to-146 upgrade probes passed; actual TestFlight installation
+on other Macs and production qualification remain pending. The historical
+selected-run evidence below retains its original scope and timing.
+
+Behavior and narrow source scope
+Double-click the visible robot head in the open workspace to collapse DaBin
+through the existing dismiss animation. Return to the configured companion
+location, whether the camera island or selected corner. Existing placement
+preferences and external-display fallback remain in control. The first click
+leaves the workspace in place; a drag retains native movement or the existing
+resize behavior where the head overlaps a resize rim. Other expand/restore
+controls remain available. Closing flushes pending drafts before dismissal.
+Routes, unsaved work and recording settings are preserved.
+
+Compared with baseline145-inputs.json, exactly two production Swift files
+changed: RobotAppFrameView.swift and CornerController.swift. The only other
+changed shared production/resource input is Info.plist, now 0.4.90 (146).
+Four test files changed: RobotAppFrameTests.swift,
+RobotWindowTransitionTests.swift, WindowResizeInteractionTests.swift and
+WindowChromePresentationTests.swift. The last is a callback-signature update.
+Current documentation/version/local-draft pointers were updated; historical
+reports and Store materials retain their original scope.
+
+A read-only review found no concrete defect in the two-file production change.
+It covered head-first hit testing, exact double-click precedence, the deferred
+first-click gesture, real screen coordinates for restored-window dragging,
+retained resize rims, draft flushing and shutdown cleanup. This review is not
+native runtime or physical pointer acceptance.
+
+Targeted native verification — PASSED, 8/8 selected suites
+- ApplicationLifecycleTests: 105 reported checks, passed (exit 0).
+- RobotAppFrameTests: 95 reported checks, passed (exit 0).
+- WindowDraftDurabilityTests: 35 reported checks, passed (exit 0).
+- WindowResizeInteractionTests: 113 reported checks, passed (exit 0).
+- WindowTests: 286 reported checks, passed (exit 0).
+- RobotWindowTransitionTests: 102 reported checks, passed (exit 0).
+- WindowChromePresentationTests: 50,904 reported checks, passed (exit 0).
+- ProjectRecordingRobotTests: 114 reported checks, passed (exit 0).
+Total: 51,754 reported checks. The large chrome count includes repeated
+geometry/presentation assertions; these are not 51,754 distinct user workflows.
+
+RobotWindowTransitionTests has an empty reportedSummary in the JSON report.
+Its raw log explicitly reports "PASS 102 robot window transition checks" and
+"COMPLETE: RobotWindowTransitionTests finished every fixture and cleanup";
+the runner confirms completionVerified=true and exitCode=0. The 102 count is
+therefore sourced from that log, not inferred from the empty field.
+
+WindowDraftDurabilityTests reports 35 parent checks and 7 owned UI-process
+SIGKILL boundaries, with fresh recovery twice, exact fixture originals and
+sentinels, failed-write retry and unchanged-interaction no-write checks. These
+boundaries are separate from the 35 checks, not added as seven user workflows.
+This fixture evidence concerns isolated test data; it does not establish byte
+preservation or recovery of the user's personal archive.
+
+New regressions exercise full first-down/up plus second-down/up sequences in
+compact and expanded windows, lower/middle/upper head positions and overlapping
+resize rims. They verify no first-click jump or timer, exact-once collapse,
+stale input cleanup, retained geometry/routes after reopen, nearby chrome
+expansion, real-point expanded-head dragging, resize retention, cancellation,
+and synchronous persistence/reopening of a fictional unsaved note. The
+transition suite starts the normal animated close via the actual head handler.
+Existing lifecycle, two-attached-display window/resize and project-recording
+checks also pass. This is native fixture event handling; no physical mouse or
+trackpad double-click acceptance is inferred.
+
+Run identity
+Run: 20261102T093658975282Z-direct
+Started UTC: 2026-11-02T09:36:58.975282+00:00
+Finished UTC: 2026-11-02T09:40:01.386693+00:00
+Configuration: Release/direct; DABIN_DIRECT_UPDATES; arm64-apple-macosx14.0.
+Host runtime: macOS 27.0.1 (26A434); SDK 27.0; Apple Swift 6.4.
+Source fingerprint: 01e8b365dde9dd833219337cbba377fa7f93407c5b801120a7441e897b0dec8a
+Production module compiled fresh, exit 0, in 110.245 seconds; no cache hit.
+All eight selected test executables compiled fresh and exited 0.
+No fixture adapter; unmodified Foundation temporary-directory behavior.
+The report records sourceChangedDuringRun=false. All 185 recorded source,
+resource, selected-test and runner inputs still matched during this read-only
+report preparation. This is a selected cohort out of 148 registered suites,
+not a fresh full-app or Store-distribution qualification.
+
+Diagnostics
+The production-module log retains the existing Swift warning at
+WorkspaceZoomScrollAnchor.swift:198: capture of non-Sendable WindowSession?
+in a @Sendable closure. That production file is byte-identical to build 145.
+Do not describe the compilation as warning-free. A targeted text scan of this
+run's logs found no additional error, crash, AttributeGraph, reentrancy or
+range-truncation signatures; that scan is not a general absence-of-bugs claim.
+
+Static preparation checks
+Deterministic generated-project check and git diff --check passed before
+native QA. Default local metadata validation passed with submissionReady=false;
+review notes remain 3995/4000 UTF-8 bytes. These offline checks do not establish
+live App Store listing, public URL, identity, signing or submission acceptance.
+
+Build, local delivery and launch — PASSED
+Fresh optimized Release ARM64 build completed at 2026-11-02T09:42:59.007603+00:00.
+The mandatory fresh native SearchInputTests gate passed 923 reported checks:
+permanent Captions/Day/Week fields, rapid entry, exact matches, editing,
+calendar/detail Back, zoom/display/key-window reentry, private paste and reopen.
+Run: 20261102T094011725124Z-direct; completionVerified=true and
+sourceChangedDuringRun=false. The canonical report hash matches the build
+receipt. This separate one-suite Search cohort is not a fresh full-app run.
+
+Installed version: 0.4.90 (146).
+Path: /Users/roeylibfeld/Applications/DaBin.app
+All 11 installed files exactly match the freshly built bundle; app and
+embedded updater hashes match the build receipt. The installed app passes
+codesign --verify --deep --strict with local ad-hoc signing. All recorded
+build, targeted-test and fresh Search input hashes still match current source.
+Build source fingerprint: 3dacfe6fd2df90537275d6733c199144d5e5c444016b1086d354933871a197e1
+Executable SHA-256: d294624c777be4897c4a9f810ef8caaa7f1a9d3b9877ff3852409e32df712d10
+Updater SHA-256: b0597f26cf93ff663e9e2865636003f34e741e6fb5d4998083c42038ab5c7f56
+Build-receipt SHA-256: 100ffc1a5a3e1e747f57eb4d8d323cf5fde3ad112c8c2de2ce8dc021e84281b1
+Fresh Search report SHA-256: 4592b47b5e1d5bef2d74dc72509dff3b2b491676dc92092b70e02f887a014176
+
+The prior app exited normally through its save-and-quit handler (quit exit 0);
+no forced termination of the user's app was used. The installer preserved it at:
+/Users/roeylibfeld/Applications/.DaBinBackups/20261102-114406-b38382b1.app
+The installer did not modify the personal archive. Normal quit/launch may
+persist drafts and database state; no whole-archive byte-identity claim is made.
+Launch through macOS open succeeded, and the exact installed executable was
+present at 2026-11-02T09:44:45.243509+00:00:
+84299       00:15 /Users/roeylibfeld/Applications/DaBin.app/Contents/MacOS/DaBin
+This verifies installation and process launch. No manual post-install desktop
+double-click or screenshot acceptance is claimed. The production event path,
+full two-click sequences and animated close were exercised by native isolated
+fixtures above; prior UI automation stalls were not retried on the user's app.
+
+Delivery evidence:
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/head-double-click-2026-11-02/local-build.log
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/head-double-click-2026-11-02/preinstall-quit.json
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/head-double-click-2026-11-02/local-install.log
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/head-double-click-2026-11-02/build-receipt.json
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/head-double-click-2026-11-02/search-input-report.json
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/head-double-click-2026-11-02/installation-verification.json
+
+Retained optimization and release limits
+Build 145 recording-sign evidence remains in
+../recording-sign-2026-11-01/REPORT.txt. Build 144 optimization evidence remains
+in ../optimization-2026-11-01/REPORT.txt. Their cohorts and failures are not
+merged into this 8/8 result. Open workspace-zoom timing, native drag coverage,
+PDF visual checks, large-image memory and invalid thermal resource
+qualification remain open. The fixed 33 ms steady-zoom and 50 ms input/layout
+budgets are unchanged. Native List/range-warning disposition, minimum-Mac/OS,
+physical displays/sleep-wake/accessibility, controlled paired battery and
+full-workflow acceptance retain their separate qualification requirements.
+This interaction change makes no new performance or resource-budget claim.
+Historical build 137 Store materials remain unchanged and source-scoped.
+Exact Apple-signed product validation, policy/support/owner/Connect gates,
+upload, submission and App Store approval are not established. No Git push
+is established by this task.
+
+Evidence
+Copied targeted report: /Users/roeylibfeld/Documents/ChatGPT/DaBin/head-double-click-2026-11-02/targeted-report.json
+SHA-256: cfc1d650847617592d278f5469c568872bf2688bee85c1b0dc8bc5c2224c3309
+Console log: /Users/roeylibfeld/Documents/ChatGPT/DaBin/head-double-click-2026-11-02/targeted.log
+Canonical native report:
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/runs/20261102T093658975282Z-direct/report.json
+Transition completion/check log:
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/runs/20261102T093658975282Z-direct/RobotWindowTransitionTests.log
+Retained build 145 input receipt: /Users/roeylibfeld/Documents/ChatGPT/DaBin/head-double-click-2026-11-02/baseline145-inputs.json
+Baseline build receipt fingerprint: ce535159244ee6384427aacb92b447631fae0573d57a3049dd63be04fc522ad0
+Changed shared production/resource hashes:
+- Sources/DaBin/CornerController.swift:
+  build 145 8ff86910457c4b71db66a8f7e1af4bfa87be29c979646a2847e3e419a92f7ab6
+  build 146 daa2e6e52dc348d49eb2cae0fa9a190b13e18cf6ed9aeb0ff0d7de94ab3f11f3
+- Sources/DaBin/RobotAppFrameView.swift:
+  build 145 dda757bb42c2e2bd06a0afc18a0c9fc5f25cd020b3d6e33bb179c248ed4928f4
+  build 146 9c2477affc9f0505ff31e813d9f3be709bf97908e11ce4de977ae2f961c975d5
+- Resources/Info.plist:
+  build 145 4cfed9d6d7497db7c723429c71fbd69497e165a600ca2c28a69104a06c421de4
+  build 146 6194cafcf75293b6522479bd446efd741d49f3d380277973f4540c9d4f62b29e
+Changed regression hashes:
+- Tests/RobotAppFrameTests.swift: a8d14096779b4a275d847dfad944b94c4d3fbda2f10736dd023c6890fe595472
+- Tests/RobotWindowTransitionTests.swift: 93d746930eb8bbe17b9bd7a39e066e59bf2ab724b993d2ad31a0cb7426c11ef2
+- Tests/WindowChromePresentationTests.swift: 176dc194be9fae1f97155f00ac62245f64ea4044e8a63757253b273325110180
+- Tests/WindowResizeInteractionTests.swift: 166f3d428a36460220572b3ffe288c7901b254dfdd43151a4cf150438e7f38d7

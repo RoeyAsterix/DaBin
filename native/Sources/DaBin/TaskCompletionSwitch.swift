@@ -5,6 +5,8 @@ import SwiftUI
 /// optimistic state, so a failed save cannot display a completed task.
 struct TaskCompletionSwitchLabel: View {
     let isCompleted: Bool
+    @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -12,26 +14,33 @@ struct TaskCompletionSwitchLabel: View {
 
     var body: some View {
         ZStack {
-            Capsule()
-                .fill(isCompleted ? completedGreen : Palette.muted.opacity(0.55))
-            Capsule()
-                .fill(isCompleted ? completedGreen : Palette.soft)
-                .padding(contrast == .increased ? 2 : 1)
-            ZStack {
-                Circle().fill(.white)
-                    .shadow(color: .black.opacity(0.16), radius: 1.5, x: 0, y: 1)
-                Image(systemName: "xmark")
-                    .foregroundStyle(Color(white: 0.38))
-                    .opacity(isCompleted ? 0 : 1)
-                Image(systemName: "checkmark")
-                    .foregroundStyle(completedGreen)
-                    .opacity(isCompleted ? 1 : 0)
+            if workspaceStyle == .bubble {
+                DaBinBubbleSurface(tint: isCompleted ? completedGreen : accent, role: .orb)
+                Image(systemName: isCompleted ? "checkmark" : "circle")
+                    .font(.system(size: isCompleted ? 13 : 10, weight: .semibold))
+                    .foregroundStyle(isCompleted ? Palette.foreground : Palette.muted)
+            } else {
+                Capsule()
+                    .fill(isCompleted ? completedGreen : Palette.muted.opacity(0.55))
+                Capsule()
+                    .fill(isCompleted ? completedGreen : Palette.soft)
+                    .padding(contrast == .increased ? 2 : 1)
+                ZStack {
+                    Circle().fill(.white)
+                        .shadow(color: .black.opacity(0.16), radius: 1.5, x: 0, y: 1)
+                    Image(systemName: "xmark")
+                        .foregroundStyle(Color(white: 0.38))
+                        .opacity(isCompleted ? 0 : 1)
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(completedGreen)
+                        .opacity(isCompleted ? 1 : 0)
+                }
+                .font(.system(size: 10, weight: .bold))
+                .frame(width: 20, height: 20)
+                .offset(x: isCompleted ? 10 : -10)
             }
-            .font(.system(size: 10, weight: .bold))
-            .frame(width: 20, height: 20)
-            .offset(x: isCompleted ? 10 : -10)
         }
-        .frame(width: 46, height: 26)
+        .frame(width: workspaceStyle == .bubble ? 26 : 46, height: 26)
         .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: isCompleted)
         .transaction { transaction in
             // Project lists suppress layout animation. Allow only this fixed
@@ -39,7 +48,7 @@ struct TaskCompletionSwitchLabel: View {
             transaction.disablesAnimations = reduceMotion
             if reduceMotion { transaction.animation = nil }
         }
-        .frame(width: 50, height: 32)
+        .frame(width: workspaceStyle == .bubble ? 32 : 50, height: 32)
         .fixedSize()
         .contentShape(Rectangle())
         .accessibilityHidden(true)

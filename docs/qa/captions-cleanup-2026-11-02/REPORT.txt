@@ -1,0 +1,64 @@
+DaBin 0.4.93 (149) — Captions cleanup
+2 November 2026
+
+Status
+Build 0.4.93 (149) is installed and running locally. Current inputs, installed
+main/helper bytes and strict signature verification match the build receipt.
+Targeted QA passed 4/4 on unchanged source: DailyCapture 347, HeaderInteraction
+5165, WorkspaceWindow 934 and LocalFileLocation 96 (6542 checks). The mandatory
+native Search gate passed 1554: five current suites report 8096 checks. Native
+visual review and installed-app checks passed within the scopes below.
+Build-148 evidence retains its original source scope.
+
+Change
+Removes the Captions inline “An Idea/Task for…” composer, its save menu and
+destination row, and the unused private submit handler. The saved-content feed
+begins with a small top inset. Empty-state guidance and walkthrough targets now
+refer to the feed and Day/Week controls. Paste/drop, New task, existing task/note
+editors and stored drafts remain available in their existing workflows.
+
+Verification scope
+Canonical targeted report and logs:
+native/build/qa/runs/20261102T185528993903Z-direct/report.json
+Campaign copy: report.json in the evidence directory below.
+The four passing suites cover the affected Captions/header interactions and
+retained capture/workspace/file workflows; they are not full-registry acceptance.
+The fresh Search gate is retained at
+native/build/qa/runs/20261102T190236916630Z-direct/report.json, with campaign
+copy build-search-report.json. It covers native typing, search, clearing,
+navigation and reentry under its canonical requirements.
+The reviewed header/inbox-inbox-380.png in the campaign shows real native
+fictional compact dark Captions, with the inline box absent, card selection,
+filters and header visible, and no overlap. This is isolated fixture evidence,
+not an installed-app screenshot; visual-review.json records its exact image hash.
+
+Local delivery
+Authoritative campaign receipts: build-149-receipt.json and
+install-149-verification.json. Local ad-hoc Release ARM64, macOS 14 target.
+Installed app: /Users/roeylibfeld/Applications/DaBin.app
+Build/source inventory fingerprint:
+b38b91d50b4479f7d9f13aa00e835967250ecf6d6fe743165e6803d8bf751b47
+Main executable SHA256:
+b968d9bb7f97e91ca837d169cb9bbaf35f394868200c368cf1f24c0cf5b16c3e
+Updater helper SHA256:
+8b4105abe57d2b22bffc4ef147cb919d90abf12fc4111b06796a38eec5a3837e
+Prior build 148 rollback bundle:
+/Users/roeylibfeld/Applications/.DaBinBackups/20261102-210559-fd4ec9df.app
+
+Native CUA confirmed About Version 0.4.93 (149), Captions selected, and no
+inbox-quick-text, save or destination controls. Global Search, New task and
+caption-selection controls remained available. The app was left on Captions.
+Auto Capture remained paused. The installer changed application bundles only;
+live checks made no personal capture, task or comment edits. No whole-archive
+byte-equality claim is made after launch. The pre-existing non-Sendable warning
+at WorkspaceZoomScrollAnchor.swift:198 remains; this is not a warning-free claim.
+
+Evidence directory
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/captions-cleanup-2026-11-02
+
+Boundary
+This small interface cleanup is not a full-registry, performance, minimum-Mac
+or signed-product requalification. Existing limits and build-148 receipts remain
+in docs/qa/task-detail-2026-11-02/REPORT.txt. No historical report, App Store
+metadata or live distribution record is changed; no upload or public submission
+is implied.

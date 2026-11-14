@@ -1,0 +1,35 @@
+DaBin 0.4.108 (174) — One-way reMarkable integration
+Campaign started 12 November 2026
+
+DELIVERED
+Installed and running at /Users/roeylibfeld/Applications/DaBin.app. Strict signatures pass, and the main app and both helpers match the final build bytes. The preceding app revision remains backed up at /Users/roeylibfeld/Applications/.DaBinBackups/20261112-235144-d97a2fc6.app.
+
+Settings > Storage > reMarkable notebooks provides an explicit folder connection, a destination for new notes, View notes, Sync now, Change folder and Disconnect. A dedicated reMarkable project contains 51 imported notebooks. The main project filter was returned to All projects; Auto Capture remains paused.
+
+The owner approved persistent read-only access to the companion's desktop notebook folder at the connection step. The bookmark restored after the final app replacement, and a repeat sync still showed 51 notebooks with no duplicates. A real 48-page notebook opened in DaBin, advanced to Page 2 of 48, and its saved original opened in macOS Preview. Source-filtered search found 51 items across 45 original dates. Private notebook content was not saved into this QA packet.
+
+BEHAVIOR
+The bridge reads local companion files and keeps separate PDFs inside DaBin. It never writes into the companion library or connects to the reMarkable account/cloud API. The official companion remains responsible for tablet-to-Mac synchronization, which normally uses reMarkable's cloud. PDF/PNG/JPEG exports offer another folder source, including files downloaded over USB.
+
+Changed notebooks update the same capture. Original dates, task state, comments, custom titles and manually chosen projects remain intact. Source deletion does not delete a saved DaBin copy. DaBin removal leaves a manifest tombstone so reconnection does not recreate it. Disconnect retains saved copies. Backups include imported PDFs, but exclude access bookmarks and sync manifests; restore disconnects the bridge and requires deliberate reconnection.
+
+Updates use versioned originals and a recovery journal. Interrupted copies resolve to a complete committed original. Cancellation prevents late commits. Abandoned renderer files are pruned conservatively, using device/inode identities to protect active work across path aliases. The observer uses coalesced filesystem events and application activation rather than a repeating idle scan timer.
+
+QUALIFICATION
+17 selected native suites pass: 1813 checks. Mandatory SearchInputTests separately pass 1,585 checks on the exact final sources. 33 Python QA-input/distribution tests pass. See verification-index.json for each suite and exact source alignment. The original full-polish report retains its test-selector failure; the corrected native disclosure test passes all 26 checks in final-settings-qa.json. No production change was needed for that selector correction.
+
+Tests cover real public pinned v6 binary pages and synthetic v5/v6 fixtures, visible PDF ink, page order, deleted strokes, read-only source hashes, traversal/symlink rejection, file/page/point/output bounds, changed-source detection, deduplication, deletion tombstones, folder renaming, cancellation, five interrupted-save checkpoints, external edits, backup/reopen, project remapping, and native UI controls. Light/dark 400/680-point layouts and long expandable diagnostics were rendered and inspected. The diagnostic scroll is capped at 160 points.
+
+The final build is Release ARM64 with a macOS 14 target. This campaign is selected feature/regression qualification on this Mac; it does not establish minimum-hardware, battery, cross-display or every-device acceptance. External Preview accessibility inspection involved a long automation wait; it was not a file-opening speed measurement. Native capture protection can make live DaBin window screenshots white, so private-window pixels were not used as render evidence.
+
+LIMITS OBSERVED
+Some real library items need a PDF export or additional local page downloads. Native typed text, glyph highlights, shapes, landscape/transformed layouts and unknown visual features fail explicitly rather than saving an inaccurate preview. Paper templates currently appear on plain paper. Files over 128 MiB, notebooks over 500 pages and libraries over the bounded metadata/page budgets require a smaller export. Handwriting search uses DaBin's existing local recognition and can be imperfect.
+
+EARLY FINDINGS FIXED
+Fixed incompatible PDF write options; actual v6 scene root identity; paper dimensions and deleted/blank page handling; aliased output paths; authoritative identity/deletion handling; project changes during asynchronous import; stale preview/index work; interrupted replacement recovery; and active-render cleanup across /var versus /private/var aliases. Invalidated compile attempts and original failed reports remain alongside the final evidence. Test fixtures were corrected to use fresh trash identities and automatic retry semantics. The final UI test queries native accessibility roles and real disclosure state rather than assuming SwiftUI retains a child identifier.
+
+MAINTENANCE
+Human-readable ownership is documented in native/ARCHITECTURE.md. ReMarkableLibrary and ReMarkableInk own decoding/rendering; ReMarkableSyncController owns lifecycle and reconciliation; Persistence/Observation/Staging helpers own their specific boundaries; CaptureStore owns durable replacement; ReMarkableSettingsSection owns UI. MIT format attribution is bundled. Five public binary fixtures are pinned with hashes and provenance, excluded from the shipped app, and tracked in QA fingerprints.
+
+DISTRIBUTION
+This is a local Direct/ad-hoc build. No build 174 upload or public review submission was performed. Build 173's App Store draft remains pending at the owner's explicit request.

@@ -4,6 +4,22 @@ This guide describes the current source, including the shared bounded metadata
 reader. Paths below are relative to the repository root.
 Nothing in this guide is a new test result or an App Store qualification.
 
+## Current behavior and evidence
+
+The installed local build is 0.4.107 (173), including the validated viewport restoration repair. The latest verified internal TestFlight delivery is build 172. [Local installation receipt](../docs/qa/full-qa-172-2026-11-12/installed-173.json). Use the [current full QA report](../docs/qa/full-qa-172-2026-11-12/REPORT.md), [feature regressions](../docs/qa/workspace-172-2026-11-12/REPORT.md) and [TestFlight receipt](../docs/qa/testflight-172-2026-11-12/release-status.json) to establish the exact validated source.
+
+For comments, trace the card’s detail-focus request through `CaptureDetailPanels.swift` into the mounted native editor before dispatching input. The task comments fixture checks pointer Post, Command-Return, disk reload and failed-save retention. For the timer, `DetailScreen.swift` uses one `BuddyActionFlow` header subtree so resizing preserves the `TaskFocusControls` popover and its unsaved duration. `RedesignInteractionTests` requires its explicit completion marker.
+
+## Historical build 157 repair boundaries
+
+The source candidate at this checkpoint was **0.4.101 (157)**. Use the [repair report](../docs/qa/repair-157-2026-11-03/REPORT.txt) for changing validation and delivery status; this guide is not a pass receipt.
+
+For drag failures, start at `NativeContentDrag.swift`: pending press/click replay is distinct from weak native-session ownership. AppKit may dispatch before `willBegin`; unregistering all card views must not release an existing native session. A route-return or pasteboard assertion does not prove a physical receiver accepted a drop. For project Select All, inspect the focused row's responder path and `SearchInputTests` native Edit-menu regression before adding a global key handler.
+
+For document zoom, start at `CaptureExtendedCanvas.swift` and `CaptureZoom.swift`: Quick Look keeps logical bounds while its outer scroll view magnifies; published pan is in physical viewport units. Owner/item changes invalidate deferred geometry. Compare actual live glyphs and selected text/ranges separately from cached snapshots. For continuous workspace/preview frames, trace `WorkspaceZoom.swift`, `CornerController.swift` and host layout; final frame ownership, queued-frame cancellation and unchanged timing limits are separate assertions. `SearchTextIndex.swift` and `ProjectFileArchive.swift` own the bounded search/projection reuse paths.
+
+Warnings remain evidence: the public SwiftUI-only probe reproduced List reentrancy, and private AppKit pasteboards reproduced sandbox-extension warnings with exact file reads. Neither attributes every DaBin warning. The original range truncation remains open despite complete membership/order checks; preserve the fixture and log before attempting a fix or suppression.
+
 ## Responsibility map
 
 | Area | Start here | Responsibility and boundary |
@@ -19,6 +35,12 @@ Nothing in this guide is a new test result or an App Store qualification.
 | Bounded metadata reads | `LocalMetadataReader.swift` | Open one regular descriptor, reject size before buffering, bound growth, and verify descriptor/path identity and timestamps. Callers own size budgets and error wording. |
 | Clipboard retention | `ClipboardRetentionService.swift` | Load opt-in cleanup settings through the bounded reader; reject unreadable settings without enabling cleanup or overwriting the original. Recheck protected work before recoverable trash. |
 | Card preview presentation | `CaptureCardPreview.swift`, `ProjectWorkspaceCard.swift` | Share ready/loading/excerpt/unavailable media states. Put filename fallback in the unavailable state while retaining separate authored titles and accessible identity. |
+| Calendar styling and date editing | `CalendarControls.swift`, `ProjectDatePicker.swift`, `TimelineCalendarPicker.swift` | Shared theme, month navigation and selected/today/activity states; date replacement preserves local hour/minute/second while respecting the calendar. |
+| Workspace opening dimensions | `SettingsWorkspaceSize.swift`, `CornerController.swift` | Appearance edits a window-sizing protocol. The native controller owns display fitting and persisted default dimensions separately from the last manual resize. |
+| Project preview/open actions | `ProjectWorkspaceView.swift`, `ExplorerItems.swift` | Selection, inline inspector preview, double-click detail navigation and drag ownership remain independent. Compact presentation retains its opening behavior. |
+| Voice capture and recovery | `VoiceAudioRecorder.swift`, `VoiceRecordingCoordinator.swift`, `VoiceCaptionMetadata.swift` | Mac audio/microphone capture, recording state, bounded stop/save, dated audio originals and interrupted-session recovery. |
+| Local speech processing | `VoiceTranscriptionService.swift`, `VoiceTranscriptionController.swift`, `native/VoiceTools/Sources/DaBinVoiceHelper/` | One helper job per operation, opt-in pinned model downloads, local inference, cancellation and saved transcript/speaker metadata. |
+| Saved task page | `TaskDetailContent.swift`, `TaskTitleField.swift`, `TaskOptionalDetails.swift`, `TaskAttachmentPreview.swift` | One outer task scroll; draft-backed title and options; retained hidden editor/Undo state; a separately owned full-screen image/PDF reader. |
 | Rich notes and RTF admission | `RichNoteDocument.swift`, `RichNoteEditor.swift`, `ScratchpadView.swift` | Shared formatting-only RTF preflight before AppKit decoding; caller-specific encoded limits; separate note text/attachment budgets; native text storage, undo and save/export UI. Clipboard capture preserves rejected RTF-only originals, and indexing leaves them unindexed. Native-published plain text keeps its existing priority. |
 | Preview and text indexing | `PreviewService.swift`, `PreviewRequest.swift`, `ContentIndexService.swift` | Cancellable derived work, token/generation admission and local extracted text. A delayed result must not change a deleted capture or authored task title. |
 | Search | `Domain.swift` (`CaptureSearch`), `SearchTextIndex.swift`, `SearchTextCache.swift`, `SearchDateBoard.swift` | Exact matching/ranking, bounded normalized backing, date grouping and fallback rebuilds. Cache eviction cannot remove a hit. |
@@ -57,6 +79,24 @@ are `beforeCopy`, `afterCopy`, `afterMove`, `beforeMetadataSave`,
 `afterMetadataSave`. A throw after the commit must not compensate an original
 that now belongs to durable metadata. `recoverInterruptedImports` owns retry or
 safe preservation on next launch.
+
+**Saved task reading/editing:** `DetailScreen` → `TaskDetailContent` →
+`CaptureTitleField` / existing draft-backed controls → `AppState.saveDetail`.
+`CaptureCardPreviewPolicy.primaryReadingCapture` chooses the retained source;
+it does not replace the parent task or duplicate its attachment. Check
+`draft.taskDetailExpandedSections`, `state.detailFocus` and the native
+`workspaceZoomItem` markers when a section or reading position fails to return.
+Task comments use `CaptureDetailPanels.inlineComments`: the saved thread stays
+below the source content while Add/Continue reveals its composer. Close keeps
+the native editor mounted, preserves its draft and leaves deletion Undo visible;
+inactive editor regions must release native focus. Other optional sections use
+`preservesContent`. The full-screen button goes
+through `TaskMediaFullScreenPresenter.show`, validated file resolution and the
+reader's loading/error state. Its `windowWillClose` owns content/observer cleanup,
+while the task's scroll and draft remain mounted underneath.
+The same presentation serves captures opened from Tasks. Check `capture.isTask`
+before interpreting a readonly follow-up heading as a failed task editor:
+`completeFollowUp` clears its reminder, and viewing it must not create a task.
 
 **Note typing/autosave:** native `RichNoteTextView` →
 `RichNoteEditorSession.textDidChange` → `RichNoteDocument.encode` →
@@ -123,6 +163,28 @@ drafts and calls coordinator `shutdown`, which cancels startup repair, retention
 services, observers, native panels and update work. Scheduled reminders remain
 intentional durable state; shutdown must not erase them.
 
+## Build 151 external accessibility correction
+
+The initial installed smoke produced `DaBin-2026-11-03-104550.ips` while an
+external accessibility client read the image detail hierarchy. Its main-thread
+stack repeatedly entered SwiftUI `AccessibilityNode.accessibilityLabel` through
+AppKit attribute overrides. The correction removes the redundant
+`.accessibilityLabel` from the selectable filename in `DetailScreen.originalContent`,
+retaining the visible text, selection, identifier and drag behavior. The simpler
+Tasks presentation also now covers reminder-only image follow-ups.
+
+The precise original recursion cause is not established by the stack alone.
+The corrected source passes its own-process MainActor AX regression and separate
+trusted external fictional-image traversal. The exact installed build also
+passes read-only image opening, full-screen/Escape return and full AX traversal
+with the saved reminder unchanged. A helper without Accessibility trust must
+still report that limitation rather than count an empty tree as a pass.
+The Comments action can report AX failure after successfully expanding; inspect
+the resulting hierarchy and screenshot instead of assuming the status proves no
+action occurred. Original crashes, harness failures and pre-smoke receipts are
+retained with the separate correction and installation evidence in the
+[task-redesign report](../docs/qa/task-redesign-2026-11-03/REPORT.txt).
+
 ## Breakpoints and error boundaries
 
 Start with Swift/Error and Objective-C exception breakpoints in Xcode. A thrown
@@ -140,6 +202,9 @@ commit phase before classifying it as an unhandled failure.
 | Preview never resolves or returns after cancellation | `PreviewService.finish`, `PreviewRequest.complete`, `ContentIndexService.finish`; inspect tokens/generations and cancellation ownership. |
 | Search empty/slow | `AppState.updateGlobalSearch`, `searchGroups`, `SearchTextIndex.prepared`, cache `value`/`insert`; distinguish cold normalization from repeated query/layout time. |
 | Cross-display or zoom failure | Window controller show/restore and event-owner paths, `CaptureZoom` and `WorkspaceZoom`; preserve the exact native event/selection/anchor while observing frame changes. |
+| Task position or disclosure lost | `TaskDetailContent.revealFocus`, `CaptureDraft.taskDetailExpandedSections`, `WorkspaceScrollHistory`; verify native marker IDs and distinguish an explicit section request from history restoration. |
+| Task comment Undo or focus lost on collapse | `TaskOptionalDetails.preservesContent`, `CaptureDetailPanels.undoCommentRemovalReceipt`, `NavigationEditorRegionView.isActive`; hidden content must remain mounted but not accept input. |
+| Task full-screen attachment blank or left open | `TaskMediaFullScreenContent` resolution/PDF validation, `TaskMediaFullScreenPresenter.windowWillClose`; inspect cancellation, owned-file availability and observer teardown without logging file contents. |
 
 `CaptureStore.error` can describe successful metadata with deferred projection or
 cleanup. `WorkspaceStore.error` plus pending entries describes an unsaved edit.
@@ -168,6 +233,12 @@ channel only; it does not produce an Apple-signed app or enforce the product's
 sandbox. The runner's `--list` is the registered suite inventory. The source
 inventory and generated Xcode project must include the new helper before testing.
 These fixtures use disposable data; do not substitute the user's real archive.
+For saved-task changes, select `CaptureDetailNavigationTests` for disclosure,
+draft and native scroll restoration; `TaskPlanInteractionTests` for editing and
+validation; `DetailPreviewInteractionTests` for inline media and reader lifecycle;
+`CardDeletionInteractionTests` for comment deletion/Undo across collapse; and
+`CaptureDetailReadabilityTests` for layout. Inspect their actual completion markers
+and source-bound results rather than treating this suite list as a passed run.
 When selecting `UpdateConfigurationTests`, including a full run, also freeze
 `README.md`, `docs/RELEASING.md` and the release workflow. They are real parent
 repository inputs in the runner's snapshot; progress prose changes can invalidate
@@ -249,3 +320,26 @@ the candidate versions remain preserved outside the repository. No normal-paint
 witness ran, and the current candidate contains no redraw optimization from that
 experiment. The locked native eligibility failure remains evidence; it is not
 classified as a production regression or a passed timing test.
+
+## Companion click routing
+
+For missed island clicks, inspect `CornerController.configureRobotPlacement`,
+`updatePointerAcceptance` and `RobotView.requestOpen`. Only the island companion
+uses status-bar window level; the workspace and corner companion stay floating.
+A supplied reveal pointer must determine input acceptance without being replaced
+by a stale global pointer sample. Do not discard a delivered mouse down solely
+because its AppKit click count is greater than one. Visibility/presentation owns
+duplicate rejection after the workspace opens.
+
+The body has a stable destination, while project/saved-item plates also expose
+their rendered hit shape during motion. Never use the hover bounding union as
+the exact hit region: it includes transparent gaps and potentially camera space.
+Project-sign layout geometry remains separate from presentation-layer geometry.
+Saved-item mouse and accessibility activation share a per-presentation latch.
+These paths reuse existing monitoring and need no new permission or timer.
+
+Run `RobotWindowTransitionTests`, `RobotDropTests`, `RobotPlacementTests`,
+`ProjectRecordingRobotTests`, `AutoCaptureSignRenderTests` and
+`AutoCaptureSignPresenterTests`. Own-window event delivery and actual-notch level
+checks are useful regressions; they do not replace a physical first click from
+another application's desktop, including reveal, retreat and reopen.

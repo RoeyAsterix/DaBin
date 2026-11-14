@@ -1,0 +1,14 @@
+{
+  "version": "0.4.107",
+  "build": "173",
+  "appleUploadConfirmed": true,
+  "packageValidated": true,
+  "uploadedPackageSHA256": "0802c2a8213141d7ec53752fecd9e50550186d27149daf5b1e7226d8245d1582",
+  "sourceFingerprint": "517144893ba8f3a234e6942bca02a487bafcbb104c5b5d23715233a4d049cf51",
+  "internalGroup": "Personal Testing",
+  "status": "Testing",
+  "whatToTestSaved": true,
+  "groupTesterCount": 1,
+  "expires": "in90days",
+  "verifiedAtUTC": "2026-11-12T19:33:33.510425+00:00"
+}

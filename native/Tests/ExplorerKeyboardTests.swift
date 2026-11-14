@@ -114,11 +114,11 @@ import SwiftUI
 
     /// Only inspect rows AppKit has already materialized; traversing the whole
     /// table's AX children can create the offscreen rows under test.
-    private static func control(for id: UUID, in table: NSTableView) -> ExplorerKeyboardAX? {
+    private static func control(for id: UUID, in table: NSTableView, prefix: String = "workspace-item-") -> ExplorerKeyboardAX? {
         var result: ExplorerKeyboardAX?
         table.enumerateAvailableRowViews { row, _ in
             guard result == nil else { return }
-            result = nodes(in: row).first { $0.identifier == "workspace-item-\(id.uuidString)" }
+            result = nodes(in: row).first { $0.identifier == prefix + id.uuidString }
         }
         return result
     }
@@ -205,9 +205,10 @@ import SwiftUI
         state.workspace.explorerShowsDailyFiles = false
         let initialOrder = ordered(state)
         let restored = initialOrder[38]
+        restored.hasCustomTitle = true
         let initial = initialOrder[39]
         state.workspace.selectedCaptureID = restored.id
-        let hosting = NSHostingView(rootView: ExplorerScreen(state: state))
+        let hosting = NSHostingView(rootView: ExplorerScreen(state: state).environment(\.daBinWorkspaceStyle, .classic))
         hosting.sizingOptions = []
         hosting.frame = NSRect(x: 0, y: 0, width: 1_000, height: 560)
         let window = ExplorerKeyboardWindow(contentRect: NSRect(x: 100, y: 100, width: 1_000, height: 560),
@@ -316,6 +317,38 @@ import SwiftUI
         table.enumerateAvailableRowViews { _, _ in availableRows += 1 }
         try expect(availableRows < 30 && table.numberOfRows >= 97,
                    "Keyboard traversal keeps native rows bounded while preserving every logical item")
+        state.back()
+        state.workspace.selectedCaptureID = restored.id
+        hosting.rootView = ExplorerScreen(state: state).environment(\.daBinWorkspaceStyle, .bubble)
+        try await settle(hosting, milliseconds: 200)
+        guard let bubbleTable = findTable(in: hosting),
+              let targetRow = ordered(state).firstIndex(where: { $0.id == restored.id }) else {
+            throw NSError(domain: "ExplorerKeyboardTests", code: 905)
+        }
+        // The native list may have recycled the target row during keyboard traversal.
+        if control(for: restored.id, in: bubbleTable) == nil {
+            let groupHeaders = bubbleTable.numberOfRows - ordered(state).count
+            bubbleTable.scrollRowToVisible(min(targetRow + groupHeaders, bubbleTable.numberOfRows - 1))
+            try await settle(hosting)
+        }
+        guard let title = control(for: restored.id, in: bubbleTable, prefix: "capture-open-title-"),
+              title.frame.width > 0, title.frame.height > 0 else {
+            throw NSError(domain: "ExplorerKeyboardTests", code: 906,
+                          userInfo: [NSLocalizedDescriptionKey: "The Bubble title has no usable native open target"])
+        }
+        state.workspace.selectedCaptureID = nil
+        try click(title, in: window, modifiers: .command)
+        try await settle(hosting)
+        try expect(state.route == .library && state.workspace.selectedCaptureID == restored.id,
+                   "Command-click on the Bubble title selects the owning Explorer row")
+        try click(title, in: window)
+        try await settle(hosting)
+        try expect(state.route == .library && state.workspace.selectedCaptureID == restored.id,
+                   "Single-click on the Bubble title previews the item in the wide Inspector")
+        try key("\r", code: 36, in: window)
+        try await settle(hosting)
+        try expect(state.route == .detail && state.selectedCapture?.id == restored.id,
+                   "Return opens the capture after a Bubble title click")
         print("PASS: \(checks) native Explorer keyboard checks; ordinary content open/Back, Command-click selection, 45 Up/Down transitions, recycled rows, project restoration, incoming capture, viewport-guard cancellation, and Return. Available rows: \(availableRows).")
     }
 }

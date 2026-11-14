@@ -4,6 +4,7 @@ import SwiftUI
 /// Adjacent-month dates remain visible so a week never appears cut in half.
 @MainActor
 struct WorkspaceCalendarPicker: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let selection: ProjectDateSelection?
     let dateFilter: WorkspaceDateFilter
     let activityDays: Set<String>
@@ -72,7 +73,7 @@ struct WorkspaceCalendarPicker: View {
                     modeButton(.week, title: "Week")
                 }
                 .padding(3)
-                .background(Palette.soft, in: RoundedRectangle(cornerRadius: 10))
+                .background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Choose a day or week")
             }
@@ -104,7 +105,10 @@ struct WorkspaceCalendarPicker: View {
             }
         }
         .padding(16).frame(width: 288)
-        .background(Palette.surface).foregroundStyle(Palette.foreground)
+        .background {
+            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+            else { Palette.surface }
+        }.foregroundStyle(Palette.foreground)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(fieldTitle ?? "Project date picker")
         .accessibilityIdentifier(fieldTitle == nil ? "project-date-picker" : "field-date-picker")
@@ -122,8 +126,11 @@ struct WorkspaceCalendarPicker: View {
             Text(title).font(.system(size: 12, weight: .semibold))
                 .frame(maxWidth: .infinity).frame(height: 30)
                 .foregroundStyle(selected ? accent : Palette.muted)
-                .background(selected ? Palette.surface : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? Palette.line : Color.clear, lineWidth: 1))
+                .background {
+                    if selected && workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
+                    else { RoundedRectangle(cornerRadius: 8).fill(selected ? Palette.surface : Color.clear) }
+                }
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected && workspaceStyle == .classic ? Palette.line : Color.clear, lineWidth: 1))
                 .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain).accessibilityLabel("Choose a \(title.lowercased())")

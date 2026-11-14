@@ -7,6 +7,8 @@ import SwiftUI
 
 @MainActor
 struct ExtendedCaptureCanvas: View {
+    @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let store: CaptureStore
     @ObservedObject var capture: Capture
     @ObservedObject var zoom: CaptureZoomState
@@ -45,8 +47,13 @@ struct ExtendedCaptureCanvas: View {
                 ExtendedCaptureText(text: CaptureTextSource(displayedText), zoom: zoom, link: capture.kind == .link ? contentLink : nil)
             }
         }
-        .background(Palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(workspaceStyle == .bubble ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets())
+        .background {
+            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+            else { Palette.surface }
+        }
+        .clipShape(workspaceStyle == .bubble ? AnyShape(DaBinBubbleShape(role: .card))
+                   : AnyShape(RoundedRectangle(cornerRadius: 12, style: .continuous)))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Extended capture: \(capture.title)")
         .accessibilityIdentifier("capture-extended-canvas")

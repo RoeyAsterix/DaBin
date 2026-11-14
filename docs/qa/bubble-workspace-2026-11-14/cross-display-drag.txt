@@ -1,0 +1,12 @@
+Installed Bubble (3182.0, 33.0, 400.0, 949.0); displays (2560.0, 0.0, 1512.0, 982.0) ↔ (0.0, 0.0, 2560.0, 1440.0).
+Drag from logo at (3238.0, 89.0) toward (1080.0, 33.0).
+Held 8/32: frame (2656.0, 33.0, 400.0, 949.0)
+Held 16/32: frame (2131.0, 33.0, 400.0, 949.0)
+Held 32/32: frame (1080.0, 33.0, 400.0, 949.0)
+Released on destination: (1080.0, 33.0, 400.0, 949.0)
+Drag from logo at (1136.0, 89.0) toward (3182.0, 33.0).
+Held 8/32: frame (1605.0, 33.0, 400.0, 949.0)
+Held 16/32: frame (2131.0, 33.0, 400.0, 949.0)
+Held 32/32: frame (3182.0, 33.0, 400.0, 949.0)
+Released on destination: (3182.0, 33.0, 400.0, 949.0)
+PASS. Two WindowServer drags returned the installed Bubble window to its original monitor and position.

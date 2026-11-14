@@ -4,6 +4,7 @@ import SwiftUI
 /// records come from the tour fixture, even when the user's workspace is empty.
 @MainActor
 struct WalkthroughScene: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let step: DaBinTutorialStep
     let beat: WalkthroughBeat
     private let example: WalkthroughExample
@@ -35,8 +36,8 @@ struct WalkthroughScene: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 82)
-        .background(Palette.soft, in: RoundedRectangle(cornerRadius: 9))
-        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.line) }
+        .background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 9))
+        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line) }
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isStaticText)

@@ -1,0 +1,10 @@
+Start walkthrough
+With Auto Capture off or paused, open the bold purple Start walkthrough link in the footer. Try Back and Replay while the robot is moving. Check its eyes, hands and props at normal window size and in an expanded window. In chapter 9, watch the sketchbook appear in its project. Exit midway, reopen the tour, then finish. Your previous screen, captures and recording settings should be preserved. Enable Reduce Motion in macOS Accessibility and try the tour again.
+
+Try a reMarkable import
+A tablet is optional. Create a temporary folder in Finder and place a short, non-sensitive PDF in it. In DaBin, choose Settings → Storage → reMarkable notebooks. Select the project for new notes and choose Connect local folder…. Select your test folder, then View notes. Open the PDF preview and turn the note into a task. Replace the source PDF at the same path with a revised copy and choose Sync now. You should see the revised pages on the same card. Disconnect and reopen DaBin. The imported copy and its task state should remain available.
+
+Try your daily workflow
+Drop a file or link on the island or corner, open Captions and drag it into a compatible app. Convert an image into a task with a reminder. Search for it from another tab and compare Day with Week. If you use voice memos, record a short sample, play it and try English transcription after installing the optional model. Try on a second display if available.
+
+Please send TestFlight feedback with the step where the result differed, the macOS version, window size and display configuration. Use fictional samples for screenshots.

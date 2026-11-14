@@ -1,8 +1,57 @@
 # DaBin QA results
 
-## Current candidate — 0.4.89 (145), final qualification pending
+## Current full-flow QA — 0.4.104 (160), 8 November 2026
 
-The [central report](../docs/qa/recording-sign-2026-11-01/REPORT.txt) records final source identity, actual tests, retained failures, installed version and open gates. Current installed version and delivery results are recorded there. The following checkpoint keeps its original source/receipt scope.
+The [full-flow report](../docs/qa/full-flow-2026-11-08/REPORT.md) owns this campaign's exact evidence and local delivery. The frozen build-159 baseline completed **149/150 native suites**, including the actual attached 1×/2× display fixture. Workspace zoom's **35.942 ms** active run-loop p95 misses the unchanged **33 ms** gate; input-to-layout passes its separate 50 ms limit. This failure is retained.
+
+Build 160 corrects reproduced reading-position loss through a transient native scrollbar gutter and explicitly isolates pending AppKit layout requests to the main actor. Narrow-window comment posting passes its new native checks. Offline tooling passes **161/161 Python methods** and **30/30 static checks** after metadata/inventory correction. Final validation passed 11/11 affected integration suites, the strengthened 967-check workspace regression, the 1,585-check Search build gate, unsigned Store packaging and an isolated 31-check sandbox fixture. **Build 160 is installed and running locally**, with matching executable hashes, strict signatures and a passing installed navigation/search smoke. These separately scoped results are not combined into a clean full build-160 suite claim. Zoom timing, retained native table warnings and unperformed physical/reference-hardware qualifications remain open. Historical results below retain their original scope.
+
+## Historical repair candidate — 0.4.101 (157), 3 November 2026
+
+The [repair report](../docs/qa/repair-157-2026-11-03/REPORT.txt) owns current source-bound results, retained failures and actual delivery. Validation is in progress; no clean final 149-suite acceptance, build 157 installation or Apple upload is established here. The unchanged timing limits, current native keyboard/drag regressions, final media verification, thermal-valid resources, Store/package/runtime and hardware gates remain required. Do not combine passing suites from different repair snapshots into a clean full-run claim.
+
+Historical baseline at the start of build 157 repair: local **0.4.100 (156), Direct/ad-hoc** and recorded TestFlight **0.4.97 (153)**. Their evidence below remains historical. Later outcomes belong in the repair report so this guarded documentation can remain frozen during final validation.
+
+
+## Historical full QA — 0.4.100 (156), 3 November 2026
+
+**Testing and local delivery completed with open release gates.** The final unchanged-source Direct Release run passed **146/149 suites**. NativeContentDrag remains intermittent (three predeclared repeats: pass/fail/pass); preview and workspace runloop p95 exceed the unchanged 33 ms budget. The 600-second supplement also fails that timing gate. Native logs retain 14 reentrancy warnings, one range truncation and 65 unattributed sandbox-extension denials. The bounded crash-report scan found no matching final-run event; it is not a universal no-crash guarantee.
+
+Selected Store Release passed **12/12 suites**, with separate 31-check ad-hoc sandbox smoke, unsigned packaging/preflight and **2/2 actual XCTest cases**. Offline tooling covers **153 distinct tests**: 135 unaffected prior tests plus 18 metadata tests revalidated after final documentation changes. Direct and Store README-dependent UpdateConfiguration reruns each passed 42 checks with the final README unchanged; these separate repeats do not inflate the distinct count. Five-thousand-record numeric targets passed on this host, but startup drain remains substantial; all 10k numeric acceptance evidence is invalid because thermal state became fair. PDF initial Fit and DOCX text visibility remain open. Twenty-nine representative native PNGs and 33 large-media PNGs have separately scoped visual reviews.
+
+**Local Direct ARM64 Release 0.4.100 (156) is installed and verified**, with fresh mandatory SearchInput 1,544 checks, strict ad-hoc app/helper signatures, matching executables and expected running path. Read-only installed observations retain global search, card selectors and the intended absence of the idle Tasks count/Select all row; recording stayed paused. A 60.347-second passive sample observed 0.481% of one CPU core and at most 124.953 MiB RSS, without controlled idle, GPU/footprint or battery qualification.
+
+The [central report](../docs/qa/full-qa-155-2026-11-03/REPORT.txt) and its acceptance table own exact evidence and limits; overall release acceptance remains false. Build 153 is the last documented internal TestFlight version. No Apple upload or public submission was performed. Initial build 155's **145/149** baseline and the intentionally interrupted first build 156 run (**96 passed**) remain historical, not replacement final results.
+
+## Historical local update — 0.4.97 (153), 3 November 2026
+
+The caption **Show original** shortcut passes **five targeted Direct Release suites, 3,464 assertions**, including the fresh native Search gate. Three fictional-data renders confirm narrow/wide placement and the retained task layout. Clean Release compilation, strict signatures and installed app/updater hashes pass. Native inspection of the installed app confirms Copy, Show original and More on an image caption, with Save changes disabled and recording still paused. The action was not invoked on personal content. The [caption-action report](../docs/qa/caption-show-original-2026-11-03/REPORT.txt) retains exact receipts, the corrected initial test-fixture failures and the unverified physical second-display Search scenario. No Apple distribution update is implied.
+
+## Historical verified checkpoint — 0.4.96 (152), 3 November 2026
+
+The clipboard recording fix passes **six targeted Direct Release suites, 447 assertions**, in final-source cohort qa-4 after explicit MainActor isolation of its clipboard-interaction closure. The [clipboard report](../docs/qa/auto-capture-own-copy-2026-11-03/REPORT.txt) records source identity, all six suite counts and copied evidence. All 188 recorded inputs match after the run, which reports `sourceChangedDuringRun=false`. Tests cover native text selection on private pasteboards, DaBin-origin markers, native file/image/rich representations, immediate keyboard handoff, excluded sources and intentional manual Paste. Native PDF selection and physical keyboard input are outside this targeted scope.
+
+The fresh canonical Search gate passes **1,544 assertions**, bringing final-source acceptance to **seven unique suites and 1,991 assertions**. All 182 recorded production/resource/runner inputs match qa-4 exactly, and both cohorts report unchanged inputs during execution. The final Search log leaves physical second-display clicking **NOT VERIFIED** because only one display is attached.
+
+The earlier qa-3 and first Search gate also passed on their own preceding source. The first canonical build then emitted actor-isolation warnings and was not installed. Those receipts remain under `pre-correction` and are not counted again.
+
+The initial qa-1/qa-2 attempts retain their failed native-selection fixture and its standalone AppKit diagnostic. The correction uses the editor’s advertised native writable types; no production change was needed for that fixture failure. **0.4.96 (152) is installed and verified.** Final compilation has no compiler warnings or errors; strict local signatures and installed app/updater bytes match the build receipt. Startup inspection confirms enabled controls, Search and the preserved paused recording state. The installed app was not used for a live recording test; the private-board regressions own that scope. No TestFlight or public App Store update is implied.
+
+## Historical verified checkpoint — 0.4.95 (151), 3 November 2026
+
+The saved-task redesign and follow-up correction pass **eleven unique targeted Direct Release suites, 7,462 aggregate assertions**, reconciled from native8 and native11. The [central task-redesign report](../docs/qa/task-redesign-2026-11-03/REPORT.txt) binds the exact accepted scope. All 172 current production sources, six recorded resources and three runner scripts match both cohorts; every accepted test matches its own passing hash, and both cohorts report `sourceChangedDuringRun=false`. The only changed common input is the new accessibility test harness. Repeated DetailPreview checks are counted once.
+
+Coverage includes native Search typing, task state and planning, generated filename presentation, fitted media and full-screen reader lifecycle, compact/wide detail controls, draft/scroll restoration, card actions and comment deletion/Undo. The accessibility suite adds image/PDF follow-ups, disclosure actions, original-byte preservation and explicit reminder completion without task conversion. Its default mode uses **MainActor own-process AX API reads and native NSObject press actions**; it does not establish a separate trusted external client's behavior.
+
+**Corrected 0.4.95 (151) is installed and verified.** The canonical Release build passes warnings-as-errors compilation and a fresh 1,544-check native Search gate. Installed app/helper hashes match the build receipt and strict ad-hoc signatures pass. Trusted CUA navigation opens the previously crashing Tasks image, enters full screen and returns with Escape; its saved reminder stays unchanged and full external AX remains responsive. No edit, completion, save, copy, original-file opening or deletion action was performed. Thirteen current-source fictional-data visuals are accepted. These separate build, visual and smoke checks do not inflate the 7,462 targeted assertion total.
+
+A separate trusted CUA smoke check also passes on a current-source 400px fictional image fixture: Tasks detail, full-screen open/return, Comments expansion and the separate Captions detail survive full external AX traversal. Comments returned an AX failure status even though the screenshot and hierarchy confirmed the action; this is retained in the external-smoke receipt. This manual fixture smoke is separate from installed-app verification and adds no automated assertion count.
+
+The initial installed build-151 candidate crashed during an external accessibility hierarchy read. Its pre-smoke native6/native7 and build/install receipts are preserved separately. Native8/9/10 accessibility-harness failures remain retained and excluded from the accepted results; native11 passes both requested suites after test-only corrections. These targeted results do not reopen historical minimum-Mac, battery, physical-display, signing or Apple-distribution gates, and no public or TestFlight update is claimed here.
+
+## Historical checkpoint — 0.4.91 (147)
+
+The [central report](../docs/qa/weekly-header-2026-11-02/REPORT.txt) records final source identity, actual tests, retained failures, installed version and open gates. Use that report for build 147 qualification and delivery status; no earlier results qualify the changed Week or header implementation. The last verified internal beta is 0.4.90 (146), available in Personal Testing, as recorded in the [internal handoff](../docs/qa/internal-testing-2026-11-02/READINESS.txt). The following checkpoint keeps its original source/receipt scope.
 
 ## Historical checkpoint — 0.4.81 (137), 16 October 2026
 

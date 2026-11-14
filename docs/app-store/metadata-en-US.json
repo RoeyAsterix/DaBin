@@ -1,64 +1,60 @@
 {
   "schemaVersion": 1,
-  "status": "DRAFT_NOT_FOR_UPLOAD",
+  "status": "BUILD_180_INTERNAL_TESTING_CANDIDATE",
   "locale": "en-US",
   "candidate": {
     "bundleIdentifier": "com.dabin.mac",
-    "version": "0.4.89",
-    "build": "145",
+    "version": "0.4.108",
+    "build": "180",
     "minimumMacOS": "14.0",
     "architecture": "arm64"
   },
   "productPage": {
     "name": "DaBin",
-    "subtitle": "Capture, organize and focus",
+    "subtitle": "Project notes, tasks and audio",
     "primaryCategory": "PRODUCTIVITY",
-    "promotionalText": "Keep useful text, images, documents and tasks close at hand. Find them locally, organize projects, and write rich notes with your desktop companion.",
-    "description": "DaBin is a desktop companion for the useful bits of your day. Keep captures, tasks and project notes together on your Mac, then find them when you need them.\n\nSAVE WHAT MATTERS\nPaste text or links, drop images and files, or import a document. Preview images, screenshots and supported PDFs and documents. Turn a saved item into a task while keeping its image or document preview. Open the saved file's folder when you need the original copy stored by DaBin.\n\nFIND IT AGAIN\nSearch stays visible in Captions, Day and Week. Find saved text and words recognized locally in supported images, PDFs and documents, then refine results by project, type, source or date. Search covers content saved into DaBin, not every file on your Mac.\n\nPLAN YOUR TASKS\nSee Today, Upcoming and Completed tasks, and keep planned work and deadlines in view. Add checklist steps, priorities, reminders and focus time. A timer ending alerts you through the robot; you decide when to mark the task complete.\n\nKEEP PROJECTS TOGETHER\nOrganize related captures, tasks and notes by project. Rename, archive, move a project's contents into another project, or remove it through project management. Select one or many cards using the visible upper-left controls, then copy, export, archive or delete them. Recently Deleted supports recovery before permanent deletion.\n\nMAKE ROOM FOR IDEAS\nProject notes support rich text, headings, lists, links, color, find and undo. Paste or drop images and files, or draw with your mouse or trackpad and insert the sketch. Notes autosave locally. Export an editable RTFD note or save a visual PDF copy. Rich notes use inline attachments, with document and image-size limits.\n\nCHOOSE WHAT TO CAPTURE\nAuto Capture is optional and off by default. Enable clipboard changes, new images in a screenshot folder you choose, or both. It does not record the live screen or import existing folder contents. A visible menu-bar indicator shows monitoring, and you can pause at any time. App exclusions and sensitive-clipboard checks are best effort.\n\nLOCAL BY DESIGN\nNo account, ads, in-app purchases, analytics or cloud sync. Captures, project notes and searchable text stay on this Mac. Optional website previews are off by default; enabling them contacts websites for manually saved links. Automatically captured links never fetch previews. You control exports, local backups and removal. A folder synchronized by another service may upload files you place there.\n\nMade for Apple Silicon Macs running macOS 14 or later.",
-    "keywords": "clipboard,screenshots,notes,files,tasks,projects,focus,reminders,organizer,local,robot",
-    "privacyPolicyURL": "https://github.com/RoeyAsterix/DaBin/blob/main/native/Resources/PrivacyPolicy.md",
-    "supportURL": null,
-    "copyright": null,
-    "marketingURL": null
+    "promotionalText": "Drop a reference on your desktop robot, turn it into a reminder, or bring a reMarkable sketchbook into your project. Free on Mac, with no ads or in-app purchases.",
+    "description": "Keep the reference, the decision and the next step together. DaBin is a little robot that lives by your Mac’s camera or in a screen corner. Drop something on it when inspiration strikes. Come back when it’s time to act.\n\nCatch it while it’s there\nDrop in text, a link, an image or a file. Open Captions to browse previews, read the discussion below a saved item, or look back by day and week. Pin a card to a project shelf to keep it handy. Drag a saved item into a message, document or another app that accepts it. Optional Auto Capture can save new clipboard items, screenshots from a folder you choose, or both.\n\nSet a shortcut in Manage projects to file a selected card or save copied text, images and files to that project. You choose which projects have a shortcut.\n\nGive it a next step\nTurn a capture into a task and keep the original preview. Attach another file, add a checklist or leave a comment beneath the description. Set a deadline or reminder and find the work again in Today or Upcoming. When the reminder is due, click DaBin or its little clock to open the task.\n\nBring your notebook to your desk\nConnect the reMarkable desktop companion’s local notebook folder, or choose a folder of exported PDFs. DaBin keeps its own PDF copies of supported notebooks with your projects. A changed notebook refreshes its existing card. Turn the notebook card into a task and keep its pages attached. DaBin’s import runs one way on your Mac. The companion handles its own tablet sync.\n\nCatch the words, too\nRecord Mac audio and optionally include your microphone. Save the recording as a dated voice caption, play it back or turn it into a task. After an optional model download, transcribe English on your Mac and search for the words you remember. An additional model can label different speakers on macOS 15 or later.\n\nFind what you meant to keep\nSearch from any tab. Find saved text, project notes, voice transcripts and words recognized in supported images and documents. Narrow results by project, date, source or type. Keep project notes with your references, with formatting, sketches and inline attachments.\n\nMake DaBin yours\nChoose the camera island, a screen corner or either location on approach. Pick a corner for external displays and set the window size you like. The guided walkthrough shows each move using a fictional project. Replay a gesture, turn on spoken explanations or use still examples with Reduce Motion.\n\nDaBin is free, with no ads, subscriptions or in-app purchases. No account is required. Captures, notebooks, recordings and search stay on your Mac unless you share or export them. Optional link previews contact the websites you save. Speech models download from Hugging Face when you choose to install them.\n\nFor Apple silicon Macs running macOS 14 or later.",
+    "keywords": "clipboard,screenshot,organizer,reminders,meeting,transcription,offline,checklist,reference,focus",
+    "privacyPolicyURL": "https://dabin-support.asterixrl.chatgpt.site/privacy.html",
+    "supportURL": "https://dabin-support.asterixrl.chatgpt.site",
+    "copyright": "2026 Roey Libfeld",
+    "marketingURL": null,
+    "whatsNew": "Pin cards to a project shelf with one click. Open a caption to see its preview and comments together, or jump to Reminder and Details. Set an optional keyboard shortcut in Manage projects to file a selected card or save copied files straight to that project. Find reMarkable notebook import at the bottom of Storage."
   },
   "review": {
     "contactName": null,
     "contactEmail": null,
     "contactPhone": null,
     "signInRequired": false,
-    "notes": "DaBin is an Apple Silicon macOS 14+ menu-bar app with a floating desktop companion and workspace. No account, demo login, payment, advertising or in-app purchase is required. Updates in the Store build are managed by the Mac App Store.\n\nOPEN AND QUIT: Open DaBin, then use its menu-bar item > Open DaBin or click the revealed desktop robot. Closing the workspace leaves the menu-bar app running. Quit from the menu bar or Settings to stop services and close the robot.\n\nCAPTURE AND SEARCH: Paste fictional text with Command-V, drop a sample image/PDF/file, or use Import files. Search stays visible in Captions, Day and Week; try sidebar Captions and the DaBin logo; Command-K also opens search. Type a unique phrase, clear it, paste another query, and open a result. Local OCR/document search only indexes supported saved content. Project/type/date/source filters narrow the result set.\n\nCARDS: Selectors are always at the upper left. Select multiple image, file, text or task cards to Copy, Export ZIP, Archive or Delete. Delete moves content to Recently Deleted; permanent removal needs a separate confirmation. Export uses a native destination picker. Open original folder reveals DaBin's saved copy; external source files are not removed.\n\nTASKS: Create a task or turn a capture into one; its image/file preview remains available. Test Today, Upcoming and Completed task views, a planned date, deadline, checklist, reminder and focus timer. Ending focus creates a pending robot alert without completing the task; clicking the alert dismisses it. While active named-project recording owns the robot, it holds the project-name sign and task-alarm presentation waits. Pending reminders and focus completion remain available in Reminders; ending recording releases the robot when other presentation conditions permit. Notification permission is requested only when a reminder is saved; notification text omits capture contents. A robot focus alert can show the first three task-title words locally.\n\nPROJECTS AND NOTES: Create a fictional project. The project menu offers Manage projects below New project, with rename, archive, move contents and remove. Open project notes, type and format text, add a small image/file, insert a drawing, close and reopen to verify autosave. Export editable note writes RTFD; Save note makes a separate PDF capture for rich content. Make task can use that copy. A protected/unreadable rich note reports an error instead of saving an incomplete plain-text PDF; original data stays intact. Notes use inline attachments, not an unlimited spatial canvas. Embedded images are limited to 2400 pixels, 32 attachments and 16 million eight-bit image pixel-equivalents; oversized rich imports are refused with guidance, retaining existing notes.\n\nAUTO CAPTURE: Both channels start OFF. Enable clipboard and/or screenshot-folder monitoring through explicit consent. Screenshot capture needs a dedicated folder chosen in the native picker. Only later clipboard changes and new regular image files are considered; existing contents are a baseline. A red recording symbol indicates active monitoring, including with the workspace closed. Pause stops both selected channels. Exclusions and sensitive markers are best effort. This reads clipboard/file representations, not the live display.\n\nPRIVACY AND PERMISSIONS: Settings includes the full bundled policy and data controls. Captures, search/OCR and notes stay local; there is no developer analytics or cloud service. Optional manual website previews, off by default, contact the saved sites. Automatic links never fetch previews. The archive and backups are not separately encrypted by DaBin. The app does not request camera, microphone, Accessibility or Screen Recording permission. Sandbox grants support files/folders explicitly chosen by the user; networking supports optional previews. No privileged helper or automatic login item is installed.\n\nPlease use fictional review data. No backend or credentials are needed."
+    "notes": "DaBin 0.4.108 (180) is free. It runs on Apple silicon Macs with macOS 14 or later. No DaBin account or review credentials are required. Click the menu bar robot or open the workspace at the island or screen corner.\n\nWalkthrough. Open Settings → Access → Run tutorial, or Start walkthrough in the footer while Auto Capture is off or paused. The 15 chapters use fictional data. Chapter 9 demonstrates the reMarkable import. Use the speaker button for narration, Replay to repeat a gesture, or Escape to return to the previous screen. Reduce Motion provides manually stepped still examples.\n\nreMarkable. No hardware or reMarkable account is needed to try the export-folder path. Create a folder containing a harmless PDF. At the bottom of Settings → Storage, under reMarkable notebooks, select the destination project, choose Connect local folder… and grant access to the test folder. Choose View notes. Open the imported PDF or convert its card into a task. Replace the source PDF with a revised PDF of the same name and click Sync now. The existing copy updates. Disconnect leaves the imported card available. For the companion path, first let the companion finish syncing, then choose its local library. Unsupported native page features may require a PDF export. DaBin reads the chosen folder locally. Companion-to-tablet sync is managed by reMarkable.\n\nCore flows. Create a project from the toolbar picker. Drop an image or text on the robot. In Captions, open More and choose Turn into task. Add a comment or reminder and then find the capture using the persistent search field or its capture day. Auto Capture starts off. Clipboard records eligible new copies from outside DaBin. Screenshots requires a folder chosen by the user.\n\nAudio. From + choose Voice recording. macOS prompts for the audio sources you use. Recording captures sound played by the Mac and can include the microphone. Stop & save creates a local audio caption. Download the optional English model from Hugging Face to transcribe. Speaker separation requires an additional model and macOS 15 or later. Audio and transcripts stay on the Mac. Optional link previews contact destination websites. App Store builds receive updates through Apple.\n\nTo try project shortcuts, assign a combination to a sample project in Manage projects. Select a saved caption and press the shortcut. Then copy a sample file in Finder and press the shortcut while Finder is active. Use the card pin to add or remove it from the shelf.",
+    "contactStatus": "Name, email and phone present in App Store Connect App Review Information. Private details are retained there."
   },
   "ownerDecisions": {
-    "legalRightsHolder": null,
-    "supportEmail": null,
-    "price": "FREE \u2014 zero price in every selected storefront; explicitly requested by owner 2026-10-16",
-    "territories": null,
-    "releaseMethod": null,
-    "EUTraderStatus": "NON_TRADER \u2014 owner self-declaration confirmed 2026-10-27",
-    "contentRights": "Owner confirms necessary rights or permission to distribute DaBin code, robot, icon, artwork and included sample content; 2026-10-27"
+    "legalRightsHolder": "Roey Libfeld",
+    "supportEmail": "dabinsupport@gmail.com",
+    "price": "FREE — zero price in every selected storefront; explicitly requested by owner 2026-10-16",
+    "territories": "Published pricing table covers 175 storefronts at zero price. Availability is managed in App Store Connect.",
+    "releaseMethod": "Manual release",
+    "EUTraderStatus": "NON_TRADER — owner self-declaration confirmed 2026-10-27",
+    "contentRights": "Owner confirms necessary rights or permission to distribute DaBin code, robot, icon, artwork and included sample content; 2026-10-27",
+    "supportFormRecipient": "dabinsupport@gmail.com — owner approved 2026-11-02; email delivery setup remains pending"
   },
   "privacyDraft": {
     "tracking": false,
-    "developerDataCollection": "Draft: Data Not Collected, based on local-only content processing and no developer/partner collection. Reconfirm exact Store binary and optional website-preview practices before answering Apple.",
-    "thirdPartySDKs": "No external package, advertising, analytics or purchasing SDK found in source/project audit on 2026-10-16.",
+    "developerDataCollection": "Published Apple label: Data Not Collected. Audio, transcripts and archive stay local. Reconcile optional model-host request logs with Apple data types, purposes and linkage before certifying the label for either build.",
+    "thirdPartySDKs": "The bundled DaBinVoiceHelper integrates FluidAudio for opt-in model downloads from Hugging Face and local inference. No developer analytics or advertising integration was identified.",
     "accounts": false,
     "usesNonExemptEncryption": false,
-    "ageRating": "Complete the current questionnaire honestly; no final numeric rating assigned by this local audit. Private imported user content is not a public social/user-content service. Do not choose Made for Kids based on robot artwork.",
+    "ageRating": "Published 4+ in 172 storefronts with regional ratings in the other three.",
     "accessibilityLabels": "Evaluate common workflows in exact signed build against Apple criteria before declaring support; Larger Text label is not offered for Mac.",
     "encryptionBasis": "Info.plist declares ITSAppUsesNonExemptEncryption=false. Uses Apple HTTPS and CryptoKit AES-GCM for a temporary local search cache; do not answer that the app has no encryption. Owner must confirm export-compliance exemption against the exact build."
   },
   "pendingGates": [
-    "Candidate 0.4.89 (145) keeps the regular robot and project-name sign during active named-project recording. Task alarms wait while recording owns the robot, with reminders and focus-completion receipts retained. Source-bound QA, actual local delivery and remaining gates are recorded in docs/qa/recording-sign-2026-11-01/REPORT.txt. Existing App Store Connect drafts and historical materials remain unchanged; do not submit without owner approval.",
-    "Historical 0.4.84 (140) evidence remains in docs/qa/production-ready-2026-10-17/REPORT.txt for its source identity, actual Direct/Store/tooling/native input tests, installed version, materials and remaining gates. Never combine older source cohorts into a clean final pass.",
-    "Retain the unchanged 33 ms steady-zoom and 50 ms input-to-layout budgets. Build 144 optimization results, retained failures and invalid thermal qualification remain in docs/qa/optimization-2026-11-01/REPORT.txt; this recording-sign correction does not close those gates. Current source scope belongs to docs/qa/recording-sign-2026-11-01/REPORT.txt. Sustained arrivals, launch/search/memory/CPU and cold long-document qualification remain source-scoped requirements. Preserve every sample and complete text/selection/anchors.",
-    "Native List reentrancy/range warnings and visibly operable filtered project results require explicit source-scoped disposition in docs/qa/recording-sign-2026-11-01/REPORT.txt; successful compilation alone does not close stability gates.",
-    "Complete M1 Air 8 GiB/macOS 14 and supported-system runtime, physical trackpad/displays/Spaces/sleep/accessibility, external picker/bookmark/transfer workflows and controlled paired battery/all enabled capture services. Host-only diagnostics do not establish these gates; see docs/qa/recording-sign-2026-11-01/REPORT.txt.",
-    "Publish the bundled current privacy policy and verify live public-byte parity. Keep prior mismatches and publication observations scoped in docs/qa/production-ready-2026-10-17/REPORT.txt; HTTP success alone is not parity.",
-    "Confirm real maintained support/contact, copyright-holder name, private App Review name/email/international phone, territories and release method. The owner confirmed non-trader status and necessary distribution rights on 2026-10-27; applying the corresponding declarations in Apple remains pending. Pricing remains resolved: completely Free, no ads, IAP, subscriptions or external payments; do not invent missing owner fields.",
-    "Confirm App Store Connect record/bundle ownership, available version/build, agreements and current privacy/age/export-compliance/content-rights/regional/accessibility declarations against the exact Store product. Source uses Apple HTTPS/CryptoKit encryption; the owner confirms the exemption.",
-    "Validate the exact Apple-distribution-signed Store archive/package, provisioning, entitlements, clean install/upgrade and runtime. Compare or recapture the historical build 137 fictional screenshots against that final product. The frozen 137 materials and historicalVerificationBuild137 object do not qualify candidate 145; see docs/qa/recording-sign-2026-11-01/REPORT.txt. No upload/review/approval is established."
+    "Owner retained the public review draft pending a decision on optional model-host request logging and Apple privacy answers.",
+    "Publish the bundled reMarkable privacy section on the public policy page. On November 13 the live page described speech model downloads and email support but did not include notebook import. The owner-requested support form is a separate pending project."
   ],
-  "updatedAt": "2026-11-01",
+  "updatedAt": "2026-11-13",
   "businessModel": {
     "appPrice": "FREE",
     "paidFeatures": false,
@@ -67,7 +63,7 @@
     "subscriptions": false,
     "externalPayments": false,
     "ownerInstructionDate": "2026-10-16",
-    "appStoreConnectApplied": false
+    "appStoreConnectApplied": true
   },
   "historicalVerificationBuild137": {
     "sourceCore": "eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9",
@@ -92,28 +88,18 @@
     "appStoreApproved": false
   },
   "localVerification": {
-    "candidateVersion": "0.4.89",
-    "candidateBuild": "145",
-    "status": "CURRENT_STATUS_IN_CENTRAL_REPORT",
-    "currentReport": "docs/qa/recording-sign-2026-11-01/REPORT.txt",
-    "distributionValidated": false,
-    "appStoreApproved": false,
-    "historicalLocalRelease139": "0.4.83 (139), direct/ad-hoc; historical verified delivery, not the current installation statement",
-    "historicalScreenshots": {
-      "version": "0.4.81",
-      "build": "137",
-      "count": 8,
-      "pack": "submission-pack-0.4.81-137-2026-10-16",
-      "currentCandidateParityVerified": false
-    },
-    "note": "Actual test, installed-version and current screenshot/material status is owned by the central report. This draft does not duplicate changing local pass/install counts; build 137 evidence remains historical. No App Store acceptance is inferred."
+    "candidateVersion": "0.4.108",
+    "candidateBuild": "180",
+    "scope": "Internal testing candidate. Qualification and delivery receipts are stored in docs/qa/testflight-180."
   },
   "ownerConfirmations": {
     "EUTraderStatus": {
       "value": "NON_TRADER",
       "confirmedAt": "2026-10-27",
-      "basis": "Direct owner response: I\u2019m not a trader under the DSA",
-      "appStoreConnectApplied": false
+      "basis": "Direct owner response: I’m not a trader under the DSA",
+      "appStoreConnectApplied": true,
+      "appStoreConnectAppliedAt": "2026-11-02",
+      "applicationEvidence": "Parent verified Apple browser state on 2026-11-02; see current Packet/APPLE_STATUS.json"
     },
     "contentRights": {
       "confirmed": true,
@@ -126,7 +112,545 @@
         "included sample content"
       ],
       "basis": "Direct owner response confirming necessary rights; does not assert sole ownership",
-      "appStoreConnectApplied": false
+      "appStoreConnectApplied": true,
+      "appStoreConnectAppliedAt": "2026-11-02",
+      "applicationEvidence": "Parent verified Apple browser state on 2026-11-02; see current Packet/APPLE_STATUS.json"
     }
+  },
+  "appStoreConnectDraftObservation": {
+    "date": "2026-11-11",
+    "version": "0.4.107",
+    "build": "171",
+    "state": "Waiting for Review",
+    "releaseMethod": "Manual release",
+    "screenshots": 10,
+    "reviewAttachmentBuild": 171,
+    "submissionID": "5033cc30-53c4-41e2-82a9-d5abd69dc2fd",
+    "submissionURL": "https://appstoreconnect.apple.com/apps/6815956446/distribution/reviewsubmissions/details/5033cc30-53c4-41e2-82a9-d5abd69dc2fd",
+    "observationScope": "Last verified public review state for build 171. Internal TestFlight delivery of build 172 is recorded separately."
+  },
+  "materialsRefresh150": {
+    "date": "2026-11-03",
+    "status": "INTERNAL_TESTING_LIVE_DRAFT_MATERIALS_VERIFIED",
+    "screenshotCount": 10,
+    "guidePages": 2,
+    "copyCheck": "13 local metadata checks passed",
+    "appleFieldsSaved": true,
+    "submittedForReview": false,
+    "record": "docs/app-store/distribution-0.4.94-150-2026-11-02/Review/REVIEW.txt",
+    "screenshotCountMeaning": "Ten prepared files have saved, final reload-verified Apple placements in order, with all ten assets processed.",
+    "appleFieldsSavedScope": "Fresh reload verifies beta description/What to Test/review notes/feedback email and public copy, subtitle, selected build and guide filename.",
+    "screenshotsSavedToAppleVerified": true,
+    "guideAttachmentUpdatedVerified": true,
+    "publicDraftBuildSelectionVerified": true,
+    "subtitleVerified": true,
+    "latestAttempt": "The ten sequential uploads persisted in order. After Apple completed Week and Corner, Tasks was the final Processing asset; its detail now explicitly shows Prepare for Submission and 2560×1600. Final navigation/reload retains all ten draggable thumbnails in order, build 150 and the new PDF attachment. No additional uploads were performed.",
+    "liveReceipt": "testflight-150-2026-11-02/apple/final-verification.json under the workspace parent (outside the source repository)",
+    "screenshotOrderReloadVerified": true,
+    "screenshotProcessingCompleteCount": 10,
+    "screenshotProcessingPendingCount": 0,
+    "screenshotProcessingPending": [],
+    "allScreenshotProcessingComplete": true,
+    "finalVerifiedAtLocalApproximate": "2026-11-03T08:54:00+02:00",
+    "finalScreenshotEvidence": [
+      "apple/draft-screenshots-completed.png",
+      "apple/assets-completed-verification.txt",
+      "apple/task-asset-completed.txt"
+    ]
+  },
+  "historicalAppStoreConnectDraftObservation146": {
+    "date": "2026-11-02",
+    "version": "0.4.90",
+    "state": "PREPARE_FOR_SUBMISSION",
+    "newScreenshots": 8,
+    "reviewAttachment": "Revised two-page PDF uploaded during materials review; Apple processing completion pending. See Packet/APPLE_STATUS.json.",
+    "manualRelease": true,
+    "contentRightsApplied": true,
+    "nonTraderDSAApplied": true,
+    "price": "FREE",
+    "storefronts": 175,
+    "privateReviewContactPreserved": true,
+    "supportForm": "OWNER_CHOSE_PENDING",
+    "appPrivacy": "DATA_NOT_COLLECTED_UNPUBLISHED_DRAFT",
+    "submittedForReview": false
+  },
+  "historicalMaterialsRefresh150Preparation": {
+    "date": "2026-11-02",
+    "status": "PREPARED_LOCALLY_AWAITING_APPLE_SIGN_IN",
+    "screenshotCount": 10,
+    "guidePages": 2,
+    "copyCheck": "13 local metadata checks passed",
+    "appleFieldsSaved": false,
+    "submittedForReview": false,
+    "record": "docs/app-store/distribution-0.4.94-150-2026-11-02/Review/REVIEW.txt"
+  },
+  "testFlight150Observation": {
+    "date": "2026-11-03",
+    "version": "0.4.94",
+    "build": "150",
+    "appleBuildID": "40edaa16-5397-4141-9168-a82ea1fb9010",
+    "group": "Personal Testing",
+    "status": "Testing",
+    "existingTesters": 1,
+    "scope": "Fresh authenticated Chrome reload verification.",
+    "betaDescriptionSaved": true,
+    "whatToTestSaved": true,
+    "betaReviewNotesSaved": true,
+    "feedbackEmailVerified": "dabinsupport@gmail.com",
+    "externalGroupAdded": false,
+    "publicSubmitted": false,
+    "observedAtLocalApproximate": "2026-11-03T08:48:00+02:00",
+    "groupBuildCount": 4,
+    "betaDescriptionExactPreparedMatch": true,
+    "whatToTestExactPreparedMatch": true,
+    "betaReviewNotesExactPreparedMatch": true,
+    "receipt": "testflight-150-2026-11-02/apple/final-verification.json under the workspace parent (outside the source repository)"
+  },
+  "historicalScreenshotProcessing150": {
+    "observedAtLocalApproximate": "2026-11-03T08:48:00+02:00",
+    "savedPlacements": 10,
+    "readyAssets": 7,
+    "processing": [
+      "03-tasks.png (10)",
+      "04-week.png (11)",
+      "10-corner.png (17)"
+    ],
+    "subsequentProgress": "Week and Corner completed first; Tasks completed last. All ten are complete at the final approximately 08:54 verification."
+  },
+  "historicalLocalVerification150": {
+    "candidateVersion": "0.4.94",
+    "candidateBuild": "150",
+    "status": "CURRENT_STATUS_IN_CENTRAL_REPORT",
+    "currentReport": "docs/qa/project-management-inline-2026-11-02/REPORT.txt",
+    "distributionValidated": true,
+    "appStoreApproved": false,
+    "historicalLocalRelease139": "0.4.83 (139), direct/ad-hoc; historical verified delivery, not the current installation statement",
+    "historicalScreenshots": {
+      "version": "0.4.81",
+      "build": "137",
+      "count": 8,
+      "pack": "submission-pack-0.4.81-137-2026-10-16",
+      "currentCandidateParityVerified": false
+    },
+    "note": "Build 150 local source-bound tests and installation remain recorded in docs/qa/project-management-inline-2026-11-02/REPORT.txt. The exact uploaded Store package was independently validated. Fresh authenticated Chrome reloads on 3 November verified build 150 Testing in the existing Personal Testing group and the saved beta/public copy. Fresh Store delta QA passed 11 suites/1,293 checks plus 31 isolated sandbox runtime checks. All ten current screenshot placements persisted in order after final reload; all ten assets have completed processing. Tasks, the last pending asset, explicitly shows Prepare for Submission and 2560×1600 in Apple Asset Library. Campaign evidence is in testflight-150-2026-11-02/status.json, apple/final-verification.json and qa/REPORT.txt under the workspace parent. Build 146 receipts and frozen materials remain historical. This metadata edit changes no live Apple field or frozen packet.",
+    "distributionValidationScope": "Exact uploaded build150 installer package, provisioning, entitlements and strict Store signature validation only; signed-product native UI, clean upgrade/runtime and minimum-Mac acceptance remain separate."
+  },
+  "historicalAppStoreConnectDraftObservation150": {
+    "date": "2026-11-03",
+    "version": "0.4.94",
+    "state": "PREPARE_FOR_SUBMISSION",
+    "scope": "Fresh authenticated Chrome final navigation/reload verification: all ten saved placements retain order and all assets have completed processing.",
+    "promotionalTextDescriptionKeywordsReviewNotesSaved": true,
+    "newScreenshots": 10,
+    "screenshotCountScope": "Ten current placements persisted after final navigation/reload in the verified order; all ten completed assets have draggable thumbnails.",
+    "preparedScreenshotCount": 10,
+    "screenshotUploadVerified": true,
+    "reviewAttachment": "DaBin-0.4.94-150-Guide.pdf persisted after reload; staged file is two pages, 1,131,922 bytes, SHA-256 f4ecaa11215e0675e3c4328661c959ffd9cc879e8a32657bc06aaef98f464e98.",
+    "matchingBuildSelectionVerified": true,
+    "subtitleVerified": true,
+    "privateReviewContactPreserved": true,
+    "supportForm": "OWNER_CHOSE_PENDING",
+    "submittedForReview": false,
+    "receipt": "testflight-150-2026-11-02/apple/final-verification.json under the workspace parent (outside the source repository)",
+    "latestBrowserEvidence": "testflight-150-2026-11-02/apple/final-verification.json under the workspace parent (outside the source repository)",
+    "observedAtLocalApproximate": "2026-11-03T08:54:00+02:00",
+    "publicCopyReloadVerified": true,
+    "screenshotOrder": [
+      "Capture",
+      "Projects",
+      "Tasks",
+      "Week",
+      "Day",
+      "Search",
+      "Notes",
+      "Preview",
+      "Island",
+      "Corner"
+    ],
+    "screenshotProcessingCompleteCount": 10,
+    "screenshotProcessingPendingCount": 0,
+    "screenshotProcessingPending": [],
+    "allScreenshotProcessingComplete": true,
+    "readyAssetDetailEvidence": {
+      "file": "01-capture.png",
+      "appleAssetName": "01-capture.png (8)",
+      "assetID": "88c00019-6433-8dde-802a-978bca3931b0",
+      "status": "Prepare for Submission",
+      "pixelSize": [
+        2560,
+        1600
+      ]
+    },
+    "reviewAttachmentFilenameReloadVerified": true,
+    "selectedBuild": "150",
+    "selectedBuildID": "40edaa16-5397-4141-9168-a82ea1fb9010",
+    "subtitle": "Captures, tasks and notes",
+    "finalCompletedAssetDetailEvidence": {
+      "file": "03-tasks.png",
+      "appleAssetName": "03-tasks.png (10)",
+      "assetID": "37800019-6433-8dde-8015-5809d199e490",
+      "status": "Prepare for Submission",
+      "pixelSize": [
+        2560,
+        1600
+      ]
+    },
+    "finalScreenshotEvidence": [
+      "apple/draft-screenshots-completed.png",
+      "apple/assets-completed-verification.txt",
+      "apple/task-asset-completed.txt"
+    ],
+    "evidenceBase": "testflight-150-2026-11-02 under the workspace parent"
+  },
+  "historicalReviewNotes150": "DaBin 0.4.94 (150)\n\nDaBin is free for Apple Silicon/macOS 14+. No account, login, payment, ads or in-app purchases. The Store build uses Mac App Store updates.\n\nCHANGES SINCE 146: The fixed header contains robot, Record, project, New task, Settings, export/data management, expand and close; Search remains above Projects/Tasks/Captions. Week shows each capture once on its original date. Saved-task content stays above Comments/Reminder and task controls. Captions no longer has the inline idea/task composer; paste/drop or use New task. Manage projects opens inside the workspace below the header. Done returns to the previous view/draft; Back/Escape cancel an active form first, then return.\n\nOPEN / TUCK AWAY / QUIT: Use menu-bar item > Open DaBin or click the revealed robot. Double-click the open workspace's robot head to tuck away while preserving view/drafts. Settings offers Corners, Camera island or Both; Both reveals one robot at the approached location. External displays use the chosen corner. Closing the workspace leaves the app running; Quit stops its services.\n\nCAPTURE / SEARCH: Use fictional data. Paste text with Command-V or drop an image/PDF/file. Command-K opens Search. Find a saved phrase, clear it, paste a query and open a result. Filter by project, type, source or date. On-device OCR/document search indexes supported saved content only.\n\nCARDS / TASKS: Upper-left selectors allow bulk Copy, Export ZIP, Archive or Delete. Delete uses Recently Deleted; permanent removal is separately confirmed. Open original folder reveals DaBin's saved copy. Convert a capture to a task; its preview remains. Check Today/Upcoming/Completed, dates, deadlines, checklists, comments, reminders and focus. A focus alarm does not complete the task. Notification permission is requested when saving a reminder; notifications omit contents. A robot focus alert can show the first three title words locally.\n\nPROJECTS / NOTES: Project menu > New project or Manage projects. Rename, archive/restore, move contents and remove/delete remain available. Project notes support formatted text, small inline images/files and inserted drawings. Reopen to check autosave. Export editable note writes RTFD; Save note creates a separate capture (PDF for rich notes). Notes are not an unlimited canvas. Limits: 2400-pixel images, 32 attachments, 16 million eight-bit image pixel-equivalents. Oversized imports show guidance; unreadable/protected notes report errors rather than save incomplete PDFs.\n\nAUTO CAPTURE: Clipboard and screenshot-folder channels start OFF and require consent. Choose a dedicated folder in the native picker. Only later changes/new regular images are captured; existing content is not imported. Record/Pause controls enabled channels; the robot holds the active named project's sign. This reads clipboard/files, not live video. Exclusions/sensitive markers are best effort.\n\nSETTINGS / PRIVACY: Turning off Enable zoom disables workspace/preview magnification; fit, scrolling and page navigation remain. Data controls include local archive backup/restore and Recently Deleted. Optional manual website previews start OFF and contact saved sites; automatic links never fetch previews. No developer analytics/cloud service. Archives/backups are not separately encrypted by DaBin. No camera, microphone, Accessibility or Screen Recording permission is requested. Sandbox file access follows user selections; networking supports optional previews. No privileged helper, automatic login item, backend or review credentials.",
+  "testFlight153Observation": {
+    "verifiedAt": "2026-11-03T10:30:47.989Z",
+    "version": "0.4.97",
+    "build": "153",
+    "appleBuildID": "6fbb3ed7-97a5-48ac-ace5-c6aa73f795c6",
+    "group": "Personal Testing",
+    "groupID": "88bf737b-ecd4-48ed-b084-73cee2f3a93c",
+    "groupType": "Internal",
+    "testerCount": 1,
+    "buildCount": 5,
+    "status": "Testing",
+    "expiresInDays": 90,
+    "whatToTestSaved": true,
+    "publicReviewSubmitted": false,
+    "newTestersAdded": false
+  },
+  "historicalLocalVerification155": {
+    "candidateVersion": "0.4.99",
+    "candidateBuild": "155",
+    "status": "INSTALLED_LOCAL_RELEASE_WITH_INITIAL_FULL_QA_FAILURES",
+    "currentReport": "docs/qa/full-qa-155-2026-11-03/REPORT.txt",
+    "targetedReport": "docs/qa/task-selection-row-2026-11-03/REPORT.txt",
+    "distributionValidated": false,
+    "appStoreApproved": false,
+    "note": "Build 155 was installed locally with strict ad-hoc signatures and matching executable bytes. Four targeted suites passed 3,900 checks. Its later full Direct run completed 149 suites: 145 passed and four failed. These results remain historical source-scoped evidence and do not qualify candidate 156. No build 155 Apple upload, signed Store runtime or public submission is implied.",
+    "fullDirectResult": {
+      "status": "failed",
+      "suites": 149,
+      "passed": 145,
+      "failed": 4,
+      "sourceFingerprint": "f6762807d397ad8f158f4928c058c643dd92db469c8d5ef27cf5fa407fa76303",
+      "report": "full-qa-155-2026-11-03/full-direct/report.json under the workspace parent"
+    }
+  },
+  "historicalLocalVerification156": {
+    "candidateVersion": "0.4.100",
+    "candidateBuild": "156",
+    "status": "QA_COMPLETED_OPEN_GATES",
+    "currentReport": "docs/qa/full-qa-155-2026-11-03/REPORT.txt",
+    "installedVersion": "0.4.100",
+    "installedBuild": "156",
+    "installedCandidateMatchesCurrent": true,
+    "distributionValidated": false,
+    "appStoreApproved": false,
+    "note": "Local ARM64 Direct Release 0.4.100 (156) is installed with fresh SearchInput 1,544 checks, strict ad-hoc signatures, matching app/updater hashes and expected running path. Final Direct QA passed 146/149 suites; intermittent native drag and two timing failures remain open. Selected Store/sandbox/unsigned packaging/XCTest checks passed within their separate scopes. Resource startup drain, invalid 10k thermal evidence, PDF/DOCX visibility, native warnings and hardware acceptance remain open. Offline tooling passed 153 distinct tests before final documentation updates; affected metadata/README revalidation is recorded separately. No build 156 Apple upload, distribution-signed Store runtime or public approval is implied."
+  },
+  "historicalPendingGates156": [
+    "Local candidate 0.4.100 (156) is installed and QA is completed with open gates; final Direct result is 146/149, not release acceptance. The last documented distributed beta/public draft remains 0.4.97 (153): Personal Testing, one tester, five builds, ten completed screenshots. Build 156 has not been uploaded; its task changes require refreshed distribution materials before an Apple update. No public review submission or approval is established.",
+    "Historical 0.4.84 (140) evidence remains in docs/qa/production-ready-2026-10-17/REPORT.txt for its source identity, actual Direct/Store/tooling/native input tests, installed version, materials and remaining gates. Never combine older source cohorts into a clean final pass.",
+    "Retain unchanged 33 ms steady-zoom and 50 ms input-to-layout budgets. Final build 156 preview/workspace runloop p95 is 34.572/48.853 ms; the 600-second workspace diagnostic records 48.417 ms and remains failed. Historical build 155 50.42 ms and older results stay in their original cohorts. The 5k host numeric targets exclude 127.604 s derived startup drain beyond explicit cooldown; 10k numeric acceptance evidence is invalid under fair thermal state. First long-text query is correct but takes 585.290 ms. Current source-scoped evidence is docs/qa/full-qa-155-2026-11-03/REPORT.txt. Preserve samples and complete text/selection/anchors.",
+    "Final source log audit retains 14 native List reentrancy warnings, one range truncation and 65 unattributed sandbox-extension denials. NativeContentDrag remains intermittent (Code 25, fixed repeats pass/fail/pass). Passing checks do not close these stability gates; disposition and bounded crash evidence are in docs/qa/full-qa-155-2026-11-03/REPORT.txt.",
+    "Complete M1 Air 8 GiB/macOS 14 and supported-system runtime, physical trackpad/displays/Spaces/sleep/accessibility, external picker/bookmark/transfer workflows and controlled paired battery/all enabled capture services. Host-only diagnostics do not establish these gates; see docs/qa/full-qa-155-2026-11-03/REPORT.txt.",
+    "Publish the bundled current privacy policy and verify live public-byte parity. Keep prior mismatches and publication observations scoped in docs/qa/production-ready-2026-10-17/REPORT.txt; HTTP success alone is not parity.",
+    "Maintained public support and live current-policy parity remain pending. The owner explicitly kept the email-delivery form pending on 2 November. Apple retains the owner-provided private review contact and copyright; content rights and non-trader DSA declarations were applied and regulatory requirements showed complete. Free pricing and availability were freshly verified in all 175 storefronts; no ads, IAP, subscriptions or external payments.",
+    "Confirm App Store Connect record/bundle ownership, available version/build, agreements and current privacy/age/export-compliance/content-rights/regional/accessibility declarations against the exact Store product. Source uses Apple HTTPS/CryptoKit encryption; the owner confirms the exemption.",
+    "Initial PDF Fit remains visually unqualified: the registered cached screenshot and both large-media diagnostic Fit PNGs are blank, while later page 2 renders text. Both diagnostic DOCX screenshots are blank despite URL/frame checks; RTF zoom text is readable with clipped leading words/edge rows. No live diagnostic screenshot was obtained. Keep cached-view limitations distinct from an established live product defect or a visual pass; see current campaign visual-review and large-media records.",
+    "The exact uploaded build 153 Store package, provisioning, entitlements and strict signature were validated in testflight-153-2026-11-03. Its internal beta and ten draft screenshots were verified on 3 November. Those checks do not qualify build 156 signed-product UI, clean install/upgrade or minimum-device runtime. Preserve build 146/150/153 records as historical evidence; no public App Review approval is established."
+  ],
+  "historicalReviewNotes156": "DaBin 0.4.100 (156)\n\nDaBin is free for Apple Silicon/macOS 14+. No account, login, payment, ads or in-app purchases. The Store build uses Mac App Store updates.\n\nLOCAL DRAFT: build 156 is undergoing QA and has not been uploaded. Installed build 155 remains local; build 153 is the last verified internal beta.\n\nCHANGES SINCE 146: The fixed header contains robot, Record, project, New task, Settings, export/data management, expand and close; Search remains above Projects/Tasks/Captions. Week shows each capture once on its original date. Saved tasks use one scrolling page with Comments/Reminder below content. Images/PDFs have a lower-right full-screen action; generated filenames stay metadata. Captions no longer has the inline idea/task composer; paste/drop or use New task. Manage projects opens inside the workspace below the header. Done returns to the previous view/draft; Back/Escape cancel an active form first, then return.\n\nOPEN / TUCK AWAY / QUIT: Use menu-bar item > Open DaBin or click the revealed robot. Double-click the open workspace's robot head to tuck away while preserving view/drafts. Settings offers Corners, Camera island or Both; Both reveals one robot at the approached location. External displays use the chosen corner. Closing the workspace leaves the app running; Quit stops its services.\n\nCAPTURE / SEARCH: Use fictional data. Paste text with Command-V or drop an image/PDF/file. Command-K opens Search. Find a saved phrase, clear it, paste a query and open a result. Filter by project, type, source or date. On-device OCR/document search indexes supported saved content only.\n\nCARDS / TASKS: Upper-left selectors allow bulk Copy, Export ZIP, Archive or Delete. Tasks shows bulk actions only after selection; undated tasks join Today. Delete uses Recently Deleted; permanent removal is separately confirmed. Open original folder reveals DaBin's saved copy. Convert a capture to a task; its preview remains. Check Today/Upcoming/Completed, dates, deadlines, checklists, comments, reminders and focus. A focus alarm does not complete the task. Notification permission is requested when saving a reminder; notifications omit contents. A robot focus alert can show the first three title words locally.\n\nPROJECTS / NOTES: Project menu > New project or Manage projects. Rename, archive/restore, move contents and remove/delete remain available. Project notes support formatted text, small inline images/files and inserted drawings. Reopen to check autosave. Export editable note writes RTFD; Save note creates a separate capture (PDF for rich notes). Notes are not an unlimited canvas. Limits: 2400-pixel images, 32 attachments, 16 million eight-bit image pixel-equivalents. Oversized imports show guidance; unreadable/protected notes report errors rather than save incomplete PDFs.\n\nAUTO CAPTURE: Clipboard and screenshot-folder channels start OFF and require consent. Choose a dedicated folder in the native picker. Only later changes/new regular images are captured; existing content is not imported. Copies made in/from DaBin are not automatically captured; explicit Paste remains available. Record/Pause controls enabled channels; the robot holds the active named project's sign. This reads clipboard/files, not live video. Exclusions/sensitive markers are best effort.\n\nSETTINGS / PRIVACY: Turning off Enable zoom disables workspace/preview magnification; fit, scrolling and page navigation remain. Data controls include local archive backup/restore and Recently Deleted. Optional manual website previews start OFF and contact saved sites; automatic links never fetch previews. No developer analytics/cloud service. Archives/backups are not separately encrypted by DaBin. No camera, microphone, Accessibility or Screen Recording permission is requested. Sandbox file access follows user selections; networking supports optional previews. No privileged helper, automatic login item, backend or review credentials.",
+  "historicalLocalDraft157": {
+    "scope": "Local draft snapshot preserved before preparing candidate 160; this is not the external Apple build-157 status.",
+    "updatedAt": "2026-11-03",
+    "candidate": {
+      "bundleIdentifier": "com.dabin.mac",
+      "version": "0.4.101",
+      "build": "157",
+      "minimumMacOS": "14.0",
+      "architecture": "arm64"
+    },
+    "localVerification": {
+      "candidateVersion": "0.4.101",
+      "candidateBuild": "157",
+      "status": "QA_IN_PROGRESS",
+      "currentReport": "docs/qa/repair-157-2026-11-03/REPORT.txt",
+      "installedVersion": "0.4.100",
+      "installedBuild": "156",
+      "installedCandidateMatchesCurrent": false,
+      "distributionValidated": false,
+      "appStoreApproved": false,
+      "note": "Source repair candidate only. Last verified local Direct/ad-hoc installation is build 156; its complete receipts are preserved separately. Final current-source Direct, Store, timing/resources, tooling, live media, native input/transfer and installation remain pending. Scoped earlier diagnostics do not establish a clean final pass. The repair report owns later outcomes. No build 157 Apple update or public approval is implied."
+    },
+    "reviewNotes": "DaBin 0.4.101 (157)\n\nDaBin is free for Apple Silicon/macOS 14+. No account, login, payment, ads or in-app purchases. The Store build uses Mac App Store updates.\n\nLOCAL DRAFT: repair candidate 157 is in QA, not uploaded. Last verified local build: 156. Last recorded internal beta: 153.\n\nCHANGES SINCE 146: The fixed header contains robot, Record, project, New task, Settings, export/data management, expand and close; Search remains above Projects/Tasks/Captions. Week shows each capture once on its original date. Saved tasks use one scrolling page with Comments/Reminder below content. Images/PDFs have a lower-right full-screen action; generated filenames stay metadata. Captions no longer has the inline idea/task composer; paste/drop or use New task. Manage projects opens inside the workspace below the header. Done returns to the previous view/draft; Back/Escape cancel an active form first, then return.\n\nOPEN / TUCK AWAY / QUIT: Use menu-bar item > Open DaBin or click the revealed robot. Double-click the open workspace's robot head to tuck away while preserving view/drafts. Settings offers Corners, Camera island or Both; Both reveals one robot at the approached location. External displays use the chosen corner. Closing the workspace leaves the app running; Quit stops its services.\n\nCAPTURE / SEARCH: Use fictional data. Paste text with Command-V or drop an image/PDF/file. Command-K opens Search. Find a saved phrase, clear it, paste a query and open a result. Filter by project, type, source or date. On-device OCR/document search indexes supported saved content only.\n\nCARDS / TASKS: Upper-left selectors allow bulk Copy, Export ZIP, Archive or Delete. Tasks shows bulk actions only after selection; undated tasks join Today. Delete uses Recently Deleted; permanent removal is separately confirmed. Open original folder reveals DaBin's saved copy. Convert a capture to a task; its preview remains. Check Today/Upcoming/Completed, dates, deadlines, checklists, comments, reminders and focus. A focus alarm does not complete the task. Notification permission is requested when saving a reminder; notifications omit contents. A robot focus alert can show the first three title words locally.\n\nPROJECTS / NOTES: Project menu > New project or Manage projects. Rename, archive/restore, move contents and remove/delete remain available. Project notes support formatted text, small inline images/files and inserted drawings. Reopen to check autosave. Export editable note writes RTFD; Save note creates a separate capture (PDF for rich notes). Notes are not an unlimited canvas. Limits: 2400-pixel images, 32 attachments, 16 million eight-bit image pixel-equivalents. Oversized imports show guidance; unreadable/protected notes report errors rather than save incomplete PDFs.\n\nAUTO CAPTURE: Clipboard and screenshot-folder channels start OFF and require consent. Choose a dedicated folder in the native picker. Only later changes/new regular images are captured; existing content is not imported. Copies made in/from DaBin are not automatically captured; explicit Paste remains available. Record/Pause controls enabled channels; the robot holds the active named project's sign. This reads clipboard/files, not live video. Exclusions/sensitive markers are best effort.\n\nSETTINGS / PRIVACY: Turning off Enable zoom disables workspace/preview magnification; fit, scrolling and page navigation remain. Data controls include local archive backup/restore and Recently Deleted. Optional manual website previews start OFF and contact saved sites; automatic links never fetch previews. No developer analytics/cloud service. Archives/backups are not separately encrypted by DaBin. No camera, microphone, Accessibility or Screen Recording permission is requested. Sandbox file access follows user selections; networking supports optional previews. No privileged helper, automatic login item, backend or review credentials.",
+    "pendingGates": [
+      "Qualify source candidate 0.4.101 (157) using one frozen final source/configuration/documentation snapshot. Current acceptance remains false. Last verified local build is 156, last recorded internal beta/public draft is 153. Do not combine passing scopes from earlier repair candidates into a clean full run. Current authority: docs/qa/repair-157-2026-11-03/REPORT.txt.",
+      "Retain unchanged 50 ms input-to-layout and 33 ms runloop budgets. Candidate 7 workspace runloop p95 remains failed at 34.425 ms; newer repairs require their own results. Final 600-second workspace, 5k/10k resources and long-text measurements remain pending. Thermal-invalid 10k data and long startup-drain evidence from build 156 remain historical failures/limitations, not discarded samples.",
+      "Complete current native project Command-A/Edit Select All/Space/text-editor and content-drag regressions. Original-down/handoff and detach-all ownership changes require final runtime evidence. Exact mixed pasteboard/routing checks do not establish physical receiver delivery; preserve live failed receiver observations.",
+      "Complete live production PDF/DOCX zoom, pan, reset, selection hit testing/retention and owner replacement. Earlier live PDF Fit and standalone Quick Look glyph magnification have limited source scopes. Cached blank images remain historical; generic document page Fit is not promised. The first 75 MP PNG decode peak remains an explicit memory limitation.",
+      "Retain native warning investigation. Exact project restoration checks pass all 1006 IDs, but original range truncation remains unattributed. Public SwiftUI List reentrancy and private AppKit pasteboard sandbox warnings reproduce independently without attributing every DaBin warning. No suppression or blanket waiver is established.",
+      "Complete M1 Air 8 GiB/macOS 14 and supported-system runtime, physical trackpad/displays/Spaces/sleep/accessibility, external picker/bookmark/transfer workflows and controlled paired battery/all enabled capture services. Host-only diagnostics do not establish these gates.",
+      "Publish the bundled current privacy policy and verify live public-byte parity. Maintained public support and email delivery remain pending by owner instruction; dabinsupport@gmail.com is the eventual form destination. HTTP success alone is not policy parity.",
+      "Recheck App Store Connect ownership, agreements, version/build availability and current privacy/age/export-compliance/content-rights/regional/accessibility declarations against the exact Store product. Preserve prior owner confirmations and Apple observations; do not imply they were freshly verified for build 157.",
+      "Validate the exact Apple-signed build 157 package, clean install/upgrade/recovery/runtime and refreshed distribution material parity before an Apple update. The exact uploaded build 153 package and ten draft screenshots retain their original scope. No build 157 upload, public review submission or approval is established."
+    ]
+  },
+  "historicalLocalDraft160": {
+    "candidate": {
+      "bundleIdentifier": "com.dabin.mac",
+      "version": "0.4.104",
+      "build": "160",
+      "minimumMacOS": "14.0",
+      "architecture": "arm64"
+    },
+    "localVerification": {
+      "candidateVersion": "0.4.104",
+      "candidateBuild": "160",
+      "status": "QA_IN_PROGRESS",
+      "currentReport": "docs/qa/full-flow-2026-11-08/REPORT.md",
+      "installedVersion": "0.4.103",
+      "installedBuild": "159",
+      "installedCandidateMatchesCurrent": false,
+      "distributionValidated": false,
+      "appStoreApproved": false,
+      "note": "Local candidate 160 is prepared for final-source QA; build 159 is the campaign's recorded installed/local baseline. The baseline completed 149 of 150 registered Direct Release suites, with the workspace active-zoom runloop gate failed. Final candidate results, installation and distribution qualification require their own receipts. This local draft does not change Apple's separately recorded build 157 submission/distribution status or establish upload, availability, submission or approval for candidate 160."
+    },
+    "pendingGates": [
+      "Qualify final local candidate 0.4.104 (160) against one frozen source/configuration/documentation snapshot. Current acceptance remains false. The build-159 baseline completed 149/150 registered Direct Release suites with unchanged inputs; its failed workspace zoom timing result remains in docs/qa/full-flow-2026-11-08/baseline-full/report.json. Passing earlier scopes do not establish a final-candidate full pass.",
+      "Keep the unchanged 50 ms input-to-layout and 33 ms active-zoom runloop budgets. Baseline159 workspace active-zoom p95 is 35.942416638 ms (failed); preview active-zoom p95 is 32.469208352 ms (passed in its bounded 30-second workload). Preserve prior failures and all samples. Final-source 600-second soak, 5k/10k resources, long-text and lowest-supported-Mac launch/idle/battery measurements remain separate qualifications.",
+      "Complete final-source native input, task comments, compact action reachability, search and transfer regressions. Preserve the passing baseline scopes and unresolved NSTableView warning investigation. Exact pasteboard representations and own-process/cross-process delivery do not certify physical drops to every external receiver.",
+      "Validate final-source live image/PDF/document reading, Fit/zoom/selection, reader focus and ownership against actual visual evidence. Keep snapshot-only omissions distinct from live defects. Preserve historical first-decode large-image memory limitations until a matching current measurement closes them.",
+      "Retain native warning and durability findings with exact source/log scope. Baseline synthetic restart and SIGKILL recovery passes do not establish physical power-loss recovery, universal crash freedom or a blanket waiver of AppKit warnings.",
+      "Complete M1 Air 8 GiB/macOS14 and supported-system runtime, physical gestures, Spaces/sleep/hotplug, accessibility, picker/bookmark/transfer and controlled paired battery/all enabled capture-services testing. Baseline159 did exercise both attached 1x/2x displays with 24 own-handler native drags and 9317 checks; that is not physical pointer/event-queue or unplug/sleep coverage.",
+      "Verify current live public-policy parity and maintained support delivery against their own records. Support form recipient dabinsupport@gmail.com is approved, but delivery setup remains pending by owner instruction unless later verified setup closes it. HTTP success or local copy alone is insufficient.",
+      "Keep Apple's existing build 157 submission/distribution record separate from this local candidate. Recheck exact current Apple availability, agreements and privacy/age/export-compliance/content-rights/regional/accessibility declarations before any new Apple update; preserve prior owner confirmations without relabeling them as fresh candidate160 verification.",
+      "Validate exact candidate160 Store packaging, Apple signing, installation/upgrade/recovery/runtime and refreshed material parity before a new external release action. Earlier Apple157 and historical146/150/153 receipts keep their own build/date/status. No upload, TestFlight availability, review submission or approval for candidate160 follows from this local draft."
+    ],
+    "updatedAt": "2026-11-08",
+    "scope": "Prior local candidate/status only; review notes are superseded by the candidate161 draft. Apple observation records elsewhere remain unchanged."
+  },
+  "priorVoiceCandidateVerification": {
+    "candidateVersion": "0.4.105",
+    "candidateBuild": "161",
+    "accepted": false,
+    "status": "selected native QA and unsigned packaging passed; live acceptance pending",
+    "note": "Local voice-caption candidate only. No new Apple upload, submission, availability or approval is established. Build160 installation and historical Apple157 statuses remain in their own records.",
+    "selectedNativeSuitesPassed": 32,
+    "voiceSpecificChecksPassed": 184,
+    "pythonTestsPassed": 101,
+    "unsignedPackagingChecksPassed": 56,
+    "sourceFingerprint": "545831fc006716966a3833a8a57c1f15d111331a49000e5ba785206e23ff4165",
+    "report": "../qa/voice-captions-2026-11-09/REPORT.md",
+    "installedBuild": "160",
+    "scope": "Historical voice-only candidate snapshot, before task drag/drop changes; not current source qualification."
+  },
+  "historicalLocalVerification161BeforeUIFixes": {
+    "candidateVersion": "0.4.105",
+    "candidateBuild": "161",
+    "accepted": false,
+    "status": "96 nonfocus suites and unsigned archive passed; zoom timing, native warnings, live acceptance and signing remain open",
+    "note": "Fresh unsigned archive includes the fixes. Installed160 remains unchanged; no upload or submission.",
+    "sourceFingerprint": "1b6ff94aa14298276201baa7eb7fff2b01ec2212c16c8a35c4847c42f283315e",
+    "nativeStoreNonfocusSuitesPassed": 96,
+    "pythonTestsPassed": 185,
+    "windowRuntimeSuitesPending": 62,
+    "windowRuntimeSuitesPassed": 1,
+    "installedBuild": "160",
+    "distributionPackagePrepared": false,
+    "report": "../qa/remaining-issues-2026-11-10/REPORT.md",
+    "priorVerification": "../qa/remaining-issues-2026-11-10/metadata-local-verification-before.json",
+    "exportError": "Last actual export: Xcode No Accounts; no Mac App Distribution certificate visible",
+    "windowSuitesCompiled": 64,
+    "windowRuntimeSuitesFailed": 1,
+    "windowRuntimeScope": "Two offscreen fixtures executed: timestamp passed, zoom timing failed. No unlocked window acceptance.",
+    "unlockedWindowAcceptanceEstablished": false,
+    "unsignedPackagingChecksPassed": 57,
+    "unsignedArchive": "../../native/build/testflight-161-prepared-03/DaBin-0.4.105-161-unsigned.xcarchive",
+    "executableSHA256": "0a00e99d74390d447acca4a3da26033adcf905e399b67c229f9c4d8d4e0eba89",
+    "matchingDebugSymbols": true,
+    "finalValidation": "../qa/remaining-issues-2026-11-10/final-validation.json"
+  },
+  "historicalLocalDraft161": {
+    "candidate": {
+      "bundleIdentifier": "com.dabin.mac",
+      "version": "0.4.105",
+      "build": "161",
+      "minimumMacOS": "14.0",
+      "architecture": "arm64"
+    },
+    "status": "DRAFT_NOT_READY_TO_SUBMIT",
+    "updatedAt": "2026-11-10T19:28:21.675046+00:00",
+    "productPage": {
+      "name": "DaBin",
+      "subtitle": "Captures, tasks and notes",
+      "primaryCategory": "PRODUCTIVITY",
+      "promotionalText": "Save useful things, turn them into tasks, and find them when you need them. Your free desktop buddy, with no ads or in-app purchases.",
+      "description": "Save useful things, find them again, and turn them into action.\n\nDaBin keeps captures, tasks and project notes together on your Mac, with a small desktop robot close at hand. Completely free, with no ads, subscriptions or in-app purchases.\n\n• SAVE WHAT MATTERS\nPaste text and links, drop images and files, or import a document. Browse supported images, screenshots, PDFs and documents as previews. Look back through your captures by day or week, and open the saved file's folder when you need it.\n\n• TURN A CAPTURE INTO A TASK\nKeep the image or document preview alongside the work. Add a deadline, checklist, comment or reminder, then use Today, Upcoming and Completed to see what needs attention. Start a focus timer when it is time to get going.\n\n• KEEP PROJECTS TOGETHER\nGive captures and tasks a project. Rename, archive, restore or move a project's contents inside DaBin. Select several cards to copy, export, archive or delete together. Recently Deleted lets you recover removed items before permanent deletion.\n\n• MAKE NOTES YOUR OWN\nFormat project notes with headings, lists, links and color. Add inline images and files, or draw with your mouse or trackpad and insert the sketch. Notes autosave locally. Export an editable RTFD note or save a PDF copy.\n\n• FIND YOUR THREAD AGAIN\nSearch from Projects, Tasks or Captions, including Day and Week. Find saved text and words recognized locally in supported images, PDFs and documents. Narrow results by project, type, source or date. Search covers what you save to DaBin, not every file on your Mac.\n\n• KEEP YOUR BUDDY WITHIN REACH\nChoose the camera island, screen corners, or either location on approach. Pick a preferred corner for external displays. Open your workspace, then double-click the robot's head to tuck it away. Zoom into previews, or turn zoom off in Settings.\n\nCAPTURE ON YOUR TERMS\nOptional Auto Capture saves later clipboard changes, new images in a screenshot folder you choose, or both. It starts off, shows when it is monitoring, and can be paused. It does not record your live screen. App exclusions and sensitive-clipboard checks are best effort.\n\nLOCAL BY DESIGN\nNo account, developer analytics or cloud sync. Captures, notes and search stay on your Mac. You control exports and backups. Optional website previews start off; enabling them contacts the websites behind manually saved links. Other services may upload files you place in their synced folders.\n\nFor Apple Silicon Macs with macOS 14 or later. Camera-island placement falls back to a corner on displays without an island. Notes use inline attachments and have size limits.",
+      "keywords": "clipboard,screenshot,projects,files,reminder,focus,organizer,offline,reference,robot",
+      "privacyPolicyURL": "https://github.com/RoeyAsterix/DaBin/blob/main/native/Resources/PrivacyPolicy.md",
+      "supportURL": null,
+      "copyright": "2026 Roey Libfeld",
+      "marketingURL": null
+    },
+    "review": {
+      "contactName": null,
+      "contactEmail": null,
+      "contactPhone": null,
+      "signInRequired": false,
+      "notes": "DaBin 0.4.105 (161) — LOCAL DRAFT, NOT SUBMITTED\n\nFree for Apple Silicon Macs on macOS 14+. No account, login, ads, purchases or subscriptions. This draft does not change Apple’s separately recorded build 157 status.\n\nVOICE CAPTIONS (NEW): Click/hover +, choose Voice recording, optionally name the meeting, then Start recording. Mac audio and microphone default on; the microphone can be disabled before starting. Start requests macOS microphone/system-audio permissions. On macOS 14, ScreenCaptureKit system audio uses Screen Recording access; no video output is registered or saved. Protected audio may be unavailable. Use headphones and inform participants. Pause stops inputs; Stop & save creates a local M4A caption at its original start date/time/project. Hiding controls does not stop a session. The header shows an ear and the robot holds a reel recorder; paused/Reduce Motion reels are still. Sessions stop at 1 hour or 1 GiB raw audio; interruption/recovery keeps written audio. No automatic restart after sleep/launch.\n\nOptional English model setup downloads about 486 MB from Hugging Face after explicit action. Transcription is offline/on-device afterward. Anonymous speaker separation requires macOS 15+; English ASR supports macOS 14. Labels are estimates, not real identities. No audio/transcript is sent for transcription. SDK/model licenses ship with the helper. Recordings can remain captions, become tasks or attach to tasks; playback, seek, transcript search/copy and retry are local.\n\nREGULAR CAPTURE: The eye option retains clipboard and screenshot-folder Auto Capture, not screen video. Both channels start OFF. Setup describes access; screenshots require a user-selected folder. Only later changes/new images are captured. Copies made in/from DaBin are skipped; explicit Paste remains. Exclusions and sensitive clipboard markers are best effort. Named-project Auto Capture keeps its project sign.\n\nWORKSPACE: Permanent Search spans Projects, Tasks and Captions/Day/Week. Captures appear once on their original receipt date. Upper-left card selectors support bulk Copy, ZIP export, Archive and Delete. Show original/Open original folder keep originals accessible. Tasks preserve source previews, with comments/reminders/planning below the content. Image/PDF attachments have full-screen controls. Projects support rename/archive/restore/move/remove/delete; rich notes support text formatting, inline files/images and inserted drawings.\n\nOPEN/HIDE: Click the robot or menu-bar Open DaBin. Double-click the workspace robot head to tuck away while preserving view/drafts. Corners, Camera island and Both are settings; Both reveals one robot on approach. Choose external-display corner. Closing the workspace leaves the app running. Quit waits for voice saving before normal draft checks.\n\nPRIVACY: Data/search stay local. No developer analytics/cloud sync. Optional manual website previews start OFF and contact saved sites; automatic links never fetch previews. Archives/backups are not separately encrypted. No camera or Accessibility permission is requested. A sandbox-inheriting local speech helper exits after each job. Model downloads and unfinished sessions are not part of archive backup. The Store build uses Mac App Store updates.\n\nQUALIFICATION: Current feature QA/hardware/signing/materials remain separate gates. Do not treat this local draft as approval or availability of build 161. Use fictional fixtures for review."
+    },
+    "localVerification": {
+      "candidateVersion": "0.4.105",
+      "candidateBuild": "161",
+      "accepted": false,
+      "status": "Selected current Header/Search/playback/robot checks pass; zoom and VoiceUI hover gates remain failed; live task drops and signing unqualified",
+      "sourceFingerprint": "3852e5cacfcbb1591ba607f77d99452470887a1ca76607d1e7c0301deb4c90d5",
+      "installedBuild": "160",
+      "note": "Installed build 160 unchanged. Current-source archive04 is prepared and unsigned; archive03 remains historical 1b. No new Apple upload, availability, submission or approval.",
+      "currentSourceReport": "../qa/remaining-issues-2026-11-10/unlocked-voice-fixes-04.json",
+      "robotFollowupReport": "../qa/remaining-issues-2026-11-10/voice-robot-fixed-05.json",
+      "currentPassedChecks": {
+        "HeaderInteractionTests": 5168,
+        "SearchWindowTests": 202,
+        "SearchInputTests": 1585,
+        "VoiceCaptionPlaybackTests": 28,
+        "VoiceRecordingRobotTests": 38
+      },
+      "voiceUICanonicalPassed": false,
+      "voiceUIChecksCompletedBeforeFailure": 29,
+      "physicalHoverVerified": false,
+      "nativeTaskDropAcceptanceEstablished": false,
+      "zoomSteadyP95Milliseconds": 33.257958479225636,
+      "zoomSteadyBudgetMilliseconds": 33,
+      "inputToLayoutP95Milliseconds": 33.29941653646529,
+      "unlockedWindowAcceptanceEstablished": false,
+      "distributionPackagePrepared": false,
+      "unsignedArchive04Status": "completed_unsigned_not_distribution_validated",
+      "report": "../qa/remaining-issues-2026-11-10/REPORT.md",
+      "finalValidation": "../qa/remaining-issues-2026-11-10/current-validation.json",
+      "exportError": "Last actual export: Xcode No Accounts; no Mac App Distribution certificate visible",
+      "historicalEvidenceNote": "Earlier 96 nonfocus suites, 64 window compilations and archive03 qualify source1b only. Current tooling was rerun successfully (185 tests); selected native reruns do not constitute a full current-source pass.",
+      "unsignedArchive": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/testflight-161-prepared-04/DaBin-0.4.105-161-unsigned.xcarchive",
+      "unsignedPackagingChecksPassed": 57,
+      "matchingDebugSymbols": true,
+      "executableSHA256": "7cd542606bff50d8bf5662ca17662b3260fab67c89be9039d8033d1c912b451f",
+      "archiveReceipt": "../qa/remaining-issues-2026-11-10/distribution/unsigned-archive-evidence-04/archive-receipt.json",
+      "pythonTestsPassed": 185,
+      "generatedProjectPassed": true,
+      "toolingReport": "../qa/remaining-issues-2026-11-10/offline-unlocked-final/report.json"
+    },
+    "pendingGates": [
+      "Resolve the unchanged 33 ms workspace zoom gate and canonical VoiceUI synthetic-hover failure; obtain actual pointer hover and task-drop/editor acceptance. Current Header 5,168, SearchWindow 202, SearchInput 1,585, Playback 28 and Robot 38 checks pass in separate recorded scopes. CUA inspection timeouts did not establish live drop acceptance. Final installation remains unperformed.",
+      "Verify live macOS permissions, microphone/system-audio routing, real sleep/wake and device interruption on supported OS/hardware. Synthetic PCM and offline speech tests do not establish these gates.",
+      "Resolve inherited existing workspace timing and recorded hardware/distribution gates.",
+      "Update public privacy policy and distribution materials for optional audio recording/model downloads before any external release. Local bundled policy is updated; no website publication is performed in this feature change.",
+      "Complete signed package validation, review SDK/model attribution and privacy declarations, and verify TestFlight processing under the existing internal-testing authorization. Public App Review submission is separate; none is performed by this local draft."
+    ],
+    "appStoreConnectDraftObservation": {
+      "date": "2026-11-03",
+      "version": "0.4.97",
+      "build": "153",
+      "state": "PREPARE_FOR_SUBMISSION",
+      "newScreenshots": 10,
+      "allScreenshotProcessingComplete": true,
+      "verifiedAt": "2026-11-03T10:36:30.372Z",
+      "submittedForReview": false,
+      "receipt": "testflight-153-2026-11-03/apple/draft-final-verification.json under the workspace parent",
+      "scope": "Historical authenticated browser verification for build 153; not a publication claim for the current local candidate."
+    }
+  },
+  "storeBuildInfo": "testflight-180/Store-Info.plist",
+  "materialsRefresh163": {
+    "date": "2026-11-11",
+    "publicCopy": "distribution-0.4.107-163-2026-11-11/Copy/en-US.json",
+    "guidePDF": "distribution-0.4.107-163-2026-11-11/Guide/DaBin-Quick-Guide.pdf",
+    "guideWeb": "distribution-0.4.107-163-2026-11-11/Guide/index.html"
+  },
+  "testFlight168Observation": {
+    "candidateVersion": "0.4.107",
+    "candidateBuild": "168",
+    "report": "../qa/testflight-168-2026-11-11/REPORT.md",
+    "appStoreConnectStatus": "Testing in Personal Testing",
+    "uploaded": true,
+    "submittedForPublicReview": false
+  },
+  "historicalAppStoreConnectDraftObservation164": {
+    "date": "2026-11-11",
+    "version": "0.4.107",
+    "build": "164",
+    "state": "Waiting for Review",
+    "releaseMethod": "Manual release",
+    "screenshots": 10,
+    "reviewAttachmentBuild": 164,
+    "supersededByBuild": "170"
+  },
+  "historicalLocalVerification170": {
+    "candidateVersion": "0.4.107",
+    "candidateBuild": "170",
+    "sourceFingerprint": "b46cd40b92c0699b8c0177ad9493ea509ad10d28fe097a31297e224f226940ad",
+    "appStoreConnectStatus": "Waiting for Review",
+    "nativeReleaseSuitesPassed": 28,
+    "packagingTestsPassed": 33,
+    "metadataAndArchiveTestsPassed": 29,
+    "report": "docs/qa/review-170-final-2026-11-11/BINARY-DELIVERY.md"
+  },
+  "historicalAppStoreConnectDraftObservation170": {
+    "date": "2026-11-11",
+    "version": "0.4.107",
+    "build": "170",
+    "state": "Waiting for Review",
+    "releaseMethod": "Manual release",
+    "screenshots": 10,
+    "reviewAttachmentBuild": 170,
+    "submissionID": "ef460595-4755-46d3-8f68-c731d79127c4",
+    "submissionURL": "https://appstoreconnect.apple.com/apps/6815956446/distribution/reviewsubmissions/details/ef460595-4755-46d3-8f68-c731d79127c4"
+  },
+  "testFlight172Observation": {
+    "version": "0.4.107",
+    "build": "172",
+    "appleID": "6815956446",
+    "platform": "macOS",
+    "appleUploadConfirmed": true,
+    "uploadAcceptedLocalTime": "2026-11-12 19:18:04.580",
+    "appleStatusAtHandoff": "Processing",
+    "uploadedPackageSHA256": "7bf98412dfc18d03e439866aed6e8be431d18188b67203d8b525ebdf68fbd37c",
+    "sourceFingerprint": "2c1ec9f21e1dce0788ef61b0a619ff2bb7aa570caeee341b6157e88d1d6e3002",
+    "exactPackageValidated": true,
+    "searchListRestored": true,
+    "group": "Personal Testing",
+    "groupStatus": "Testing",
+    "whatToTestSavedOnApple": true,
+    "groupType": "Internal",
+    "numberOfTestersInGroup": 1,
+    "expires": "in 90 days",
+    "verifiedAtUTC": "2026-11-12T17:24:45.551610+00:00",
+    "buildLink": "https://appstoreconnect.apple.com/teams/baf209b8-bfea-402a-a04b-4f18387e96bc/apps/6815956446/testflight/macos/305791cc-705a-412b-9ae0-2720d1bd65b1",
+    "groupLink": "https://appstoreconnect.apple.com/teams/baf209b8-bfea-402a-a04b-4f18387e96bc/apps/6815956446/testflight/groups/88bf737b-ecd4-48ed-b084-73cee2f3a93c",
+    "screenshot": "personal-testing.jpg"
+  },
+  "historicalLocalVerification172": {
+    "candidateVersion": "0.4.107",
+    "candidateBuild": "172",
+    "sourceFingerprint": "2c1ec9f21e1dce0788ef61b0a619ff2bb7aa570caeee341b6157e88d1d6e3002",
+    "appStoreConnectStatus": "Personal Testing — Testing",
+    "nativeReleaseSuitesPassed": 11,
+    "nativeReleaseReportedChecks": 3069,
+    "report": "docs/qa/workspace-172-2026-11-12/REPORT.md",
+    "deliveryReport": "docs/qa/testflight-172-2026-11-12/delivery.json"
+  },
+  "draftDeliveryScope": "Prepared for internal TestFlight. Public review status is tracked separately.",
+  "historicalLocalVerification173": {
+    "candidateVersion": "0.4.107",
+    "candidateBuild": "173",
+    "sourceFingerprint": "517144893ba8f3a234e6942bca02a487bafcbb104c5b5d23715233a4d049cf51",
+    "appStoreConnectStatus": "Local working draft; latest verified internal TestFlight build is172",
+    "report": "docs/qa/full-qa-172-2026-11-12/REPORT.md",
+    "finalInputReport": "docs/qa/full-qa-172-2026-11-12/final-inputs.json",
+    "installedBuild": "173",
+    "installedReceipt": "docs/qa/full-qa-172-2026-11-12/installed-173.json",
+    "installedSignatureAndHelperHashesVerified": true,
+    "installedLaunchVerified": true
   }
 }

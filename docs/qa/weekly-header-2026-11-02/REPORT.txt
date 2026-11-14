@@ -1,0 +1,219 @@
+DaBin 0.4.91 (147) — Week receipts and stable navigation
+2 November 2026
+
+Outcome
+SELECTED CHECKS ACCEPTED; LOCAL BUILD 147 INSTALLED AND OPEN. The fresh mandatory
+Search gate passed 1530 checks, including 20 native Clear/retype cycles.
+The 39-suite reconciliation has been refreshed against all current required
+inputs. Five fictional-data native UI renders passed visual review.
+The Release app is installed at /Users/roeylibfeld/Applications/DaBin.app;
+version, executable/helper hashes and strict deep signature were verified.
+Native installed-app navigation and Search checks passed. The previous build
+146 is preserved in the installer's rollback backup. Broader production
+qualification remains OPEN.
+
+The earlier mandatory gate's Week-to-Search clear focus failure (Code 1141)
+remains retained. Its cause is unconfirmed; no production focus fix was made.
+Passing current tests establish their observed scope, not a proven explanation
+for that earlier failure, full-registry acceptance or App Store certification.
+
+The original combined attempt remains 38/39. Its sole ProductFoundation
+failure was a stale fixture assumption that Inbox ignores the selected project.
+The fixture now selects Unfiled explicitly through navigateProject and retains
+recovery coverage. No production change followed that combined run. The final
+four-suite canonical gate passed ProductFoundation 97, WeeklyState 275,
+HeaderInteraction 5156 and SearchInput 1335 checks. Per-suite input comparison
+then established current 39-suite coverage; no failed receipt was rewritten
+and results from changed production sources were not silently combined.
+
+Current source identity
+Candidate: 0.4.91 (147), arm64, Release, direct channel.
+Production/resources fingerprint:
+eb8753619a5b12df8d45c89b186c77b1ef2cdd112a0f1b0d7f2be090fbfd62c0
+Build inventory fingerprint:
+625aef327d28543f9964a16419cd9f71ec52818d9e84b4f38fa915e51f4ef579
+Host: macOS 27.0.1 (26A434); Swift 6.4; SDK 27.0; macOS 14 target.
+These host results do not establish runtime on the minimum supported Mac.
+
+Behavior and regression coverage
+- Week groups active receipts by stored captureDay exactly once; task workdays,
+  deadlines, reminders and unfinished-task carryover do not add later receipts.
+  Display and bulk selection share the same snapshot. Day reuses its computed
+  cards, and the calendar derives occupied dates in one scan.
+- Logo, Record, project, New task, Settings, Export and manage, Expand and Close
+  retain their positions. Search stays above Projects/Tasks/Captions tabs;
+  tab-specific controls stay below. Long project names truncate with their full
+  accessible names retained. Native 380x430 minimum-content checks include the
+  complete three-line composer, its destination and status footer.
+- The header project scopes Projects, Captions and Tasks. New board paste/drop
+  uses that working project; Unfiled and All projects retain their intended
+  destinations. Search starts globally and keeps independent refinement through
+  Settings and editors. Existing drafts retain and disclose their destinations.
+- Accepted file promises freeze their destination. Later browsing cannot hijack
+  completion navigation; explicit project management remaps late results through
+  the shared input service. Rejected intake is not acknowledged as accepted;
+  repeated delivery of an already-accepted native event is consumed once.
+  Passive robot captures and parent-task attachments retain their own behavior.
+- Current suites cover selection/bulk actions, project management, task planning,
+  conversion/original preservation, navigation/editor focus, restart/recovery,
+  window movement/resizing, robot transitions and update-channel configuration.
+  Representative native checks: Header 5156, latest Search 1530, Today cards 1176
+  including the new Unfiled case, Daily capture 347, selection/bulk actions 222.
+  The aggregate receipt lists all 39 suites and their exact input/log receipts.
+- Durability fixtures passed 8586 checks with 1000 seeded records, 320 mixed
+  operations, 25 restart comparisons and four real SIGKILL boundaries. Separate
+  draft durability passed 35 parent checks across seven owned UI-process SIGKILL
+  boundaries, repeated recovery and failed-write retry. Fixtures use local
+  fictional archives and private pasteboards rather than the user's archive.
+- CrossDisplayStability completed 9317 checks and 24 native window moves between
+  the actual attached external 1x display and built-in Retina 2x display, paused
+  and recording with the project sign. This is native automated interaction,
+  not manual physical-input, sleep/wake or independent multi-Mac certification.
+
+Evidence
+Working directory (all campaign-relative paths below):
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/weekly-header-2026-11-02
+- acceptance-39-current-inputs.json: authoritative 39-suite reconciliation,
+  production/build fingerprints, individual current-input fingerprints and
+  original canonical receipts. Status PASSED_SELECTED_39_SUITES.
+  Refreshed after the stronger Search gate; the prior reconciliation is retained
+  as acceptance-39-before-search-stress.json.
+- build-search-gate-passed.json: latest mandatory Search gate passed 1530 checks,
+  including 20 native Clear/retype cycles; canonical report/logs at
+  native/build/qa/runs/20261102T174941722564Z-direct.
+- build-147-receipt.json and install-147-verification.json bind the Release
+  app to current source inputs, installed main/helper hashes, strict signature,
+  rollback backup and observed live smoke checks. These are local ad-hoc
+  signatures, not Apple distribution acceptance.
+- combined-acceptance-39.json: retained 38/39 attempt; canonical logs at
+  native/build/qa/runs/20261102T172119633319Z-direct under the source repository.
+- final-visual-gate.json: 4/4 passed; canonical report/logs at
+  native/build/qa/runs/20261102T173658759389Z-direct under the source repository.
+- visuals/runs/visual-147-644kiwmc/visual-review.json: five reviewed PNGs with
+  run-receipt.json binding production module, compiler, SDK and fixture bytes.
+  Captions, Tasks, Projects and Search use actual 400x820-point outer frames
+  (380-point content, 800x1640 pixels at 2x). Week uses 1440x880 points
+  (2880x1760 pixels). Eight distinct receipts occupy seven dates; the overdue
+  converted PDF appears only on its original 27 October date. Selectors,
+  previews, download icon and fixed header remain visible without overlap.
+  These are native offscreen production views, with fictional freelancer data,
+  not signed Store screenshots. No marketing canvas or image editing was used.
+- visuals/inbox-three-lines-before-intrinsic-fix.png and
+  visuals/inbox-three-lines-after-intrinsic-fix.png retain the compact composer
+  defect and corrected native rendering.
+- report-progress-retained.txt preserves the complete earlier report verbatim,
+  including intermediate scope, failures and observations.
+- regression-renders-preserved/relocation-manifest.json preserves 53 files
+  emitted into legacy default QA paths by current regressions. Tracked historical
+  QA paths were restored cleanly to their pre-run HEAD contents; these new
+  outputs are separate current evidence, not updates to historical receipts.
+Generated project consistency, canonical metadata (13 checks) and scoped
+whitespace checks passed. These static checks are distinct from user-flow QA.
+
+Local build and installation — COMPLETE
+The earlier failed mandatory Search attempt is retained at
+native/build/qa/runs/20261102T174126920570Z-direct; it built or installed no app.
+The older installed app was then quit normally. A diagnostic passed 1335 Search
+checks, followed by the fresh mandatory gate's 1530 checks with native repeated
+Clear/retype coverage. These owned test processes used caffeinate -di to keep
+the session awake. No production focus behavior changed; the earlier cause
+remains unconfirmed rather than attributed to the older app or desktop state.
+The direct Release build completed at 17:52:58 UTC. The canonical installer
+installed 0.4.91 (147), com.dabin.mac, and preserved build 146 at:
+/Users/roeylibfeld/Applications/.DaBinBackups/20261102-195516-2bfd3dcd.app
+Installed main executable SHA256:
+d7a1d0ecfe1dd7995a1e28c4dbb27439fc59ac073ec3c70def1e6851a8ce4425
+Installed update-helper SHA256:
+5e403fb8a15ed38100177e7a86d17a64aede37ae121d45682f8e8ba48ba75e67
+Both match the build receipt, whose full input inventory matches current files.
+The staged and installed clean copies passed codesign --verify --deep --strict.
+The workspace bundle had FinderInfo/file-provider metadata on app directories,
+so its in-place strict check failed. Attribute names are retained in
+build-source-attribute-names.txt. The canonical metadata-free copy resolved
+this packaging obstacle without weakening signature checks or altering keys.
+
+The installed app was launched and observed through native accessibility.
+Week, Tasks and Projects accepted complete fictional search queries and showed
+zero matches. Clear followed immediately by typing retained the complete query;
+Back restored the original Week and working project. Tasks retains Today,
+Upcoming and Completed; Settings, project management and export/backup menus
+remain accessible. The app is left open on Captions with Search empty and
+Auto Capture still paused. No user content was edited, exported or deleted.
+The installed panel's capture protection was not changed; visual evidence uses
+the separately reviewed native production views with fictional data.
+
+The build retains a pre-existing Swift concurrency warning at
+WorkspaceZoomScrollAnchor.swift:198: WindowSession is captured by a Sendable
+notification closure. This file is unchanged here, and the same warning appears
+in the 1 November production-module log. The observer explicitly uses the main
+queue and MainActor.assumeIsolated; that does not close the static-concurrency
+qualification issue. No new runtime failure was established by this warning.
+
+Performance and distribution limits
+The combined run grouped 5000 receipts in 3.931 ms; the final four-suite gate
+observed 3.895 ms. These are host-only grouping diagnostics, not full rendering,
+launch/search, RAM/idle CPU, battery or thermal qualification. Earlier 4.075 ms
+observation remains in the retained progress report. The existing 50 ms
+input-to-layout and 33 ms steady-zoom budgets are unchanged; build 146's
+46.729 ms large-archive steady-zoom result remains an open historical gate.
+Large-image memory, sustained-arrival, minimum-Mac/macOS 14, controlled battery,
+physical trackpad/display/sleep/accessibility and external transfer qualification
+require their own current-source receipts. No error-free/crash-free guarantee
+or claim of closing all prior performance and native List warning gates is made.
+
+Build 146 remains the last Apple-validated beta, Testing in Personal Testing.
+No build-147 Apple signing, upload or public submission occurred. Build-146
+signing, screenshots, guides and App Store draft keep their original scope;
+new source renders do not establish final signed-product material parity.
+The owner approved dabinsupport@gmail.com as the support-form recipient.
+Email delivery remains pending; the public support form is still a draft.
+
+Retained attempts and final dispositions
+Attempt                              Result    Disposition
+focused-initial.json                 8/9       Native export name was the symbol.
+header-label-diagnostic.json          Failed    AX adapter alone did not fix it.
+header-semantic-label.json            Failed    Native image still said download.
+  Export icon now has an explicit NSImage accessibilityDescription; exact name
+  passes in the current Header gate.
+header-context-final.json            Compile   Ambiguous trailing closure rejected
+  by warnings-as-errors; explicit completion argument corrected it.
+focused-final.json                   7/11      Export/focus/navigation diagnostics;
+  5000-receipt timing retained. No forced navigation reset was introduced.
+native-diagnostic-four.json          Partial   Workspace passed; duplicate native
+  paste consumption and six-point compact movement found. Both corrected.
+  Search diagnostic constants failed compilation; public names qualified.
+focused-acceptance.json              8/11      Daily actual editor nil despite
+  stored 4:3 selection; Header Shift-Tab failed before geometry; Search inactive
+  despite retained editor. Workspace passed 902. None counted as focus success.
+idle-focus-diagnostic.json           2/3       Stronger actual-editor Daily 347
+  and Search 1335 passed; Header reached multiline minimum-size failure.
+header-compact-diagnostic.json       0/1       Composer height 41 points displayed
+  only two of three lines; header, destination and footer bounds were contained.
+  Intrinsic vertical sizing corrected this; exact geometry assertions retained.
+focused-intrinsic-layout.json        10/11     Geometry and all three lines passed;
+  New Note destination model was correct but exact native AX footer label was
+  missing. Explicit semantic label corrected it; current Header 5156 passes.
+combined-acceptance-39.json          38/39     Legacy Inbox fixture expectation;
+  test-only explicit Unfiled recovery correction. No production change afterward.
+final-visual-gate.json               4/4       Current ProductFoundation, Weekly,
+  Header and Search passed, then all 39 current suite inputs were reconciled.
+Mandatory build Search gate          Failed    Later Week-to-Search clear failed
+  native focus (Code 1141), run 20261102T174126920570Z-direct. Cause unconfirmed;
+  no app built or installed by this attempt. The original failure is retained.
+Fresh mandatory Search gate          Passed    1530 checks, including 20 native
+  Clear/retype cycles; run 20261102T174941722564Z-direct. Earlier diagnostic
+  passed 1335. Current 39-suite inputs reconciled again; no production focus fix.
+visuals/preflight-initial-failure.json Failed  External renderer compared stdout
+  alone with merged compiler-version output. Fixed only external capture to
+  include stderr; compiler and SDK match exactly. No screenshots were created
+  by the failed preflight; all five later renders passed separate visual review.
+
+The transient Workspace-to-Search event did not reproduce with own-window key
+and route diagnostics or in current acceptance; its cause is not proven. Native
+focus failures retain their original failed status; later current-input runs
+passed the exact live-editor, active-application and keyboard requirements after
+the user left the unlocked desktop idle. Test-only diagnostics did not relax
+those requirements or modify production focus behavior. The later mandatory
+build failure and subsequent stronger passing gate remain separate receipts.
+The failure's cause remains unconfirmed; neither desktop state nor the former
+running app is asserted as its cause without evidence.

@@ -13,6 +13,7 @@ struct TaskFocusControls: View {
     /// detailed editors keep their existing controls.
     var taskCardStyle = false
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.workspaceZoom) private var zoom
     @State private var showDuration = false
     @State private var showSchedule = false
@@ -96,7 +97,7 @@ struct TaskFocusControls: View {
                     }.buttonStyle(.plain).accessibilityLabel("Set focus duration")
                         .accessibilityIdentifier("task-focus-duration-\(capture.id.uuidString)")
                         .buddyHelp("Set hours and minutes")
-                        .daBinPopover(isPresented: $showDuration, arrowEdge: .bottom) { durationForm.hoverTooltips() }
+                        .daBinPopover(isPresented: $showDuration, arrowEdge: .bottom, floatingChoices: true) { durationForm.hoverTooltips() }
                     Button {
                         if capture.taskPlanning?.effortMinutes == nil { openDuration() }
                         else { _ = state.toggleTaskFocus(capture) }
@@ -104,14 +105,18 @@ struct TaskFocusControls: View {
                         Image(systemName: running ? "pause.fill" : "play.fill")
                             .font(.system(size: 12, weight: .semibold))
                             .frame(width: 32, height: 32)
-                            .background(running ? accent.opacity(0.12) : accent, in: RoundedRectangle(cornerRadius: 7))
-                            .foregroundStyle(running ? accent : Palette.background)
+                            .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent,
+                                                classic: running ? accent.opacity(0.12) : accent, radius: 7)
+                            .foregroundStyle(workspaceStyle == .bubble ? Palette.foreground : running ? accent : Palette.background)
                     }.buttonStyle(.plain).disabled(capture.isCompleted)
                         .accessibilityLabel(running ? "Pause focus session" : "Start or restart focus session")
                         .accessibilityIdentifier("task-focus-play-\(capture.id.uuidString)")
                         .buddyHelp(running ? "Pause focus" : "Start focus")
-                }.padding(2).background(Palette.surface, in: RoundedRectangle(cornerRadius: 9))
-                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(Palette.line, lineWidth: 1))
+                }.padding(2)
+                    .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.surface, radius: 9)
+                    .overlay {
+                        if workspaceStyle == .classic { RoundedRectangle(cornerRadius: 9).stroke(Palette.line, lineWidth: 1) }
+                    }
         }
     }
 
@@ -125,7 +130,9 @@ struct TaskFocusControls: View {
     }
 
     private var taskCardFocusControl: some View {
-        HStack(spacing: 6) {
+        let layout = workspaceStyle == .bubble ? AnyLayout(BuddyActionFlow(spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
             Button(action: openDuration) {
                 HStack(spacing: 5) {
                     Image(systemName: "timer").font(.system(size: zoom.fontSize(12)))
@@ -138,13 +145,15 @@ struct TaskFocusControls: View {
                 .font(.system(size: zoom.fontSize(12), weight: .medium))
                 .padding(.horizontal, 8).frame(minHeight: 32)
                 .contentShape(RoundedRectangle(cornerRadius: 8))
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.line, lineWidth: 1))
+                .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.surface, radius: 8)
+                .overlay {
+                    if workspaceStyle == .classic { RoundedRectangle(cornerRadius: 8).stroke(Palette.line, lineWidth: 1) }
+                }
             }.buttonStyle(.plain).foregroundStyle(Palette.muted)
                 .accessibilityLabel(capture.taskPlanning?.effortMinutes == nil ? "Set focus time" : "Set focus duration")
                 .accessibilityIdentifier("task-focus-duration-\(capture.id.uuidString)")
                 .buddyHelp("Set hours and minutes")
-                .daBinPopover(isPresented: $showDuration, arrowEdge: .bottom) { durationForm.hoverTooltips() }
+                .daBinPopover(isPresented: $showDuration, arrowEdge: .bottom, floatingChoices: true) { durationForm.hoverTooltips() }
             if capture.taskPlanning?.effortMinutes != nil {
                 Button {
                     if capture.taskPlanning?.effortMinutes == nil { openDuration() }
@@ -154,8 +163,9 @@ struct TaskFocusControls: View {
                         .font(.system(size: zoom.fontSize(12), weight: .semibold))
                         .padding(.horizontal, 10).frame(minHeight: 32)
                         .contentShape(RoundedRectangle(cornerRadius: 8))
-                        .background(running ? accent.opacity(0.12) : accent, in: RoundedRectangle(cornerRadius: 8))
-                        .foregroundStyle(running ? accent : Palette.background)
+                        .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent,
+                                            classic: running ? accent.opacity(0.12) : accent, radius: 8)
+                        .foregroundStyle(workspaceStyle == .bubble ? Palette.foreground : running ? accent : Palette.background)
                 }.buttonStyle(.plain).disabled(capture.isCompleted)
                     .fixedSize(horizontal: true, vertical: false)
                     .accessibilityLabel(running ? "Pause focus session" : taskCardActionTitle == "Resume"
@@ -198,7 +208,78 @@ struct TaskFocusControls: View {
         scheduleTime = capture.taskPlanning?.plannedTime ?? ""
         error = nil; showSchedule = true
     }
-    private var durationForm: some View {
+    @ViewBuilder private var durationForm: some View {
+        if workspaceStyle == .bubble { bubbleDurationForm } else { classicDurationForm }
+    }
+
+    private var bubbleDurationForm: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text("Focus duration").font(.system(size: 12, weight: .semibold))
+                Spacer(minLength: 5)
+                Button { showDuration = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+                        .padding(5).background { DaBinBubbleSurface(tint: accent, role: .orb) }
+                }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close focus duration")
+            }
+            HStack(spacing: 5) {
+                bubbleTimeField("Hours", unit: "h", text: $hours)
+                bubbleTimeField("Minutes", unit: "m", text: $minutes)
+            }
+            HStack(spacing: 4) {
+                ForEach([15, 25, 45, 60], id: \.self) { preset in
+                    let active = Int(hours) == preset / 60 && Int(minutes) == preset % 60
+                    Button {
+                        hours = String(preset / 60)
+                        minutes = String(preset % 60)
+                        error = nil
+                    } label: {
+                        Text("\(preset)m").padding(.horizontal, 5).padding(.vertical, 3)
+                    }
+                    .buttonStyle(DaBinMenuRowButtonStyle())
+                    .overlay { if active { DaBinBubbleShape(role: .control).strokeBorder(accent, lineWidth: 1) } }
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+            if let error {
+                Text(error).font(.system(size: 11)).foregroundStyle(Palette.task)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let h = Int(hours), let m = Int(minutes), let total = TaskFocusSession.duration(hours: h, minutes: m) {
+                Text(TaskFocusSession.clock(TimeInterval(total * 60))).font(.system(size: 18, weight: .semibold, design: .rounded))
+                    .monospacedDigit().accessibilityLabel("Selected focus duration")
+            }
+            HStack(spacing: 5) {
+                Button { saveDuration(start: false) } label: {
+                    Text("Save").padding(.horizontal, 7).padding(.vertical, 3)
+                }
+                Button { saveDuration(start: true) } label: {
+                    Label("Start", systemImage: "play.fill").padding(.horizontal, 7).padding(.vertical, 3)
+                }
+                    .disabled(capture.isCompleted)
+            }.buttonStyle(DaBinMenuRowButtonStyle())
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 15).padding(.vertical, 11)
+        .frame(width: 202, alignment: .leading)
+        .background { DaBinBubbleSurface(tint: accent, role: .card) }
+        .onExitCommand { showDuration = false }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("bubble-focus-form")
+    }
+
+    private func bubbleTimeField(_ title: String, unit: String, text: Binding<String>) -> some View {
+        HStack(spacing: 3) {
+            TextField(title, text: text).textFieldStyle(.plain).multilineTextAlignment(.center)
+                .font(.system(size: 13, design: .monospaced)).frame(width: 32)
+                .padding(.horizontal, 6).padding(.vertical, 4)
+                .background { DaBinBubbleSurface(tint: accent, role: .control) }
+                .accessibilityLabel("Focus duration \(title.lowercased())")
+            Text(unit).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private var classicDurationForm: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Focus duration", systemImage: "timer").font(.system(size: 14, weight: .semibold))
             HStack(spacing: 10) {

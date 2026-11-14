@@ -4,6 +4,7 @@ import SwiftUI
 struct TodayPlanningScreen: View {
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     private var scope: String {
         get { state.todayPlanningScope }
@@ -60,7 +61,9 @@ struct TodayPlanningScreen: View {
                 scopeButton("Today", value: "today")
                 scopeButton("Upcoming", value: "later")
                 scopeButton("Completed", value: "done")
-            }.padding(2).background(Palette.soft, in: RoundedRectangle(cornerRadius: 10))
+            }.padding(2).background {
+                if workspaceStyle == .classic { RoundedRectangle(cornerRadius: 10).fill(Palette.soft) }
+            }
                 .frame(maxWidth: .infinity).layoutPriority(1)
                 .accessibilityElement(children: .contain).accessibilityLabel("Task views")
                 .accessibilityIdentifier("task-view-scope")
@@ -72,9 +75,14 @@ struct TodayPlanningScreen: View {
     private func scopeButton(_ title: String, value: String) -> some View {
         Button { scope = value } label: {
             Text(title).font(.system(size: 12, weight: scope == value ? .semibold : .medium))
-                .lineLimit(1).padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 32)
-                .background(scope == value ? Palette.surface : Color.clear, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(scope == value ? accent.opacity(0.35) : Color.clear))
+                .lineLimit(1).padding(.horizontal, 6).frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, minHeight: 32)
+                .taskControlSurface(bubble: workspaceStyle == .bubble, tint: scope == value ? accent : Palette.muted,
+                                    classic: scope == value ? Palette.surface : .clear, radius: 7)
+                .overlay {
+                    if workspaceStyle == .classic {
+                        RoundedRectangle(cornerRadius: 7).strokeBorder(scope == value ? accent.opacity(0.35) : .clear)
+                    }
+                }
                 .contentShape(RoundedRectangle(cornerRadius: 7))
         }.buttonStyle(.plain).foregroundStyle(scope == value ? accent : Palette.muted)
             .accessibilityLabel(title).accessibilityAddTraits(scope == value ? .isSelected : [])
@@ -99,11 +107,12 @@ struct TodayPlanningScreen: View {
             let ordered = reorderable ? items.filter { TaskPlanningPolicy.isPlanned($0, for: todayKey) } : []
             Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.muted)
                 .padding(.top, 8).accessibilityAddTraits(.isHeader)
-            ForEach(items) { capture in
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, capture in
                 TodayTaskCard(state: state, capture: capture,
                               reorderIndex: ordered.firstIndex(where: { $0.id == capture.id }),
                               reorderCount: ordered.count,
                               onMove: { index, delta in move(index, by: delta) })
+                    .environment(\.bubbleStackIndex, index)
                     .id("capture:" + capture.id.uuidString)
             }
         }

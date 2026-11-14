@@ -1,0 +1,59 @@
+DaBin task selection-row cleanup — 2026-11-03
+Candidate: 0.4.99 (155)
+Status: LOCAL_UPDATE_VERIFIED
+
+Scope
+Removes the idle item-count and Select all row from Tasks, including the
+empty-view count. Each card retains its always-visible selection button.
+Selecting a card reveals selected count, Select all, Copy, Export, Archive,
+Delete and Clear selection. Clearing selection hides the toolbar again.
+Other CaptionSelectionScope consumers retain their existing selection row.
+
+Validation
+Four targeted Direct Release suites pass 3,900 checks:
+WorkspaceWindowTests 948, CaptionSelectionInteractionTests 222,
+TodayTaskCardTests 1,186 and the canonical build's SearchInputTests 1,544.
+The production inputs remained unchanged across these runs. The first QA
+report retains the two passing suites and an initial task-test failure.
+The final task report proves native per-card selection, Select all and Clear
+activation plus all retained bulk controls, across the shared Tasks view.
+Tests cover empty/populated tasks, project scopes, narrow/wide sizes, zoom,
+light/dark appearance, selection transfer and scoped management behavior.
+
+Earlier test failure
+The new task assertion originally required AXPress in the legacy
+accessibilityActionNames list. macOS exposed an AXButton with an empty list,
+correct 55.5-by-32-point geometry and the modern accessibilityPerformPress
+selector. The diagnostic run records those values. The corrected test checks
+the role and modern selector, retains geometry checks, and activates Select
+all and Clear directly. No production-code change was needed for this test
+correction. All earlier reports/logs are retained.
+
+Visual review
+Reviewed three actual native fictional-data renders: compact 380-point
+Tasks at 100 percent, wide 760-point dark Tasks, and selected-task actions at
+380 points. The idle count/Select all row is absent, card selectors remain,
+and selected bulk actions wrap without overlap. Copies are retained in
+reviewed-renders/.
+
+Build and local delivery
+Canonical Release build completed without compiler warnings or errors.
+Strict signatures pass; installed application and updater bytes match the
+build receipt. Version 0.4.99 (155) is installed and running at
+/Users/roeylibfeld/Applications/DaBin.app.
+The guarded installer retained the previous app; see install.log.
+Source fingerprint: 1b8f16135fd67ce7b97d5b27ad69a128ebc8a47ad24426fdc10f21203ec61572
+
+Installed smoke
+Native UI inspection confirms Tasks has no idle count, Select all or empty
+bulk toolbar. Clicking an existing card selector revealed every bulk action;
+Clear selection removed that toolbar and retained the card selectors.
+The app was left in Tasks with no selection and recording paused. No saved
+content was changed and no bulk Copy/Export/Archive/Delete action was invoked.
+
+Limits
+Targeted validation only. Earlier physical multi-display, minimum-supported
+Mac, battery and large-archive performance qualifications remain separate.
+No Git push, TestFlight upload or public App Store submission was performed.
+Build 153 remains the last distributed internal TestFlight version.
+Evidence: /Users/roeylibfeld/Documents/ChatGPT/DaBin/task-selection-row-2026-11-03

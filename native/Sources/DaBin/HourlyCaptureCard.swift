@@ -6,6 +6,7 @@ import SwiftUI
 struct HourlyCaptureCard: View {
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var state: AppState
     let group: AutomaticHourGroup
@@ -89,11 +90,13 @@ struct HourlyCaptureCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(compact ? 10 : 12)
+        .padding(workspaceStyle == .bubble ? 7 : compact ? 10 : 12)
         .projectCardBackground(workspace: state.workspace, projectName: resolvedProject, cornerRadius: 12)
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Palette.line, lineWidth: 0.7)
+            if workspaceStyle == .classic {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Palette.line, lineWidth: 0.7)
+            }
         }
         .accessibilityElement(children: .contain)
         .alert("Delete \(removalCaptures.count) visible \(removalCaptures.count == 1 ? "capture" : "captures") from this \(removalScope)?", isPresented: $confirmsRemoval) {
@@ -148,8 +151,8 @@ struct HourlyCaptureCard: View {
                     category: action.primary.captureOrigin == .automaticClipboard ? "Copied" : action.primary.captureOrigin.displayName,
                     fontSize: compact ? 9 : 10)
                 DaBinMenu(.selection) {
-                    Button("Copy visible captures", systemImage: "doc.on.doc") { state.copyCapturesToClipboard(action.captures) }
-                    Button("Delete \(action.captures.count) visible \(action.captures.count == 1 ? "capture" : "captures")…", systemImage: "trash", role: .destructive) {
+                    DaBinMenuAction("Copy visible captures", systemImage: "doc.on.doc") { state.copyCapturesToClipboard(action.captures) }
+                    DaBinMenuAction("Delete \(action.captures.count) visible \(action.captures.count == 1 ? "capture" : "captures")…", systemImage: "trash", role: .destructive) {
                         requestRemoval(action.captures, scope: "action")
                     }.disabled(removalUnavailable)
                         .accessibilityIdentifier("capture-delete-action-\(action.id.uuidString)")
@@ -173,8 +176,10 @@ struct HourlyCaptureCard: View {
         .projectCardBackground(workspace: state.workspace, projectName: project(for: action),
                                cornerRadius: 12, baseColor: Palette.surface.opacity(0.74))
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Palette.line.opacity(0.76), lineWidth: 0.5)
+            if workspaceStyle == .classic {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Palette.line.opacity(0.76), lineWidth: 0.5)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(action.primary.captureOrigin.displayName) at \(captureClock(action.primary))")
@@ -193,10 +198,10 @@ struct HourlyCaptureCard: View {
     private var cardActions: some View {
         DaBinMenu(.selection) {
             CaptureCollectionOriginalFolders(state: state, captures: group.captures)
-            Button("Archive visible captures…", systemImage: "archivebox") {
+            DaBinMenuAction("Archive visible captures…", systemImage: "archivebox") {
                 state.requestCardManagement(captures: group.captures, notes: [], action: .archive)
             }.disabled(removalUnavailable)
-            Button("Delete \(group.visibleCaptureCount) visible \(group.visibleCaptureCount == 1 ? "capture" : "captures")…", systemImage: "trash", role: .destructive) {
+            DaBinMenuAction("Delete \(group.visibleCaptureCount) visible \(group.visibleCaptureCount == 1 ? "capture" : "captures")…", systemImage: "trash", role: .destructive) {
                 requestRemoval(group.captures, scope: "hour")
             }.disabled(removalUnavailable)
                 .accessibilityIdentifier("capture-delete-hour-\(hourIdentity)")

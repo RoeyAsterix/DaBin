@@ -1,0 +1,49 @@
+DaBin 0.4.96 (152): prevent recording DaBin's own copies
+Date: 3 November 2026
+Status: LOCAL_UPDATE_VERIFIED. DaBin 0.4.96 (152) is installed and running at the verified local path. Final-source qa-4 and the fresh native Search build gate pass seven unique Direct Release suites and 1,991 assertions on identical production/resource/runner inputs. Final compilation has no compiler warnings or errors; strict signatures, installed app/updater bytes and startup readiness pass. Installed Auto Capture remained paused; recording behavior was tested with private pasteboards and temporary archives. Earlier attempts remain preserved. No Apple distribution acceptance is claimed.
+
+Behavior
+- With clipboard recording enabled, Copy and Cut inside DaBin do not create new automatic captions. This includes native text selections in nonactivating windows and explicit card, multi-item, note, OCR-text, file-path and daily-export copy actions.
+- Copy retains the existing plain text, URL, file and rich-text representations. Manual Paste remains intentional input. A subsequent external copy, including identical text, remains eligible for recording.
+- Excluded external applications remain excluded when DaBin briefly takes keyboard focus and the user then copies and switches applications before the next timer tick.
+
+Implementation
+AppClipboard centralizes explicit writes and appends the private com.dabin.mac.clipboard-origin type. It does not use Concealed or Transient types, so other clipboard tools retain their normal behavior. Auto Capture checks advertised board/item types before materializing any content, promised file or native URL transfer.
+
+Native editors do not use the explicit-copy helper. AutoCaptureService recognizes DaBin's key-window ownership and consumes the clipboard change counter synchronously at the process-local key-window resignation boundary. This covers nonactivating panels whose keyboard ownership differs from NSWorkspace's frontmost application. The handoff clears DaBin's own stale exclusion while retaining an excluded external source. Application activation processing also remains synchronous on the main actor.
+
+No new polling timer, global event monitor, permission request or network operation is added. The existing clipboard interval, opt-in settings, pause/resume behavior and screenshot source attribution remain in place. Native drag and immutable import snapshot pasteboards are separate from the shared outgoing-copy helper.
+
+Accepted final-source targeted validation
+qa-4.json and qa-4.log record the final Direct Release cohort, completed 2026-11-03 at 09:49:27 UTC. Six requested suites pass: CaptureProvenanceTests 66, CaptureClipboardTests 43, DayExportUITests 36, AutoCaptureServiceTests 135, ProjectWorkspaceExportTests 71 and LocalFileLocationTests 96. Total: 447 assertions, not 447 independent user journeys. No failed or unrequested suite is counted as accepted.
+
+The runner reports sourceChangedDuringRun=false. All 188 recorded inputs were compared with their current bytes after completion and match. The final runner fingerprint is 95adc2c4722d4e015b7194d0da560c09d5522478b93749c817d040ec604813b7. Per-suite logs are copied under suite-logs; validation-summary.json records current acceptance and evidence-sha256.json hashes the copied receipts, logs and retained diagnostic material.
+
+Regressions cover marked plain/rich/multi-item copies, native text selection with an injected external frontmost application, synchronous focus handoff, excluded-source handoff, metadata-only rejection before lazy-provider access, preserved image/file formats, the next legitimate external copy and intentional manual Paste. Fixtures use isolated temporary archives and private pasteboards. The native selection test uses NSTextView.writeSelection and process-local focus notification; it does not drive a physical keyboard or exercise live native PDF selection. This is targeted acceptance, not a full registered-suite, screenshot-capture exercise, minimum-hardware, battery or distribution qualification.
+
+Accepted final-source canonical Search gate
+The fresh SearchInputTests gate passes 1,544 native UI assertions in run 20261103T094934700228Z-direct, completed 09:50:55 UTC. Its report and log are under build-search-gate; the runner fingerprint is 7f8805c14e5e57bb5b1b1db82e698858419f41b02e160fbc9aaf540ff3dfd1a9. All 182 recorded production/resource/runner inputs match qa-4 exactly, both runs report sourceChangedDuringRun=false, and their current recorded input hashes were verified after completion. validation-summary.json records seven unique suites and 1,991 assertions; earlier and repeated attempts are not added.
+
+The final Search log explicitly reports NOT VERIFIED for clicking Search after physical cross-display movement because only one display is attached. Its native UI checks remain separate from the private-board text-selection regression and do not establish live PDF selection behavior.
+
+Pre-correction canonical Search gate checkpoint
+The first canonical build's SearchInputTests passed 1,544 native UI assertions in run 20261103T094253479320Z-direct, completed 09:44:13 UTC. Its report and log are retained under pre-correction/build-search-gate. The report fingerprint is 97cef7891a3dcdb7301773aef34e13b8d3113cab6afe91ece9d81eba1e0d6a8b. The associated six-suite qa-3 checkpoint passed 447 assertions on the same earlier production inputs; pre-correction/validation-summary.json preserves their then-verified combined count and input comparison. The subsequent explicit actor-isolation source change means neither that Search pass nor the earlier combined 1,991 count is final-source acceptance; the new final-source acceptance is recorded separately above.
+
+The Search log explicitly reports NOT VERIFIED for clicking Search after physical cross-display movement because only one display is attached. The passing suite does not waive that scenario. Its native UI checks are separate from the private-board text-selection regression and do not establish live PDF selection behavior.
+
+Retained failed attempts
+qa-1 and qa-2 each passed five suites and failed AutoCaptureServiceTests at its new native-selection fixture. Their original reports, runner logs and failing suite logs remain under retained-failures; they remain failed and are not combined into the accepted count. The top-level Swift assertion terminated the test process after writeSelection returned false; the logs also contain sandbox-extension diagnostics, which are not the asserted failure.
+
+A standalone AppKit probe showed that this NSTextView advertises legacy native writable pasteboard types. Passing only the modern .string type returned false; declaring and passing the editor's actual writablePasteboardTypes returned true and retained the exact text without a DaBin marker. The fixture was corrected to follow that native contract. The probe source/log are retained under native-selection-probe. No production correction was needed for this fixture failure. qa-2 already included the separately reviewed excluded-source handoff fix; only the test fixture changed between qa-2 and accepted qa-3.
+
+Verified build and local delivery
+The first canonical build and its Search gate passed on the earlier source, but whole-module compilation emitted actor-isolation warnings. Its build-1.log and build-1-receipt.json remain under pre-correction and in the campaign folder; it was not installed. Explicit MainActor typing corrected the closure boundary without changing the intended clipboard behavior, followed by final qa-4 and the fresh Search gate.
+
+The final canonical ARM64 Release build completed at 09:52:58 UTC with no compiler warnings or errors in build.log. Its build-receipt.json matches current recorded inputs and the accepted QA production files. Build source fingerprint: c5dd7c228616b31f3c0e65714e90b9744d7092ebd9407f72eb218d8c1073d435. App executable SHA256: 964e5e1533d55eced6e4be129493333f3781aba035b7c726d7867636ac9b37d6.
+
+installed-verification.json records version 0.4.96, build 152, running at /Users/roeylibfeld/Applications/DaBin.app. Installed app and updater hashes match the built products and receipt; strict local ad-hoc signature checks pass. install.log preserves the previous app at /Users/roeylibfeld/Applications/.DaBinBackups/20261103-115337-29cd18e5.app. verify_install.py is retained with these receipts.
+
+installed-smoke.json records native CUA startup inspection: the workspace is ready, tabs and Settings are enabled, Search is present and Auto Capture's paused state is preserved. No personal captures were used as fixtures and installed recording was not enabled. This smoke adds no automated assertion count and does not establish live general-clipboard recording behavior; the isolated regression tests own that evidence. No whole-archive byte-equality claim is made after normal launch. No Git push, TestFlight upload or App Store submission was performed for this update.
+
+Evidence campaign
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/auto-capture-own-copy-2026-11-03

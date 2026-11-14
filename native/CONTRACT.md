@@ -1,10 +1,12 @@
 # Internal implementation contract
 
-## Current candidate — 0.4.89 (145), final qualification pending
+## Current candidate — 0.4.91 (147)
 
-This contract states intended behavior; the [central report](../docs/qa/recording-sign-2026-11-01/REPORT.txt) owns actual source-bound verification and open release gates. Recording-sign ownership, alarm deferral and retained reminder state require source-bound qualification; current results stay in the central report.
+This contract states intended behavior; the [central report](../docs/qa/weekly-header-2026-11-02/REPORT.txt) owns actual source-bound verification and open release gates. Use the central report for fresh Week/header qualification, actual installation and remaining distribution gates. Build 146 remains the last verified internal TestFlight beta in Personal Testing, with its original [handoff evidence](../docs/qa/internal-testing-2026-11-02/READINESS.txt) preserved.
 
-Search must remain visible in Captions/Inbox, Day and Week. Card selection remains at the upper left, with native focus, single/range selection and bulk Copy/Export/Archive/Delete preserved. Expanded reading must retain complete text, native selection and reading anchors. Filtering a project must leave its actual result visible and operable.
+Projects, Tasks and Captions must share one fixed header with logo, Record, current project (truncated when necessary), New task, Settings, download/export management, expand and close. Global Search must remain visible above the tabs, including Day and Week; tab-specific controls belong below the tabs. Changing tab or project must not shift the shared controls. The project choice filters both Captions and Tasks without discarding drafts. Week must place each capture ID only on its original capture day; task planning, deadlines and carryover must not add copies to other day columns. Card selection remains at the upper left, with native focus, single/range selection and bulk Copy/Export/Archive/Delete preserved. Expanded reading must retain complete text, native selection and reading anchors. Filtering a project must leave its actual result visible and operable.
+
+Double-clicking the visible robot head in the open workspace must use the existing dismiss animation and companion return location: the configured companion location, whether the camera island or selected corner. This action must preserve routes, drafts, recording state, ordinary window dragging and the other expand/restore controls.
 
 While active named-project recording owns the robot, the regular robot holds the project-name sign and task-alarm presentation is deferred. Deferral must preserve pending reminder receipts, due tasks and focus-completion state without acknowledging them. Reminders stays available. Ending named-project recording releases this presentation ownership only when the existing pause, workspace and interaction conditions also permit it.
 

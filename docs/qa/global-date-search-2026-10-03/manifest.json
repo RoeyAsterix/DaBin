@@ -3,20 +3,61 @@
   "description" : "Native chronological global Search at compact and expanded widths, using only generated fictional local fixtures.",
   "keyboardVerification" : "passed: native focus, Tab retained filter focus with Keyboard Navigation disabled, Escape dismissal and Return activates Done",
   "privacy" : "Temporary private archives, generated text and a code-drawn 10x10 PNG. No clipboard, network, personal archive or external app content.",
-  "screenshots" : [
+  "projectPickerScreenshots" : [
     {
       "appearance" : "light",
-      "file" : "global-date-search-light-320x720@2x.png",
-      "logicalHeight" : 720,
-      "logicalWidth" : 320,
-      "pixelHeight" : 1440,
+      "boardWidth" : 380,
+      "file" : "search-project-picker-long-light-380@2x.png",
+      "logicalHeight" : 336,
+      "logicalWidth" : 314,
+      "nativeControlFrame" : "{{77.5, 59}, {207.5, 24}}",
+      "pixelHeight" : 672,
       "pixelScale" : 2,
-      "pixelWidth" : 640,
-      "query" : "saffron atlas",
-      "visibleDates" : [
-        "2026-10-15"
-      ]
+      "pixelWidth" : 628,
+      "selectedFullTitle" : "Fictional very long project name very long project name very long project name very long project name very long project name very long project name end",
+      "surface" : "native Search Project menu with long title"
     },
+    {
+      "appearance" : "light",
+      "boardWidth" : 400,
+      "file" : "search-project-picker-long-light-400@2x.png",
+      "logicalHeight" : 336,
+      "logicalWidth" : 314,
+      "nativeControlFrame" : "{{77.5, 59}, {207.5, 24}}",
+      "pixelHeight" : 672,
+      "pixelScale" : 2,
+      "pixelWidth" : 628,
+      "selectedFullTitle" : "Fictional very long project name very long project name very long project name very long project name very long project name very long project name end",
+      "surface" : "native Search Project menu with long title"
+    },
+    {
+      "appearance" : "dark",
+      "boardWidth" : 380,
+      "file" : "search-project-picker-long-dark-380@2x.png",
+      "logicalHeight" : 336,
+      "logicalWidth" : 314,
+      "nativeControlFrame" : "{{77.5, 59}, {207.5, 24}}",
+      "pixelHeight" : 672,
+      "pixelScale" : 2,
+      "pixelWidth" : 628,
+      "selectedFullTitle" : "Fictional very long project name very long project name very long project name very long project name very long project name very long project name end",
+      "surface" : "native Search Project menu with long title"
+    },
+    {
+      "appearance" : "dark",
+      "boardWidth" : 400,
+      "file" : "search-project-picker-long-dark-400@2x.png",
+      "logicalHeight" : 336,
+      "logicalWidth" : 314,
+      "nativeControlFrame" : "{{77.5, 59}, {207.5, 24}}",
+      "pixelHeight" : 672,
+      "pixelScale" : 2,
+      "pixelWidth" : 628,
+      "selectedFullTitle" : "Fictional very long project name very long project name very long project name very long project name very long project name very long project name end",
+      "surface" : "native Search Project menu with long title"
+    }
+  ],
+  "screenshots" : [
     {
       "appearance" : "light",
       "file" : "global-date-search-light-380x720@2x.png",
@@ -27,7 +68,20 @@
       "pixelWidth" : 760,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-15"
+        "2026-11-13"
+      ]
+    },
+    {
+      "appearance" : "light",
+      "file" : "global-date-search-light-400x720@2x.png",
+      "logicalHeight" : 720,
+      "logicalWidth" : 400,
+      "pixelHeight" : 1440,
+      "pixelScale" : 2,
+      "pixelWidth" : 800,
+      "query" : "saffron atlas",
+      "visibleDates" : [
+        "2026-11-13"
       ]
     },
     {
@@ -40,8 +94,8 @@
       "pixelWidth" : 1472,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-15",
-        "2026-10-14"
+        "2026-11-13",
+        "2026-11-12"
       ]
     },
     {
@@ -54,9 +108,9 @@
       "pixelWidth" : 2120,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-15",
-        "2026-10-14",
-        "2026-10-13"
+        "2026-11-13",
+        "2026-11-12",
+        "2026-11-11"
       ]
     },
     {
@@ -69,7 +123,7 @@
       "pixelWidth" : 760,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-15"
+        "2026-11-13"
       ]
     },
     {
@@ -81,14 +135,14 @@
       "pixelScale" : 2,
       "pixelWidth" : 2120,
       "query" : "saffron atlas",
-      "selectedResult" : "capture:89CAA790-D04A-4BFC-85FF-4FE02EA42BB5"
+      "selectedResult" : "capture:ECF1C2F3-FF7A-427C-97DE-54B12C18AF60"
     },
     {
       "appearance" : "light",
       "file" : "global-date-search-filters-popover-light@2x.png",
-      "logicalHeight" : 328,
+      "logicalHeight" : 336,
       "logicalWidth" : 314,
-      "pixelHeight" : 656,
+      "pixelHeight" : 672,
       "pixelScale" : 2,
       "pixelWidth" : 628,
       "surface" : "native Search filters popover"
@@ -115,19 +169,6 @@
     },
     {
       "appearance" : "dark",
-      "file" : "global-date-search-dark-320x720@2x.png",
-      "logicalHeight" : 720,
-      "logicalWidth" : 320,
-      "pixelHeight" : 1440,
-      "pixelScale" : 2,
-      "pixelWidth" : 640,
-      "query" : "saffron atlas",
-      "visibleDates" : [
-        "2026-10-15"
-      ]
-    },
-    {
-      "appearance" : "dark",
       "file" : "global-date-search-dark-380x720@2x.png",
       "logicalHeight" : 720,
       "logicalWidth" : 380,
@@ -136,7 +177,20 @@
       "pixelWidth" : 760,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-15"
+        "2026-11-13"
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "file" : "global-date-search-dark-400x720@2x.png",
+      "logicalHeight" : 720,
+      "logicalWidth" : 400,
+      "pixelHeight" : 1440,
+      "pixelScale" : 2,
+      "pixelWidth" : 800,
+      "query" : "saffron atlas",
+      "visibleDates" : [
+        "2026-11-13"
       ]
     },
     {
@@ -149,8 +203,8 @@
       "pixelWidth" : 1472,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-15",
-        "2026-10-14"
+        "2026-11-13",
+        "2026-11-12"
       ]
     },
     {
@@ -163,9 +217,9 @@
       "pixelWidth" : 2120,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-15",
-        "2026-10-14",
-        "2026-10-13"
+        "2026-11-13",
+        "2026-11-12",
+        "2026-11-11"
       ]
     },
     {
@@ -178,7 +232,7 @@
       "pixelWidth" : 760,
       "query" : "saffron atlas",
       "visibleDates" : [
-        "2026-10-15"
+        "2026-11-13"
       ]
     },
     {
@@ -190,14 +244,14 @@
       "pixelScale" : 2,
       "pixelWidth" : 2120,
       "query" : "saffron atlas",
-      "selectedResult" : "capture:89CAA790-D04A-4BFC-85FF-4FE02EA42BB5"
+      "selectedResult" : "capture:ECF1C2F3-FF7A-427C-97DE-54B12C18AF60"
     },
     {
       "appearance" : "dark",
       "file" : "global-date-search-filters-popover-dark@2x.png",
-      "logicalHeight" : 328,
+      "logicalHeight" : 336,
       "logicalWidth" : 314,
-      "pixelHeight" : 656,
+      "pixelHeight" : 672,
       "pixelScale" : 2,
       "pixelWidth" : 628,
       "surface" : "native Search filters popover"
@@ -225,12 +279,12 @@
   ],
   "stressResultCount" : 2000,
   "timings" : {
-    "cached500Seconds" : 0.001233541639521718,
-    "cachedAverageMicroseconds" : 2.4670832790434361,
+    "cached500Seconds" : 0.0012190833222121,
+    "cachedAverageMicroseconds" : 2.4381666444242001,
     "cachedReadCount" : 500,
-    "coldSearchSeconds" : 0.036836791667155921,
+    "coldSearchSeconds" : 0.031077291816473007,
     "matches" : 295,
     "records" : 5000,
-    "repositoryBatchSeconds" : 0.12739662500098348
+    "repositoryBatchSeconds" : 0.11062366678379476
   }
 }

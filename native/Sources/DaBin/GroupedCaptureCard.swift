@@ -4,6 +4,7 @@ import SwiftUI
 struct GroupedCaptureCard: View {
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     let group: CaptureCardGroup
     var compact = false
@@ -39,7 +40,7 @@ struct GroupedCaptureCard: View {
                     ForEach(Array(group.captures.enumerated()), id: \.element.id) { index, capture in
                         GroupedCaptureItem(state: state, capture: capture, compact: compact,
                                            showsProjectBackground: hasMixedProjects)
-                        if index < group.captures.count - 1 {
+                        if workspaceStyle == .classic && index < group.captures.count - 1 {
                             Rectangle().fill(Palette.line).frame(height: 0.5)
                                 .padding(.horizontal, 6)
                         }
@@ -55,10 +56,13 @@ struct GroupedCaptureCard: View {
             }
 
         }
-        .padding(compact ? 10 : 12)
+        .padding(workspaceStyle == .bubble ? 7 : compact ? 10 : 12)
         .projectCardBackground(workspace: state.workspace, projectName: resolvedProject, cornerRadius: 12)
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(Palette.line, lineWidth: 0.7))
+        .overlay {
+            if workspaceStyle == .classic {
+                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.7)
+            }
+        }
         .alert("Delete \(removalCaptures.count) visible \(removalCaptures.count == 1 ? "capture" : "captures") from this batch?", isPresented: $confirmsRemoval) {
             Button("Cancel", role: .cancel) { removalCaptures = [] }
             Button("Delete \(removalCaptures.count) visible \(removalCaptures.count == 1 ? "capture" : "captures")", role: .destructive) {
@@ -76,17 +80,17 @@ struct GroupedCaptureCard: View {
     private var cardActions: some View {
         DaBinMenu(.selection) {
             if showsCopyButton {
-                Button("Copy visible captures", systemImage: "doc.on.doc") { state.copyCapturesToClipboard(group.captures) }
+                DaBinMenuAction("Copy visible captures", systemImage: "doc.on.doc") { state.copyCapturesToClipboard(group.captures) }
             }
-            Button(group.isMinimized ? "Expand batch items" : "Collapse batch items",
+            DaBinMenuAction(group.isMinimized ? "Expand batch items" : "Collapse batch items",
                    systemImage: group.isMinimized ? "chevron.down" : "chevron.up") { state.toggleMinimized(group.captures) }
             CaptureCollectionOriginalFolders(state: state, captures: group.captures)
-            Button("Archive visible captures…", systemImage: "archivebox") {
+            DaBinMenuAction("Archive visible captures…", systemImage: "archivebox") {
                 state.requestCardManagement(captures: group.captures, notes: [], action: .archive)
             }.disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
-            Button(primary.comment.isEmpty ? "Add comment" : "Edit comment", systemImage: "text.bubble") { state.openCapture(primary.id, focus: "comment") }
-            Button(primary.reminderAt == nil ? "Add reminder" : "Edit reminder", systemImage: "clock") { state.openCapture(primary.id, focus: "reminder") }
-            Button("Move batch to Recently Deleted…", systemImage: "trash", role: .destructive, action: requestRemoval)
+            DaBinMenuAction(primary.comment.isEmpty ? "Add comment" : "Edit comment", systemImage: "text.bubble") { state.openCapture(primary.id, focus: "comment") }
+            DaBinMenuAction(primary.reminderAt == nil ? "Add reminder" : "Edit reminder", systemImage: "clock") { state.openCapture(primary.id, focus: "reminder") }
+            DaBinMenuAction("Move batch to Recently Deleted…", systemImage: "trash", role: .destructive, action: requestRemoval)
                 .accessibilityIdentifier("capture-trash-batch-\(primary.id.uuidString)")
                 .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
         } label: {

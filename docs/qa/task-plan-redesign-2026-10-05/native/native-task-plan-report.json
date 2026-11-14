@@ -1,5 +1,5 @@
 {
-  "checks" : 382,
+  "checks" : 432,
   "fixtures" : [
     {
       "context" : "native-planning-actions",
@@ -25,22 +25,22 @@
       "completeTitleRetained" : true,
       "context" : "unfocused-title-raster",
       "file" : "full-board-380-task-zoom100@2x.png",
-      "fontSize" : 21,
-      "lineHeight" : 24,
+      "fontSize" : 23,
+      "lineHeight" : 27,
       "pixelScale" : 2,
       "theme" : "light",
       "titleFrameTopLeft" : {
-        "height" : 50,
-        "width" : 310,
-        "x" : 54,
-        "y" : 90
+        "height" : 108,
+        "width" : 289,
+        "x" : 66.5,
+        "y" : 240
       },
       "zoom" : 1
     },
     {
       "context" : "full-board-layout",
       "height" : 680,
-      "taskPaneHeight" : 295,
+      "taskPaneHeight" : 352,
       "width" : 380,
       "zoom" : 1
     },
@@ -48,22 +48,22 @@
       "completeTitleRetained" : true,
       "context" : "unfocused-title-raster",
       "file" : "full-board-380-task-zoom200@2x.png",
-      "fontSize" : 25.199999999999999,
-      "lineHeight" : 29,
+      "fontSize" : 27.599999999999998,
+      "lineHeight" : 33,
       "pixelScale" : 2,
       "theme" : "dark",
       "titleFrameTopLeft" : {
-        "height" : 58,
-        "width" : 278,
-        "x" : 70,
-        "y" : 90
+        "height" : 165,
+        "width" : 289,
+        "x" : 66.5,
+        "y" : 240
       },
       "zoom" : 2
     },
     {
       "context" : "full-board-layout",
       "height" : 680,
-      "taskPaneHeight" : 285,
+      "taskPaneHeight" : 352,
       "width" : 380,
       "zoom" : 2
     }

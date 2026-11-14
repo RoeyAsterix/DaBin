@@ -1,0 +1,18 @@
+{
+  "version": "0.4.108",
+  "build": "177",
+  "sourceFingerprint": "61e1fec9cea8640cee088c805f3dfdc282678e42d5cd4643990549f17fd67ffd",
+  "tests": {
+    "RobotMotionTests": "PASS: 270 robot motion and personality checks",
+    "IslandRobotChoreographyTests": "PASS: 28695 island choreography contact, timing, and envelope checks",
+    "QuietOrbitRenderTests": "PASS: 91 Quiet Orbit artwork, idle, reaction, burst-count, cleanup, and Reduce Motion checks passed",
+    "ReminderAlertCoordinatorTests": "PASS: 26 reminder alert coordinator checks; scheduled delivery, wake/clock refresh, occurrence identity, filtering, restart and durable focus receipts.",
+    "RobotDropTests": "PASS: 290 robot drop checks (private pasteboards, isolated archive, native destination callbacks and corner panels)",
+    "RobotWindowTransitionTests": "PASS 139 robot window transition checks",
+    "TaskTimerRobotTests": "PASS: 628 task timer title, geometry, presenter, durable expiry, integration, native 2x artwork and acknowledgment checks",
+    "ProjectRecordingRobotTests": "PASS: 126 project recording robot checks passed",
+    "RobotCloseVisualTests": "PASS: 1618 actual robot opening/closing motion, presentation, reversal, cleanup and encoded video checks",
+    "VoiceRecordingRobotTests": "PASS: 38 voice recorder artwork, compositor motion, visibility, pause, Reduce Motion, input and camera geometry checks; /Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/voice_recording_robot_qa_output",
+    "SearchInputTests": "PASS: 1585 production Search permanent Projects/Tasks/Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste, scoped project Command-A/Space and immediate/animated reopen checks"
+  }
+}

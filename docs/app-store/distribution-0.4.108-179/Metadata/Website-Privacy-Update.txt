@@ -1,0 +1,9 @@
+Public privacy page handoff for build 179
+
+Replace the existing article with id="bundled-policy" on privacy.html with Website-App-Privacy-Article.html. It contains the full installed app policy, including optional reMarkable notebook imports and speech-model downloads. Keep the adjacent website-support section and page navigation in place.
+
+Current bundle policy SHA-256
+8195ec5c221dd61fb94626a1b65194f4c22b4ae0d0dcba6097410d9485994233
+
+Verification after publishing
+Inspect the reMarkable section on the public page, match its article hash to the bundle policy, and confirm the website-support section still describes the dedicated support mailbox.

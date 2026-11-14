@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="See DaBin for Mac in action, from capturing a reference to importing a reMarkable notebook.">
+  <title>DaBin for Mac · Getting started</title>
+  <style>
+    :root{color-scheme:light dark;--paper:#faf8f4;--ink:#242130;--sub:#514d5d;--purple:#624084;--rule:#d8d4d8;--screen:#ece8ee}
+    @media(prefers-color-scheme:dark){:root{--paper:#211f26;--ink:#f5f1ef;--sub:#d0cbd8;--purple:#d5b1ff;--rule:#4c4655;--screen:#39333d}}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+    body>header,main,footer{width:min(100% - 2.6rem,69rem);margin:auto}header{border-bottom:1px solid var(--rule);padding:1.2rem 0;display:flex;justify-content:space-between;gap:1rem;align-items:center;flex-wrap:wrap}
+    .brand{font-weight:800;font-size:1.5rem;text-decoration:none}nav{display:flex;gap:1.25rem;flex-wrap:wrap}a{color:var(--purple);text-underline-offset:.15em}a:focus-visible,video:focus-visible{outline:3px solid var(--purple);outline-offset:4px}
+    section{padding:2.5rem 0;border-bottom:1px solid var(--rule);scroll-margin-top:.8rem}.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);align-items:start;gap:clamp(1.6rem,4vw,4rem)}
+    h1,h2{font-family:Georgia,serif;font-weight:500;line-height:1.12;letter-spacing:-.034em;margin:0 0 1rem}h1{font-size:clamp(2.5rem,5.9vw,4.35rem)}h2{font-size:clamp(1.85rem,3.7vw,2.65rem)}h3{font-size:1.08rem;margin:1.1rem 0 .2rem}
+    p{color:var(--sub);margin:.3rem 0 1rem}strong{color:var(--ink)}.downloads{display:flex;gap:.9rem;flex-wrap:wrap;font-weight:600}
+    video,img{display:block;width:100%;height:auto;max-height:33rem;object-fit:contain;border-radius:.65rem;background:var(--screen)}figure{margin:0}figcaption{font-size:.84rem;color:var(--sub);margin-top:.55rem}ul{padding-left:1.35rem;color:var(--sub)}li{margin:.45rem 0}
+    footer{padding:1.3rem 0 2.5rem;color:var(--sub);font-size:.88rem}.sr{position:absolute;left:-9999px}.sr:focus{position:static;margin:1rem}
+    @media(max-width:740px){.grid{grid-template-columns:1fr}section{padding:1.7rem 0}nav{gap:.75rem}video{max-height:29rem}}
+  </style>
+</head>
+<body>
+<a class="sr" href="#main">Skip to guide</a>
+<header><a class="brand" href="#main">DaBin</a><nav aria-label="Guide sections"><a href="#capture">Captures and tasks</a><a href="#notebooks">reMarkable</a><a href="#search">Search and history</a></nav></header>
+<main id="main">
+<section class="grid" aria-labelledby="start">
+  <div><h1 id="start">Your first project in DaBin</h1><p>Keep the proof, the deadline and the client’s words together. Click the robot at the island or in a screen corner to open your workspace.</p>
+    <h3>Let the robot show you around</h3><p>Choose the purple <strong>Start walkthrough</strong> link while Auto Capture is off or paused. You can also open Settings → Access → Run tutorial. The fifteen chapters use fictional examples. Use Replay, turn on the speaker for narration or choose Reduce Motion in macOS for still examples.</p>
+    <p class="downloads"><a href="DaBin-Quick-Guide.pdf">Read the two-page guide (PDF)</a></p>
+  </div>
+  <figure><video controls playsinline preload="metadata" aria-label="Watch the fifteen-chapter walkthrough"><source src="DaBin-walkthrough.mp4" type="video/mp4"><a href="DaBin-walkthrough.mp4">Download the walkthrough</a></video><figcaption>Read the robot’s instructions as it moves around the workspace. This recording has no audio.</figcaption></figure>
+</section>
+<section id="capture" class="grid" aria-labelledby="capture-title">
+  <div><h2 id="capture-title">From capture to next step</h2>
+    <p>Choose a project, then drop text, an image or a PDF on the robot. Choose <strong>Turn into task</strong> from the card’s More menu. Set a deadline, reminder or focus timer. Drag a saved file back into a compatible app whenever you need it.</p>
+    <h3>Clipboard, screenshots and voice</h3><p>The eye controls optional Auto Capture. Choose Clipboard to save new copies from other apps, or enable Screenshots and choose the folder. For audio, open + → Voice recording. Mac audio can include your microphone. Save the caption, then install the optional model to transcribe English on your Mac.</p>
+  </div>
+  <figure><video controls playsinline preload="none" aria-label="See the robot demonstrate features"><source src="../App-Previews/02-robot-guide.mp4" type="video/mp4"><a href="../App-Previews/02-robot-guide.mp4">Download the robot demonstration</a></video><figcaption>Inside the guided tour, gestures point out the control and then show its result.</figcaption></figure>
+</section>
+<section id="notebooks" class="grid" aria-labelledby="books-title">
+  <div><h2 id="books-title">Bring in a reMarkable notebook</h2>
+    <p>Let the companion finish syncing or put a PDF export in a folder on your Mac. In <strong>Settings → Storage → reMarkable notebooks</strong>, choose where new notes go, then select <strong>Connect local folder…</strong>.</p>
+    <p>Choose <strong>View notes</strong> to see your imported PDF. Give it a reminder or make it a task. After the source changes, <strong>Sync now</strong> updates the same card. Disconnecting keeps saved copies.</p>
+    <p>DaBin reads local files in one direction. The companion handles its own tablet sync. Export a PDF if DaBin asks for one to display an unsupported native page.</p>
+    <p class="downloads"><a href="DaBin-reMarkable-Quick-Guide.pdf">Read the reMarkable one-pager (PDF)</a></p>
+  </div>
+  <figure><video controls playsinline preload="none" poster="../Screenshots/03-remarkable-notebook.png" aria-label="Import a notebook, read it and turn it into a task"><source src="../App-Previews/01-remarkable-to-task.mp4" type="video/mp4"><a href="../App-Previews/01-remarkable-to-task.mp4">Download the notebook demonstration</a></video><figcaption>Follow a fictional sketchbook from the local folder to its saved task.</figcaption></figure>
+</section>
+<section id="search" aria-labelledby="search-title"><h2 id="search-title">Find it on the day you saved it</h2>
+  <ul><li>Type in Search on any tab. Narrow results by project, source, date or type, including transcripts and text recognized in supported documents.</li><li>Open Captions → Day or Week to see original capture dates. The Tasks tab lists your work by its plan and deadlines.</li><li>Open Settings → Appearance for colors and workspace size. Under Buddy, choose the island, a corner or either location on approach.</li></ul>
+</section>
+</main>
+<footer>DaBin 0.4.108 (179) · Apple silicon Macs with macOS 14 or later</footer>
+</body></html>

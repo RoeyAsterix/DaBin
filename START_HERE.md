@@ -1,5 +1,7 @@
 # DaBin package for Open Design
 
+This is the archived Open Design packet. The current source candidate and verified delivery are documented in [README.md](README.md), [the native guide](native/README.md) and [the current QA report](docs/qa/testflight-180-final/README.md). The instructions below describe the earlier design assignment.
+
 Start with [OPEN_DESIGN_HANDOFF.md](./OPEN_DESIGN_HANDOFF.md). It contains the current assignment, the user's latest feedback, required behavior, deliverables, and a ready-to-send prompt.
 
 The current interaction is **hidden at rest → cursor enters any screen corner → purple robot peeks inward → direct drop or explicit paste into the robot → brief digest animation → safe retraction after cursor exit**. There is no separate drop/paste area, composer, capture text box, or add button. Hover alone does not capture clipboard content.

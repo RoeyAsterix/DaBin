@@ -4,6 +4,7 @@ import SwiftUI
 /// requests recording permissions or starts capturing anything.
 @MainActor
 struct NewCaptureMenuButton: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     @Environment(\.daBinAccent) private var accent
     @State private var presented = false
@@ -12,8 +13,12 @@ struct NewCaptureMenuButton: View {
     var body: some View {
         Button { hoverTask?.cancel(); presented.toggle() } label: {
             Image(systemName: "plus").font(.system(size: 16, weight: .semibold)).frame(width: 28, height: 32)
+                .background {
+                    if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb).frame(width: 25, height: 25) }
+                    else { RoundedRectangle(cornerRadius: 8).fill(accent.opacity(0.13)) }
+                }
+                .contentShape(Rectangle())
         }.buttonStyle(.plain).fixedSize()
-            .background(accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
             .accessibilityLabel("New task or recording").accessibilityIdentifier("timeline-action-add")
             .accessibilityHint("Opens New task, Voice recording and Auto Capture")
             .disabled(state.isNavigationBlocked)
@@ -26,19 +31,19 @@ struct NewCaptureMenuButton: View {
                     presented = true
                 }
             }
-            .daBinPopover(isPresented: $presented, arrowEdge: .bottom) {
+            .daBinPopover(isPresented: $presented, arrowEdge: .bottom, floatingChoices: true) {
                 VStack(alignment: .leading, spacing: 4) {
                     menuItem("New task", subtitle: "An idea, plan or next step", symbol: "checklist", id: "new-menu-task") {
                         state.openNewTask()
                     }
-                    Divider().padding(.vertical, 3)
+                    if workspaceStyle == .classic { Divider().padding(.vertical, 3) }
                     menuItem("Voice recording", subtitle: "Mac audio and microphone", symbol: "ear", id: "new-menu-voice") {
                         state.showVoiceRecording()
                     }
                     menuItem("Auto Capture", subtitle: "Clipboard and screenshot folder", symbol: "eye", id: "new-menu-auto-capture") {
                         state.toggleAutoCaptureFromHeader()
                     }
-                }.padding(8).frame(width: 260)
+                }.padding(8).frame(width: 260, alignment: .leading)
                     .onExitCommand { presented = false }
                     // Give the popover its own accessibility group without
                     // merging or replacing the three independent actions.
@@ -60,13 +65,16 @@ struct NewCaptureMenuButton: View {
                     .font(.system(size: 16, weight: .semibold))
                     .frame(width: 30, height: 30)
                     .foregroundStyle(accent)
-                    .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .background {
+                        if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb).padding(2) }
+                        else { RoundedRectangle(cornerRadius: 9, style: .continuous).fill(accent.opacity(0.10)) }
+                    }
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.system(size: 13, weight: .medium))
                     Text(subtitle).font(.system(size: 11)).foregroundStyle(Palette.muted)
                 }
-                Spacer(minLength: 0)
+                if workspaceStyle == .classic { Spacer(minLength: 0) }
             }.padding(8).contentShape(Rectangle())
         }.buttonStyle(DaBinMenuRowButtonStyle()).accessibilityIdentifier(id)
     }

@@ -2,6 +2,8 @@ import SwiftUI
 
 @MainActor
 struct TrashScreen: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.daBinAccent) private var accent
     @ObservedObject var state: AppState
     @ObservedObject private var workspace: WorkspaceStore
     @State private var pendingPermanentRemoval: Capture?
@@ -10,6 +12,16 @@ struct TrashScreen: View {
     init(state: AppState) {
         self.state = state
         workspace = state.workspace
+    }
+
+    @ViewBuilder private func cardSurface(project: String?) -> some View {
+        if workspaceStyle == .bubble {
+            let tint = project.flatMap { workspace.projectColorHex(for: $0) }.map(ProjectColorChoice.color(for:)) ?? accent
+            DaBinBubbleSurface(tint: tint, role: .card)
+        } else {
+            RoundedRectangle(cornerRadius: 11).fill(Palette.surface)
+                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.line))
+        }
     }
 
     var body: some View {
@@ -33,8 +45,7 @@ struct TrashScreen: View {
                                     Button("Delete permanently…", role: .destructive) { pendingPermanentRemoval = capture }
                                         .accessibilityIdentifier("trash-delete-\(capture.id.uuidString)")
                                 }.font(.system(size: 12)).disabled(state.removingCaptureID != nil)
-                            }.padding(12).background(Palette.surface, in: RoundedRectangle(cornerRadius: 11))
-                                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.line))
+                            }.padding(workspaceStyle == .bubble ? 8 : 12).background { cardSurface(project: ExplorerQuery.project(of: capture, in: state.store.captures)) }
                         }
                         ForEach(workspace.deletedScratchpads) { receipt in
                             VStack(alignment: .leading, spacing: 8) {
@@ -49,8 +60,7 @@ struct TrashScreen: View {
                                     Button("Delete permanently…", role: .destructive) { pendingNoteRemoval = receipt }
                                         .accessibilityIdentifier("trash-note-delete-\(receipt.id.uuidString)")
                                 }.font(.system(size: 12)).disabled(state.removingCaptureID != nil)
-                            }.padding(12).background(Palette.surface, in: RoundedRectangle(cornerRadius: 11))
-                                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.line))
+                            }.padding(workspaceStyle == .bubble ? 8 : 12).background { cardSurface(project: receipt.note.projectName) }
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("trash-note-\(receipt.id.uuidString)")
                         }

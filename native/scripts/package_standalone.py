@@ -23,6 +23,8 @@ def validate_app(app):
     if app.is_symlink() or any(path.is_symlink() for path in app.rglob('*')):
         raise SystemExit('Refusing a symlink in the standalone application')
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
+    if info.get('DaBinLocalBubbleTheme'):
+        raise SystemExit('This build includes the local Bubble preview. Rebuild without --local-bubble-theme to package a distribution.')
     if info.get('CFBundleIdentifier') != 'com.dabin.mac' or info.get('DaBinBuildConfiguration') != 'Release':
         raise SystemExit('Packaging requires the DaBin Release build')
     if info.get('LSMinimumSystemVersion') != '14.0':

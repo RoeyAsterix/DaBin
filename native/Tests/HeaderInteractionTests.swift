@@ -257,15 +257,19 @@ private enum HeaderInteractionTests {
             $0.width > 0 && $0.height > 0 && window.frame.insetBy(dx: -1, dy: -1).contains($0)
         }, "\(context) preserves visible primary, history and date navigation beside the permanent search")
     }
+    @MainActor private static func presentation(_ identifier: String, in application: NSApplication) -> NSWindow? {
+        application.windows.first { candidate in
+            guard candidate.isVisible, let content = candidate.contentView else { return false }
+            return elements(in: content).contains { $0.accessibilityIdentifier() == identifier }
+        }
+    }
+
     @MainActor private static func chooseHeaderProject(_ choice: String, in hosting: NSView,
                                                        window: NSWindow, application: NSApplication) async throws {
         try press(hosting, identifier: "workspace-project-picker")
         var pickerWindow: NSWindow?
         for _ in 0..<30 {
-            pickerWindow = application.windows.first { candidate in
-                guard candidate !== window, candidate.isVisible, let content = candidate.contentView else { return false }
-                return elements(in: content).contains { $0.accessibilityIdentifier() == "project-picker-search" }
-            }
+            pickerWindow = presentation("project-picker-search", in: application)
             if pickerWindow != nil { break }
             await Task.yield(); try? await Task.sleep(for: .milliseconds(10)); settle(0.01)
         }
@@ -298,14 +302,14 @@ private enum HeaderInteractionTests {
                 userInfo: [NSLocalizedDescriptionKey: "Missing shared project choice: " + choice])
         }
         try expect(option.accessibilityPerformPress(), "The real shared picker selects \(choice)")
-        for _ in 0..<30 where pickerWindow.isVisible {
+        for _ in 0..<30 where presentation("project-picker-search", in: application) != nil {
             await Task.yield(); try? await Task.sleep(for: .milliseconds(10)); settle(0.01)
         }
-        try expect(!pickerWindow.isVisible, "Selecting \(choice) dismisses the project popover")
+        try expect(presentation("project-picker-search", in: application) == nil, "Selecting \(choice) dismisses the project picker")
     }
 
     @MainActor private static func verifySearchContextHeader(in hosting: NSView, window: NSWindow,
-                                                             state: AppState, application: NSApplication,
+                                                             state: AppState, application: NSApplication, theme: ThemeSettings,
                                                              capture: Capture) async throws {
         let source = "Fictional working project"
         let first = "Fictional search A", second = "Fictional search B"
@@ -387,7 +391,8 @@ private enum HeaderInteractionTests {
                 let frame = try element(hosting, identifier: id).accessibilityFrame()
                 guard let reference = baseline[id] else { continue }
                 try expect(abs(frame.minX - reference.minX) <= 1 && abs(frame.minY - reference.minY) <= 1
-                    && abs(frame.width - reference.width) <= 1 && abs(frame.height - reference.height) <= 1,
+                    && (abs(frame.width - reference.width) <= 1 || (theme.workspaceStyle == .bubble && id == "workspace-project-picker"))
+                    && abs(frame.height - reference.height) <= 1,
                            "\(id) stays fixed through Search, \(route) and project refinement")
             }
         }
@@ -674,6 +679,19 @@ private enum HeaderInteractionTests {
                 try expect(item.action != nil && popup.menu != nil, "Date mode exposes a native menu-item binding action")
                 popup.menu?.performActionForItem(at: popup.index(of: item))
             }
+        } else if target.accessibilityRole() == "AXButton" {
+            try expect(target.accessibilityPerformPress(), "The Bubble choice opens from its named trigger")
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(160))
+            guard let menu = elements(in: hosting).first(where: { $0.accessibilityIdentifier() == "bubble-action-menu" }),
+                  let option = elements(in: hosting).first(where: { $0.accessibilityLabel() == title && $0.supportsAccessiblePress()
+                    && menu.accessibilityFrame().contains(NSPoint(x: $0.accessibilityFrame().midX, y: $0.accessibilityFrame().midY)) }) else {
+                throw NSError(domain: "HeaderInteractionTests", code: 5,
+                    userInfo: [NSLocalizedDescriptionKey: "Missing selectable Bubble row: " + title])
+            }
+            try expect(option.accessibilityPerformPress(), "The Bubble picker dispatches its real selection")
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(180))
         } else if target.accessibilityRole() == "AXPopUpButton", let window = hosting.window {
             let frame = target.accessibilityFrame()
             try expect(target.accessibilityEnabled() && target.supportsAccessiblePress()
@@ -760,6 +778,56 @@ private enum HeaderInteractionTests {
             window.sendEvent(remaining)
         }
         settle()
+    }
+
+    @MainActor private static func verifyBubbleTitleDrag(_ hosting: NSView, in window: NSWindow,
+                                                         state: AppState) throws {
+        let initialRoute = state.route, frame = window.frame
+        let startHandler = state.onBoardDragStarted, endHandler = state.onBoardDragEnded
+        var starts = 0, ends = 0
+        state.onBoardDragStarted = { _ in starts += 1 }
+        state.onBoardDragEnded = { _ in ends += 1 }
+        defer {
+            state.onBoardDragStarted = startHandler; state.onBoardDragEnded = endHandler
+            state.route = initialRoute; state.navigationWindowInteractionBlocked = false
+            window.setFrame(frame, display: false)
+        }
+        state.showReminders()
+        settle()
+        let logo = try element(hosting, identifier: "board-logo")
+        let logoFrame = logo.accessibilityFrame()
+        let pressPoint = CGPoint(x: logoFrame.midX, y: logoFrame.midY)
+        let start = window.convertPoint(fromScreen: pressPoint)
+        guard let handle = hosting.hitTest(start) as? WindowDragHandleView, handle.onClick != nil else {
+            throw NSError(domain: "HeaderInteractionTests", code: 8,
+                          userInfo: [NSLocalizedDescriptionKey: "The visible Bubble logo must own its title drag target"])
+        }
+        func send(_ type: NSEvent.EventType, at screenPoint: CGPoint) {
+            let event = NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: screenPoint),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
+            window.sendEvent(event)
+        }
+        send(.leftMouseDown, at: pressPoint)
+        let slight = CGPoint(x: pressPoint.x + 1, y: pressPoint.y)
+        send(.leftMouseDragged, at: slight)
+        try expect(state.route == .reminders && starts == 0, "Holding the title neither opens Captions nor moves the window")
+        send(.leftMouseUp, at: slight)
+        try expect(state.route == .inbox && starts == 0 && ends == 0, "Releasing a title click opens Captions")
+        state.showReminders(); settle()
+        send(.leftMouseDown, at: pressPoint)
+        let moved = CGPoint(x: pressPoint.x + 17, y: pressPoint.y - 11)
+        send(.leftMouseDragged, at: moved)
+        send(.leftMouseUp, at: moved)
+        try expect(window.frame == frame.offsetBy(dx: 17, dy: -11) && starts == 1 && ends == 1
+                   && state.route == .reminders, "Dragging the title moves the window and preserves its route")
+        window.setFrame(frame, display: false)
+        state.navigationWindowInteractionBlocked = true; settle()
+        send(.leftMouseDown, at: pressPoint); send(.leftMouseUp, at: pressPoint)
+        try expect(state.route == .reminders, "A blocked title click preserves its route")
+        state.navigationWindowInteractionBlocked = false; settle()
+        try press(hosting, identifier: "board-logo")
+        try expect(state.route == .inbox && starts == 1 && ends == 1, "VoiceOver retains the logo's Captions action")
     }
 
     @MainActor private static func recordButtonInteractions(_ hosting: NSView, window: NSWindow,
@@ -1177,6 +1245,7 @@ private enum HeaderInteractionTests {
                    "Own-process accessibility activation succeeds (AX error \(accessibilityActivation.rawValue))")
         settle()
 
+        if theme.workspaceStyle == .bubble { try verifyBubbleTitleDrag(hosting, in: window, state: state) }
         try await verifyShortcutRecorder(application)
         window.makeKeyAndOrderFront(nil)
         settle()
@@ -1264,7 +1333,8 @@ private enum HeaderInteractionTests {
                         let frame = try element(hosting, identifier: id).accessibilityFrame()
                         if let baseline = referenceFrames[id] {
                             try expect(abs(frame.minX - baseline.minX) <= 1 && abs(frame.minY - baseline.minY) <= 1
-                                && abs(frame.width - baseline.width) <= 1 && abs(frame.height - baseline.height) <= 1,
+                                && (abs(frame.width - baseline.width) <= 1 || (theme.workspaceStyle == .bubble && id == "workspace-project-picker"))
+                                && abs(frame.height - baseline.height) <= 1,
                                        "\(id) does not jump when tab or project changes: \(context); baseline=\(baseline), actual=\(frame), window=\(window.frame), hostFrame=\(hosting.frame), hostBounds=\(hosting.bounds)")
                         } else { referenceFrames[id] = frame }
                     }
@@ -1551,9 +1621,13 @@ private enum HeaderInteractionTests {
                                    "The two actual Capture switches align at their trailing edge for \(context): \(NSStringFromRect(clipboardFrame)), \(NSStringFromRect(screenshotsFrame))")
                         for frame in [clipboardFrame, screenshotsFrame] {
                             let trailingInset = contentFrame.maxX - frame.maxX
+                            // Classic's painted card is included in the AX group's bounds.
+                            // The frameless Bubble group bounds its children and its trailing
+                            // switch can define the edge itself. Both retain a viewport gutter.
+                            let innerInset: ClosedRange<CGFloat> = theme.workspaceStyle == .bubble ? -1...12 : 12...24
                             try expect(contentFrame.width > 200 && frame.minX >= contentFrame.minX
-                                && trailingInset >= 12 && trailingInset <= 24,
-                                       "Each actual Capture switch sits near its card's trailing inner edge for \(context): switch=\(NSStringFromRect(frame)), content=\(NSStringFromRect(contentFrame))")
+                                && innerInset.contains(trailingInset) && viewport.maxX - frame.maxX >= 8,
+                                       "Each actual Capture switch aligns inside its settings content for \(context): switch=\(NSStringFromRect(frame)), content=\(NSStringFromRect(contentFrame))")
                         }
                     }
                     if category == "storage" {
@@ -2076,18 +2150,24 @@ private enum HeaderInteractionTests {
         try press(hosting, identifier: "timeline-mode-daily")
         try expect(state.route == .daily && Calendar.current.isDateInToday(state.selectedDay), "Inbox Day retains the current receipt day")
 
-        let existingWindows = Set(application.windows.filter(\.isVisible).map(\.windowNumber))
         try press(hosting, identifier: "timeline-date")
-        let calendar = application.windows.first { $0.isVisible && !existingWindows.contains($0.windowNumber) }
+        let calendar = presentation("timeline-calendar", in: application)
         try expect(calendar != nil && state.route == .daily, "Day date opens a calendar without switching to Week")
-        if let calendar { key(application, window: calendar, code: 53, text: "\u{1b}") }
-        try expect(dismissals == 0, "Closing the calendar leaves the board available")
+        if let calendar {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (application.keyWindow ?? calendar).windowNumber,
+                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+            application.postEvent(event, atStart: false)
+            for _ in 0..<20 where presentation("timeline-calendar", in: application) != nil {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+        }
+        try expect(presentation("timeline-calendar", in: application) == nil && dismissals == 0, "Closing the calendar leaves the board available")
         state.openWeekly(); settle()
         let weeklyLabel = try element(hosting, identifier: "timeline-date").accessibilityLabel() ?? ""
         try expect(weeklyLabel.hasPrefix("Choose date"), "Week uses the same date-picker control as Day")
-        let windowsBeforeWeekPicker = Set(application.windows.filter(\.isVisible).map(\.windowNumber))
         try press(hosting, identifier: "timeline-date")
-        guard let weekPicker = application.windows.first(where: { $0.isVisible && !windowsBeforeWeekPicker.contains($0.windowNumber) }),
+        guard let weekPicker = presentation("timeline-calendar", in: application),
               let pickerContent = weekPicker.contentView else {
             throw NSError(domain: "HeaderInteractionTests", code: 20,
                           userInfo: [NSLocalizedDescriptionKey: "Weekly date control must open its native selection popover"])
@@ -2098,7 +2178,7 @@ private enum HeaderInteractionTests {
         try snapshot(pickerContent, at: evidence.appendingPathComponent("weekly-date-picker.png"))
         try press(pickerContent, identifier: "calendar-apply")
         try expect(state.route == .weekly && state.weeklyDays.count == 1
-                   && Calendar.current.isDateInToday(state.weeklyDays[0]) && !weekPicker.isVisible,
+                   && Calendar.current.isDateInToday(state.weeklyDays[0]) && presentation("timeline-calendar", in: application) == nil,
                    "Applying the native popover selects exactly one day and closes only the popover")
         try expect(dismissals == 0, "Applying weekly dates leaves DaBin available")
         state.showCurrentWeek(); settle()
@@ -2147,7 +2227,7 @@ private enum HeaderInteractionTests {
         try expect(!elements(in: hosting).contains { $0.accessibilityLabel() == "Set up" },
                    "The footer walkthrough link is distinct from Auto Capture setup")
         try await verifySearchContextHeader(in: hosting, window: window, state: state,
-                                            application: application, capture: current)
+                                            application: application, theme: theme, capture: current)
         try press(hosting, identifier: "window-close")
         try expect(dismissals == 1, "Hide remains independently accessible")
         try expect(Set(store.captures.map(\.id)) == Set([current.id, older.id]), "Header checks do not mutate captured data")

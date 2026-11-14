@@ -15,16 +15,16 @@ enum DaBinMenuArtwork {
             .map { DaBinMenuHeading.matches($0.title) } ?? false)
     }
 
-    static func apply(to menu: NSMenu, accent: NSColor, dark: Bool, reduceMotion: Bool) {
+    static func apply(to menu: NSMenu, accent: NSColor, dark: Bool, reduceMotion: Bool, bubble: Bool = false) {
         menu.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let type = font(size: 12, weight: .medium)
         menu.font = type
         for item in menu.items {
-            if let child = item.submenu { apply(to: child, accent: accent, dark: dark, reduceMotion: reduceMotion) }
+            if let child = item.submenu { apply(to: child, accent: accent, dark: dark, reduceMotion: reduceMotion, bubble: bubble) }
             guard !item.title.isEmpty, !item.isSeparatorItem, !item.isHidden else { continue }
             if DaBinMenuHeading.matches(item.title) || item.isSectionHeader {
                 let row = (item.view as? DaBinMenuHeadingView) ?? DaBinMenuHeadingView(title: item.title)
-                row.configure(accent: accent, reduceMotion: reduceMotion, appearance: menu.appearance)
+                row.configure(accent: accent, reduceMotion: reduceMotion, appearance: menu.appearance, bubble: bubble)
                 if item.view !== row { item.view = row }
             } else if item.view == nil {
                 let existing = item.attributedTitle.flatMap { $0.string == item.title ? $0 : nil }
@@ -33,7 +33,7 @@ enum DaBinMenuArtwork {
                 item.attributedTitle = title
                 if let image = item.image {
                     let original = artworkSources.object(forKey: image) ?? image
-                    let styled = icon(for: original, tint: accent)
+                    let styled = icon(for: original, tint: accent, bubble: bubble)
                     artworkSources.setObject(original, forKey: styled)
                     item.image = styled
                 }
@@ -46,11 +46,36 @@ enum DaBinMenuArtwork {
         guard let rounded = font.fontDescriptor.withDesign(.rounded) else { return font }
         return NSFont(descriptor: rounded, size: size) ?? font
     }
-    private static func icon(for original: NSImage, tint: NSColor) -> NSImage {
+    /// Keep system action rows keyboard-operable and draw the film only around
+    /// their symbol. AppKit continues to own selection and highlight colors.
+    nonisolated static func paintFilm(in shape: NSBezierPath, tint: NSColor) {
+        let stops = [tint.withAlphaComponent(0.43), tint.withAlphaComponent(0.11), tint.withAlphaComponent(0.27)]
+        NSGradient(colors: stops)?.draw(in: shape, angle: 68)
+        tint.withAlphaComponent(0.62).setStroke()
+        shape.lineWidth = 0.65
+        shape.stroke()
+        let rect = shape.bounds
+        let gleam = NSBezierPath()
+        gleam.move(to: NSPoint(x: rect.minX + rect.width * 0.18, y: rect.midY + rect.height * 0.31))
+        gleam.curve(to: NSPoint(x: rect.minX + rect.width * 0.46, y: rect.midY + rect.height * 0.42),
+                    controlPoint1: NSPoint(x: rect.minX + rect.width * 0.24, y: rect.midY + rect.height * 0.43),
+                    controlPoint2: NSPoint(x: rect.minX + rect.width * 0.38, y: rect.midY + rect.height * 0.43))
+        NSColor.white.withAlphaComponent(0.65).setStroke()
+        gleam.lineCapStyle = .round
+        gleam.lineWidth = 0.9
+        gleam.stroke()
+    }
+
+    private static func icon(for original: NSImage, tint: NSColor, bubble: Bool) -> NSImage {
         let size = NSSize(width: 21, height: 21)
         let image = NSImage(size: size, flipped: false) { rect in
-            tint.withAlphaComponent(0.14).setFill()
-            NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5).fill()
+            let badge = rect.insetBy(dx: 0.5, dy: 0.5)
+            if bubble {
+                paintFilm(in: NSBezierPath(ovalIn: badge), tint: tint)
+            } else {
+                tint.withAlphaComponent(0.14).setFill()
+                NSBezierPath(roundedRect: badge, xRadius: 5, yRadius: 5).fill()
+            }
             let symbol = original.withSymbolConfiguration(.init(hierarchicalColor: tint)) ?? original
             let intrinsic = symbol.size
             guard intrinsic.width > 0, intrinsic.height > 0 else { return true }
@@ -70,6 +95,7 @@ final class DaBinMenuHeadingView: NSView {
     let title: String
     private var accent = ThemeSettings.accentNSColor(for: ThemeSettings.defaultHex)
     private var reduceMotion = false
+    private var bubble = false
 
     init(title: String) {
         self.title = title
@@ -84,7 +110,8 @@ final class DaBinMenuHeadingView: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func configure(accent: NSColor, reduceMotion: Bool, appearance: NSAppearance?) {
+    func configure(accent: NSColor, reduceMotion: Bool, appearance: NSAppearance?, bubble: Bool = false) {
+        self.bubble = bubble
         self.accent = accent
         self.reduceMotion = reduceMotion
         self.appearance = appearance
@@ -105,9 +132,15 @@ final class DaBinMenuHeadingView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let tile = bounds.insetBy(dx: 3, dy: 2)
-        accent.withAlphaComponent(0.12).setFill()
-        NSBezierPath(roundedRect: tile, xRadius: 7, yRadius: 7).fill()
         let type = DaBinMenuArtwork.font(size: 11, weight: .bold)
+        if bubble {
+            var chip = tile
+            chip.size.width = min(tile.width, ceil((title as NSString).size(withAttributes: [.font: type]).width) + 24)
+            DaBinMenuArtwork.paintFilm(in: NSBezierPath(roundedRect: chip, xRadius: 14, yRadius: 12), tint: accent)
+        } else {
+            accent.withAlphaComponent(0.12).setFill()
+            NSBezierPath(roundedRect: tile, xRadius: 7, yRadius: 7).fill()
+        }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         (title as NSString).draw(in: NSRect(x: 13, y: 6, width: bounds.width - 24, height: 20),

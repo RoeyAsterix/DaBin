@@ -479,6 +479,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
 }
 
 @MainActor struct ProjectWorkspaceView: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     @ObservedObject private var workspace: WorkspaceStore
     @ObservedObject private var store: CaptureStore
@@ -499,10 +500,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     private var dateFilterTitle: String { presentation.selectedDateRange?.displayTitle ?? dateFilter.title }
     private var dateFilterKey: String { presentation.selectedDateRange?.cacheKey ?? dateFilter.rawValue }
     private var hasDateFilter: Bool { presentation.selectedDateRange != nil || dateFilter != .anytime }
-    private var compact: Bool {
-        get { presentation.compact }
-        nonmutating set { presentation.compact = newValue }
-    }
+    private var usesCompactList: Bool { workspaceStyle == .classic && presentation.compact }
     private var selection: Set<String> {
         get { presentation.selectedIDs }
         nonmutating set { presentation.selectedIDs = newValue }
@@ -577,7 +575,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             header(all: all, selected: selected)
             if !selected.isEmpty { selectionActions(selected) }
             ProjectBrowserSplit { expanded in
-                ProjectWorkspaceGrid(contentCache: contentCache, compact: compact) { layout, columns in
+                ProjectWorkspaceGrid(contentCache: contentCache, compact: usesCompactList) { layout, columns in
                     browser(layout: layout, columns: columns, emptyProject: all.isEmpty, showsInspector: expanded)
                 }
             } inspector: { height in
@@ -606,7 +604,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                 }
             }.font(.system(size: 11)).foregroundStyle(Palette.muted).padding(.horizontal, 18).padding(.vertical, 8)
         }
-        .background(Palette.background)
+        .background(workspaceStyle == .bubble ? Color.clear : Palette.background)
         .overlay { if targeted { RoundedRectangle(cornerRadius: 12).strokeBorder(color, lineWidth: 2).allowsHitTesting(false) } }
         .onDrop(of: ExplorerTransfer.acceptedTypeIdentifiers, isTargeted: $targeted) { intake.receive($0, project: project) }
         .onChange(of: visibleIDs) { _, ids in
@@ -658,17 +656,17 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         let copyTitle = selected.isEmpty ? "Copy project items" : "Copy selected items"
         let summaryTitle = selected.isEmpty ? "Copy project summary" : "Copy selection summary"
         return DaBinMenu(.project) {
-            Button("Project notes", systemImage: "note.text") { notePresented = true }
-            Button("Select all", systemImage: "checklist") { browserActions.selectAll() }
+            DaBinMenuAction("Project notes", systemImage: "note.text") { notePresented = true }
+            DaBinMenuAction("Select all", systemImage: "checklist") { browserActions.selectAll() }
                 .disabled(contentCache.visibleIDs.isEmpty)
             Divider()
-            Button(copyTitle, systemImage: "doc.on.doc") { copy(items, summary: false, scope: scope) }
+            DaBinMenuAction(copyTitle, systemImage: "doc.on.doc") { copy(items, summary: false, scope: scope) }
                 .disabled(items.isEmpty)
-            Button(summaryTitle, systemImage: "text.alignleft") { copy(items, summary: true, scope: scope) }
+            DaBinMenuAction(summaryTitle, systemImage: "text.alignleft") { copy(items, summary: true, scope: scope) }
                 .disabled(items.isEmpty)
             Divider()
-            Button("Clipboard view") { state.navigateWorkspaceMode(.clipboard) }.disabled(state.isNavigationBlocked)
-            Button("Shelf view") { state.navigateWorkspaceMode(.shelf) }.disabled(state.isNavigationBlocked)
+            DaBinMenuAction("Clipboard view") { state.navigateWorkspaceMode(.clipboard) }.disabled(state.isNavigationBlocked)
+            DaBinMenuAction("Shelf view") { state.navigateWorkspaceMode(.shelf) }.disabled(state.isNavigationBlocked)
         } label: { Image(systemName: "ellipsis").frame(width: 32, height: 32).contentShape(Rectangle()) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Project actions")
             .accessibilityIdentifier("project-actions")
@@ -710,14 +708,14 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     private var filterMenu: some View {
         DaBinMenu(.filters) {
             ForEach(ProjectWorkspaceFilter.selectableTypes) { value in
-                Button { selectFilter(value) } label: {
+                DaBinMenuAction { selectFilter(value) } label: {
                     Label(value.rawValue, systemImage: filter == value ? "checkmark" : "line.3.horizontal.decrease")
                 }.accessibilityIdentifier("project-filter-\(value.id)")
                     .accessibilityAddTraits(filter == value ? .isSelected : [])
             }
             if filter != .all {
                 Divider()
-                Button("Clear type filter", systemImage: "xmark.circle") { selectFilter(.all) }
+                DaBinMenuAction("Clear type filter", systemImage: "xmark.circle") { selectFilter(.all) }
                     .accessibilityIdentifier("project-filter-clear")
             }
         } label: {
@@ -740,7 +738,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                 .foregroundStyle(hasDateFilter ? color : Palette.muted)
                 .accessibilityLabel("Project date: \(presentation.selectedDateRange?.accessibilityLabel ?? dateFilter.title)")
                 .accessibilityIdentifier("project-date-filter").buddyHelp("Date: \(dateFilterTitle)")
-                .daBinPopover(isPresented: $datePickerPresented, arrowEdge: .bottom) {
+                .daBinPopover(isPresented: $datePickerPresented, arrowEdge: .bottom, floatingChoices: true) {
                     WorkspaceCalendarPicker(selection: presentation.selectedDateRange, dateFilter: dateFilter,
                         activityDays: Set(allItems.map { $0.capture?.captureDay ?? CaptureCalendar.dayString($0.date) }),
                         onSelect: selectDate, onClear: clearDate,
@@ -748,11 +746,13 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                         .environment(\.daBinAccent, color)
                         .hoverTooltips()
                 }
-            Button { compact.toggle() } label: {
-                Image(systemName: compact ? "square.grid.2x2" : "list.bullet")
-                    .frame(width: 32, height: 32).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(compact ? "Show preview grid" : "Show compact list")
-                .accessibilityIdentifier("project-view-toggle").buddyHelp(compact ? "Show preview grid" : "Show compact list")
+            if workspaceStyle == .classic {
+                Button { presentation.compact.toggle() } label: {
+                    Image(systemName: usesCompactList ? "square.grid.2x2" : "list.bullet")
+                        .frame(width: 32, height: 32).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(usesCompactList ? "Show preview grid" : "Show compact list")
+                    .accessibilityIdentifier("project-view-toggle").buddyHelp(usesCompactList ? "Show preview grid" : "Show compact list")
+            }
         }.font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize()
     }
 
@@ -808,7 +808,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     private func browser(layout: ProjectWorkspaceRows, columns: Int, emptyProject: Bool, showsInspector: Bool) -> some View {
         let inputs = ProjectWorkspaceBrowserInputs(actionsID: ObjectIdentifier(browserActions),
             stateID: ObjectIdentifier(state), storeID: ObjectIdentifier(store), revision: contentCache.visibleRevision,
-            project: project, filter: filter.rawValue, dateFilter: dateFilterKey, columns: columns, compact: compact,
+            project: project, filter: filter.rawValue, dateFilter: dateFilterKey, columns: columns, compact: usesCompactList,
             showsInspector: showsInspector, previewedItemID: presentation.previewedItemID, selection: selection, selectionAnchor: selectionAnchor, focusedItem: focusedItem,
             historyAnchor: presentation.viewport, color: color, emptyProject: emptyProject,
             busy: busy, navigationBlocked: state.isNavigationBlocked)

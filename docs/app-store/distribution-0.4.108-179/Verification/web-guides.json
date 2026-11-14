@@ -1,0 +1,29 @@
+{
+  "build": 179,
+  "network": "external requests blocked",
+  "moduleDirectory": "app-store-40dc47525d94b7b8d3c75bbc67b95b51e399f153a788a50226b0d6c584f250ab",
+  "verifiedMovieSHA256": "a195616c4fe8d05e4a0e33030459f6394020e373adfd7aa46b034b90db69059a",
+  "verifiedPosterSHA256": "dcf5b4e229bff00a7321fcb05f545c4b8a7d4a249e86fd5dac2960d94a8f4ca1",
+  "report": [
+    {
+      "width": 1200,
+      "height": 850,
+      "releaseGuideVideos": 3,
+      "releaseMovieDecoded": true,
+      "guideChapterNavigation": true,
+      "screenshotDialogEscape": true,
+      "noHorizontalOverflow": true,
+      "errors": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "releaseGuideVideos": 3,
+      "releaseMovieDecoded": true,
+      "guideChapterNavigation": true,
+      "screenshotDialogEscape": true,
+      "noHorizontalOverflow": true,
+      "errors": []
+    }
+  ]
+}

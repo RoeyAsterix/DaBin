@@ -431,6 +431,55 @@ private final class WorkspaceTestEvent: NSEvent {
             "Reenabling cannot replay the workspace frame queued before master disable")
     }
 
+    private static func checkNonKeyPointerInput(state: AppState, otherWindow: NSWindow, defaults: UserDefaults) async throws {
+        let theme = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true)
+        theme.setWorkspaceStyle(.bubble)
+        let host = DailyCaptureHostingView(state: state, theme: theme)
+        let panel = DailyCapturePanel(contentRect: NSRect(x: -8_000, y: -8_000, width: 400, height: 480),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.captureHostingView = host
+        panel.contentView = host
+        panel.orderFront(nil)
+        defer { host.workspaceInput.cancel(); panel.orderOut(nil); panel.contentView = nil; panel.close() }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(80))
+        // Register an isolated content surface, as the board does for its scroll area.
+        let surface = WorkspaceInputRegionView(frame: host.bounds)
+        host.addSubview(surface)
+        let input = host.workspaceInput!, zoom = state.workspaceZoom
+        let original = zoom.factor
+        defer { zoom.setFactor(original) }
+        try expect(panel.isVisible && !panel.isKeyWindow, "The floating board remains non-key during pointer-owned input")
+        panel.sendEvent(WorkspaceTestEvent(.magnify, window: panel, phase: .began, magnification: 0.15))
+        panel.sendEvent(WorkspaceTestEvent(.magnify, window: panel, phase: .ended))
+        try expect(zoom.factor > original && !zoom.isInteracting && !panel.isKeyWindow,
+                   "Pinching over the non-key board reaches its native panel without taking keyboard focus")
+        let afterPinch = zoom.factor
+        panel.sendEvent(WorkspaceTestEvent(.scrollWheel, window: panel, flags: .command, y: 20))
+        input.finish()
+        try expect(zoom.factor > afterPinch && !panel.isKeyWindow,
+                   "A modified wheel event delivered to the non-key panel zooms its own workspace")
+        let afterWheel = zoom.factor
+        try expect(!input.handle(WorkspaceTestEvent(.scrollWheel, window: panel, y: 12, precise: false)),
+                   "An ordinary wheel remains available to the panel's native scroll view")
+        try expect(!input.handle(WorkspaceTestEvent(.magnify, window: otherWindow, phase: .began, magnification: 0.3))
+            && !input.handle(WorkspaceTestEvent(.swipe, window: panel, phase: .ended, x: -1))
+            && zoom.factor == afterWheel, "Other windows' zoom and key-only history input keep their normal owners")
+        let document = InputDocument(frame: NSRect(x: 225, y: 125, width: 75, height: 75))
+        host.addSubview(document)
+        let insideDocument = document.convert(CGPoint(x: document.bounds.midX, y: document.bounds.midY), to: nil)
+        let pinch = WorkspaceTestEvent(.magnify, window: panel, point: insideDocument, phase: .began, magnification: 0.1)
+        try expect(input.admitPreviewGesture(pinch, in: document) == .preview
+            && input.ownsPreviewGesture(pinch, in: document) && zoom.factor == afterWheel,
+            "The child preview owns a non-key document pinch without the board also zooming")
+        input.cancel()
+        theme.setWorkspaceStyle(.classic)
+        try expect(!input.handle(WorkspaceTestEvent(.magnify, window: panel, phase: .began, magnification: 0.1))
+            && !input.handle(WorkspaceTestEvent(.scrollWheel, window: panel, flags: .command, y: 20))
+            && zoom.factor == afterWheel, "Classic retains its key-window requirement after switching the same panel")
+    }
+
     private static func run() async throws {
         try expect(WorkspaceInputPolicy.command(characters: "[", modifiers: .command) == .back, "Command bracket goes Back")
         try expect(WorkspaceInputPolicy.command(characters: "]", modifiers: [.command, .capsLock]) == .forward, "Caps Lock does not remove Forward")
@@ -479,6 +528,7 @@ private final class WorkspaceTestEvent: NSEvent {
             pasteboard.releaseGlobally(); defaults.removePersistentDomain(forName: defaultsName)
             try? FileManager.default.removeItem(at: root)
         }
+        try await checkNonKeyPointerInput(state: state, otherWindow: window, defaults: defaults)
         NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
         let initiallyActive = await waitForActivation(window)
         window.makeFirstResponder(host)

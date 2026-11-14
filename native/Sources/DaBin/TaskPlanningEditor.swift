@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Priority is readable without interpreting a symbol or relying on color alone.
 struct TaskPriorityTag: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.workspaceZoom) private var zoom
     let priority: TaskPriority
     var isSelected = false
@@ -25,9 +26,16 @@ struct TaskPriorityTag: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 4).fixedSize()
         .foregroundStyle(color)
-        .background(color.opacity(isSelected ? 0.20 : 0.10), in: Capsule())
-        .overlay(Capsule().strokeBorder(color.opacity(isSelected || contrast == .increased ? 1 : 0.35),
-                                       lineWidth: isSelected ? 1.5 : 0.75))
+        .background {
+            if workspaceStyle == .bubble {
+                DaBinBubbleSurface(tint: color, role: .control)
+                    .opacity(isSelected ? 1 : 0.65)
+            } else {
+                Capsule().fill(color.opacity(isSelected ? 0.20 : 0.10))
+                    .overlay(Capsule().strokeBorder(color.opacity(isSelected || contrast == .increased ? 1 : 0.35),
+                                                   lineWidth: isSelected ? 1.5 : 0.75))
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(priority == .none ? priority.title : "\(priority.title) priority")
     }
@@ -54,6 +62,7 @@ struct TaskPlanningEditor: View {
     var showsSchedule: Bool
     var showsFocusDuration: Bool
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     private let pendingChecklistText: Binding<String>?
     @State private var standaloneChecklistText = ""
     @FocusState private var checklistFocused: Bool
@@ -81,7 +90,7 @@ struct TaskPlanningEditor: View {
                 dayButton("Tomorrow", offset: 1)
                 Button("Unplanned") { planning.plannedDay = nil; planning.plannedTime = nil; planning.order = nil }
                     .buttonStyle(.plain).padding(.horizontal, 5).frame(minHeight: 32)
-                    .background(planning.plannedDay == nil ? accent.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                    .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: planning.plannedDay == nil ? accent.opacity(0.12) : .clear, radius: 7)
                     .accessibilityLabel("Leave task unplanned")
                     .accessibilityIdentifier("task-plan-enabled")
             }
@@ -125,9 +134,13 @@ struct TaskPlanningEditor: View {
                 if planning.effortMinutes != nil { TaskDurationDraftFields(minutes: effort) }
             }
             checklistSection
-        }.font(.system(size: 12)).padding(10)
-            .background(Palette.surface.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(accent.opacity(0.17), lineWidth: 0.8))
+        }.font(.system(size: 12)).padding(workspaceStyle == .bubble ? 4 : 10)
+            .background {
+                if workspaceStyle == .classic {
+                    RoundedRectangle(cornerRadius: 12).fill(Palette.surface.opacity(0.65))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(accent.opacity(0.17), lineWidth: 0.8))
+                }
+            }
             .accessibilityElement(children: .contain).accessibilityLabel("Work plan")
     }
 
@@ -149,7 +162,7 @@ struct TaskPlanningEditor: View {
                         Label("Add deadline", systemImage: "flag")
                             .padding(.horizontal, 8).frame(minHeight: 32).contentShape(RoundedRectangle(cornerRadius: 7))
                     }.buttonStyle(.plain).foregroundStyle(Palette.muted)
-                        .background(Palette.soft, in: RoundedRectangle(cornerRadius: 7))
+                        .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.soft, radius: 7)
                         .accessibilityIdentifier("task-deadline-add")
                         .buddyHelp("Choose when this task must be finished")
                 } else {
@@ -158,7 +171,7 @@ struct TaskPlanningEditor: View {
                 }
                 DaBinMenu(.recurrence) {
                     ForEach(TaskRecurrence.allCases) { recurrence in
-                        Button { planning.recurrence = recurrence } label: {
+                        DaBinMenuAction { planning.recurrence = recurrence } label: {
                             if planning.recurrence == recurrence { Label(recurrence.title, systemImage: "checkmark") }
                             else { Text(recurrence.title) }
                         }.accessibilityIdentifier("task-recurrence-choice-" + recurrence.rawValue)
@@ -168,7 +181,7 @@ struct TaskPlanningEditor: View {
                         .lineLimit(1).padding(.horizontal, 8).frame(minHeight: 32)
                 }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                     .foregroundStyle(planning.recurrence == .none ? Palette.muted : accent)
-                    .background(Palette.soft, in: RoundedRectangle(cornerRadius: 7))
+                    .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.soft, radius: 7)
                     .accessibilityLabel("Repeat: " + planning.recurrence.title).accessibilityIdentifier("task-recurrence")
             }
             if planning.deadline != nil {
@@ -195,7 +208,7 @@ struct TaskPlanningEditor: View {
 
     private var checklistSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Divider()
+            if workspaceStyle == .classic { Divider() }
             HStack {
                 Label("Steps", systemImage: "checklist").font(.system(size: 12, weight: .semibold))
                 Spacer(minLength: 0)
@@ -209,7 +222,7 @@ struct TaskPlanningEditor: View {
                 TextField("Add a next step", text: checklistText)
                     .textFieldStyle(.plain).onSubmit(addChecklistItem).focused($checklistFocused)
                     .padding(.horizontal, 8).frame(minHeight: 32)
-                    .background(Palette.soft, in: RoundedRectangle(cornerRadius: 7))
+                    .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.soft, radius: 7)
                     .accessibilityIdentifier("task-checklist-new")
                     .accessibilityLabel("New checklist step")
                 Button(action: addChecklistItem) { Label("Add step", systemImage: "plus").frame(minHeight: 32) }
@@ -241,7 +254,9 @@ struct TaskPlanningEditor: View {
                         .accessibilityLabel("Remove checklist step: \(item.text)")
                         .accessibilityIdentifier("task-checklist-remove-" + item.id.uuidString)
                         .buddyHelp("Remove step")
-                }.padding(.horizontal, 3).background(item.isCompleted ? accent.opacity(0.035) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                }.padding(.horizontal, 3)
+                    .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent,
+                                        classic: item.isCompleted ? accent.opacity(0.035) : .clear, radius: 7)
             }
             if trimmedChecklistText.count > 500 {
                 Text("Keep this step within 500 characters (\(trimmedChecklistText.count)/500).")
@@ -267,8 +282,9 @@ struct TaskPlanningEditor: View {
             planning.plannedDay = CaptureCalendar.dayString(date)
             planning.order = nil
         }.buttonStyle(.plain).padding(.horizontal, 6).frame(minHeight: 32)
-            .background(planning.plannedDay == CaptureCalendar.dayString(Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date()) ? accent.opacity(0.12) : Palette.soft,
-                        in: RoundedRectangle(cornerRadius: 7))
+            .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent,
+                                classic: planning.plannedDay == CaptureCalendar.dayString(Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date()) ? accent.opacity(0.12) : Palette.soft,
+                                radius: 7)
             .accessibilityLabel("Plan task for \(title.lowercased())")
             .accessibilityIdentifier("task-plan-" + title.lowercased())
     }
@@ -303,6 +319,8 @@ struct TaskPlanningEditor: View {
 /// invalid edits. Validation blocks save until the whole positive duration fits.
 @MainActor
 struct TaskDurationDraftFields: View {
+    @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Binding var minutes: Int
     @State private var hoursText: String
     @State private var minutesText: String
@@ -322,7 +340,7 @@ struct TaskDurationDraftFields: View {
                 ForEach([25, 45, 60], id: \.self) { value in
                     Button("\(value)m") { hoursText = String(value / 60); minutesText = String(value % 60); update() }
                         .buttonStyle(.plain).padding(.horizontal, 7).frame(minHeight: 32)
-                        .background(Palette.soft, in: RoundedRectangle(cornerRadius: 7))
+                        .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.soft, radius: 7)
                 }
             }
         }.onChange(of: hoursText) { _, _ in update() }.onChange(of: minutesText) { _, _ in update() }

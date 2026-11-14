@@ -73,6 +73,7 @@ struct WeeklyScreen: View {
 
 @MainActor
 private struct WeeklyDayColumn: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.daBinAccent) private var accent
     @ObservedObject var state: AppState
     let snapshot: WeeklyCaptureSnapshot.Day
@@ -104,13 +105,16 @@ private struct WeeklyDayColumn: View {
                     }
                     Text("\(captures.count)").font(.system(size: 11, weight: .medium)).monospacedDigit()
                         .foregroundStyle(Palette.muted).padding(.horizontal, 7).padding(.vertical, 4)
-                        .background(Palette.background.opacity(0.8), in: Capsule())
+                        .background {
+                            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
+                            else { Capsule().fill(Palette.background.opacity(0.8)) }
+                        }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).buddyHelp("Open \(day.formatted(date: .complete, time: .omitted))")
                 .accessibilityLabel("\(day.formatted(date: .complete, time: .omitted)), \(captures.count) captures, open Daily")
                 .accessibilityIdentifier("weekly-day-" + CaptureCalendar.dayString(day))
-            Rectangle().fill(Palette.line).frame(height: 0.5)
+            Rectangle().fill(workspaceStyle == .bubble ? Color.clear : Palette.line).frame(height: 0.5)
             if captures.isEmpty {
                 VStack(spacing: 7) {
                     Image(systemName: state.filter == .tasks ? "checkmark" : "tray")
@@ -123,7 +127,7 @@ private struct WeeklyDayColumn: View {
                 ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 8) {
-                        ForEach(cards) { card in
+                        ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
                             switch card {
                             case .capture(let captureCard):
                                 if captureCard.isImportedBatch {
@@ -133,10 +137,12 @@ private struct WeeklyDayColumn: View {
                                         cardWidth: columnWidth - 12,
                                         toggle: { state.toggleMinimized(captureCard.captures) })
                                         .workspaceZoomItem("capture:" + captureCard.primary.id.uuidString)
+                                        .environment(\.bubbleStackIndex, index)
                                         .id("capture:" + captureCard.primary.id.uuidString)
                                 } else {
                                     WeeklyCaptureCard(state: state, capture: captureCard.primary,
                                                       taskAtTop: state.isTaskAtTop(captureCard.primary, on: day), cardWidth: columnWidth - 12)
+                                        .environment(\.bubbleStackIndex, index)
                                         .id("capture:" + captureCard.primary.id.uuidString)
                                 }
                             case .automaticHour(let group):
@@ -150,6 +156,7 @@ private struct WeeklyDayColumn: View {
                                             .allowsHitTesting(false).accessibilityHidden(true)
                                     }
                                     // New arrivals update the history anchor without replacing a pending confirmation.
+                                    .environment(\.bubbleStackIndex, index)
                                     .id(card.id)
                             }
                         }
@@ -169,10 +176,10 @@ private struct WeeklyDayColumn: View {
                     }
                 }
             }
-        }.background(isSelected ? accent.opacity(0.045) : Palette.soft.opacity(0.55))
+        }.background(workspaceStyle == .bubble ? Color.clear : (isSelected ? accent.opacity(0.045) : Palette.soft.opacity(0.55)))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(isSelected ? accent.opacity(0.32) : Palette.line.opacity(0.8), lineWidth: 0.75))
+                .strokeBorder(workspaceStyle == .bubble ? .clear : (isSelected ? accent.opacity(0.32) : Palette.line.opacity(0.8)), lineWidth: 0.75))
     }
 }
 
@@ -180,6 +187,7 @@ private struct WeeklyDayColumn: View {
 /// full Daily row with fixed-width toolbars inside one seventh of the screen.
 @MainActor
 struct WeeklyCollectionCard: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.workspaceZoom) private var zoom
     @ObservedObject var state: AppState
     let captures: [Capture]
@@ -248,7 +256,7 @@ struct WeeklyCollectionCard: View {
                                     .font(.system(size: 10)).foregroundStyle(Palette.muted)
                                 Spacer(minLength: 0)
                                 DaBinMenu(.selection) {
-                                    Button("Copy visible captures", systemImage: "doc.on.doc") {
+                                    DaBinMenuAction("Copy visible captures", systemImage: "doc.on.doc") {
                                         state.copyCapturesToClipboard(action.captures)
                                     }
                                 } label: { moreLabel }
@@ -270,8 +278,8 @@ struct WeeklyCollectionCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.7))
+            .background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line, lineWidth: 0.7))
             .alert("Delete \(removalCaptures.count) visible \(removalCaptures.count == 1 ? "capture" : "captures") from this \(isBatch ? "batch" : "hour")?", isPresented: $confirmsRemoval) {
                 Button("Cancel", role: .cancel) { removalCaptures = [] }
                 Button("Delete \(removalCaptures.count) visible \(removalCaptures.count == 1 ? "capture" : "captures")", role: .destructive) {
@@ -296,22 +304,22 @@ struct WeeklyCollectionCard: View {
     }
     private var collectionActions: some View {
         DaBinMenu(.selection) {
-            Button(expansionLabel, systemImage: isExpanded ? "chevron.up" : "chevron.down", action: toggle)
-            Button("Copy visible captures", systemImage: "doc.on.doc") { state.copyCapturesToClipboard(captures) }
+            DaBinMenuAction(expansionLabel, systemImage: isExpanded ? "chevron.up" : "chevron.down", action: toggle)
+            DaBinMenuAction("Copy visible captures", systemImage: "doc.on.doc") { state.copyCapturesToClipboard(captures) }
                 .accessibilityIdentifier(CaptureCopyButton.accessibilityIdentifier(for: captures))
             CaptureCollectionOriginalFolders(state: state, captures: captures)
-            Button("Archive visible captures…", systemImage: "archivebox") {
+            DaBinMenuAction("Archive visible captures…", systemImage: "archivebox") {
                 state.requestCardManagement(captures: captures, notes: [], action: .archive)
             }.disabled(removalUnavailable)
             if isBatch, let primary = captures.first {
-                Button(primary.comment.isEmpty ? "Add comment" : "Edit comment", systemImage: "text.bubble") {
+                DaBinMenuAction(primary.comment.isEmpty ? "Add comment" : "Edit comment", systemImage: "text.bubble") {
                     state.openCapture(primary.id, focus: "comment")
                 }
-                Button(primary.reminderAt == nil ? "Add reminder" : "Edit reminder", systemImage: "bell") {
+                DaBinMenuAction(primary.reminderAt == nil ? "Add reminder" : "Edit reminder", systemImage: "bell") {
                     state.openCapture(primary.id, focus: "reminder")
                 }
             }
-            Button("Delete \(captures.count) visible \(captures.count == 1 ? "capture" : "captures")…", systemImage: "trash", role: .destructive, action: requestRemoval)
+            DaBinMenuAction("Delete \(captures.count) visible \(captures.count == 1 ? "capture" : "captures")…", systemImage: "trash", role: .destructive, action: requestRemoval)
                 .disabled(removalUnavailable)
                 .accessibilityIdentifier(isBatch ? "capture-trash-batch-" + (captures.first?.id.uuidString ?? "") : "capture-delete-hour-\(hourIdentity)")
         } label: { moreLabel }
@@ -335,6 +343,7 @@ struct WeeklyCollectionCard: View {
 
 @MainActor
 private struct WeeklyCaptureCard: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
     @ObservedObject var state: AppState
@@ -346,6 +355,10 @@ private struct WeeklyCaptureCard: View {
     private var projectName: String? { ExplorerQuery.project(of: capture, in: state.store.captures) }
 
     var body: some View {
+        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble) { cardContent }
+    }
+
+    private var cardContent: some View {
         VStack(alignment: .leading, spacing: 6) {
             CaptureCardHeader(state: state, capture: capture, spacing: 2) {
                 CaptionSelectionButton(state: state, captures: [capture])
@@ -359,10 +372,10 @@ private struct WeeklyCaptureCard: View {
                 if capture.isTask { TaskStatusButton(state: state, capture: capture) }
             }
             CaptureConversionUndo(state: state, capture: capture)
-        }.padding(6).workspaceZoomItem("capture:" + capture.id.uuidString)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        }.captureCardPadding(style: workspaceStyle, role: capture.isTask ? .task : .card, classic: 6).workspaceZoomItem("capture:" + capture.id.uuidString)
+            .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
             .captureCardOpenBackground(state: state, capture: capture)
-            .projectCardBackground(workspace: state.workspace, projectName: projectName)
+            .projectCardBackground(workspace: state.workspace, projectName: projectName, bubbleRole: capture.isTask ? .task : .card, completed: capture.isCompleted)
             .projectCardFrame(workspace: state.workspace, projectName: projectName, activeProject: nil,
                               fallbackColor: taskAtTop ? accent.opacity(0.55) : Palette.line)
             .taskAttachmentDropTarget(state: state, task: capture)

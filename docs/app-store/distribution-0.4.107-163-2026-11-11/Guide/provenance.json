@@ -1,0 +1,30 @@
+{
+  "version": "0.4.107",
+  "build": 163,
+  "pdfPages": 2,
+  "pdfSHA256": "3fbffc949bb1dfbb20f74cc08824246cb46a141423348514dd3f4d609b3d5b66",
+  "webSHA256": "d3921a70cdc1c74db760c4a7b2d01ac12c2a5899162c011b9e65065977420912",
+  "embeddedNativeSources": {
+    "source-images/raw/01-day.png": "db45fdb2c2193bea44458fd0d27ab88813e89495d7f5efae9c65b542085914ba",
+    "source-images/raw/02-week.png": "3b169b8aaea479f2af5c81b2cc9734757e35d5576d9c4baa0ede4bdae126470a",
+    "source-images/raw/05-task-detail.png": "222891d6089bca002ed5a793e880d0647e41754f61da49011a434f717223b9ed",
+    "source-images/raw/07-notes.png": "860525fbe3a6d98bc556353b96f4218e0d49e877d53de6c36bf64c5704be8ab0",
+    "source-images/raw/08-voice-caption.png": "2219176dd1c29406fd472819c9b921a124e4c4c5aa251d0ef77b6f6ff3d76809",
+    "source-images/robots/robot-welcome.png": "9a307d7ffee256c49825f443445918ca40dc4145acc83b35bca8fc30ec6daccd",
+    "screenshots/09-island.png": "12244f77f01aca10d6f68521a3ea64d8fb7629a6c10949cb3b411032b5cbf73f",
+    "screenshots/10-corner.png": "93417046395ec758c324b54980b220f0eaf18dba7279cd93fa08b7ffc46fa816"
+  },
+  "pdfAdditionalSource": {
+    "source-images/robots/robot-island.png": "e56c5459ae2f8d2d584d2f56abcca1100a448e9376d9c170d091d2aeaedafa67"
+  },
+  "taskPDFDetail": "Enlarged screenshot excerpt including the source text, saved comment and Add comment.",
+  "webSections": [
+    "Capture",
+    "Find",
+    "Tasks",
+    "Voice",
+    "Notes",
+    "Robot"
+  ],
+  "webTestResult": "Passed all six chapters, keyboard/history, island and corner choices, image magnification/Escape, motion preferences, offline network isolation and desktop/mobile layout."
+}

@@ -1,6 +1,16 @@
 # DaBin — Mac App Store readiness
 
-The current candidate is **0.4.89 (145), final source-bound qualification required**. The [central report](../docs/qa/recording-sign-2026-11-01/REPORT.txt) owns current tests, delivery and unresolved gates; actual installed version and material status are recorded there. [Release notes](../docs/RELEASE_NOTES_0.4.89.md) · [Debugging guide](DEBUGGING.md). Owner/legal/support/review fields, policy parity, hardware/battery/physical acceptance and exact Apple-signed product validation remain separate. No current upload or Apple approval is established. The build 137 evidence and materials below remain historical.
+## Current distribution on 11 November 2026
+
+App Store Connect lists macOS 0.4.107 (164) as **Waiting for Review**, with ten screenshots and manual release. Build **168** of the same version is **Testing** in the internal Personal Testing group. The current English metadata and reviewer notes describe build 168. The public queue uses the guide and screenshots for build 164. [Candidate metadata](../docs/app-store/metadata-en-US.json)
+
+The app is free across the pricing table. It has no accounts, ads, subscriptions or in-app purchases. The public support page offers a dedicated email contact. The privacy policy describes on-device audio processing and network requests for optional speech models. Reconcile model-host request logging with the published Apple privacy label before certifying the declaration for these builds. [Support](https://dabin-support.asterixrl.chatgpt.site/) · [Privacy policy](https://dabin-support.asterixrl.chatgpt.site/privacy)
+
+## Historical local repair checkpoint for build 157
+
+The source release candidate is **0.4.101 (157)**. The [repair report](../docs/qa/repair-157-2026-11-03/REPORT.txt) owns exact checks, actual delivery and remaining gates; [release notes](../docs/RELEASE_NOTES_0.4.101.md) describe the repairs. **Overall acceptance remains false; validation is in progress.** Final Direct/Store, native keyboard/drag, unchanged zoom timing, thermal-valid resources, live document behavior, packaging and installation are separate required scopes. Previous failures are preserved and do not become passes through source changes alone.
+
+The historical local baseline at the start of build 157 repair is **0.4.100 (156), Direct/ad-hoc**, with its [historical 146/149 Direct result and separate Store/install receipts](../docs/qa/full-qa-155-2026-11-03/REPORT.txt). The historical recorded internal-beta baseline is **0.4.97 (153)** in Personal Testing; its [saved Apple record](../docs/app-store/APP_STORE_CONNECT_DRAFT.md) retains its own package and material scope. No build 157 upload or public submission is established here. Minimum hardware/OS, battery, physical display/sleep/input, public policy/support completion and exact Apple-signed product validation remain separate. Later outcomes belong in the repair report; earlier checkpoints below are historical.
 
 ## Historical prepared Store checkpoint — 0.4.81 (137), 16 October 2026
 
@@ -120,7 +130,7 @@ The historical attempt left installer signing and successful Xcode Store export/
 
 While Auto Capture is unpaused, the project-recording sign can display the selected project name and task-timer alarms can show a task title until acknowledged. These labels can be visible to nearby people or screen-recording software. Current build 137 retains manual hover/drop/focus/opening and board artwork while paused, while recording signs, automatic saved-item feedback and timer-alarm presentation remain suppressed. Timer/alarm state is retained for Resume. Quiet mode and Reduce Motion control movement; window-sharing exclusion is a request, not protection against every recorder.
 
-DaBin does not require Screen Recording, camera, microphone, Accessibility, Contacts, Photos, calendar or location permission. The screenshot channel sees new regular images only in the folder authorized through the system picker, not every system screenshot or a live recording. Clipboard monitoring sees later clipboard changes after opt-in; it does not import the initial clipboard. Both channels stop when paused/disabled or on Quit.
+Ordinary capture and Auto Capture do not require Screen Recording or microphone permission. Optional voice recording requests macOS system-audio capture access and microphone access when selected; it saves audio only. Speech-model setup downloads models on explicit request, and transcription runs locally. DaBin does not request camera, Accessibility, Contacts, Photos, calendar or location permission. The screenshot channel sees new regular images only in the folder authorized through the system picker, not every system screenshot or a live recording. Clipboard monitoring sees later clipboard changes after opt-in; it does not import the initial clipboard. Both channels stop when paused/disabled or on Quit. These voice-feature changes require refreshed public privacy/review materials before a future Apple submission; the prior submitted build is unchanged.
 
 The proposed App Privacy response is **Data Not Collected**, an owner-review inference based on current local processing and no developer receipt of content. Optional manual-link previews contact the chosen websites, which is disclosed. The answer must be confirmed against the exact signed build and Apple's questionnaire. [Apple's data-collection guidance](https://developer.apple.com/app-store/app-privacy-details/).
 
@@ -137,7 +147,7 @@ python3 -m unittest discover -s Tests -p test_app_store_metadata.py
 python3 scripts/test_app_store_preflight.py
 ```
 
-Submission completeness, owner decisions and external acceptance are separate from native QA; filling metadata fields does not establish Apple approval. Use the [current candidate campaign](../docs/qa/recording-sign-2026-11-01/REPORT.txt) for current scope. The [build 137 QA report](../docs/qa/app-store-readiness-2026-10-16/REPORT.txt), [build 130 local QA report](../docs/qa/full-local-qa-2026-10-15/REPORT.txt), [build 98 validation summary](../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/validation-summary.json) and [2 October evidence README](../docs/qa/app-store-2026-10-02/README.md) preserve their historical commands, artifacts and limitations.
+Submission completeness, owner decisions and external acceptance are separate from native QA; filling metadata fields does not establish Apple approval. Use the [current candidate campaign](../docs/qa/weekly-header-2026-11-02/REPORT.txt) for current scope. The [build 137 QA report](../docs/qa/app-store-readiness-2026-10-16/REPORT.txt), [build 130 local QA report](../docs/qa/full-local-qa-2026-10-15/REPORT.txt), [build 98 validation summary](../docs/qa/testflight-upgrade-0.4.43-98-2026-10-06/validation-summary.json) and [2 October evidence README](../docs/qa/app-store-2026-10-02/README.md) preserve their historical commands, artifacts and limitations.
 
 ## Apple references retained from the historical audit
 

@@ -7,6 +7,7 @@ struct CalendarMonthHeader: View {
     let nextID: String
     var canAdvance = true
     let move: (Int) -> Void
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.daBinAccent) private var accent
 
     var body: some View {
@@ -15,7 +16,10 @@ struct CalendarMonthHeader: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(accent)
                 .frame(width: 30, height: 30)
-                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .background {
+                    if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb).padding(2) }
+                    else { RoundedRectangle(cornerRadius: 8).fill(accent.opacity(0.12)) }
+                }
                 .accessibilityHidden(true)
             Text(month.formatted(.dateTime.month(.wide).year()))
                 .font(.system(size: 15, weight: .semibold, design: .rounded))
@@ -25,7 +29,7 @@ struct CalendarMonthHeader: View {
                 arrow(-1, id: previousID)
                 arrow(1, id: nextID).disabled(!canAdvance).opacity(canAdvance ? 1 : 0.42)
             }
-            .background(Palette.soft, in: RoundedRectangle(cornerRadius: 8))
+            .background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 8))
         }
     }
 
@@ -36,12 +40,16 @@ struct CalendarMonthHeader: View {
                 .frame(width: 28, height: 30).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .background {
+            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb).padding(3) }
+        }
         .accessibilityLabel(offset < 0 ? "Previous month" : "Next month")
         .accessibilityIdentifier(id)
     }
 }
 
 struct CalendarWeekdayHeader: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     var spacing: CGFloat = 0
     var body: some View {
         HStack(spacing: spacing) {
@@ -51,7 +59,7 @@ struct CalendarWeekdayHeader: View {
                     .foregroundStyle(Palette.muted).frame(width: 36, height: 22)
             }
         }
-        .background(Palette.soft, in: RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
+        .background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
     }
 }
 
@@ -64,6 +72,7 @@ struct CalendarDayLabel: View {
     var activity = false
     var adjacentMonth = false
     var highlightsCell = true
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.daBinAccent) private var accent
 
     var body: some View {
@@ -73,11 +82,23 @@ struct CalendarDayLabel: View {
             .monospacedDigit()
             .foregroundStyle(adjacentMonth && !selected ? Palette.muted : Palette.foreground)
             .frame(width: 36, height: 36)
-            .background(highlightsCell && selected ? accent.opacity(0.23)
-                        : highlightsCell && hovered ? accent.opacity(0.10) : Color.clear, in: shape)
+            .background {
+                if workspaceStyle == .bubble {
+                    if highlightsCell && (selected || hovered) {
+                        DaBinBubbleSurface(tint: accent, role: .orb).padding(2).opacity(selected ? 1 : 0.5)
+                    }
+                } else {
+                    shape.fill(highlightsCell && selected ? accent.opacity(0.23)
+                        : highlightsCell && hovered ? accent.opacity(0.10) : Color.clear)
+                }
+            }
             .overlay {
-                shape.strokeBorder(focused ? accent : today ? accent.opacity(0.65) : Color.clear,
-                                   lineWidth: focused ? 2 : 1)
+                let border = focused ? accent : today ? accent.opacity(0.65) : Color.clear
+                if workspaceStyle == .bubble {
+                    Circle().strokeBorder(border, lineWidth: focused ? 2 : 1).padding(1)
+                } else {
+                    shape.strokeBorder(border, lineWidth: focused ? 2 : 1)
+                }
             }
             .overlay(alignment: .bottom) {
                 if activity { Circle().fill(accent).frame(width: 4, height: 4).padding(.bottom, 3) }
@@ -94,6 +115,7 @@ struct DaBinDateField: View {
     var includesTime = false
     var hidesLabel = false
     @State private var presented = false
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.daBinAccent) private var accent
 
     var body: some View {
@@ -107,9 +129,12 @@ struct DaBinDateField: View {
                     .frame(width: 28, height: 30).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(accent)
-            .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+            .background {
+                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb).padding(2) }
+                else { RoundedRectangle(cornerRadius: 7).fill(accent.opacity(0.09)) }
+            }
             .accessibilityLabel("Choose date for \(title)").accessibilityIdentifier(id + "-calendar")
-            .daBinPopover(isPresented: $presented, arrowEdge: .bottom) {
+            .daBinPopover(isPresented: $presented, arrowEdge: .bottom, floatingChoices: true) {
                 WorkspaceCalendarPicker(date: selection, fieldTitle: title) { day in
                     selection = Self.replacingDay(in: selection, with: day)
                 } dismiss: { presented = false }

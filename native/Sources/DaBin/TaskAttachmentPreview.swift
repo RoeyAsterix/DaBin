@@ -12,36 +12,24 @@ struct TaskAttachmentPreview: View {
     var onOpenOriginal: (() -> Void)? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @StateObject private var fullScreen = TaskMediaFullScreenPresenter()
 
     var body: some View {
         Group {
             if TaskMediaFullScreenPresenter.supports(capture),
                CapturePreviewFileReference.original(store: store, capture: capture) != nil {
-                DetailPreview(store: store, capture: capture, height: height, showsPDFPageControls: false)
-                    // PDFKit cannot consume task scrolling or pinch events here.
-                    // The full-screen reader retains its native page controls.
+                let media = DetailPreview(store: store, capture: capture, height: height, showsPDFPageControls: false)
+                    // Task scrolling belongs to the outer page. PDFKit is interactive in the reader.
                     .allowsHitTesting(false)
-                    .overlay(alignment: .bottomTrailing) {
-                        Button {
-                            fullScreen.show(store: store, capture: capture,
-                                from: fullScreen.previewWindow, colorScheme: colorScheme,
-                                accent: accent, onOpenOriginal: onOpenOriginal)
-                        } label: {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(width: 34, height: 34)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
-                                .overlay(RoundedRectangle(cornerRadius: 9)
-                                    .strokeBorder(Palette.line.opacity(0.6), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Palette.foreground)
-                        .padding(10)
-                        .accessibilityLabel("View full screen")
-                        .accessibilityIdentifier("task-preview-full-screen")
-                        .buddyHelp("View full screen")
+                if workspaceStyle == .bubble {
+                    VStack(alignment: .trailing, spacing: 3) {
+                        media
+                        readerButton
                     }
+                } else {
+                    media.overlay(alignment: .bottomTrailing) { readerButton.padding(10) }
+                }
             } else {
                 DetailPreview(store: store, capture: capture, height: height,
                     onOpenOriginal: onOpenOriginal)
@@ -51,7 +39,30 @@ struct TaskAttachmentPreview: View {
         .accessibilityIdentifier("task-attachment-preview")
         .background(TaskPreviewWindowAnchor(presenter: fullScreen)
             .frame(width: 0, height: 0).accessibilityHidden(true))
+        .onChange(of: workspaceStyle) { _, style in fullScreen.appearance.workspaceStyle = style }
         .onDisappear { fullScreen.close(restoreFocus: false) }
+    }
+    private var readerButton: some View {
+        Button {
+            fullScreen.show(store: store, capture: capture,
+                from: fullScreen.previewWindow, colorScheme: colorScheme,
+                accent: accent, workspaceStyle: workspaceStyle, onOpenOriginal: onOpenOriginal)
+        } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 14, weight: .semibold))
+                .frame(width: 34, height: 34)
+                .background {
+                    if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb) }
+                    else {
+                        RoundedRectangle(cornerRadius: 9).fill(.regularMaterial)
+                            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.line.opacity(0.6), lineWidth: 1))
+                    }
+                }
+        }
+        .buttonStyle(.plain).foregroundStyle(Palette.foreground)
+        .accessibilityLabel("View full screen")
+        .accessibilityIdentifier("task-preview-full-screen")
+        .buddyHelp("View full screen")
     }
 }
 
@@ -93,6 +104,7 @@ private struct TaskPreviewWindowAnchor: NSViewRepresentable {
 @MainActor
 final class TaskMediaFullScreenPresenter: NSObject, ObservableObject, NSWindowDelegate {
     private(set) var window: NSWindow?
+    fileprivate let appearance = TaskReaderAppearance()
     fileprivate weak var previewWindow: NSWindow?
     private weak var returnWindow: NSWindow?
     private var displayObserver: NSObjectProtocol?
@@ -104,12 +116,13 @@ final class TaskMediaFullScreenPresenter: NSObject, ObservableObject, NSWindowDe
 
     func show(store: CaptureStore, capture: Capture, from origin: NSWindow?,
               colorScheme: ColorScheme = .light, accent: Color = .accentColor,
-              onOpenOriginal: (() -> Void)? = nil) {
+              workspaceStyle: WorkspaceStyle = .classic, onOpenOriginal: (() -> Void)? = nil) {
         guard Self.supports(capture),
               let file = CapturePreviewFileReference.original(store: store, capture: capture) else { return }
         let screen = origin?.screen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
             ?? NSScreen.main
         guard let screen else { return }
+        appearance.workspaceStyle = workspaceStyle
         returnWindow = origin
         restoresFocus = true
         if let window {
@@ -132,6 +145,7 @@ final class TaskMediaFullScreenPresenter: NSObject, ObservableObject, NSWindowDe
         reader.contentView = NSHostingView(rootView: TaskMediaFullScreenContent(file: file,
             kind: capture.kind, onClose: { [weak self] in self?.close() },
             onOpenOriginal: onOpenOriginal)
+            .modifier(TaskReaderAppearanceModifier(appearance: appearance))
             .environment(\.daBinAccent, accent).tint(accent)
             .preferredColorScheme(colorScheme))
         window = reader
@@ -173,6 +187,21 @@ final class TaskMediaFullScreenPresenter: NSObject, ObservableObject, NSWindowDe
     }
 }
 
+/// A reader has its own hosting view. Keep it in sync with the presenting
+/// workspace without replacing its PDF or raster view as the style changes.
+@MainActor
+private final class TaskReaderAppearance: ObservableObject {
+    @Published var workspaceStyle: WorkspaceStyle = .classic
+}
+
+@MainActor
+private struct TaskReaderAppearanceModifier: ViewModifier {
+    @ObservedObject var appearance: TaskReaderAppearance
+    func body(content: Content) -> some View {
+        content.environment(\.daBinWorkspaceStyle, appearance.workspaceStyle)
+    }
+}
+
 @MainActor
 private final class TaskMediaReaderWindow: NSWindow {
     override var canBecomeKey: Bool { true }
@@ -192,6 +221,7 @@ private final class TaskMediaReaderWindow: NSWindow {
 
 @MainActor
 struct TaskMediaFullScreenContent: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let file: CapturePreviewFileReference
     let kind: CaptureKind
     let onClose: () -> Void
@@ -208,14 +238,14 @@ struct TaskMediaFullScreenContent: View {
                 Spacer()
                 if let onOpenOriginal {
                     Button { onClose(); onOpenOriginal() } label: { Label("Open original", systemImage: "arrow.up.forward.square") }
-                        .buttonStyle(.bordered)
+                        .readerButtonStyle(.bordered)
                         .accessibilityIdentifier("task-full-screen-open-original")
                 }
                 Button(action: onClose) { Label("Close", systemImage: "xmark") }
-                    .buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+                    .readerButtonStyle(.bordered).keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("task-full-screen-close")
             }.padding(.horizontal, 20).padding(.vertical, 14)
-            Divider()
+            if workspaceStyle == .classic { Divider() }
             Group {
                 if let url {
                     if kind == .pdf { FittedPDFPreview(url: url).padding(16) }

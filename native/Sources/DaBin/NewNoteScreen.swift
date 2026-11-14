@@ -2,6 +2,7 @@ import SwiftUI
 
 @MainActor
 struct NewNoteScreen: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.workspaceZoom) private var zoom
     @ObservedObject var state: AppState
     @FocusState private var textFocused: Bool
@@ -12,8 +13,8 @@ struct NewNoteScreen: View {
                 .accessibilityAddTraits(.isHeader)
             TextEditor(text: $state.newNoteText).font(.system(size: zoom.fontSize(14))).lineSpacing(zoom.lineSpacing(4)).scrollContentBackground(.hidden)
                 .background(NavigationEditorRegion(target: .newNote))
-                .padding(12).frame(minHeight: 80).background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.75))
+                .padding(workspaceStyle == .bubble ? 6 : 12).frame(minHeight: 80).background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line, lineWidth: 0.75))
                 .focused($textFocused).accessibilityLabel("New note text")
                 .accessibilityIdentifier("new-note-text")
             HStack {

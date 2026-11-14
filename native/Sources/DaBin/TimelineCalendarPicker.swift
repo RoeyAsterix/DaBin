@@ -31,6 +31,7 @@ struct TimelineCalendarPicker: View {
     @ObservedObject var state: AppState
     let weekly: Bool
     let dismiss: () -> Void
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.daBinAccent) private var accent
     @State private var month: Date
     @State private var selection: Set<Date>
@@ -102,7 +103,7 @@ struct TimelineCalendarPicker: View {
                     .frame(minHeight: 28).accessibilityIdentifier("calendar-today")
             }
             if weekly {
-                Rectangle().fill(Palette.line).frame(height: 1)
+                if workspaceStyle == .classic { Rectangle().fill(Palette.line).frame(height: 1) }
                 Text(selection.count == 7 ? "7 days selected. Uncheck a day to choose another."
                      : "\(visibleCount) \(visibleCount == 1 ? "day has" : "days have") activity · empty days stay hidden")
                     .font(.system(size: 11)).foregroundStyle(Palette.muted)
@@ -120,15 +121,23 @@ struct TimelineCalendarPicker: View {
                     } label: {
                         Text(selection.count == 1 ? "Show day" : "Show \(selection.count) days")
                             .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 12).frame(height: 32)
-                            .background(accent.opacity(selection.isEmpty ? 0.05 : 0.18), in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(accent.opacity(0.35), lineWidth: 1))
+                            .background {
+                                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
+                                else {
+                                    RoundedRectangle(cornerRadius: 8).fill(accent.opacity(selection.isEmpty ? 0.05 : 0.18))
+                                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(accent.opacity(0.35), lineWidth: 1))
+                                }
+                            }
                     }.buttonStyle(.plain).foregroundStyle(accent).disabled(selection.isEmpty)
                         .keyboardShortcut(.return, modifiers: .command)
                         .accessibilityIdentifier("calendar-apply")
                 }.font(.system(size: 12))
             }
         }
-        .padding(16).frame(width: 308).background(Palette.surface).foregroundStyle(Palette.foreground)
+        .padding(16).frame(width: 308).background {
+            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+            else { Palette.surface }
+        }.foregroundStyle(Palette.foreground)
         .accessibilityElement(children: .contain).accessibilityLabel(weekly ? "Choose up to seven days" : "Choose date")
         .accessibilityIdentifier("timeline-calendar")
         .onExitCommand(perform: dismiss)

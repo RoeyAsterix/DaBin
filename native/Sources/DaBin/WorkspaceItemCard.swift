@@ -2,6 +2,7 @@ import SwiftUI
 
 @MainActor
 struct WorkspaceItemCard: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.workspaceZoom) private var zoom
     @ObservedObject var state: AppState
     @ObservedObject var workspace: WorkspaceStore
@@ -22,8 +23,13 @@ struct WorkspaceItemCard: View {
     private var projectName: String? { ExplorerQuery.project(of: capture, in: state.store.captures) }
 
     var body: some View {
+        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble) { cardContent }
+    }
+
+    private var cardContent: some View {
         VStack(alignment: .leading, spacing: 7) {
-            CaptureCardHeader(state: state, capture: capture) {
+            CaptureCardHeader(state: state, capture: capture,
+                              open: openContent, select: { workspace.selectedCaptureID = capture.id }) {
                 CaptionSelectionButton(state: state, captures: [capture])
             } actions: {
                 DaBinMenu(.capture) { itemActions(includesRemoval: true, includesCardButtons: true) } label: {
@@ -40,11 +46,11 @@ struct WorkspaceItemCard: View {
                 if capture.isTask { TaskStatusButton(state: state, capture: capture) }
             }
             CaptureConversionUndo(state: state, capture: capture)
-        }.padding(12)
+        }.captureCardPadding(style: workspaceStyle, role: capture.isTask ? .task : .card, classic: 12)
             .captureCardOpenBackground(state: state, capture: capture, open: openContent,
                                       select: { workspace.selectedCaptureID = capture.id })
             .workspaceZoomItem("capture:" + capture.id.uuidString)
-            .projectCardBackground(workspace: workspace, projectName: projectName, cornerRadius: 12)
+            .projectCardBackground(workspace: workspace, projectName: projectName, cornerRadius: 12, bubbleRole: capture.isTask ? .task : .card, completed: capture.isCompleted)
             .projectCardFrame(workspace: workspace, projectName: projectName, activeProject: state.libraryProject,
                               cornerRadius: 12, fallbackColor: isSelected ? accent.opacity(0.55) : Palette.line,
                               fallbackWidth: isSelected ? 1 : 0.7)
@@ -59,23 +65,23 @@ struct WorkspaceItemCard: View {
     }
 
     @ViewBuilder private func itemActions(includesRemoval: Bool, includesCardButtons: Bool) -> some View {
-        Button("Open details", systemImage: "rectangle.and.text.magnifyingglass") { workspace.selectedCaptureID = capture.id; state.openCapture(capture.id) }
+        DaBinMenuAction("Open details", systemImage: "rectangle.and.text.magnifyingglass") { workspace.selectedCaptureID = capture.id; state.openCapture(capture.id) }
         if includesCardButtons {
-            Button("Copy", systemImage: "doc.on.doc") { copy() }
+            DaBinMenuAction("Copy", systemImage: "doc.on.doc") { copy() }
         }
         if WorkspaceQuery.plainText(capture) != nil {
-            Button("Copy as plain text", systemImage: "text.alignleft") {
+            DaBinMenuAction("Copy as plain text", systemImage: "text.alignleft") {
                 do { try WorkspaceClipboard.copyPlainText(capture); markCopied(); state.status = AppStatusMessage(text: "Plain text copied. Paste it into your working app.", severity: .success) }
                 catch { state.reportFailure(error.localizedDescription) }
             }
-            Button(alias == nil ? "Save as snippet…" : "Rename snippet…", systemImage: "text.badge.star") {
+            DaBinMenuAction(alias == nil ? "Save as snippet…" : "Rename snippet…", systemImage: "text.badge.star") {
                 snippetName = alias ?? String(capture.title.prefix(60))
                 snippetError = nil
                 namingSnippet = true
             }
         }
         if alias != nil {
-            Button("Remove snippet name", systemImage: "text.badge.minus") {
+            DaBinMenuAction("Remove snippet name", systemImage: "text.badge.minus") {
                 do { try workspace.setSnippetName(nil, for: capture.id) }
                 catch { state.reportFailure(error.localizedDescription) }
             }
@@ -83,15 +89,15 @@ struct WorkspaceItemCard: View {
         if capture.isTask { CaptureTaskFocusMenuItems(state: state, capture: capture) }
         CaptureReturnToInboxMenuItem(state: state, capture: capture)
         if includesCardButtons {
-            Button(onShelf ? "Remove from shelf; keep capture" : "Add to shelf", systemImage: onShelf ? "tray" : "tray.and.arrow.down") { toggleShelf() }
+            DaBinMenuAction(onShelf ? "Remove from shelf; keep capture" : "Add to shelf", systemImage: onShelf ? "tray" : "tray.and.arrow.down") { toggleShelf() }
         }
         if !capture.isTask {
             if includesCardButtons {
-                Button("Turn into task", systemImage: "checkmark.circle") { state.convertToTask(capture) }
+                DaBinMenuAction("Turn into task", systemImage: "checkmark.circle") { state.convertToTask(capture) }
             }
             if capture.parentTaskID == nil { DaBinMenu(.taskChoice) {
                 ForEach(state.store.captures.filter { $0.isTask && !$0.isCompleted }) { task in
-                    Button(task.title, systemImage: "paperclip") {
+                    DaBinMenuAction(task.title, systemImage: "paperclip") {
                         do {
                             try state.store.attachCapture(capture, to: task)
                             state.status = AppStatusMessage(text: "Attached to \(task.title).", severity: .success)
@@ -104,25 +110,25 @@ struct WorkspaceItemCard: View {
         }
         if hasFile || capture.kind == .link {
             Divider()
-            Button("Open in default app", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
+            DaBinMenuAction("Open in default app", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
         }
         if hasFile {
-            Button("Reveal saved file", systemImage: "folder") {
+            DaBinMenuAction("Reveal saved file", systemImage: "folder") {
                 guard let url = state.store.managedURL(for: capture) else { state.reportFailure("The saved original is unavailable. Your capture details are still kept."); return }
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             }
-            Button("Copy saved file path", systemImage: "link") {
+            DaBinMenuAction("Copy saved file path", systemImage: "link") {
                 do { try WorkspaceClipboard.copyManagedPath(capture, store: state.store); markCopied() }
                 catch { state.reportFailure(error.localizedDescription) }
             }
         }
         Divider()
-        Button(capture.isMinimized ? "Expand capture" : "Minimize capture", systemImage: capture.isMinimized ? "chevron.down" : "chevron.up") { state.toggleMinimized(capture) }
-        Button("Source and file details", systemImage: "info.circle") { state.openCapture(capture.id, focus: "details") }
-        Button("Comment", systemImage: "text.bubble") { state.openCapture(capture.id, focus: "comment") }
-        Button("Reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
+        DaBinMenuAction(capture.isMinimized ? "Expand capture" : "Minimize capture", systemImage: capture.isMinimized ? "chevron.down" : "chevron.up") { state.toggleMinimized(capture) }
+        DaBinMenuAction("Source and file details", systemImage: "info.circle") { state.openCapture(capture.id, focus: "details") }
+        DaBinMenuAction("Comment", systemImage: "text.bubble") { state.openCapture(capture.id, focus: "comment") }
+        DaBinMenuAction("Reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
         if includesRemoval {
-            Button("Move to Recently Deleted…", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
+            DaBinMenuAction("Move to Recently Deleted…", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
         }
     }
 

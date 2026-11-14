@@ -489,6 +489,7 @@ private final class ManagementLatePromise: InputFilePromise {
             "Opening management preserves the existing board frame and content host")
         try expect(state.showingProjectManagement && state.managedProjectName == "Fictional Alpha",
                    "The picker opens the board-owned manager for its current project")
+        for _ in 0..<12 where allNodes().contains(where: { $0.identifier == "project-picker-search" }) { await settle() }
         try expect(!allNodes().contains { $0.identifier == "project-picker-search" },
                    "The source popover is dismissed before presenting management")
         _ = try await find(id: "project-management-row-Fictional Alpha")
@@ -820,8 +821,13 @@ private final class ManagementLatePromise: InputFilePromise {
         let selection = NSRange(location: 1, length: 1)
         editor.setSelectedRange(selection)
         let editorIdentity = ObjectIdentifier(editor), originalFrame = window.frame, originalContent = window.contentView
-        let (_, owner, index) = try await projectManagementMenu(id: "new-task-project-menu", window: window, context: "New Task")
-        owner.performActionForItem(at: index)
+        if ThemeSettings(defaults: defaults).workspaceStyle == .bubble {
+            try await press(id: "new-task-project-menu")
+            try await press(label: "Manage projects…")
+        } else {
+            let (_, owner, index) = try await projectManagementMenu(id: "new-task-project-menu", window: window, context: "New Task")
+            owner.performActionForItem(at: index)
+        }
         try await assertEmbeddedManager(state, window: window, origin: .newTask, context: "Unfinished task entry")
         func presentationDiagnostic() -> String {
             "frameUnchanged=\(window.frame == originalFrame), frame=\(window.frame), originalFrame=\(originalFrame), "

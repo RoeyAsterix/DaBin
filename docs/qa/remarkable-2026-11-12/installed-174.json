@@ -1,0 +1,35 @@
+{
+  "version": "0.4.108",
+  "build": "174",
+  "sourceFingerprint": "6f7002646fd7903a629b1eb6436d96adbc39f8d1c0263a99ca5f99370e2136b9",
+  "installedPath": "/Users/roeylibfeld/Applications/DaBin.app",
+  "backupPath": "/Users/roeylibfeld/Applications/.DaBinBackups/20261112-235144-d97a2fc6.app",
+  "signatureVerified": true,
+  "files": [
+    {
+      "path": "Contents/MacOS/DaBin",
+      "installedSHA256": "6fe4c0849601298bc2614e2a49b1316587a79833997feb63713e0fb7f4475474",
+      "builtSHA256": "6fe4c0849601298bc2614e2a49b1316587a79833997feb63713e0fb7f4475474",
+      "matches": true
+    },
+    {
+      "path": "Contents/Helpers/DaBin Update.app/Contents/MacOS/DaBinUpdate",
+      "installedSHA256": "f7f6cee278d521273f87ff6d6ac9677260fcc0ebfa7ca0fb901fb42e65d153e1",
+      "builtSHA256": "f7f6cee278d521273f87ff6d6ac9677260fcc0ebfa7ca0fb901fb42e65d153e1",
+      "matches": true
+    },
+    {
+      "path": "Contents/Helpers/DaBinVoiceHelper",
+      "installedSHA256": "22e2fc87ee23b6403d0c1e014e32582f26b70bf2bdaf958c41a67f9577293946",
+      "builtSHA256": "22e2fc87ee23b6403d0c1e014e32582f26b70bf2bdaf958c41a67f9577293946",
+      "matches": true
+    }
+  ],
+  "verifiedAtUTC": "2026-11-12T21:58:29.789382+00:00",
+  "connectionState": "Connected; approved read-only folder bookmark restored after final app replacement",
+  "notebooksObserved": 51,
+  "repeatSyncObserved": 51,
+  "autoCapturePausedPreserved": true,
+  "mainProjectScopeRestored": "All projects",
+  "newNotebookDestination": "reMarkable"
+}

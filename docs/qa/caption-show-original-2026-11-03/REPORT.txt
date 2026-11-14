@@ -1,0 +1,69 @@
+DaBin caption Show original action — 2026-11-03
+Candidate: 0.4.97 (153)
+Status: LOCAL_UPDATE_VERIFIED
+
+Scope
+Adds Show original directly beside Copy in caption details for file-backed
+captures and links. It uses the existing default-application opening route;
+files resolve to DaBin's preserved original. Plain notes omit the action.
+The Copy/Show original pair stays together when narrow controls wrap. The
+existing Make task, More, Open original and Saved folder routes remain.
+
+Validation
+Five Direct Release suites passed 3,464 assertions on frozen source:
+CaptureClipboardTests 43, CaptureOriginalFolderTests 9,
+CaptureDetailReadabilityTests 608, CaptureDetailNavigationTests 1,260,
+and the canonical build's fresh SearchInputTests gate 1,544.
+New integration checks cover visible same-row placement at compact/wide
+widths and zoom, the real button's safe missing-file error without metadata
+changes, and omission on a plain note. Fixtures use fictional archives and
+injected clipboard/folder actions; tests do not open the user's originals.
+The source-bound qa-2.json receipt and four suite logs are retained here;
+build-search-gate/ retains the separate Search receipt and log.
+
+Build and local delivery
+Canonical Release compilation completed without compiler warnings or errors.
+DaBin 0.4.97 (153) is installed and running from
+/Users/roeylibfeld/Applications/DaBin.app.
+Strict local signatures pass; installed app and updater hashes match the
+build receipt. Build/source fingerprint:
+ae4c4782dabb57ba04b68137edfb1130f1f27136934a192a28a4102fb643b0f7
+The installer retained the previous app at
+/Users/roeylibfeld/Applications/.DaBinBackups/20261103-121106-60fd6566.app.
+Build, installation and verification receipts are copied alongside this report.
+
+Installed smoke
+Native inspection opened an existing image caption and confirmed enabled
+Copy, Show original and More controls, with Show original following Copy.
+Save changes remained disabled and recording remained paused. The original
+action was not pressed on personal content; its safe missing-file dispatch
+and exact adjacent geometry were verified using isolated native fixtures.
+
+Visual review
+Three current-source native renders were reviewed: caption detail at 380
+points/100% zoom, caption detail at 600 points/200% zoom in dark appearance,
+and the 400-point task page. Copy and Show original remain adjacent and
+contained; the task page retains its existing layout. These reviewed images
+are retained here under reviewed-renders/; the campaign keeps the full
+fictional-data render set under readability/ and navigation/.
+
+Earlier attempt retained
+The first attempt passed two of four suites. Readability did not compile
+because the fixture assigned a restricted attachment-path setter; the fixture
+now uses Capture's supported initializer. Navigation reached the new button
+but its assertion expected the wrong missing-file message. The existing
+validated URL resolver returns nil for a missing file, so the action correctly
+reports "No original file or link is available for this capture." The test now
+expects that route while retaining exact metadata and side-effect checks.
+Neither correction changed production code. The original attempt remains in
+attempt-1-qa.json/log here and in the campaign directory.
+
+Evidence working directory
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/caption-show-original-2026-11-03
+
+Limits
+This is targeted validation of the caption-action change, not full app
+requalification. Search clicking after physical movement between displays
+remains unverified because this setup has no second attached display.
+No Git push, TestFlight upload or App Store submission is
+included. Earlier QA records retain their original source and scope.

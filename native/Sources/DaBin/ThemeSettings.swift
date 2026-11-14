@@ -5,7 +5,27 @@ private struct DaBinAccentKey: EnvironmentKey {
     static let defaultValue = ThemeSettings.accentColor(for: ThemeSettings.defaultHex)
 }
 
+enum WorkspaceStyle: String, CaseIterable, Identifiable {
+    case classic, bubble
+    var id: Self { self }
+    var title: String { self == .classic ? "Classic" : "Bubble" }
+}
+
+private struct WorkspaceStyleKey: EnvironmentKey {
+    #if DABIN_BUBBLE_QA
+    // Standalone UI fixtures inherit the same style as the local board.
+    static let defaultValue = WorkspaceStyle.bubble
+    #else
+    static let defaultValue = WorkspaceStyle.classic
+    #endif
+}
+
 extension EnvironmentValues {
+    var daBinWorkspaceStyle: WorkspaceStyle {
+        get { self[WorkspaceStyleKey.self] }
+        set { self[WorkspaceStyleKey.self] = newValue }
+    }
+
     var daBinAccent: Color {
         get { self[DaBinAccentKey.self] }
         set { self[DaBinAccentKey.self] = newValue }
@@ -42,14 +62,36 @@ final class ThemeSettings: ObservableObject {
     nonisolated static let darkModeKey = "DaBin.darkMode.v1"
     nonisolated static let showTooltipsKey = "DaBin.showTooltips.v1"
 
+    nonisolated static let workspaceStyleKey = "DaBin.workspaceStyle.v1"
+    nonisolated static let localBubbleThemeEnabled =
+        Bundle.main.object(forInfoDictionaryKey: "DaBinLocalBubbleTheme") as? Bool == true
+
+    let offersBubbleStyle: Bool
+    @Published private(set) var workspaceStyle: WorkspaceStyle
     @Published private(set) var selectedHex: String
     @Published private(set) var boardOpacity: Double
     @Published private(set) var darkModeEnabled: Bool
     @Published private(set) var showTooltips: Bool
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard, systemDarkMode: Bool? = nil) {
+    convenience init(defaults: UserDefaults = .standard, systemDarkMode: Bool? = nil) {
+        #if DABIN_BUBBLE_QA
+        // Only the test binary seeds the local persona. An explicit style or
+        // capability fixture below can still exercise Classic and persistence.
+        self.init(defaults: defaults, systemDarkMode: systemDarkMode, offersBubbleStyle: true)
+        if defaults.object(forKey: Self.workspaceStyleKey) == nil { workspaceStyle = .bubble }
+        #else
+        self.init(defaults: defaults, systemDarkMode: systemDarkMode, offersBubbleStyle: Self.localBubbleThemeEnabled)
+        #endif
+    }
+
+    init(defaults: UserDefaults = .standard, systemDarkMode: Bool? = nil,
+         offersBubbleStyle: Bool) {
         self.defaults = defaults
+        self.offersBubbleStyle = offersBubbleStyle
+        workspaceStyle = offersBubbleStyle
+            ? (defaults.string(forKey: Self.workspaceStyleKey).flatMap(WorkspaceStyle.init(rawValue:)) ?? .classic)
+            : .classic
         showTooltips = defaults.object(forKey: Self.showTooltipsKey) as? Bool ?? true
         selectedHex = Self.normalizedHex(defaults.string(forKey: Self.defaultsKey) ?? "") ?? Self.defaultHex
         if let saved = defaults.object(forKey: Self.boardOpacityKey) as? NSNumber,
@@ -70,6 +112,12 @@ final class ThemeSettings: ObservableObject {
     var accent: Color { Self.accentColor(for: selectedHex) }
 
     func select(_ preset: ThemePreset) { setHex(preset.hex) }
+
+    func setWorkspaceStyle(_ style: WorkspaceStyle) {
+        guard offersBubbleStyle, workspaceStyle != style else { return }
+        workspaceStyle = style
+        defaults.set(style.rawValue, forKey: Self.workspaceStyleKey)
+    }
 
     func setBoardOpacity(_ value: Double) {
         guard value.isFinite else { return }
@@ -132,13 +180,26 @@ final class ThemeSettings: ObservableObject {
         Color(nsColor: accentNSColor(for: hex))
     }
 
+    // Reuse the dynamic color object across card layout passes. A new dynamic
+    // NSColor compares by identity and can spuriously restart tint animations.
+    // Foundation permits concurrent access to NSCache.
+    private nonisolated(unsafe) static let accentCache: NSCache<NSString, NSColor> = {
+        let cache = NSCache<NSString, NSColor>()
+        cache.countLimit = 128
+        return cache
+    }()
+
     nonisolated static func accentNSColor(for hex: String) -> NSColor {
         let normalized = normalizedHex(hex) ?? defaultHex
+        let key = normalized as NSString
+        if let color = accentCache.object(forKey: key) { return color }
         let light = resolvedAccentColor(for: normalized, dark: false)
         let dark = resolvedAccentColor(for: normalized, dark: true)
-        return NSColor(name: nil) { appearance in
+        let color = NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
         }
+        accentCache.setObject(color, forKey: key)
+        return color
     }
 
     /// Text accents also sit on selection/focus fills. Check the foreground

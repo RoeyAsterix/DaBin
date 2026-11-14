@@ -53,6 +53,7 @@ struct DetailLayout {
 struct CaptureRecognizedTextPanel: View {
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var capture: Capture
     let layout: DetailLayout
     var copied = false
@@ -100,7 +101,8 @@ struct CaptureRecognizedTextPanel: View {
         }
         .padding(inset)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.soft, in: RoundedRectangle(cornerRadius: 10))
+        .background { if workspaceStyle == .classic { RoundedRectangle(cornerRadius: 10).fill(Palette.soft) } }
+        .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("recognized-text-panel")
         .onChange(of: capture.id) { _, _ in showAll = false }
@@ -220,6 +222,7 @@ private struct DetailInspectorFocus: Equatable {
 struct DetailScreen: View {
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     @ObservedObject var draft: CaptureDraft
@@ -293,7 +296,7 @@ struct DetailScreen: View {
                                                 .frame(height: max(132, paneLayout.readingHeight * 0.74))
                                                 .id("capture-preview")
                                         }
-                                        Divider()
+                                        if workspaceStyle == .classic { Divider() }
                                         CaptureDetailPanels(state: state, capture: capture, draft: draft,
                                             selection: .constant(.comments), showsTabs: false, inlineComments: true,
                                             addCommentIdentifier: "capture-add-comment")
@@ -345,6 +348,7 @@ struct DetailScreen: View {
                 }
                 saveFooter
             }.frame(width: geometry.size.width, height: geometry.size.height)
+            .captureProjectAccent(workspace: state.workspace, projectName: ExplorerQuery.project(of: capture, in: state.store.captures))
                 .accessibilityElement(children: .contain).accessibilityIdentifier("detail-content")
                 .onAppear { restoreSection() }
                 .onChange(of: state.detailFocus) { _, _ in restoreSection() }
@@ -378,7 +382,7 @@ struct DetailScreen: View {
                             Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                         }
                         .padding(.horizontal, 10).frame(minHeight: 36)
-                        .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                        .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: accent.opacity(0.08), radius: 8)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).foregroundStyle(accent)
@@ -395,7 +399,7 @@ struct DetailScreen: View {
                 if capture.kind != .task { original }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Palette.soft.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+            .background { if workspaceStyle == .classic { RoundedRectangle(cornerRadius: 12).fill(Palette.soft.opacity(0.3)) } }
             .accessibilityElement(children: .contain).accessibilityLabel("Capture inspector")
             .accessibilityIdentifier("detail-inspector")
     }
@@ -418,7 +422,7 @@ struct DetailScreen: View {
         VStack(alignment: .leading, spacing: 4) {
             // Reflow the existing controls so a resize keeps the open timer
             // popover and its unsaved duration attached to the same button.
-            BuddyActionFlow(spacing: 8) {
+            BuddyActionFlow(spacing: workspaceStyle == .bubble ? 4 : 8) {
                 CaptureProjectPickerButton(state: state, capture: capture)
                 actionRail
             }
@@ -443,17 +447,18 @@ struct DetailScreen: View {
 
     private func sectionNavigation(layout: DetailLayout) -> some View {
         let compact = layout.contentWidth < 470
-        return HStack(spacing: 2) {
+        let row = workspaceStyle == .bubble ? AnyLayout(BuddyActionFlow(spacing: 3)) : AnyLayout(HStackLayout(spacing: 2))
+        return row {
             ForEach([CapturePageSection.preview, .reminder, .comments, .details]) { section in
                 let selected = pageSection == section || (section == .details && pageSection == .text)
                 Button { selectSection(section) } label: {
                     Text(section.title)
                         .font(.system(size: compact ? 11 : controlFont, weight: selected ? .bold : .medium))
                         .lineLimit(1).minimumScaleFactor(0.85)
-                        .padding(.horizontal, compact ? 2 : 8)
-                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .padding(.horizontal, workspaceStyle == .bubble ? 8 : compact ? 2 : 8)
+                        .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, minHeight: 32)
                         .foregroundStyle(selected ? accent : Palette.muted)
-                        .background(selected ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                        .taskControlSurface(bubble: workspaceStyle == .bubble, tint: selected ? accent : Palette.muted, classic: selected ? accent.opacity(0.14) : .clear, radius: 7)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -463,8 +468,12 @@ struct DetailScreen: View {
             }
         }
         .padding(3)
-        .background(Palette.soft, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 0.7))
+        .background {
+            if workspaceStyle == .classic {
+                RoundedRectangle(cornerRadius: 10).fill(Palette.soft)
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 0.7))
+            }
+        }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: pageSection)
         .accessibilityElement(children: .contain).accessibilityLabel("Capture sections")
         .accessibilityIdentifier("detail-section-navigation")
@@ -510,10 +519,22 @@ struct DetailScreen: View {
                 }
             }.font(.system(size: min(13, zoom.fontSize(11)))).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button("Save changes") { saveChanges() }.buttonStyle(.borderedProminent)
+            Group {
+                if workspaceStyle == .bubble {
+                    Button(action: saveChanges) {
+                        Text("Save changes").font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 10).frame(minHeight: 32)
+                            .background(DaBinBubbleSurface(tint: accent, role: .control))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                } else {
+                    Button("Save changes") { saveChanges() }.buttonStyle(.borderedProminent)
+                }
+            }
                 .controlSize(.regular).disabled(!draft.hasChanges).keyboardShortcut("s", modifiers: .command)
                 .accessibilityIdentifier("detail-save")
-        }.padding(13).overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+        }.padding(.horizontal, 13).padding(.vertical, workspaceStyle == .bubble ? 3 : 13)
+            .overlay(alignment: .top) { if workspaceStyle == .classic { Rectangle().fill(Palette.line).frame(height: 1) } }
     }
 
     private func saveChanges() {
@@ -566,63 +587,66 @@ struct DetailScreen: View {
     private var actionRail: some View {
         // Keep the two original-content actions adjacent while allowing the
         // secondary actions to wrap together in a narrow window.
-        BuddyActionFlow(spacing: 6) {
-            HStack(spacing: 6) {
-                compactAction("Copy", symbol: "doc.on.doc", title: "Copy capture") { state.copyCapturesToClipboard([capture]) }
-                    .accessibilityIdentifier("detail-action-copy")
-                if hasOriginal {
-                    compactAction("Show original", symbol: "arrow.up.forward.square", title: "Show original") {
-                        state.openOriginal(capture)
-                    }
-                    .accessibilityIdentifier("detail-action-show-original")
-                }
-            }.fixedSize()
-            if capture.isTask {
-                TaskFocusControls(state: state, capture: capture, compact: true,
-                                  showsSchedule: false, taskCardStyle: true)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            secondaryActions
+        let spacing: CGFloat = workspaceStyle == .bubble ? 4 : 6
+        return BuddyActionFlow(spacing: spacing) {
+            HStack(spacing: spacing) { originalActions }.fixedSize()
+            focusAction
+            HStack(spacing: spacing) { moreActions }.fixedSize()
         }.foregroundStyle(accent).accessibilityElement(children: .contain).accessibilityLabel("Capture actions")
             .accessibilityIdentifier("detail-actions")
     }
 
-    private var secondaryActions: some View {
-        HStack(spacing: 6) {
-            if !capture.isTask {
-                compactAction("Make task", symbol: "checkmark.circle", title: "Turn \(capture.title) into a task") { state.convertToTask(capture) }
-                    .accessibilityIdentifier("capture-convert-to-task-" + capture.id.uuidString)
-                    .disabled(state.removingCaptureID == capture.id)
+    @ViewBuilder private var originalActions: some View {
+        compactAction("Copy", symbol: "doc.on.doc", title: "Copy capture") { state.copyCapturesToClipboard([capture]) }
+            .accessibilityIdentifier("detail-action-copy")
+        if hasOriginal {
+            compactAction(workspaceStyle == .bubble ? "Original" : "Show original", symbol: "arrow.up.forward.square", title: "Show original") {
+                state.openOriginal(capture)
+            }.accessibilityIdentifier("detail-action-show-original")
+        }
+    }
+
+    @ViewBuilder private var focusAction: some View {
+        if capture.isTask {
+            TaskFocusControls(state: state, capture: capture, compact: true, showsSchedule: false, taskCardStyle: true)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    @ViewBuilder private var moreActions: some View {
+        if !capture.isTask {
+            compactAction("Make task", symbol: "checkmark.circle", title: "Turn \(capture.title) into a task") { state.convertToTask(capture) }
+                .accessibilityIdentifier("capture-convert-to-task-" + capture.id.uuidString)
+                .disabled(state.removingCaptureID == capture.id)
+        }
+        DaBinMenu(.capture) {
+            if capture.isTask {
+                DaBinMenuAction("Reset focus", systemImage: "arrow.counterclockwise") { _ = state.resetTaskFocus(capture) }
+                    .disabled(capture.taskPlanning?.effortMinutes == nil)
+                    .accessibilityIdentifier("detail-reset-focus")
             }
-            DaBinMenu(.capture) {
-                if capture.isTask {
-                    Button("Reset focus", systemImage: "arrow.counterclockwise") { _ = state.resetTaskFocus(capture) }
-                        .disabled(capture.taskPlanning?.effortMinutes == nil)
-                        .accessibilityIdentifier("detail-reset-focus")
-                }
-                Button("Reload preview", systemImage: "arrow.clockwise") { previewReloadRevision &+= 1 }
-                    .accessibilityIdentifier("detail-action-reload-preview")
-                Button("Open Extended View", systemImage: "arrow.up.left.and.arrow.down.right") { state.openExtendedCapture(capture.id) }
-                if hasOriginal {
-                    Button("Open original", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
-                        .accessibilityIdentifier("detail-action-open-original")
-                }
-                Button("Saved folder", systemImage: "folder") { state.showArchiveFolder(for: capture) }
-                    .accessibilityLabel("Show saved folder").accessibilityIdentifier("detail-action-folder")
-                if let parent = capture.parentTaskID {
-                    Button("Back to task", systemImage: "arrow.turn.up.left") { state.openCapture(parent, focus: "task") }
-                }
-                CaptureReturnToInboxMenuItem(state: state, capture: capture)
-                Divider()
-                Button("Trash", systemImage: "trash") { state.requestRemoval(capture) }
-                    .accessibilityLabel("Move \(capture.title.isEmpty ? "capture" : capture.title) to Recently Deleted")
-                    .accessibilityIdentifier("capture-trash-" + capture.id.uuidString)
-                    .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
-            } label: { compactActionLabel("More", symbol: "ellipsis") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("More capture actions").accessibilityIdentifier("detail-actions-more")
-                .buddyHelp("Open, organize, locate or remove this capture")
-        }.fixedSize()
+            DaBinMenuAction("Reload preview", systemImage: "arrow.clockwise") { previewReloadRevision &+= 1 }
+                .accessibilityIdentifier("detail-action-reload-preview")
+            DaBinMenuAction("Open Extended View", systemImage: "arrow.up.left.and.arrow.down.right") { state.openExtendedCapture(capture.id) }
+            if hasOriginal {
+                DaBinMenuAction("Open original", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
+                    .accessibilityIdentifier("detail-action-open-original")
+            }
+            DaBinMenuAction("Saved folder", systemImage: "folder") { state.showArchiveFolder(for: capture) }
+                .accessibilityLabel("Show saved folder").accessibilityIdentifier("detail-action-folder")
+            if let parent = capture.parentTaskID {
+                DaBinMenuAction("Back to task", systemImage: "arrow.turn.up.left") { state.openCapture(parent, focus: "task") }
+            }
+            CaptureReturnToInboxMenuItem(state: state, capture: capture)
+            Divider()
+            DaBinMenuAction("Trash", systemImage: "trash") { state.requestRemoval(capture) }
+                .accessibilityLabel("Move \(capture.title.isEmpty ? "capture" : capture.title) to Recently Deleted")
+                .accessibilityIdentifier("capture-trash-" + capture.id.uuidString)
+                .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
+        } label: { compactActionLabel("More", symbol: "ellipsis") }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("More capture actions").accessibilityIdentifier("detail-actions-more")
+            .buddyHelp("Open, organize, locate or remove this capture")
     }
 
     private func compactAction(_ label: String, symbol: String, title: String, action: @escaping () -> Void) -> some View {
@@ -632,8 +656,10 @@ struct DetailScreen: View {
 
     private func compactActionLabel(_ label: String, symbol: String) -> some View {
         Label(label, systemImage: symbol).font(.system(size: controlFont, weight: .medium))
-            .padding(.horizontal, 8).frame(minHeight: 32).contentShape(RoundedRectangle(cornerRadius: 7))
-            .background(Palette.soft, in: RoundedRectangle(cornerRadius: 7))
+            .padding(.horizontal, 8).frame(minHeight: workspaceStyle == .bubble ? 27 : 32)
+            .contentShape(workspaceStyle == .bubble ? AnyShape(DaBinBubbleShape(role: .control)) : AnyShape(RoundedRectangle(cornerRadius: 7)))
+            .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.soft, radius: 7)
+            .frame(minHeight: 32).contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -696,8 +722,8 @@ struct DetailScreen: View {
             }
             Spacer(minLength: 0)
         }.padding(.vertical, 11)
-            .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
-            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+            .overlay(alignment: .top) { if workspaceStyle == .classic { Rectangle().fill(Palette.line).frame(height: 1) } }
+            .overlay(alignment: .bottom) { if workspaceStyle == .classic { Rectangle().fill(Palette.line).frame(height: 1) } }
             .captureDragSource(state: state, capture: capture)
             .buddyHelp("Drag the saved content into another app")
     }

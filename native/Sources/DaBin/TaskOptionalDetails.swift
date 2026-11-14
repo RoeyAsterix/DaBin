@@ -15,25 +15,34 @@ struct TaskOptionalDetails<Content: View>: View {
     @Binding var isExpanded: Bool
     @ViewBuilder var content: () -> Content
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var expanded: Bool { isExpanded || needsAttention }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: expanded ? 10 : 0) {
+        VStack(alignment: .leading, spacing: expanded ? (workspaceStyle == .bubble ? 6 : 10) : 0) {
             Button {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) { isExpanded = !expanded }
+                let animation = workspaceStyle == .bubble
+                    ? (expanded ? DaBinBubbleMotion.release : DaBinBubbleMotion.settle)
+                    : .easeInOut(duration: 0.16)
+                withAnimation(reduceMotion ? nil : animation) { isExpanded = !expanded }
             } label: {
                 HStack(alignment: .center, spacing: 9) {
                     Image(systemName: symbol).foregroundStyle(accent).frame(width: 18).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.foreground)
                         Text(summary).font(.system(size: 11)).foregroundStyle(Palette.muted)
-                            .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                            .lineLimit(2).frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
                     }
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    Image(systemName: workspaceStyle == .classic && expanded ? "chevron.up" : "chevron.down")
+                        .rotationEffect(.degrees(workspaceStyle == .bubble && expanded ? 180 : 0))
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
-                }.frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).contentShape(Rectangle())
+                }
+                .padding(.horizontal, workspaceStyle == .bubble ? 9 : 0)
+                .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, minHeight: 36, alignment: .leading)
+                .background { if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control, highlighted: expanded) } }
+                .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(title)
                 .accessibilityValue((expanded ? "Expanded. " : "Collapsed. ") + summary)
                 .accessibilityHint(needsAttention ? "Correct the highlighted details before saving" : "Show or hide optional details")
@@ -45,7 +54,12 @@ struct TaskOptionalDetails<Content: View>: View {
                     .disabled(!expanded).allowsHitTesting(expanded)
                     .accessibilityHidden(!expanded)
             } else if expanded { content().transition(.opacity) }
-        }.padding(11).background(Palette.surface.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.8))
+        }.padding(workspaceStyle == .bubble ? 0 : 11)
+            .background {
+                if workspaceStyle == .classic {
+                    RoundedRectangle(cornerRadius: 12).fill(Palette.surface.opacity(0.65))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.8))
+                }
+            }
     }
 }

@@ -1,0 +1,301 @@
+{
+  "version": "0.4.108",
+  "build": 179,
+  "locale": "en-US",
+  "source": "App Store Release",
+  "moduleSHA256": "fa6becd899d2306c0e257380194037cea13a601b2d9c3e6a066c8c6083afa6b8",
+  "atlasSHA256": "febf4f29d555b8db5dab4ea033491fc7e6d37a2610b1726b4de478a73b637eb8",
+  "notebookFixture": "Fictional companion metadata, content, portrait PDF and original v5 pen strokes imported read-only via ReMarkableSyncController. Verified managed PDF, project, source, and task identity.",
+  "sourceUI": "DaBin production views. Original native pixels placed onto 2560×1600 opaque canvases. Island/corner compositions each show three separate native states.",
+  "specifications": [
+    "https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/",
+    "https://developer.apple.com/help/app-store-connect/reference/app-information/app-preview-specifications/"
+  ],
+  "screenshots": [
+    {
+      "slot": 1,
+      "file": "Screenshots/01-capture-and-organize.png",
+      "caption": "Daily captions with a project, preview and original capture time.",
+      "sha256": "bfb9022665f9be8565f08b77a736c8b758680eca28c3e30b23842efa2ac31a75",
+      "sources": [
+        {
+          "capture": "01-day.png",
+          "nativePixels": [
+            2160,
+            1500
+          ],
+          "originPixels": [
+            200,
+            50
+          ],
+          "scale": 1,
+          "sha256": "60ca478f7c4775ee1821314874a08047aea88c3281adb266e703f3f7c6aa13f6"
+        }
+      ]
+    },
+    {
+      "slot": 2,
+      "file": "Screenshots/02-tasks-and-comments.png",
+      "caption": "A task with the client’s saved comment.",
+      "sha256": "5fca8f0708a1ea2468a6caa4b7e3eee08dde33204351845ecbd09d48cb6ecb67",
+      "sources": [
+        {
+          "capture": "05-task-detail.png",
+          "nativePixels": [
+            1350,
+            1532
+          ],
+          "originPixels": [
+            605,
+            34
+          ],
+          "scale": 1,
+          "sha256": "6cced8b64030dd66eaec24d03f6439abab8818389243bea31c483bb2476cd195"
+        }
+      ]
+    },
+    {
+      "slot": 3,
+      "file": "Screenshots/03-remarkable-notebook.png",
+      "caption": "A locally imported reMarkable notebook. The reader displays the original page and pen annotations.",
+      "sha256": "dcf5b4e229bff00a7321fcb05f545c4b8a7d4a249e86fd5dac2960d94a8f4ca1",
+      "sources": [
+        {
+          "capture": "remarkable-reader.png",
+          "nativePixels": [
+            1860,
+            1528
+          ],
+          "originPixels": [
+            350,
+            36
+          ],
+          "scale": 1,
+          "sha256": "6b45eff65fe21d1273b2babab318ee1f18c28492be888dfac3707ddd198c92cc"
+        }
+      ]
+    },
+    {
+      "slot": 4,
+      "file": "Screenshots/04-week-history.png",
+      "caption": "A week of saved receipts grouped by their original dates.",
+      "sha256": "d9fac9023f6f41e7b3c5249d94f463f78b88def447279fdb3b91de80b80c5577",
+      "sources": [
+        {
+          "capture": "02-week.png",
+          "nativePixels": [
+            2480,
+            1500
+          ],
+          "originPixels": [
+            40,
+            50
+          ],
+          "scale": 1,
+          "sha256": "fbbfd14e5b0476cbc2ce0472cc4a0d647e589f69870fc236bb5910317ef411ad"
+        }
+      ]
+    },
+    {
+      "slot": 5,
+      "file": "Screenshots/05-projects.png",
+      "caption": "Project files with the selected capture open beside them.",
+      "sha256": "7521818bccc235eeddb7772830054edae4810732f472d3a23dc7d1cc4b7c92ed",
+      "sources": [
+        {
+          "capture": "03-project.png",
+          "nativePixels": [
+            2200,
+            1500
+          ],
+          "originPixels": [
+            180,
+            50
+          ],
+          "scale": 1,
+          "sha256": "5dfed629dd5092af15089dfb4143ca25dbc8c18d9c66004177a006769a763c9a"
+        }
+      ]
+    },
+    {
+      "slot": 6,
+      "file": "Screenshots/06-voice-transcript.png",
+      "caption": "A fictional recorded meeting with an English transcript.",
+      "sha256": "8c92c5fcb12823fee9362bef78c4653b734cb2c0458ed9d550dc15520aced195",
+      "sources": [
+        {
+          "capture": "08-voice-caption.png",
+          "nativePixels": [
+            1400,
+            1500
+          ],
+          "originPixels": [
+            580,
+            50
+          ],
+          "scale": 1,
+          "sha256": "4d266738b61e788b7453e18006a58d4d825cab3e8fb39e3b21805414922b9bcb"
+        }
+      ]
+    },
+    {
+      "slot": 7,
+      "file": "Screenshots/07-robot-walkthrough.png",
+      "caption": "The animated guide explains the voice recording workflow inside DaBin.",
+      "sha256": "0e854dbdf597ede1e0805c39a2e39a0fe4375726a57d14bb97f3a3788917241b",
+      "sources": [
+        {
+          "capture": "tour-robot.png",
+          "nativePixels": [
+            1920,
+            1080
+          ],
+          "originPixels": [
+            320,
+            260
+          ],
+          "scale": 1,
+          "sha256": "c5b64604669717f377c7decf223e9c178f1df8ae0a9c429ba8cd9dfd0584b57f"
+        }
+      ]
+    },
+    {
+      "slot": 8,
+      "file": "Screenshots/08-compact-tasks.png",
+      "caption": "Today’s work in a 400-point workspace.",
+      "sha256": "591a276fc3516ede524353f2be00f8e440861fc712081a830d39c1adf9b5aef0",
+      "sources": [
+        {
+          "capture": "04-tasks.png",
+          "nativePixels": [
+            800,
+            1500
+          ],
+          "originPixels": [
+            880,
+            50
+          ],
+          "scale": 1,
+          "sha256": "75311a65d2e118d893fc58880a2afd3a02b2fe8da33f6779f78cb6d7bfc178f7"
+        }
+      ]
+    },
+    {
+      "slot": 9,
+      "file": "Screenshots/09-camera-island.png",
+      "caption": "Camera-island settings, collapsed robot with recorder, and a captured notebook in DaBin.",
+      "sha256": "a9091237f32d1bd06d70756c104f5b46bd273b571635ffa749c2c1291c9dabd6",
+      "sources": [
+        {
+          "capture": "09-island-settings.png",
+          "nativePixels": [
+            800,
+            1500
+          ],
+          "originPixels": [
+            36,
+            50
+          ],
+          "scale": 1,
+          "sha256": "bcf1da6b2182aa08620849ffb0b00fc579f6364ac9cd9b0aa0fa22e336583a40"
+        },
+        {
+          "capture": "island-reader.png",
+          "nativePixels": [
+            1400,
+            1244
+          ],
+          "originPixels": [
+            950,
+            293
+          ],
+          "scale": 1,
+          "sha256": "c29e7e4f905d8e6a5e70f0f3ed3d377a3d0d7cf89d6e8ac676521d84ddd752ed"
+        },
+        {
+          "capture": "robot-island.png",
+          "nativePixels": [
+            592,
+            200
+          ],
+          "originPixels": [
+            1354,
+            9
+          ],
+          "scale": 1,
+          "sha256": "e56c5459ae2f8d2d584d2f56abcca1100a448e9376d9c170d091d2aeaedafa67"
+        }
+      ]
+    },
+    {
+      "slot": 10,
+      "file": "Screenshots/10-external-corner.png",
+      "caption": "Corner settings, collapsed robot with its project sign, and an imported notebook saved as a task.",
+      "sha256": "5da806799091fbb0ff56f350f557e82e33b0a352913ee454301af79c630f0715",
+      "sources": [
+        {
+          "capture": "10-corner-settings.png",
+          "nativePixels": [
+            800,
+            1500
+          ],
+          "originPixels": [
+            36,
+            50
+          ],
+          "scale": 1,
+          "sha256": "b4636c3f11384b35b186541fbfd1ba53101693a3adc3319c3fc1b9b17e6d6f80"
+        },
+        {
+          "capture": "corner-task.png",
+          "nativePixels": [
+            1400,
+            1244
+          ],
+          "originPixels": [
+            950,
+            293
+          ],
+          "scale": 1,
+          "sha256": "bbf0644cd97b6c2466fa6c89a7c3c805edbbe4ff0603a9c4b5653e4d06d236b1"
+        },
+        {
+          "capture": "robot-recording.png",
+          "nativePixels": [
+            288,
+            224
+          ],
+          "originPixels": [
+            2252,
+            9
+          ],
+          "scale": 1,
+          "sha256": "b7dc26441dc991dae28636d7e8f8a795d7bfe969de1a6edb65e93299f1db56ad"
+        }
+      ]
+    }
+  ],
+  "visualVerification": {
+    "footer": {
+      "storeScreenshot": "08-compact-tasks.png",
+      "nativeTextAndBookExactPurplePixelCount": 1390,
+      "rgb": [
+        109,
+        83,
+        135
+      ],
+      "croppedFromNativePixels": [
+        42,
+        1411,
+        333,
+        1448
+      ],
+      "geometryAtTwoTimes": "400 × 750 points",
+      "fontInShippedSource": "system, size 12, bold"
+    },
+    "robotStill": "Retaken with normal chapter pacing; full coach, voice example and controls present in the same native window.",
+    "storeVideos": "Inspected the native result frames for the 15 demo chapters and the connection, import, source, reader zoom and task states; full video/audio track decode passed.",
+    "privacy": "All notebook data and pen marks were generated in an isolated synthetic companion folder. No physical tablet, clipboard, microphone or personal library accessed.",
+    "capturePass": "All ten listing screens and all three films were captured and fully regenerated after the final rapid-navigation fix, from the Release module identified above."
+  }
+}

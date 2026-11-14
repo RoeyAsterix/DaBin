@@ -64,7 +64,7 @@ struct NewTaskScreen: View {
             }
             HStack(spacing: 10) {
                 DaBinMenu(.projectChoice) {
-                    Button("Manage projects…") { state.presentProjectManagement(project: state.newTaskProject) }
+                    DaBinMenuAction("Manage projects…") { state.presentProjectManagement(project: state.newTaskProject) }
                 } label: {
                     HStack(spacing: 5) {
                         Label(state.newTaskProject ?? "Captions", systemImage: state.newTaskProject == nil ? "tray" : "folder")

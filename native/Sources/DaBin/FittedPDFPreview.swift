@@ -53,6 +53,7 @@ struct FittedPDFPreview: View {
                 .frame(height: 24)
             }
         }
+        .preference(key: CaptureDetailMediaAspect.self, value: model.pageAspect)
         .onChange(of: url) { _, newURL in model.load(newURL) }
     }
 }
@@ -84,6 +85,13 @@ private final class FittedPDFModel: NSObject, ObservableObject {
         pageIndex = 0
         pageCount = view.document?.pageCount ?? 0
         view.fitCurrentPage()
+    }
+
+    var pageAspect: CGFloat? {
+        guard let page = view.document?.page(at: pageIndex) else { return nil }
+        let size = page.bounds(for: .cropBox).size
+        guard size.width > 0, size.height > 0 else { return nil }
+        return page.rotation % 180 == 0 ? size.width / size.height : size.height / size.width
     }
 
     func movePage(by amount: Int) {

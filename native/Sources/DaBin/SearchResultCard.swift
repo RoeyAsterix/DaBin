@@ -44,6 +44,7 @@ struct SearchResultExcerpt {
 
 @MainActor
 struct SearchResultCard: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.workspaceZoom) private var zoom
     @ObservedObject var state: AppState
     let item: SearchDateItem
@@ -54,6 +55,10 @@ struct SearchResultCard: View {
     @State private var copiedNote = false
 
     var body: some View {
+        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble) { cardContent }
+    }
+
+    private var cardContent: some View {
         Group {
             switch item {
             case .capture(let entry): captureCard(entry)
@@ -70,7 +75,8 @@ struct SearchResultCard: View {
         let selected = state.searchSelectedResultID == item.id
         let category = capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind)
         return VStack(alignment: .leading, spacing: 7) {
-            CaptureCardHeader(state: state, capture: capture) {
+            CaptureCardHeader(state: state, capture: capture,
+                              open: { openContent(capture) }, select: { selectContent(capture) }) {
                 CaptionSelectionButton(state: state, captures: [capture])
             } actions: {
                 DaBinMenu(.capture) { captureActions(capture) } label: { moreLabel }
@@ -107,12 +113,19 @@ struct SearchResultCard: View {
                     Label("Archived", systemImage: "archivebox").font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted)
                 }
             }
-        }.padding(10)
+        }.captureCardPadding(style: workspaceStyle, role: capture.isTask ? .task : .card, classic: 10)
             .captureCardOpenBackground(state: state, capture: capture,
                                       open: { openContent(capture) }, select: { selectContent(capture) })
             .projectCardBackground(workspace: state.workspace, projectName: project, cornerRadius: 12,
-                                   baseColor: selected ? Palette.soft : Palette.surface)
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? accent.opacity(0.7) : Palette.line, lineWidth: selected ? 1.2 : 0.7))
+                                   baseColor: selected ? Palette.soft : Palette.surface, bubbleRole: capture.isTask ? .task : .card, completed: capture.isCompleted)
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : (selected ? accent.opacity(0.7) : Palette.line), lineWidth: selected ? 1.2 : 0.7))
+            .overlay(alignment: .topTrailing) {
+                if workspaceStyle == .bubble, selected {
+                    Circle().fill(accent).frame(width: 6, height: 6)
+                        .padding(DaBinBubbleShape.contentInsets(for: .card))
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
             .daBinContextMenu(.capture) { captureActions(capture) }
             .taskAttachmentDropTarget(state: state, task: capture)
             .daBinPopover(isPresented: $nearbyPresented, arrowEdge: .trailing) {
@@ -135,7 +148,7 @@ struct SearchResultCard: View {
                                includesInspectorButtons: includesInspectorButtons)
 
         Divider()
-        Button("Show nearby captures", systemImage: "rectangle.stack") { nearbyPresented = true }
+        DaBinMenuAction("Show nearby captures", systemImage: "rectangle.stack") { nearbyPresented = true }
     }
 
     private func noteCard(_ note: WorkspaceScratchpad) -> some View {
@@ -155,7 +168,7 @@ struct SearchResultCard: View {
                         Text("Project note")
                         if state.workspace.isNoteArchived(project: note.projectName) { Label("Archived", systemImage: "archivebox") }
                     }.font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted)
-                }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                }.frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, minHeight: 32, alignment: .leading)
                     .contentShape(Rectangle()).multilineTextAlignment(.leading)
             }.buttonStyle(.plain).focusable().focused(focus, equals: item.id)
                 .accessibilityIdentifier("search-select-\(item.id)")
@@ -170,14 +183,14 @@ struct SearchResultCard: View {
                     .foregroundStyle(accent).accessibilityLabel("More actions for \(note.projectName ?? "Unfiled") notes")
                     .accessibilityIdentifier("search-more-\(item.id)")
             }
-        }.padding(10)
+        }.captureCardPadding(style: workspaceStyle, role: .card, classic: 10)
             .background {
                 Button { CaptureCardInteraction.perform(select: selectNote, open: { openNote(note) }) } label: {
-                    Color.clear.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityHidden(true)
+                    Color.clear.contentShape(workspaceStyle == .bubble ? AnyShape(DaBinBubbleShape()) : AnyShape(Rectangle()))
+                }.buttonStyle(.plain).focusable(false).accessibilityHidden(true)
             }
             .projectCardBackground(workspace: state.workspace, projectName: note.projectName, cornerRadius: 12)
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.7))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line, lineWidth: 0.7))
             .daBinContextMenu(.note) { noteRemovalItem(note) }
             .task(id: copiedNote) {
                 guard copiedNote else { return }
@@ -203,21 +216,21 @@ struct SearchResultCard: View {
     }
 
     @ViewBuilder private func noteRemovalItem(_ note: WorkspaceScratchpad) -> some View {
-        Button("Edit notes", systemImage: "square.and.pencil") { state.openSearchNote(note) }
+        DaBinMenuAction("Edit notes", systemImage: "square.and.pencil") { state.openSearchNote(note) }
             .accessibilityIdentifier("search-edit-\(item.id)")
-        Button(copiedNote ? "Copied" : "Copy notes", systemImage: "doc.on.doc") {
+        DaBinMenuAction(copiedNote ? "Copied" : "Copy notes", systemImage: "doc.on.doc") {
             guard state.copySearchNote(note) else { return }
             copiedNote = true
         }.accessibilityIdentifier("search-copy-\(item.id)")
         Divider()
         if state.workspace.isNoteArchived(project: note.projectName) {
-            Button("Restore from archive…", systemImage: "archivebox") { state.presentArchivedCards() }
+            DaBinMenuAction("Restore from archive…", systemImage: "archivebox") { state.presentArchivedCards() }
         } else {
-            Button("Archive note…", systemImage: "archivebox") {
+            DaBinMenuAction("Archive note…", systemImage: "archivebox") {
                 state.requestCardManagement(captures: [], notes: [note], action: .archive)
             }
         }
-        Button("Delete note…", systemImage: "trash", role: .destructive) {
+        DaBinMenuAction("Delete note…", systemImage: "trash", role: .destructive) {
             state.requestScratchpadRemoval(note)
         }.disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
             .accessibilityIdentifier("search-delete-\(item.id)")

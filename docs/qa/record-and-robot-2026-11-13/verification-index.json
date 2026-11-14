@@ -1,0 +1,267 @@
+{
+  "version": "0.4.108",
+  "build": "176",
+  "campaignDate": "2026-11-13",
+  "distribution": "local Direct",
+  "state": "delivered locally",
+  "coverage": "Island workspace handoff, recording indicators, and targeted interaction and display regressions.",
+  "artifacts": {
+    "record-controls-dark@2x": {
+      "file": "record-control/record-controls-dark@2x.png",
+      "sha256": "0d73026116e9f17438189d2ad73b475fdc572a408c1235c7ceddb5b5f7b7c74c"
+    },
+    "record-controls-light@2x": {
+      "file": "record-control/record-controls-light@2x.png",
+      "sha256": "0210845f746b6dfa591e332bf562199f0f0d4b383d2378d15233044bf003decb"
+    },
+    "mandatorySearch": {
+      "file": "mandatory-search-176.json",
+      "sha256": "57ec8b13c41aa20ca6e05cf3ca37807319d0f44d8e9cda87950f43e1db1e214f",
+      "reportedChecks": 1585,
+      "summary": "PASS: 1585 production Search permanent Projects/Tasks/Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste, scoped project Command-A/Space and immediate/animated reopen checks",
+      "completionVerified": true,
+      "configuration": "Release",
+      "finishedAtUTC": "2026-11-13T11:50:15.902920+00:00",
+      "reportSHA256": "57ec8b13c41aa20ca6e05cf3ca37807319d0f44d8e9cda87950f43e1db1e214f",
+      "sourceFingerprint": "e1ceca90d087bd470c4c620fa7dea4432b0d6ac3aff49d3a512e84d1a16c5e26",
+      "startedAtUTC": "2026-11-13T11:48:49.408409+00:00",
+      "status": "passed",
+      "suite": "SearchInputTests"
+    },
+    "build": {
+      "file": "build-176.json",
+      "sha256": "cac91e425f59816b6a38828d0db5dade16309b3f6ce5146b4b8fcc8b438ea83c",
+      "sourceFingerprint": "62d0515e4c35a6d758a930e5d8e26c7d3676c231b581b988cedc8d348dc2509a",
+      "builtAtUTC": "2026-11-13T11:52:40.003035+00:00",
+      "sha256MainExecutable": "4f6a984fd22972b5fe8612f718a97d15b7fffc9c1697b6f767536ef5e7bad5e4"
+    },
+    "installation": {
+      "file": "installed-176.json",
+      "sha256": "222a00c8e01b75352453c92614c1aed8a609aaa85c2b94c58c3044df98cf0986"
+    },
+    "sourceRender": {
+      "file": "native-motion-render.json",
+      "sha256": "4ae13f7dc568017c46abc9863dccde6c6428d4a8eded6f4d88a203356a209307",
+      "maxObservedUnchangedMillisecondsAcrossEightPhaseRuns": 15.34,
+      "checks": 1633,
+      "fixtures": [
+        "380x500-light",
+        "380x500-dark",
+        "1200x800-light",
+        "1200x800-dark"
+      ],
+      "method": "Actual production Core Animation presentation layers sampled against real elapsed time in isolated offscreen 2x windows",
+      "sampleTiming": "Both directions must show changing presentation geometry or opacity at least every 120ms, including the start and end, in a separate normal-speed pass without pixel readback. Full-stage native 2x videos retain observed timestamps and minimum changing-frame counts. Compact video sample gaps must be below 120ms. Expanded video readback uses its measured CPU cost plus 25ms scheduling time, with a hard 180ms ceiling. Neither pass measures physical display refresh rate."
+    },
+    "workspacePreview": {
+      "file": "DaBin-island-round-trip.mp4",
+      "sha256": "3ef988535e6fe685d94bf9ba3880cbfbe9847304e8b60bf3017635221c1a845b",
+      "scope": "Actual native workspace opening and closing in an isolated compact window using fictional content.",
+      "receipt": {
+        "file": "joined-preview-receipt.json",
+        "sha256": "78387f01b204fc589376b65e0c84e1fb74079d307b0edb0c0923d371eabfff9e"
+      },
+      "pixels": [
+        1000,
+        1420
+      ],
+      "realFrames": 36
+    }
+  },
+  "previousAttempts": [
+    {
+      "file": "bounded-layers-motion.json",
+      "sha256": "e459865130e3c7bc82f3421d9b8670f7c3b4f16f8cdd7b4652d1eadbdaec9964",
+      "status": "failed",
+      "passed": 0,
+      "failed": [
+        {
+          "name": "RobotCloseVisualTests",
+          "status": "failed",
+          "summary": "FAIL: Error Domain=RobotCloseVisualTests Code=1 \"1200x800-light records dense changing live motion, not endpoint stills (5 frames, 4 changed, max gap 0.12914041662588716s, CPU readback [94, 126, 78, 49, 78] ms)\" UserInfo={NSLocalizedDescription=1200x800-light records dense changing live motion, not endpoint stills (5 frames, 4 changed, max gap 0.12914041662588716s, CPU readback [94, 126, 78, 49, 78] ms)}"
+        }
+      ]
+    },
+    {
+      "file": "isolated-motion.json",
+      "sha256": "26888aa70392a39552af58104caba2e9699e00117efdfbe54f8f5e85624e503f",
+      "status": "failed",
+      "passed": 0,
+      "failed": [
+        {
+          "name": "RobotCloseVisualTests",
+          "status": "failed",
+          "summary": "FAIL: Error Domain=RobotCloseVisualTests Code=1 \"1200x800-light records dense changing live motion, not endpoint stills (5 frames, 4 changed, max gap 0.13941941666416824s)\" UserInfo={NSLocalizedDescription=1200x800-light records dense changing live motion, not endpoint stills (5 frames, 4 changed, max gap 0.13941941666416824s)}"
+        }
+      ]
+    },
+    {
+      "file": "visual-and-interaction.json",
+      "sha256": "cbfc9d21fff4d626103b5b3f614ebe1e6d34c457eae38af066b6dc9fd2395048",
+      "status": "failed",
+      "passed": 10,
+      "failed": [
+        {
+          "name": "RobotCloseVisualTests",
+          "status": "failed",
+          "summary": "FAIL: Error Domain=RobotCloseVisualTests Code=1 \"1200x800-light records dense changing live motion, not endpoint stills (5 frames, 4 changed, max gap 0.1423979583196342s)\" UserInfo={NSLocalizedDescription=1200x800-light records dense changing live motion, not endpoint stills (5 frames, 4 changed, max gap 0.1423979583196342s)}"
+        },
+        {
+          "name": "VoiceUIInteractionTests",
+          "status": "failed",
+          "summary": "Voice UI interaction QA failed: Error Domain=VoiceUIInteractionTests Code=24 \"Click opens New task, Voice recording and Auto Capture choices together\" UserInfo={NSLocalizedDescription=Click opens New task, Voice recording and Auto Capture choices together}"
+        }
+      ]
+    },
+    {
+      "file": "voice-recheck.json",
+      "sha256": "3cc4045bbfff65482ce31fa66e9335f1c9023c407f9401b629097a65db5a3e79",
+      "status": "passed",
+      "passed": 1,
+      "failed": []
+    }
+  ],
+  "finalSuites": [
+    {
+      "name": "AutoRecordIndicatorTests",
+      "reportedChecks": 170,
+      "summary": "PASS: 170 Auto Record state, native geometry, compositor motion, reduced-motion and lifecycle checks",
+      "evidence": "final-controls-and-window.json",
+      "sharedBuildInputs": 217,
+      "sharedNativeSourceFiles": 207
+    },
+    {
+      "name": "CrossDisplayStabilityTests",
+      "reportedChecks": 10930,
+      "summary": "COMPLETE: CrossDisplayStabilityTests checks=10930, nativeDrags=24, mixedScaleVerified=true; every selected fixture and cleanup finished",
+      "evidence": "final-controls-and-window.json",
+      "sharedBuildInputs": 217,
+      "sharedNativeSourceFiles": 207
+    },
+    {
+      "name": "HeaderInteractionTests",
+      "reportedChecks": 5235,
+      "summary": "PASS: 5235 native labeled-header accessibility and interaction checks",
+      "evidence": "final-header-voice.json",
+      "sharedBuildInputs": 217,
+      "sharedNativeSourceFiles": 207
+    },
+    {
+      "name": "IslandRobotChoreographyTests",
+      "reportedChecks": 28695,
+      "summary": "PASS: 28695 island choreography contact, timing, and envelope checks",
+      "evidence": "final-controls-and-window.json",
+      "sharedBuildInputs": 217,
+      "sharedNativeSourceFiles": 207
+    },
+    {
+      "name": "ProjectRecordingRobotTests",
+      "reportedChecks": 126,
+      "summary": "PASS: 126 project recording robot checks passed",
+      "evidence": "final-controls-and-window.json",
+      "sharedBuildInputs": 217,
+      "sharedNativeSourceFiles": 207
+    },
+    {
+      "name": "QuietOrbitRenderTests",
+      "reportedChecks": 91,
+      "summary": "PASS: 91 Quiet Orbit artwork, idle, reaction, burst-count, cleanup, and Reduce Motion checks passed. /Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/quiet-orbit",
+      "evidence": "final-controls-and-window.json",
+      "sharedBuildInputs": 217,
+      "sharedNativeSourceFiles": 207
+    },
+    {
+      "name": "RobotAppFrameTests",
+      "reportedChecks": 122,
+      "summary": "PASS: 122 robot application frame geometry, gaze and lifecycle checks",
+      "evidence": "final-controls-and-window.json",
+      "sharedBuildInputs": 217,
+      "sharedNativeSourceFiles": 207
+    },
+    {
+      "name": "RobotCloseVisualTests",
+      "reportedChecks": 1633,
+      "summary": "PASS: 1633 actual robot opening/closing motion, presentation, reversal, cleanup and encoded video checks. /Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/robot-close-visual/9FCB5D61-CCF4-4793-93E3-9B2D4F504C3E",
+      "evidence": "final-native-motion.json",
+      "sharedBuildInputs": 217,
+      "sharedNativeSourceFiles": 207
+    },
+    {
+      "name": "RobotVisualConsistencyTests",
+      "reportedChecks": 106,
+      "summary": "PASS: 106 robot visual consistency, native frame layout, click-through, and Reduce Motion checks. /Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/qa/robot-visual-consistency",
+      "evidence": "final-controls-and-window.json",
+      "sharedBuildInputs": 217,
+      "sharedNativeSourceFiles": 207
+    },
+    {
+      "name": "RobotWindowTransitionTests",
+      "reportedChecks": 139,
+      "summary": "PASS 139 robot window transition checks",
+      "evidence": "final-controls-and-window.json",
+      "sharedBuildInputs": 217,
+      "sharedNativeSourceFiles": 207
+    },
+    {
+      "name": "VoiceRecordingRobotTests",
+      "reportedChecks": 38,
+      "summary": "PASS: 38 voice recorder artwork, compositor motion, visibility, pause, Reduce Motion, input and camera geometry checks; /Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/voice_recording_robot_qa_output",
+      "evidence": "final-controls-and-window.json",
+      "sharedBuildInputs": 217,
+      "sharedNativeSourceFiles": 207
+    },
+    {
+      "name": "VoiceUIInteractionTests",
+      "reportedChecks": 51,
+      "summary": "PASS: 51 400-point voice menu, setup, saved transcript, selection and task-preservation interactions; /Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/voice_ui_qa_output",
+      "evidence": "final-header-voice.json",
+      "sharedBuildInputs": 217,
+      "sharedNativeSourceFiles": 207
+    }
+  ],
+  "finalCohorts": [
+    {
+      "file": "final-controls-and-window.json",
+      "sha256": "5138a8e79ab25870949dad36a8312b08dd7cb2f4210df2f9c692db284c74db5c",
+      "status": "failed",
+      "passed": 9,
+      "failures": [
+        {
+          "name": "HeaderInteractionTests",
+          "status": "failed",
+          "summary": "Native Header QA failed: Error Domain=HeaderInteractionTests Code=1 \"Shift-Tab exits shortcut capture and moves backward to the previous field; before={active=true, key=true, main=false, appKeyWindow=56562, fixtureWindow=56562, responder=Optional(<DaBinTestCore.ShortcutRecorderButton: 0x785eb42100>), buttonWindow=56562, windowFrame=(90.0, 90.0, 300.0, 100.0), buttonFrame=(105.0, 115.0, 180.0, 28.0), recording=true, editingShortcut=true, previousE"
+        },
+        {
+          "name": "RobotCloseVisualTests",
+          "status": "compile_failed",
+          "summary": "cannot find 'expanded' in scope"
+        },
+        {
+          "name": "VoiceUIInteractionTests",
+          "status": "failed",
+          "summary": "Voice UI interaction QA failed: Error Domain=VoiceUIInteractionTests Code=19 \"The actual workspace is active and key at 400 logical points\" UserInfo={NSLocalizedDescription=The actual workspace is active and key at 400 logical points}"
+        }
+      ]
+    },
+    {
+      "file": "final-native-motion.json",
+      "sha256": "5434dc1ae46d9eac044487531514fda06164d4c066f3202addb6532c13b999ce",
+      "status": "passed",
+      "passed": 1,
+      "failures": []
+    },
+    {
+      "file": "final-header-voice.json",
+      "sha256": "9442ce6f2d1ac4a1bbe7011aa88c8158ce2be173ee4215112d4dba3a0128501a",
+      "status": "passed",
+      "passed": 2,
+      "failures": []
+    }
+  ],
+  "selectedSuiteCount": 12,
+  "reportedSelectedChecks": 47336,
+  "qualificationLimits": [
+    "Native visual fixtures use fictional content. Window readback timings measure the test recorder, not compositor frame rate.",
+    "Microphone and Mac audio recording hardware, model transcription, minimum hardware, battery and Apple distribution require separate qualification."
+  ]
+}

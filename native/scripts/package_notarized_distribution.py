@@ -232,6 +232,8 @@ def validate_app_shape(
         raise DistributionError("DaBin.app has no valid Info.plist") from error
     if not isinstance(info, dict) or info.get("CFBundleIdentifier") != EXPECTED_APP_IDENTIFIER:
         raise DistributionError("Unexpected DaBin application bundle identifier")
+    if info.get("DaBinLocalBubbleTheme"):
+        raise DistributionError("This is a local Bubble preview. Rebuild without --local-bubble-theme for distribution.")
     if info.get("DaBinBuildConfiguration") != "Release":
         raise DistributionError("Public distribution requires an optimized Release build")
     if info.get("CFBundleShortVersionString") != receipt.get("version") or info.get("CFBundleVersion") != receipt.get("buildNumber"):

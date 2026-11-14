@@ -5,24 +5,24 @@
     "right" : 0,
     "top" : 0
   },
-  "alignmentRect" : "{{0, 0}, {310, 50}}",
-  "bounds" : "{{0, 0}, {310, 50}}",
-  "drawingRect" : "{{0, 0}, {310, 50}}",
+  "alignmentRect" : "{{0, 0}, {289, 108}}",
+  "bounds" : "{{0, 0}, {289, 108}}",
+  "drawingRect" : "{{0, 0}, {289, 108}}",
   "fieldClass" : "CaptureTaskTitleTextField",
-  "fitSize" : "{289.49911868572235, 50}",
-  "fontSize" : 21,
-  "frame" : "{{0, 0}, {310, 50}}",
+  "fitSize" : "{281.12692928314209, 108}",
+  "fontSize" : 23,
+  "frame" : "{{0, 0}, {289, 108}}",
   "hostFlipped" : true,
-  "intrinsicSize" : "{-1, 25}",
-  "lineHeight" : 24,
-  "maximumLines" : 2,
-  "preferredWidth" : 310,
+  "intrinsicSize" : "{-1, 27}",
+  "lineHeight" : 27,
+  "maximumLines" : 0,
+  "preferredWidth" : 289,
   "text" : "Fictional longer task title for a narrow desktop companion window with readable planning controls",
   "titleFrameTopLeft" : {
-    "height" : 50,
-    "width" : 310,
-    "x" : 54,
-    "y" : 90
+    "height" : 108,
+    "width" : 289,
+    "x" : 66.5,
+    "y" : 240
   },
   "zoom" : 1
 }

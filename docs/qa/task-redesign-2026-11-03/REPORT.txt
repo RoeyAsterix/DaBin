@@ -1,0 +1,47 @@
+DaBin 0.4.95 (151): saved-task redesign
+Date: 3 November 2026
+Status: LOCAL_UPDATE_VERIFIED. Corrected 0.4.95 (151) is installed and running from the verified local path. Eleven targeted Direct Release suites pass across native8/native11, thirteen current-source fictional-data visuals are accepted, and corrected build/Search/signature/installed-byte and read-only installed smoke checks pass. The initial candidate's accessibility crash remains retained; no Apple distribution approval or universal stability claim is inferred.
+
+Changes
+- Saved tasks use one outer scrolling page with a native editable title and fitted content preview. The former task tab dropdown and embedded task zoom canvas are removed.
+- Generated import names such as Pasted image.png stay original-file metadata. The title offers Name this task until the user supplies a title; original files are preserved.
+- Images and PDFs expose View full screen at the preview's lower right. Close, Escape and Command-W return to the task; Open original remains available. Display changes and unreadable PDFs have explicit handling.
+- Comments, Reminder and Plan & steps expand independently below the content. Draft text, pending checklist entries and comment Undo survive collapse and resize. Recognized text, attachments, original-file actions, priority, scheduling, recurrence and focus remain available.
+- Task cards retain previews and upper-left selection, with completion beside the task text. Today, Upcoming and Completed are visible equal-width controls.
+- Real task scroll markers and history reconciliation restore the same section and scroll offset through Back/Forward. Markers are restricted to the live selected task.
+- Task page, native title editor and full-screen reader are separate modules. Architecture and debugging documentation describe their ownership.
+- Reminder-only captures opened from Tasks use the same reading page with a read-only heading. Their completion action clears the saved reminder without converting the capture into a task. Ordinary reminder-free attachments do not show a false completed-follow-up control; task-only editing and planning remain limited to actual tasks.
+- The separate Captions detail page no longer overrides the accessibility label of its selectable filename text. This removes a suspected native label bridge involved in the initial smoke failure; the exact original recursion cause is not established by the stack alone.
+
+Accepted final-source functional scope
+Eleven unique Direct Release suites pass across native8 and native11: 7,462 aggregate assertions. These are assertions, not independent user journeys. Native8 passed ten suites and retained one failure in the new accessibility test harness. Native11 passed the corrected accessibility suite (1,776 checks) and repeated DetailPreviewInteractionTests (134 checks). The reconciliation selects the latest passing result per suite; repeated checks are not added twice. No production, resource or recorded runner-script input changed between these two cohorts.
+
+The accepted suites cover task state/planning, generated-title policy and bounded previews, native media reader actions, task details at compact/wide sizes and 75/100/200% workspace scales, attachment reachability, resize, actual native Search typing, card actions and deletion/Undo. Task history verifies real navigation-triggered anchor capture, expanded section and draft preservation, and screen-position restoration.
+
+final-qa-reconciliation.json verifies all 172 current production source files, six recorded resources, three runner scripts and each passing suite's own test hash. Both accepted runs report sourceChangedDuringRun=false. Their only differing common input is Tests/TaskExternalAccessibilityTests.swift. The repeatable reconcile_final_qa.py refuses incomplete/failed final cohorts, changed core inputs, mismatched tests and missing completion evidence. Original failed/invalid attempts remain in the campaign folder. The pre-smoke native6/native7 reconciliation remains under pre-smoke-final-qa-reconciliation.json and .txt; it does not qualify the follow-up correction.
+
+Accessibility scope and retained failures
+TaskExternalAccessibilityTests uses MainActor own-process AXUIElement attribute reads and native NSObject accessibilityPerformPress actions by default. Its image/PDF fixtures exercise Tasks and Captions detail, disclosures, original-byte preservation, unposted comments and explicit follow-up completion. This is not proof of a separate trusted external client's behavior.
+
+The initial installed smoke failure was a SwiftUI/AppKit accessibility-label recursion while opening an image follow-up from Tasks. Native8's new harness treated an AppKit leaf's missing child list as an error; native9 used an invalid background-thread own-process AX fast path; native10's own-process AXPress reported failure while pressing Comments. That last status does not prove the control ignored the action. Those failed results remain failed and excluded. The harness correction confines the leaf exception to traversal, keeps label/value reads strict, performs own-process reads on MainActor and uses native press actions.
+
+The already trusted CUA service then inspected a separate 400px fictional-image fixture built from the current native11 test and production library. Opening the Tasks image follow-up exposed the new layout and complete external AX hierarchy; View full screen and Close returned to the same detail. Comments reported an AX action failure, but its screenshot and subsequent full hierarchy confirmed the expanded section and composer. Opening the same image through Captions exposed the original preview and filename hierarchy without the earlier recursion crash. No crash or unresponsiveness was observed in those flows. This manual external smoke covers the fictional PNG; the automated suite separately covers image/PDF fixtures at 400/980px. It is not an installed-user-archive test, a separate automated completion pass or an expansion of the 7,462 assertion total. Receipt: external-ax-probe/external-smoke.json, with its source-bound current-bundle-receipt.json. Corrected installed-app verification is recorded separately below.
+
+Build
+The corrected canonical Release build passes warnings-as-errors compilation and a fresh 1,544-check native Search gate. The installed ARM64 app and embedded updater match build-receipt.json, strict ad-hoc signatures pass, and the running path is /Users/roeylibfeld/Applications/DaBin.app. installed-verification.json binds these checks; final-qa-reconciliation.json references and hashes the separate delivery receipts without adding their checks to the targeted-suite count.
+
+Source fingerprint: 4110468b8014e077a263739fd04860739e1678e459e31a2cfb052762a750e75d
+Installed app SHA256: 134c3a61f370a103ed676e0e492606a21a7b6017969a606d4fc4f1dccd1f94d4
+
+The earlier candidate's build/install receipts remain preserved with pre-smoke prefixes. The pre-task stable 0.4.94 (150) backup is /Users/roeylibfeld/Applications/.DaBinBackups/20261103-104503-902951b6.app. The later /Users/roeylibfeld/Applications/.DaBinBackups/20261103-112153-b512e459.app is the initial build-151 candidate with the recorded crash, retained as evidence rather than the stable pre-task baseline.
+
+Visuals and installation
+All thirteen final fictional-data screenshots are accepted against the unchanged native11 production module: compact 400px and wide 1000px layouts, light/dark appearance, text/image/PDF tasks, comments, reminders, planning and a reminder-only image follow-up. Both PDF captures use the actual window server because AppKit cacheDisplay omits PDFKit tiles. visuals/visual-review.json binds the source, individual pixel hashes and inspection scope; earlier native7 visuals remain separately retained.
+
+Trusted CUA smoke on the corrected installed app opens the previously crashing image reminder from Tasks into the new reading page, opens full screen and returns with Escape. Its saved reminder is unchanged and full external AX traversal remains responsive. No completion, editing, copy, save, original-file-opening or deletion action was performed; normal navigation may update UI state. installed-smoke.json records this read-only scope without personal content and adds zero automated assertions. This is distinct from the fictional fixture smoke and does not establish archive-wide byte equality after launch.
+
+Scope limits
+This is targeted local acceptance, not a full registered-suite rerun, minimum-Mac resource qualification, universal crash guarantee or Apple distribution approval. No Git push, TestFlight upload or public App Store submission was performed for build 151. Prior physical-display, minimum-OS/hardware, battery and signing/distribution gates retain their own scope.
+
+Evidence campaign
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/task-redesign-2026-11-03

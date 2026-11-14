@@ -1,0 +1,204 @@
+{
+  "version": "0.4.107",
+  "build": 171,
+  "source": "store-submission-171",
+  "sourceFingerprint": "70926d26c85fd1058a608f27fc682f8f25c0f4d6dd685db970463ed3e6f75a0a",
+  "nativeModuleSHA256": "4e6452254ef17c301e7f015c8ba98fd4b4f495dd7fd3da0404a4ca496bc79453",
+  "nativeImages": {
+    "images/tour-nameCaption-1000.png": {
+      "nativeFile": "qa/native/raw/tour-nameCaption-1000.png",
+      "sha256": "96799cc227a6c245bfaa9f33dd308dee58bf720b0f5bf41f6aaeec796673bab8",
+      "pixels": [
+        2000,
+        1380
+      ]
+    },
+    "images/tour-selection-1000.png": {
+      "nativeFile": "qa/native/raw/tour-selection-1000.png",
+      "sha256": "22feecfe2ac3c088499940b36acb80d3883c21e0a5c38eb8ec78e82cb859f598",
+      "pixels": [
+        2000,
+        1380
+      ]
+    },
+    "images/tour-search-1000.png": {
+      "nativeFile": "qa/native/raw/tour-search-1000.png",
+      "sha256": "58f008ee67cb58bf60324a0c9d8d98f462d75211d5acc58024fefdc61f498c34",
+      "pixels": [
+        2000,
+        1380
+      ]
+    },
+    "images/01-day.png": {
+      "nativeFile": "qa/native/raw/01-day.png",
+      "sha256": "67c868895e9d225c78b18eccd3479f09d5c8c4c511ca2b8d0c2434b2baf2606b",
+      "pixels": [
+        2160,
+        1500
+      ]
+    },
+    "images/readable-card-example.png": {
+      "nativeFile": "qa/native/raw/readable-card-example.png",
+      "sha256": "f550240a881e5231b780fca53835452aa08f26a3189c1aa2cc9a8b6967fce1a2",
+      "pixels": [
+        662,
+        693
+      ]
+    },
+    "images/bulk-actions.png": {
+      "nativeFile": "flows/caption-bulk-actions.png",
+      "sha256": "a6eb6d33e463d32bc97b81a1e4f26d1dac4fd71335f88113a11d851707c72b15",
+      "pixels": [
+        1880,
+        1440
+      ]
+    },
+    "images/05-task-detail.png": {
+      "nativeFile": "qa/native/raw/05-task-detail.png",
+      "sha256": "a0af1745792d0718caf56f0ed24677de27706726a72c94c990a5e3e53c2e3c94",
+      "pixels": [
+        1350,
+        1532
+      ]
+    },
+    "images/04-tasks.png": {
+      "nativeFile": "qa/native/raw/04-tasks.png",
+      "sha256": "3565d68c0fc3b5eee672fdeff1ab338f054a389bd91d8019d6994b68a16a722a",
+      "pixels": [
+        800,
+        1500
+      ]
+    },
+    "images/upcoming-tasks.png": {
+      "nativeFile": "flows/upcoming-tasks.png",
+      "sha256": "3b66d8e0b3a97fbe0e5e36fe8c82400d740d8759b1508bb82909cd2bc410e165",
+      "pixels": [
+        960,
+        1490
+      ]
+    },
+    "images/03-project.png": {
+      "nativeFile": "qa/native/raw/03-project.png",
+      "sha256": "daaf88e5a4917ca7feb95e91d42c79b7a5f0bcc37186ced114786e245d0e3e05",
+      "pixels": [
+        2200,
+        1500
+      ]
+    },
+    "images/manage-projects.png": {
+      "nativeFile": "flows/manage-projects.png",
+      "sha256": "abf427a97296c2d12e5583778c3e9c1eb470ef296af3cdd0270405ab0723a052",
+      "pixels": [
+        1520,
+        1700
+      ]
+    },
+    "images/project-color.png": {
+      "nativeFile": "flows/project-color.png",
+      "sha256": "54955e82f218c4c45156211dd3588b0eb50918f97540fe5daeee994bfb65babd",
+      "pixels": [
+        1520,
+        1500
+      ]
+    },
+    "images/07-notes.png": {
+      "nativeFile": "qa/native/raw/07-notes.png",
+      "sha256": "70974ea738c70cbe9ebf7e317e84b8d235df0ad22fe8c44c72b84784568574e9",
+      "pixels": [
+        2200,
+        1500
+      ]
+    },
+    "images/06-search.png": {
+      "nativeFile": "qa/native/raw/06-search.png",
+      "sha256": "a7b738c2735e3336728766f39c5d0dbf77d4fe6dfa2d914c587d3f0a6241e575",
+      "pixels": [
+        2220,
+        1500
+      ]
+    },
+    "images/02-week.png": {
+      "nativeFile": "qa/native/raw/02-week.png",
+      "sha256": "461ca086b43e746a4e1b5be3d78fac0de082bd631ec91477d04c7d441e2b54dc",
+      "pixels": [
+        2480,
+        1500
+      ]
+    },
+    "images/voice-recording.png": {
+      "nativeFile": "flows/voice-recording-setup.png",
+      "sha256": "90f67300b7a7d498dca479c702fae999889bc732dcd01c32b5ab69ab022518ef",
+      "pixels": [
+        760,
+        1044
+      ]
+    },
+    "images/08-voice-caption.png": {
+      "nativeFile": "qa/native/raw/08-voice-caption.png",
+      "sha256": "4e4ed46147b94c667ad7f0143f0a40199b75f1b2617a2920c174278467dd0647",
+      "pixels": [
+        1400,
+        1500
+      ]
+    },
+    "images/auto-capture.png": {
+      "nativeFile": "flows/auto-capture-settings.png",
+      "sha256": "563e7c6e4a57583d8acf45bda203be6474c14542aec5488a05a0bbc74984b779",
+      "pixels": [
+        1320,
+        1500
+      ]
+    },
+    "images/storage.png": {
+      "nativeFile": "flows/storage-backup.png",
+      "sha256": "352cae081ba848f96b81c1af19df0481e78aa20850e21f967999f73b108111c5",
+      "pixels": [
+        1440,
+        1500
+      ]
+    },
+    "images/camera-island.png": {
+      "nativeFile": "screenshots/DaBin-171-09-camera-island.png",
+      "sha256": "27a50cbd78126e0754024c218dc15701b50bc972123d638293be9fb806980123",
+      "pixels": [
+        2560,
+        1600
+      ]
+    },
+    "images/external-corner.png": {
+      "nativeFile": "screenshots/DaBin-171-10-external-corner.png",
+      "sha256": "fb3545818bc9fbcb449fd3de4f277f27c766890f007de6efec9e8c114130380f",
+      "pixels": [
+        2560,
+        1600
+      ]
+    },
+    "images/zoom.png": {
+      "nativeFile": "flows/navigation-zoom.png",
+      "sha256": "f1412a35e036297a9d8930e2c078950dbbd96c52a57694ebb11a44b8531c8912",
+      "pixels": [
+        1320,
+        1500
+      ]
+    },
+    "images/robot-welcome.png": {
+      "nativeFile": "qa/native/robots/robot-welcome.png",
+      "sha256": "9a307d7ffee256c49825f443445918ca40dc4145acc83b35bca8fc30ec6daccd",
+      "pixels": [
+        640,
+        780
+      ]
+    }
+  },
+  "deliverables": {
+    "index.html": "a3cb5fe260d45b048fb0a2995f51bd3ba6717d9d3336a01f4a899af97abedc85",
+    "guide.css": "7f63c7cf3f6ba7f5355acd497bbbc33c4e721fa5284470cf96dee505ad165f28",
+    "guide.js": "3afde68c913d3377fa55eae77d53b2c56cef3861409a8e7f2ebe326277266386",
+    "DaBin-Quick-Guide.pdf": "8e1cd1247576f684ca7c485d470194c5a341e599101f92275018db322b6164c6"
+  },
+  "offlineCompanion": {
+    "filename": "animated-guide.html",
+    "sha256": "7fbb4c264f10a041add6b002571423ffa8d2b34742b14d7bd5e5121c15e01141",
+    "embeddedNativeImages": 23
+  }
+}

@@ -12,6 +12,7 @@ struct TodayTaskCard: View {
     var onMove: (Int, Int) -> Void = { _, _ in }
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var copied = false
 
@@ -28,39 +29,56 @@ struct TodayTaskCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            CaptureCardHeader(state: state, capture: capture) {
-                CaptionSelectionButton(state: state, captures: [capture])
-            } actions: {
-                more
-            }
-            CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized, attachments: attachments)
-            HStack(alignment: .top, spacing: 6) {
-                completion
-                CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized,
-                    showsMedia: false, showsAttachments: false,
-                    openIdentifier: "\(capture.isTask ? "today-plan-task" : "today-follow-up-open")-\(capture.id.uuidString)")
-            }
-            CaptureProjectPriorityHeader(state: state, capture: capture,
-                category: capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind)) {}
-            CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
-            if !capture.isMinimized && hasSummary { summary }
-            CaptureConversionUndo(state: state, capture: capture)
-        }
-        .padding(12)
+        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble) { cardContent }
+        .captureCardPadding(style: workspaceStyle, role: capture.isTask ? .task : .card, classic: 12)
         .captureCardOpenBackground(state: state, capture: capture)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .projectCardBackground(workspace: state.workspace,
+                               projectName: workspaceStyle == .bubble ? ExplorerQuery.project(of: capture, in: state.store.captures) : nil,
+                               cornerRadius: 12, bubbleRole: capture.isTask ? .task : .card, completed: capture.isCompleted)
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(running ? accent.opacity(0.55) : Palette.line,
-                              lineWidth: running ? 1 : 0.7)
+            if workspaceStyle == .classic {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(running ? accent.opacity(0.55) : Palette.line,
+                                  lineWidth: running ? 1 : 0.7)
+            }
         }
         .workspaceZoomItem("capture:" + capture.id.uuidString)
+        .captureProjectAccent(workspace: state.workspace, projectName: ExplorerQuery.project(of: capture, in: state.store.captures))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today-task-card-\(capture.id.uuidString)")
         .daBinContextMenu(.task) { menuItems }
         .taskAttachmentDropTarget(state: state, task: capture)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: capture.isCompleted)
+    }
+
+    private var cardContent: some View {
+        VStack(alignment: .leading, spacing: workspaceStyle == .bubble ? 3 : 7) {
+            CaptureCardHeader(state: state, capture: capture) {
+                CaptionSelectionButton(state: state, captures: [capture])
+            } actions: {
+                more
+            }
+            let mediaLayout = workspaceStyle == .bubble && hasMedia
+                ? AnyLayout(BuddyActionFlow(spacing: 7))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: workspaceStyle == .bubble ? 3 : 7))
+            mediaLayout {
+                CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized, attachments: attachments)
+                HStack(alignment: .top, spacing: 6) {
+                    completion
+                    CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized,
+                        showsMedia: false, showsAttachments: false,
+                        openIdentifier: "\(capture.isTask ? "today-plan-task" : "today-follow-up-open")-\(capture.id.uuidString)")
+                }
+            }
+            CaptureProjectPriorityHeader(state: state, capture: capture,
+                category: capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind)) {}
+            CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
+            if !capture.isMinimized && hasSummary { summary }
+            if workspaceStyle == .bubble && capture.isTask && !capture.isCompleted && !capture.isMinimized {
+                TaskFocusControls(state: state, capture: capture, showsSchedule: false, taskCardStyle: true)
+            }
+            CaptureConversionUndo(state: state, capture: capture)
+        }
     }
 
     private var completion: some View {
@@ -131,7 +149,7 @@ struct TodayTaskCard: View {
 
     @ViewBuilder private var menuItems: some View {
         Text("Captured \(captureReceiptText(capture)) · \(captureTypeLabel(capture.kind))")
-        Button(copied ? "Copied" : "Copy \(capture.isTask ? "task" : "capture")", systemImage: "doc.on.doc") {
+        DaBinMenuAction(copied ? "Copied" : "Copy \(capture.isTask ? "task" : "capture")", systemImage: "doc.on.doc") {
             if state.copyCapturesToClipboard([capture]) {
                 copied = true
                 Task { @MainActor in try? await Task.sleep(for: .seconds(1.25)); copied = false }
@@ -139,21 +157,21 @@ struct TodayTaskCard: View {
         }.accessibilityIdentifier(CaptureCopyButton.accessibilityIdentifier(for: [capture]))
         if capture.isTask {
             if !capture.isCompleted {
-                Button(plannedToday ? "Move to tomorrow" : "Plan for today", systemImage: "calendar") { schedule(offset: plannedToday ? 1 : 0) }
-                Button("Remove from work plan", systemImage: "calendar.badge.minus") { _ = state.scheduleTask(capture, day: nil) }
+                DaBinMenuAction(plannedToday ? "Move to tomorrow" : "Plan for today", systemImage: "calendar") { schedule(offset: plannedToday ? 1 : 0) }
+                DaBinMenuAction("Remove from work plan", systemImage: "calendar.badge.minus") { _ = state.scheduleTask(capture, day: nil) }
                     .disabled(capture.taskPlanning?.plannedDay == nil)
-                Button("Reset focus", systemImage: "arrow.counterclockwise") { _ = state.resetTaskFocus(capture) }
+                DaBinMenuAction("Reset focus", systemImage: "arrow.counterclockwise") { _ = state.resetTaskFocus(capture) }
                     .disabled(capture.taskPlanning?.effortMinutes == nil)
                 if let index = reorderIndex {
-                    Button("Move up", systemImage: "arrow.up") { onMove(index, -1) }
+                    DaBinMenuAction("Move up", systemImage: "arrow.up") { onMove(index, -1) }
                         .disabled(index == 0).accessibilityIdentifier("today-move-up-\(capture.id.uuidString)")
-                    Button("Move down", systemImage: "arrow.down") { onMove(index, 1) }
+                    DaBinMenuAction("Move down", systemImage: "arrow.down") { onMove(index, 1) }
                         .disabled(index >= reorderCount - 1).accessibilityIdentifier("today-move-down-\(capture.id.uuidString)")
                 }
             }
             Divider()
         } else if capture.reminderAt != nil {
-            Button("Snooze until tomorrow", systemImage: "bell.badge") { state.snoozeFollowUp(capture) }
+            DaBinMenuAction("Snooze until tomorrow", systemImage: "bell.badge") { state.snoozeFollowUp(capture) }
             Divider()
         }
         CaptureActionMenuItems(state: state, capture: capture, includesRemoval: true,

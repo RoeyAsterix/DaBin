@@ -1,0 +1,11 @@
+# Build 180: what testing changed
+
+- **Shelf and tasks.** Attaching a file to a task from the Shelf used to remove its pin. The Shelf now keeps the membership the user chose. The card follows the task’s project; removing a pin never deletes the original.
+- **Voice caption accessibility.** An outer SwiftUI group hid the accessible identity of the voice preview. The preview keeps its own accessibility group, so playback, transcript, direct tabs and comments remain discoverable. The corrected set of five focused suites passed.
+- **Menu keyboard activation.** A fully custom action row could highlight on Down but would not run its action on Return. Themed headings, typography and symbol tiles now leave actionable rows and submenu tracking to AppKit. A native regression presses Down → Right → Return and checks that the nested action executes once; Escape dismisses without executing an action.
+- **Project shortcut conflicts.** Assigning a shortcut temporarily tests its availability with macOS. The existing recording or filing action stays intact if the combination is unavailable. Archive/restore and rename preserve the project relationship, removing the project removes the shortcut, and restoring a backup into another library does not silently subscribe that Mac to the shortcuts in the backup.
+- **Wide caption scrollbar.** A fixed reader width pushed a legacy 17-point macOS scrollbar outside a 1,200-point window. The reader now takes the available width beside the inspector. The real scrollbar fits inside the window and responds to edge hits.
+- **Project shortcut accessibility.** The native recorder runs its command even when an internal AppKit method returns false. A separate accessibility client successfully pressed the actual control, took focus, and saved and cleared a chord; a stock button behaved the same way. The fixture now checks the actual focus and recorded shortcut.
+- **QA harness.** The new menu test starts with a failure exit code and becomes green only after it completes every fixture and cleanup. The release tooling tests check the guard for each native event-loop suite.
+
+Early component results are distinct from final qualification of the frozen Store build. See the adjacent release report and Store test evidence for final status.

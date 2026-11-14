@@ -1,0 +1,57 @@
+{
+  "clipBounds" : "{{0, 16}, {383, 686}}",
+  "context" : "task-page-400-zoom75",
+  "documentFrame" : "{{0, 0}, {383, 901.5}}",
+  "frames" : {
+    "detail-pane-comments" : "{{-9992.5, -9850.5}, {368, 208.18392944335938}}",
+    "detail-pane-preview" : "{{-9992.5, -9620.5}, {368, 239.5}}",
+    "detail-section-reminder" : "{{-9981.5, -9807.5}, {346, 36}}",
+    "detail-section-task" : "{{-9981.5, -9874.5}, {346, 36}}",
+    "detail-task-heading" : "{{-9993, -9367.5}, {368.5, 103.5}}"
+  },
+  "hostBounds" : "{{0, 0}, {400, 820}}",
+  "nodes" : [
+    {
+      "class" : "AccessibilityNode",
+      "frame" : "{{-9993, -9367.5}, {368.5, 103.5}}",
+      "id" : "detail-task-heading"
+    },
+    {
+      "class" : "AccessibilityNode",
+      "frame" : "{{-9992.5, -9620.5}, {368, 239.5}}",
+      "id" : "detail-pane-preview"
+    },
+    {
+      "class" : "AccessibilityNode",
+      "frame" : "{{-9992.5, -9850.5}, {368, 208.18392944335938}}",
+      "id" : "detail-pane-comments"
+    },
+    {
+      "class" : "AccessibilityNode",
+      "frame" : "{{-9992.5, -9743.5}, {105.5, 32}}",
+      "id" : "detail-section-comments"
+    },
+    {
+      "class" : "AccessibilityNode",
+      "frame" : "{{-9981.5, -9807.5}, {346, 36}}",
+      "id" : "detail-section-reminder"
+    },
+    {
+      "class" : "AccessibilityNode",
+      "frame" : "{{-9981.5, -9874.5}, {346, 36}}",
+      "id" : "detail-section-task"
+    },
+    {
+      "class" : "PlatformTextView",
+      "frame" : "{{-9985.5, -9795.5}, {354, 66}}",
+      "id" : "capture-comment-composer"
+    },
+    {
+      "class" : "NavigationEditorRegionView",
+      "frame" : "{{-9985.5, -9795.5}, {354, 66}}",
+      "id" : "capture-comment-composer"
+    }
+  ],
+  "windowClass" : "NSWindow",
+  "windowFrame" : "{{-10000, -10000}, {400, 820}}"
+}

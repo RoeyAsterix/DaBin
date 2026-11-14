@@ -342,6 +342,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     private var messageExpiry: Task<Void, Never>?
     private var layoutSubscription: AnyCancellable?
     private var placementSubscription: AnyCancellable?
+    private var workspaceStyleSubscription: AnyCancellable?
     private var appearanceSubscription: AnyCancellable?
     private var tooltipSubscription: AnyCancellable?
     private var projectRecordingSubscription: AnyCancellable?
@@ -507,6 +508,9 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             guard let self else { return }
             Self.applyBoardAppearance(darkMode: dark, to: self.board,
                                       frame: self.appFrame, hosting: self.captureHostingView)
+        }
+        workspaceStyleSubscription = appearanceSettings.$workspaceStyle.removeDuplicates().sink { [weak self] style in
+            self?.appFrame.setBubbleChromeEnabled(style == .bubble)
         }
         tooltipSubscription = appearanceSettings.$showTooltips.sink { [weak self] enabled in
             self?.robot.showTooltips = enabled
@@ -691,6 +695,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         onPointerSample = nil
         layoutSubscription?.cancel(); layoutSubscription = nil
         placementSubscription?.cancel(); placementSubscription = nil
+        workspaceStyleSubscription?.cancel(); workspaceStyleSubscription = nil
         appearanceSubscription?.cancel(); appearanceSubscription = nil
         tooltipSubscription?.cancel(); tooltipSubscription = nil
         projectRecordingSubscription?.cancel(); projectRecordingSubscription = nil

@@ -267,6 +267,7 @@ import SwiftUI
     @MainActor private static func checkProjectOpenTarget(in view: NSView, viewport: NSRect, message: String) throws {
         let candidates = nodes(view).filter {
             $0.identifier?.hasPrefix("project-preview-") == true || $0.identifier?.hasPrefix("project-details-") == true
+                || $0.identifier?.hasPrefix("capture-open-title-") == true
         }
         let reachable = candidates.contains {
             $0.isEnabled && $0.supportsAccessiblePress && $0.interactionFrame.width >= 32
@@ -358,10 +359,18 @@ import SwiftUI
             "Actual project filter menu closes before item dispatch")
         return menu
     }
-    @MainActor private static func selectProjectFilter(_ title: String, in host: NSView, message: String) async throws {
+    @MainActor private static func selectProjectFilter(_ title: String, in host: NSView, style: WorkspaceStyle, message: String) async throws {
         if nodes(host).contains(where: { $0.identifier == "project-filter-menu" && $0.frame.width > 0 && $0.frame.height > 0 }) {
-            let menu = try await nativeWorkspaceMenu(host, containing: title)
             let identifier = title == "Clear type filter" ? "project-filter-clear" : "project-filter-" + title
+            if style == .bubble {
+                try expect(try find(host, id: "project-filter-menu").press(), "Open the in-board project type menu")
+                await settleNavigation()
+                let item = try find(host, id: identifier)
+                try expect(item.isEnabled && item.press(), message)
+                await settleNavigation()
+                return
+            }
+            let menu = try await nativeWorkspaceMenu(host, containing: title)
             guard let item = menuItems(menu).first(where: {
                 $0.identifier?.rawValue == identifier || WorkspaceAXNode(object: $0).identifier == identifier
             }), let owner = item.menu else {
@@ -428,12 +437,12 @@ import SwiftUI
                 "The shared project chooser opens through its real control")
             await settleNavigation()
             guard let popup = NSApp.windows.first(where: { candidate in
-                candidate !== window && candidate.isVisible && candidate.contentView.map {
+                candidate.isVisible && candidate.contentView.map {
                     nodes($0).contains { $0.identifier == "project-picker-search" }
                 } == true
             }), let content = popup.contentView else {
                 throw NSError(domain: "WorkspaceWindowTests", code: 18,
-                    userInfo: [NSLocalizedDescriptionKey: "The shared project chooser must expose its native popover"])
+                    userInfo: [NSLocalizedDescriptionKey: "The project chooser must expose its search field"])
             }
             if title != "Unfiled" && title != "All projects" {
                 try expect(try find(content, id: "project-picker-search").setText(title),
@@ -443,7 +452,8 @@ import SwiftUI
             try expect(try findLabeled(content, label: "Project " + title).press(),
                 "The native project choice selects \(title)")
             await settleNavigation()
-            try expect(!popup.isVisible, "Selecting a project closes its popover")
+            try expect(!popup.isVisible || !nodes(content).contains { $0.identifier == "project-picker-search" },
+                "Selecting a project dismisses the chooser")
         }
         try checkRemovedComposer()
         for (project, nextProject, taskText) in [
@@ -1361,7 +1371,7 @@ import SwiftUI
                         $0.frame.width > 0 && (["project-export-all", "project-export-selection"].contains($0.identifier ?? "")
                             || ["Export", "Copy project", "Copy", "Export ZIP"].contains($0.label ?? ""))
                     }, "Projects avoids duplicate day/week export and standalone copy menus at \(Int(size.width))-point width")
-                    try await selectProjectFilter("Files", in: hosting, message: "Project Files filter is usable below the compact header")
+                    try await selectProjectFilter("Files", in: hosting, style: theme.workspaceStyle, message: "Project Files filter is usable below the compact header")
                     try expect(state.route == .library && state.query.isEmpty,
                         "Opening and applying the native Files menu retains Projects: route=\(state.route), queryLength=\(state.query.count)")
                     try expect(state.projectPresentation["Client A"]?.filterRawValue == "Files",
@@ -1369,21 +1379,32 @@ import SwiftUI
                     try expect(try find(hosting, id: "workspace-project-picker").valueText == "4 items",
                         "Filtering the grid never changes the dropdown's whole-project total")
                     if size.width == 380 {
-                        let more = try await nativeWorkspaceMenu(hosting, id: "board-more", containing: "Manage projects…")
+                        let titles = ["Manage projects…", "Archived cards…", "Recently Deleted", "Back up archive…", "Restore archive backup…"]
+                        if theme.workspaceStyle == .bubble {
+                            try expect(try find(hosting, id: "board-more").press(), "Open the compact Export and manage menu")
+                            await settleNavigation()
+                            for title in titles {
+                                let item = try findLabeled(hosting, label: title)
+                                try expect(item.isEnabled && item.supportsAccessiblePress, "Compact Projects exposes " + title)
+                            }
+                            try expect(try findLabeled(hosting, label: "Close menu").press(), "Dismiss the in-board menu")
+                            await settleNavigation()
+                        } else {
+                            let more = try await nativeWorkspaceMenu(hosting, id: "board-more", containing: "Manage projects…")
+                            let actions = menuItems(more)
+                            try expect(titles.allSatisfy { title in
+                                actions.contains { $0.title == title && $0.isEnabled && $0.action != nil }
+                            }, "Compact Projects keeps organization and backup actions in its accessible Export and manage menu")
+                        }
                         try expect(state.route == .library && state.query.isEmpty,
                             "Opening and dismissing Export and manage retains Projects: route=\(state.route), queryLength=\(state.query.count)")
-                        let compactActions = menuItems(more)
-                        try expect(["Manage projects…", "Archived cards…", "Recently Deleted",
-                                    "Back up archive…", "Restore archive backup…"].allSatisfy { title in
-                            compactActions.contains { $0.title == title && $0.isEnabled && $0.action != nil }
-                        }, "Compact Projects keeps organization and backup actions in its accessible Export and manage menu")
                         for id in ["timeline-action-add", "timeline-auto-capture", "board-settings", "window-expand"] {
                             let action = try find(hosting, id: id)
                             try expect(action.isEnabled && visibleContent.insetBy(dx: -1, dy: -1).contains(action.frame),
                                 "Compact Projects keeps \(id) directly available in the shared toolbar")
                         }
                     }
-                    try await selectProjectFilter("Clear type filter", in: hosting, message: "Restore all project items")
+                    try await selectProjectFilter("Clear type filter", in: hosting, style: theme.workspaceStyle, message: "Restore all project items")
                     try expect(state.route == .library && state.query.isEmpty,
                         "Clearing the native project type filter retains Projects: route=\(state.route), queryLength=\(state.query.count)")
                     try expect(state.projectPresentation["Client A"]?.filterRawValue == "All",
@@ -1516,7 +1537,8 @@ import SwiftUI
                 || $0.identifier == "caption-selection-count" || $0.identifier == "caption-select-all"
                 || $0.identifier == "caption-selection-actions" },
                 "The populated task view omits its idle item-count and Select all section at \(Int(factor * 100)) percent")
-            let openTask = try await scrollControlIntoView(hosting, id: "today-plan-task-\(zoomTask.id.uuidString)", window: window)
+            let openID = (theme.workspaceStyle == .bubble ? "capture-open-title-" : "today-plan-task-") + zoomTask.id.uuidString
+            let openTask = try await scrollControlIntoView(hosting, id: openID, window: window)
             let more = try find(hosting, id: "capture-more-\(zoomTask.id.uuidString)")
             for action in [openTask, more] {
                 try expect(action.isEnabled && action.interactionFrame.width >= 28 && action.interactionFrame.height >= 28

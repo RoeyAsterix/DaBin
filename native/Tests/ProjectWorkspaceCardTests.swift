@@ -309,6 +309,7 @@ import SwiftUI
         let root = ProjectCardComparison(state: state, items: items, compact: compact, actions: actions,
                                          availability: availability ?? ProjectCardAvailability(), cardWidth: cardWidth)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .daBinBubbleMenuHost()
             .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2)
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
             .preferredColorScheme(dark ? .dark : .light)
@@ -335,6 +336,20 @@ import SwiftUI
         try await operation(hosting)
     }
 
+    private static let bubble = EnvironmentValues().daBinWorkspaceStyle == .bubble
+
+    private static func openTarget(_ item: ProjectWorkspaceItem, in view: NSView) async throws -> ProjectCardAX {
+        let body = "project-details-" + item.id
+        if bubble, let capture = item.capture, !nodes(view).contains(where: { $0.identifier == body }) {
+            return try await find("capture-open-title-" + capture.id.uuidString, in: view)
+        }
+        return try await find(body, in: view)
+    }
+
+    private static func heading(_ capture: Capture, in view: NSView) async throws -> ProjectCardAX {
+        try await find((bubble ? "capture-open-title-" : "capture-card-title-") + capture.id.uuidString, in: view)
+    }
+
     private static func checkRoles(_ items: [ProjectWorkspaceItem], in view: NSView, compact: Bool) async throws {
         guard let window = view.window else { throw failure("Card role needs its fixture window") }
         let bounds = window.convertToScreen(view.bounds).insetBy(dx: -1, dy: -1)
@@ -352,29 +367,30 @@ import SwiftUI
             let select = try await find("project-select-" + item.id, in: view)
             try expect(!badge.frame.intersects(select.frame), "Role badge does not overlap the independent selection target")
             let preview = nodes(view).first { $0.identifier == "project-preview-" + item.id }
-            let details = try await find("project-details-" + item.id, in: view)
+            let details = try await openTarget(item, in: view)
             let more = try await find("project-more-" + item.id, in: view)
             let receipt = try await find("project-receipt-" + item.id, in: view)
             let card = try await find("project-card-" + item.id, in: view)
             if let capture = item.capture, capture.hasCustomTitle || capture.kind == .task {
-                let heading = try await find("capture-card-title-" + capture.id.uuidString, in: view)
-                try expect((heading.label == capture.title || heading.valueText == capture.title)
+                let heading = try await heading(capture, in: view)
+                let usablePlacement = bubble ? !heading.frame.intersects(select.frame)
+                    : select.frame.maxX <= heading.frame.minX + 1 && heading.frame.minY < select.frame.maxY && select.frame.minY < heading.frame.maxY
+                try expect((heading.label == capture.title || heading.valueText == capture.title || heading.label == "Open " + capture.title)
                     && card.frame.insetBy(dx: -1, dy: -1).contains(heading.frame)
-                    && heading.frame.width > 0 && select.frame.maxX <= heading.frame.minX + 1
-                    && heading.frame.minY < select.frame.maxY && select.frame.minY < heading.frame.maxY,
+                    && heading.frame.width > 0 && usablePlacement,
                     "The project card begins with its selection circle followed by its full accessible title")
             } else {
                 try expect(select.frame.minX <= card.frame.minX + 13,
                            "A project card with no entered title keeps selection at its leading edge")
             }
-            try expect(select.frame.minY >= (preview?.frame.maxY ?? details.frame.maxY) - 1,
+            try expect(bubble ? !select.frame.intersects(details.frame) : select.frame.minY >= (preview?.frame.maxY ?? details.frame.maxY) - 1,
                        "Project selection is always visible before the card content")
             try expect(abs(select.frame.midY - more.frame.midY) <= 1
                 && select.frame.maxX <= more.frame.minX,
                 "Selection and overflow remain independent in the upper corners")
             for control in [select, details, more] + [preview].compactMap({ $0 }) {
                 try expect(control.frame.width >= 31.5 && control.frame.height >= 31.5 && bounds.contains(control.frame),
-                           "Compact title, selection, preview and native More retain 32-point targets")
+                           "Compact title, selection, preview and native More retain 32-point targets: \(control.identifier ?? control.label), \(control.frame) inside \(bounds)")
             }
             for control in [select, more] + [preview].compactMap({ $0 }) {
                 try expect(!details.frame.intersects(control.frame), "Details remains independent from selection, preview and More")
@@ -394,16 +410,25 @@ import SwiftUI
             }
             if let preview {
                 let card = try await find("project-card-" + item.id, in: view)
-                try expect(preview.frame.height >= 99 && preview.frame.height <= (compact ? 151 : 300),
-                           "Real media retains a bounded, recognizable preview in both layouts")
-                try expect(preview.frame.minY >= details.frame.maxY - 1,
-                           "The creative precedes its content label and receipt")
-                try expect(preview.frame.width >= card.frame.width - 25
-                    && preview.frame.height > details.frame.height && preview.frame.height > receipt.frame.height,
-                           "Media spans the card and remains its largest individual content region")
-                if !compact {
-                    try expect(preview.frame.height >= card.frame.height * 0.5,
-                               "The standard media preview occupies at least half of the actual card, independent of fixture height")
+                if bubble {
+                    let limit: CGFloat = compact ? 65 : 87
+                    try expect(preview.frame.height >= 32 && preview.frame.height <= limit
+                        && preview.frame.width <= 165 && card.frame.insetBy(dx: -1, dy: -1).contains(preview.frame),
+                        "The content-sized picture is a reachable target inside the project Bubble")
+                    try expect(!preview.frame.intersects(details.frame) && !preview.frame.intersects(receipt.frame),
+                        "Media and its caption have separate open targets and fit around metadata")
+                } else {
+                    try expect(preview.frame.height >= 99 && preview.frame.height <= (compact ? 151 : 300),
+                               "Real media retains a bounded, recognizable preview in both layouts")
+                    try expect(preview.frame.minY >= details.frame.maxY - 1,
+                               "The creative precedes its content label and receipt")
+                    try expect(preview.frame.width >= card.frame.width - 25
+                        && preview.frame.height > details.frame.height && preview.frame.height > receipt.frame.height,
+                               "Media spans the card and remains its largest individual content region")
+                    if !compact {
+                        try expect(preview.frame.height >= card.frame.height * 0.5,
+                                   "The standard media preview occupies at least half of the actual card, independent of fixture height")
+                    }
                 }
             } else {
                 try expect(item.capture.map(CaptureCardPreviewPolicy.hasMedia) != true,
@@ -423,7 +448,7 @@ import SwiftUI
                     try expect(!project.frame.intersects(priority.frame) && bounds.contains(priority.frame),
                                "Project and priority stay separate and fully inside the card at compact widths")
                     if compact, [CaptureKind.text, .task].contains(capture.kind) {
-                        let details = try await find("project-details-" + item.id, in: view)
+                        let details = try await openTarget(item, in: view)
                         let frames = "project=\(project.frame), priority=\(priority.frame), title=\(details.frame)"
                         try expect(project.frame.width >= 60,
                                    "Compact project name retains readable room beside even the longer Medium priority label: \(frames)")
@@ -550,6 +575,24 @@ import SwiftUI
                        "Opening the preview does not toggle selection or completion")
         }
 
+        #if DABIN_BUBBLE_QA
+        let noteActions = ProjectCardActions()
+        let noteItem = ProjectWorkspaceItem.note(note)
+        try await withFixture(state: state, items: [noteItem], compact: true, dark: false, actions: noteActions) { view in
+            let more = try await find("project-more-" + noteItem.id, in: view)
+            try expect(more.press(), "The compact project note opens its actions")
+            _ = try await find("bubble-action-menu", in: view)
+            guard let edit = nodes(view).first(where: { $0.role == "AXButton" && $0.label == "Edit project notes" }) else {
+                throw failure("The in-board menu must expose the project note editor action")
+            }
+            try expect(edit.press(), "The in-board edit action accepts native activation")
+            try await settle(view)
+            try expect(noteActions.detailed == 1 && noteActions.opened == 0 && noteActions.selected == 0
+                && !nodes(view).contains(where: { $0.identifier == "bubble-action-menu" }),
+                "Editing closes the menu and calls the note editor once (detail \(noteActions.detailed), open \(noteActions.opened), selected \(noteActions.selected), menu \(nodes(view).filter { $0.identifier == "bubble-action-menu" }.count))")
+        }
+        #endif
+
         let previewActions = ProjectCardActions()
         let previewAvailability = ProjectCardAvailability()
         try await withFixture(state: state, items: [imageItem], compact: false, dark: false,
@@ -620,18 +663,19 @@ import SwiftUI
                 let short = try await find("project-task-content-" + denseTasks[0].id, in: view)
                 let checklist = try await find("project-task-content-" + denseTasks[1].id, in: view)
                 let long = try await find("project-task-content-" + denseTasks[2].id, in: view)
-                try expect(short.frame.height < 175 && short.frame.height >= 100,
+                try expect(short.frame.height < 175 && short.frame.height >= (bubble ? 60 : 100),
                            "A short project task uses less than 175 points while preserving independent controls")
-                let shortBody = try await find("project-details-" + denseTasks[0].id, in: view)
+                let shortBody = try await openTarget(denseTasks[0], in: view)
                 let checklistBody = try await find("project-details-" + denseTasks[1].id, in: view)
                 // The empty body keeps a 32-point open/drag target. A two-line
                 // checklist needs only the additional height beyond that target.
                 try expect(checklistBody.frame.height > shortBody.frame.height && checklist.frame.contains(checklistBody.frame),
                            "Both checklist lines fit inside the naturally sized card body")
-                let shortHeading = try await find("capture-card-title-" + shortTask.id.uuidString, in: view)
-                let longHeading = try await find("capture-card-title-" + longTask.id.uuidString, in: view)
-                try expect(longHeading.frame.height >= 1.5 * shortHeading.frame.height && long.frame.contains(longHeading.frame),
-                           "A wrapped project task title gets a second line within the card")
+                let shortHeading = try await heading(shortTask, in: view)
+                let longHeading = try await heading(longTask, in: view)
+                let requiredHeight = bubble ? shortHeading.frame.height + 1 : 1.5 * shortHeading.frame.height
+                try expect(longHeading.frame.height >= requiredHeight && long.frame.contains(longHeading.frame),
+                           "A wrapped project task title gets a second line within the card: short \(shortHeading.frame), long \(longHeading.frame)")
                 try expect(long.frame.height < 270, "Long-title task stays denser than the previous fixed 284-point tile")
                 let select = try await find("project-select-" + denseTasks[0].id, in: view)
                 let details = shortBody
@@ -654,7 +698,7 @@ import SwiftUI
             let item = ProjectWorkspaceItem.capture(shortTask)
             try saveFixture(view, name: "project-task-compact-medium-light", output: output)
             try await checkRoles([item], in: view, compact: true)
-            let details = try await find("project-details-" + item.id, in: view)
+            let details = try await openTarget(item, in: view)
             let select = try await find("project-select-" + item.id, in: view)
             try expect(!details.frame.intersects(select.frame)
                 && !nodes(view).contains { $0.identifier == "project-preview-" + item.id },
@@ -726,7 +770,7 @@ import SwiftUI
         try await withFixture(state: state, items: [attachmentItem], compact: false, dark: false,
                               actions: attachmentActions) { view in
             let previewID = "project-preview-" + attachmentItem.id
-            let empty = try await find("project-details-" + attachmentItem.id, in: view)
+            let empty = try await openTarget(attachmentItem, in: view)
             try expect(empty.press() && attachmentActions.opened == 1,
                        "An initially unattached task opens its own readable content")
             let base = Date(timeIntervalSince1970: 1_800_000_000)

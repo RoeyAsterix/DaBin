@@ -4,6 +4,7 @@ import SwiftUI
 /// Only the visible date page owns list and preview views.
 @MainActor
 struct SearchScreen: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     var example: WalkthroughExample? = nil
     @Environment(\.daBinAccent) private var accent
@@ -116,8 +117,8 @@ struct SearchScreen: View {
                                 ExplorerInspector(state: state, workspace: state.workspace, capture: capture,
                                                   height: max(200, geometry.size.height - 32), compactHeader: true)
                             }.frame(width: previewWidth)
-                                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-                                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.7))
+                                .background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line, lineWidth: 0.7))
                                 .accessibilityElement(children: .contain).accessibilityLabel("Selected capture preview")
                                 .accessibilityIdentifier("search-preview")
                         }
@@ -325,6 +326,7 @@ private struct SearchProjectMenu: NSViewRepresentable {
 /// Deliberate refinements live in one popover, with named chips on the board.
 @MainActor
 struct SearchFiltersControl: View {
+    @Environment(\.daBinWorkspaceStyle) private var style
     @ObservedObject var state: AppState
     @Environment(\.daBinAccent) private var accent
     @State private var presented = false
@@ -339,10 +341,22 @@ struct SearchFiltersControl: View {
         Button { presented.toggle() } label: {
             Label("Filters", systemImage: "line.3.horizontal.decrease")
                 .font(.system(size: 12, weight: .medium)).padding(.horizontal, 8).frame(minHeight: 32)
-                .background(accent.opacity(presented ? 0.13 : 0.06), in: RoundedRectangle(cornerRadius: 9))
+                 .background {
+                    if style == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
+                    else { RoundedRectangle(cornerRadius: 9).fill(accent.opacity(presented ? 0.13 : 0.06)) }
+                }
         }.buttonStyle(.plain).foregroundStyle(accent).fixedSize()
             .buddyHelp("Narrow by project, type, date or source app").accessibilityIdentifier("search-filters")
-            .daBinPopover(isPresented: $presented, arrowEdge: .bottom) { controls.hoverTooltips() }
+            .daBinPopover(isPresented: $presented, arrowEdge: .bottom, returnClosesForm: true) { controls.hoverTooltips() }
+    }
+
+    private var projectSelection: Binding<String> {
+        Binding(get: {
+            state.searchUnfiledOnly ? "unfiled" : state.searchProject.map { "project:" + $0 } ?? "all"
+        }, set: { value in
+            if value == "unfiled" { state.searchUnfiledProject() }
+            else { state.selectSearchProject(value.hasPrefix("project:") ? String(value.dropFirst(8)) : nil) }
+        })
     }
 
     private var controls: some View {
@@ -350,12 +364,16 @@ struct SearchFiltersControl: View {
             Text("Filter saved items").font(.system(size: 15, weight: .semibold, design: .rounded)).accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
                 Text("Project").fixedSize()
-                SearchProjectMenu(projects: projects, selection: Binding(get: {
-                    state.searchUnfiledOnly ? "unfiled" : state.searchProject.map { "project:" + $0 } ?? "all"
-                }, set: { value in
-                    if value == "unfiled" { state.searchUnfiledProject() }
-                    else { state.selectSearchProject(value.hasPrefix("project:") ? String(value.dropFirst(8)) : nil) }
-                }))
+                if style == .bubble {
+                    DaBinChoiceMenu("Project", heading: .projectChoice, selection: projectSelection,
+                        values: ["all", "unfiled"] + projects.map { "project:" + $0 }, symbol: "folder",
+                        showsTitle: false) {
+                        if $0 == "all" { return "All projects" }
+                        if $0 == "unfiled" { return "Unfiled" }
+                        return String($0.dropFirst("project:".count))
+                    }
+                    .accessibilityIdentifier("search-project-picker")
+                } else { SearchProjectMenu(projects: projects, selection: projectSelection) }
             }
             HStack(spacing: 8) {
                 Text("Type")
@@ -363,10 +381,8 @@ struct SearchFiltersControl: View {
             }.accessibilityElement(children: .contain)
                 .accessibilityLabel("Type, \(state.filter == .all ? "no type filter" : state.filter.title)")
                 .accessibilityIdentifier("search-type-picker")
-            DaBinChoiceMenu("Source app", heading: .source, selection: Binding(get: { state.searchSource ?? "" }, set: { state.searchSource = $0.isEmpty ? nil : $0 })) {
-                Label("All apps", systemImage: "app").tag("")
-                ForEach(sources, id: \.self) { Label($0, systemImage: "app").tag($0) }
-            }.accessibilityIdentifier("search-source-picker")
+            DaBinChoiceMenu("Source app", heading: .source, selection: Binding(get: { state.searchSource ?? "" }, set: { state.searchSource = $0.isEmpty ? nil : $0 }), values: [""] + sources, symbol: "app") { $0.isEmpty ? "All apps" : $0 }
+                .accessibilityIdentifier("search-source-picker")
             Divider()
             DaBinChoiceMenu("Saved date", heading: .date, selection: Binding(get: { dateChoice }, set: { choice in
                 switch choice {
@@ -375,7 +391,7 @@ struct SearchFiltersControl: View {
                 case .week: state.setSearchWeek(ending: state.searchWeekEndingDay)
                 case .range: state.setSearchRange(start: state.searchRangeStartDay, end: state.searchRangeEndDay)
                 }
-            })) { ForEach(Dates.allCases, id: \.self) { Label($0.rawValue, systemImage: "calendar").tag($0) } }
+            }), values: Dates.allCases, symbol: "calendar", name: \.rawValue)
                 .accessibilityIdentifier("search-date-mode")
             dateInputs
             Text(state.searchScopeTitle).font(.system(size: 11)).foregroundStyle(Palette.muted)
@@ -383,12 +399,17 @@ struct SearchFiltersControl: View {
             Text("Saved on this Mac. Captures keep their original date; notes use their last edit.")
                 .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Clear filters") { state.clearSearchFilters() }.accessibilityIdentifier("search-clear-filters")
+                Button("Clear filters") { state.clearSearchFilters() }
+                    .readerButtonStyle(.automatic).accessibilityIdentifier("search-clear-filters")
                 Spacer()
-                Button("Done") { presented = false }.keyboardShortcut(.defaultAction)
+                Button("Done") { presented = false }
+                    .readerButtonStyle(.automatic).keyboardShortcut(.defaultAction)
             }
         }.pickerStyle(.menu).font(.system(size: 12)).padding(16).frame(width: 288)
-            .foregroundStyle(Palette.foreground).tint(accent).background(Palette.surface)
+            .foregroundStyle(Palette.foreground).tint(accent).background {
+                if style == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+                else { Palette.surface }
+            }
             .onExitCommand { presented = false }
             .accessibilityElement(children: .contain).accessibilityLabel("Search filters").accessibilityIdentifier("search-filters-popover")
     }

@@ -4,6 +4,7 @@ import SwiftUI
 /// task planning. Long transcripts page into the outer scroll, not a nested one.
 @MainActor
 struct VoiceCaptionDetailView: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     @ObservedObject private var controller: VoiceTranscriptionController
@@ -87,10 +88,14 @@ struct VoiceCaptionDetailView: View {
                             Text(VoiceCaptionMetadata.clock(segment.startTime)).monospacedDigit()
                         }.font(.system(size: 11)).foregroundStyle(accent)
                         Text(segment.text).font(.system(size: 14)).lineSpacing(3).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
                         if !segment.overlappingSpeakers.isEmpty {
                             Text("Overlapping voices · labels may be uncertain").font(.system(size: 11)).foregroundStyle(Palette.muted)
                         }
+                    }
+                    .padding(workspaceStyle == .bubble ? 7 : 0)
+                    .background {
+                        if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
                     }
                 }
             }

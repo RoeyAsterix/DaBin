@@ -23,6 +23,19 @@ import SwiftUI
 /// personal archive, global input, general pasteboard, or network is involved.
 @main @MainActor
 private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
+    private struct Presentation {
+        let root: CALayer
+        // Presentation sublayers are lazily materialized. Retaining every
+        // descendant (including masks) at observation keeps its sampled state
+        // alive even after the animation finishes or a later frame is drawn.
+        let retainedLayers: [CALayer]
+        let time: Double
+        let transitionTime: Double
+        let headScale: CGFloat
+        let headOpacity: Float
+        let rootOpacity: Float
+    }
+
     private struct Sample {
         let image: CGImage
         let time: Double
@@ -33,7 +46,7 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         let readbackSeconds: Double
         let signature: [UInt8]
     }
-    private static let readbackSchedulingAllowance = 0.025
+    private static let maximumRecordingSampleGap = 0.12
     private static var checks = 0
     private static var reports: [[String: Any]] = []
     private var result: Int32 = 1
@@ -102,7 +115,7 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
             "schemaVersion": 1, "checksPassed": checks, "fixtures": reports,
             "renderMethod": "Actual production Core Animation presentation layers sampled against real elapsed time in isolated offscreen 2x windows",
             "videoMethod": "Local AVAssetWriter H.264 from live samples at their observed timestamps; no frame repetition, optical flow, or editorial motion",
-            "samplingInterpretation": "Both directions must show changing presentation geometry or opacity at least every 120ms, including the start and end, in a separate normal-speed pass without pixel readback. Full-stage native 2x videos retain observed timestamps and minimum changing-frame counts. Compact video sample gaps must be below 120ms. Expanded video readback uses its measured CPU cost plus 25ms scheduling time, with a hard 180ms ceiling. Neither pass measures physical display refresh rate.",
+            "samplingInterpretation": "Both directions must show changing presentation geometry or opacity at least every 120ms, including the start and end, in a separate normal-speed pass without pixel readback. Full-stage native 2x videos render retained presentation trees after collection and preserve observed timestamps and minimum changing-frame counts. Both compact and expanded video sample gaps must be below 120ms; post-capture drawing time is reported separately. Neither pass measures physical display refresh rate.",
             "privacy": "Fictional production BoardView; isolated store and preferences; no personal archive, desktop screenshots, clipboard, global input or network",
             "closeDurationSeconds": RobotAppFrameView.islandCloseDuration,
             "openDurationSeconds": RobotAppFrameView.islandOpenDuration,
@@ -197,11 +210,11 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
             source: source, contentSize: size, fixture: fixture, railMasks: railMasks, output: output)
         let recordingContext = try makeRecordingContext(stage)
         let started = CACurrentMediaTime()
-        var samples: [Sample] = [try sample(stage, frame: frame, head: head, started: started,
-                                          closedAt: nil, context: recordingContext)]
+        var observed = [try observe(stage, frame: frame, head: head, started: started,
+                                          closedAt: nil)]
         try await wait(0.16)
-        samples.append(try sample(stage, frame: frame, head: head, started: started,
-                                  closedAt: nil, context: recordingContext))
+        observed.append(try observe(stage, frame: frame, head: head, started: started,
+                                  closedAt: nil))
         var completions = 0
         let closedAt = CACurrentMediaTime()
         frame.animateClose(to: source, island: true, reduceMotion: false) { completions += 1 }
@@ -222,14 +235,11 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
                 try await Task.sleep(for: .milliseconds(1))
             }
             let observedAt = CACurrentMediaTime()
-            samples.append(try sample(stage, frame: frame, head: head,
-                                      started: started, closedAt: closedAt, context: recordingContext))
+            observed.append(try observe(stage, frame: frame, head: head,
+                                      started: started, closedAt: closedAt))
             try expect(hosting.frame.size == size,
                        "\(fixture) closing keeps the full-size hosted content mounted throughout")
-            // Schedule from before the live render, not the next grid point
-            // after it. Slow 2x renders take only the brief run-loop pause, not
-            // an extra frame-grid idle interval; fast renders stay at 30Hz.
-            // Samples retain observed timestamps and all assertions below.
+            // Observe live presentation at 30Hz; never replay missed samples.
             nextSampleAt = max(nextSampleAt + sampleInterval, observedAt + sampleInterval)
         }
         try expect(completions == 1 && frame.isHidden && !frame.isTransitioning && !frame.isFrameVisible,
@@ -240,12 +250,13 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         try expect(layers(frame.layer).allSatisfy { layer in
             !(layer.animationKeys() ?? []).contains(where: { $0.hasPrefix("robotFrame.") })
         }, "\(fixture) leaves no close animations behind")
+        let samples = try observed.map { try render($0, context: recordingContext) }
         let moving = samples.filter { $0.closeTime >= 0 && $0.closeTime < RobotAppFrameView.islandCloseDuration }
         let deltas = zip(moving, moving.dropFirst()).map { changedSamples($0.signature, $1.signature) }
         let changed = deltas.filter { $0 > 8 }.count
         let maxGap = zip(moving, moving.dropFirst()).map { $1.time - $0.time }.max() ?? .infinity
         try expect(moving.count >= Int(RobotAppFrameView.islandCloseDuration * 13) && changed >= 3
-                   && recordingGapsWithinBudget(moving, expanded: size.width > 380),
+                   && recordingGapsWithinBudget(moving),
                    "\(fixture) records dense changing live motion, not endpoint stills (\(moving.count) frames, \(changed) changed, max gap \(maxGap)s, CPU readback \(moving.map { Int($0.readbackSeconds * 1000) }) ms)")
         try expect(moving.allSatisfy { $0.headScale.isFinite && $0.headScale > 0 },
                    "\(fixture) never inverts or collapses the canonical head to an invalid scale")
@@ -281,17 +292,12 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
                                        source: CGRect, contentSize: CGSize, fixture: String,
                                        railMasks: [String: CGPath], output: URL) async throws -> [String: Any] {
         let recordingContext = try makeRecordingContext(stage)
-        // Prepare the full-size CPU readback before the measured animation.
-        // The app was already laid out and visible; this primes glyph/vector
-        // caches without altering a layer or sampling a fabricated pose.
-        _ = try sample(stage, frame: frame, head: head, started: CACurrentMediaTime(),
-                       closedAt: nil, context: recordingContext)
         frame.cancelTransition(open: false)
         CATransaction.flush()
         try await wait(0.05)
         let started = CACurrentMediaTime()
-        var samples = [try sample(stage, frame: frame, head: head, started: started,
-                                  closedAt: nil, context: recordingContext)]
+        var observed = [try observe(stage, frame: frame, head: head, started: started,
+                                  closedAt: nil)]
         var completions = 0
         let openedAt = CACurrentMediaTime()
         frame.animateOpen(from: source, island: true, reduceMotion: false) { completions += 1 }
@@ -308,8 +314,8 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
             let observedAt = CACurrentMediaTime()
             // The shared sampler's phase-relative field also records opening;
             // metadata below labels this explicitly as actual opening time.
-            samples.append(try sample(stage, frame: frame, head: head,
-                                      started: started, closedAt: openedAt, context: recordingContext))
+            observed.append(try observe(stage, frame: frame, head: head,
+                                      started: started, closedAt: openedAt))
             try expect(frame.contentView.frame.size == contentSize,
                        "\(fixture) opening keeps the full-size hosted content mounted throughout")
             nextSampleAt = max(nextSampleAt + interval, observedAt + interval)
@@ -318,13 +324,14 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
             && frame.isFrameVisible && !frame.isTransitioning,
                    "\(fixture) completes its real opening once at an interactive stable endpoint")
         try checkRailMasks(frame, expected: railMasks, fixture: "\(fixture) after open")
+        let samples = try observed.map { try render($0, context: recordingContext) }
         let moving = samples.filter { $0.closeTime >= 0 && $0.closeTime < duration }
         let changed = zip(moving, moving.dropFirst())
             .filter { changedSamples($0.signature, $1.signature) > 8 }.count
         let maxGap = zip(moving, moving.dropFirst()).map { $1.time - $0.time }.max() ?? .infinity
         let maximumReadback = moving.map(\.readbackSeconds).max() ?? .infinity
         try expect(moving.count >= Int(duration * 13) && changed >= 4
-                   && recordingGapsWithinBudget(moving, expanded: contentSize.width > 380),
+                   && recordingGapsWithinBudget(moving),
                    "\(fixture) records dense changing actual opening (\(moving.count) frames, \(changed) changed, max gap \(maxGap)s, max measured CPU readback \(maximumReadback)s)")
         let sourceHeadWidth = 42 * min(source.width / 56.7, source.height / 45.75)
         try expect(moving.contains { $0.headScale * head.bounds.width >= sourceHeadWidth && $0.headOpacity > 0.95 },
@@ -342,8 +349,8 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
                 "changedOpeningFrames": changed, "maximumOpeningSampleGapSeconds": maxGap,
                 "maximumCPUReadbackSeconds": maximumReadback,
                 "sampleGapPolicy": ["baselineMaximumSeconds": 0.12,
-                    "measuredReadbackSchedulingAllowanceSeconds": contentSize.width > 380 ? readbackSchedulingAllowance : 0,
-                    "absoluteMaximumSeconds": contentSize.width > 380 ? 0.18 : 0.12,
+                    "measuredReadbackSchedulingAllowanceSeconds": 0,
+                    "absoluteMaximumSeconds": maximumRecordingSampleGap,
                     "meaning": "CPU recording continuity; not display compositor FPS"] as [String: Any],
                 "completionCount": completions,
                 "frames": samples.enumerated().map { index, value in
@@ -366,27 +373,34 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
         return context
     }
 
-    private static func sample(_ stage: NSView, frame: RobotAppFrameView, head: CALayer,
-                               started: Double, closedAt: Double?, context: CGContext) throws -> Sample {
-        // Core Graphics snapshots retain their own pixel state. Reusing the
-        // drawing context does not alter earlier images; it avoids recreating
-        // the color space and renderer on every sample. Drain temporary native
-        // render objects before the next live readback, retaining only evidence.
+    private static func observe(_ stage: NSView, frame: RobotAppFrameView, head: CALayer,
+                                started: Double, closedAt: Double?) throws -> Presentation {
+        let observed = CACurrentMediaTime()
+        guard let root = stage.layer?.presentation() else { throw failure("Missing live native presentation tree") }
+        var retained: [CALayer] = []
+        func retain(_ node: CALayer) {
+            retained.append(node)
+            if let mask = node.mask { retain(mask) }
+            node.sublayers?.forEach(retain)
+        }
+        retain(root)
+        let p = head.presentation() ?? head
+        let t = p.transform
+        try expect(abs(hypot(t.m11, t.m12) - hypot(t.m21, t.m22)) < 0.0001,
+                   "Every captured head preserves the island character's uniform scale")
+        return Presentation(root: root, retainedLayers: retained, time: observed - started,
+            transitionTime: closedAt.map { observed - $0 } ?? -1, headScale: hypot(t.m11, t.m12),
+            headOpacity: p.opacity, rootOpacity: frame.layer?.presentation()?.opacity ?? frame.layer?.opacity ?? 0)
+    }
+
+    private static func render(_ presentation: Presentation, context: CGContext) throws -> Sample {
+        // The UI actor first records the actual presentation tree at each
+        // timestamp. Full-resolution drawing and signatures run after capture.
         try autoreleasepool {
-            let observed = CACurrentMediaTime()
-            guard let presentation = stage.layer?.presentation() else {
-                throw failure("Live native presentation tree or 2x context is unavailable")
-            }
-            // Metadata belongs to this live presentation sample, not the later
-            // animation state reached while the full-size CPU render is running.
-            let headPresentation = head.presentation() ?? head
-            let transform = headPresentation.transform
-            let headOpacity = headPresentation.opacity
-            let rootOpacity = frame.layer?.presentation()?.opacity ?? frame.layer?.opacity ?? 0
             let readbackStarted = CACurrentMediaTime()
             context.saveGState()
             context.scaleBy(x: 2, y: 2)
-            presentation.render(in: context)
+            presentation.root.render(in: context)
             context.restoreGState()
             guard let image = context.makeImage(), let bytes = context.data else {
                 throw failure("Cannot extract actual native frame pixels")
@@ -403,25 +417,16 @@ private final class RobotCloseVisualTests: NSObject, NSApplicationDelegate {
                     signature.append(data[offset + 2])
                 }
             }
-            try expect(abs(hypot(transform.m11, transform.m12) - hypot(transform.m21, transform.m22)) < 0.0001,
-                       "Every captured head preserves the island character's uniform scale")
-            return Sample(image: image, time: observed - started,
-                          closeTime: closedAt.map { observed - $0 } ?? -1,
-                          headScale: hypot(transform.m11, transform.m12),
-                          headOpacity: headOpacity,
-                          rootOpacity: rootOpacity,
+            return Sample(image: image, time: presentation.time,
+                          closeTime: presentation.transitionTime, headScale: presentation.headScale,
+                          headOpacity: presentation.headOpacity, rootOpacity: presentation.rootOpacity,
                           readbackSeconds: readbackSeconds,
                           signature: signature)
         }
     }
 
-    /// Pixel readback is synchronous. Only measured time spent drawing the
-    /// previous full-resolution frame can account for the expanded allowance.
-    private static func recordingGapsWithinBudget(_ samples: [Sample], expanded: Bool) -> Bool {
-        zip(samples, samples.dropFirst()).allSatisfy { previous, next in
-            let limit = expanded ? min(0.18, max(0.12, previous.readbackSeconds + readbackSchedulingAllowance)) : 0.12
-            return next.time - previous.time < limit
-        }
+    private static func recordingGapsWithinBudget(_ samples: [Sample]) -> Bool {
+        zip(samples, samples.dropFirst()).allSatisfy { $1.time - $0.time < maximumRecordingSampleGap }
     }
 
     private static func changedSamples(_ first: [UInt8], _ second: [UInt8]) -> Int {

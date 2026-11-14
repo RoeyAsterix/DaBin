@@ -330,11 +330,16 @@ import SwiftUI
         let content: AnyView
         if board {
             services.state.workspaceZoom.setFactor(factor)
-            let theme = ThemeSettings(defaults: services.defaults)
+            let theme = checkingBubble
+                ? ThemeSettings(defaults: services.defaults, systemDarkMode: false, offersBubbleStyle: true)
+                : ThemeSettings(defaults: services.defaults)
+            if checkingBubble { theme.setWorkspaceStyle(.bubble) }
             theme.setShowTooltips(false); theme.setDarkMode(factor == 2)
             content = AnyView(BoardView(state: services.state, theme: theme).environment(\.displayScale, 2))
         } else {
             content = AnyView(DetailScreen(state: services.state, capture: capture, draft: draft)
+                .daBinBubbleMenuHost()
+                .environment(\.daBinWorkspaceStyle, checkingBubble ? .bubble : EnvironmentValues().daBinWorkspaceStyle)
                 .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
                 .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2)
                 .preferredColorScheme(factor == 2 ? .dark : .light).background(Palette.background))
@@ -444,6 +449,34 @@ import SwiftUI
         try expect(item.isEnabled && item.action != nil, "Native menu item \(item.title) exposes an enabled action")
         menu.performActionForItem(at: menu.index(of: item))
     }
+    private static var bubbleMenus: Bool {
+        checkingBubble || EnvironmentValues().daBinWorkspaceStyle == .bubble
+    }
+
+    private static func openBubbleMenu(_ host: NSView, id: String) async throws {
+        let trigger = try await find(host, id: id)
+        try expect(trigger.press(), "The Bubble menu trigger responds to accessibility")
+        _ = try await find(host, id: "bubble-action-menu")
+    }
+
+    private static func menuAction(_ host: NSView, trigger: String, title: String, alternateTitle: String? = nil,
+                                   bubbleID: String, ready: Bool = false) async throws {
+        if bubbleMenus {
+            if !ready { try await openBubbleMenu(host, id: trigger) }
+            let item = try await find(host, id: bubbleID)
+            try expect(item.role == "AXButton" && !item.label.isEmpty && item.press(),
+                       "The Bubble option \(title) has an accessible name and performs its action")
+        } else {
+            let menu = try await nativeMenu(host, id: trigger)
+            guard let item = menuItems(menu).first(where: { $0.title == title || $0.title == alternateTitle }) else {
+                throw NSError(domain: "CaptureDetailNavigationTests", code: 27,
+                              userInfo: [NSLocalizedDescriptionKey: "Missing native menu option: " + title])
+            }
+            try perform(item)
+        }
+        await settle(host)
+    }
+
     private static func select(_ section: String, in host: NSView) async throws {
         if nodes(host).contains(where: { $0.identifier == "task-detail-scroll" }) {
             if section == "preview" {
@@ -1015,21 +1048,32 @@ import SwiftUI
             await settle(host)
             try expect(services.copies.count == 1 && services.copies[0].items.count == 1,
                        "One Copy activation writes exactly one synthetic payload through the injected spy")
-            let more = try await nativeMenu(host, id: "detail-actions-more")
-            evidence.append(["context": "native-more-menu-metadata", "items": menuItems(more).map { item in
-                let node = DetailNavigationAXNode(object: item)
-                return ["title": item.title, "identifier": item.identifier?.rawValue ?? "",
-                    "accessibilityIdentifier": node.identifier ?? "", "accessibilityLabel": node.rawAccessibilityLabel ?? "",
-                    "supportsAccessibilityLabel": node.supportsAccessibilityLabel,
-                    "resolvedAccessibilityLabel": node.label, "role": node.role, "enabled": item.isEnabled,
-                    "hidden": item.isHidden, "hasAction": item.action != nil] as [String: Any]
-            }])
-            let original = menuItems(more).first { $0.title == "Open original" }
-            let folder = menuItems(more).first { $0.title == "Show saved folder" || $0.title == "Saved folder" }
-            let trash = menuItems(more).first { $0.title == "Trash" || $0.title.contains("Recently Deleted") }
-            try expect(original != nil && folder != nil && trash != nil,
-                       "More preserves original, saved folder and reversible trash destinations")
-            try perform(folder!); await settle(host)
+            var classicOriginal: NSMenuItem?, classicTrash: NSMenuItem?
+            if bubbleMenus {
+                try await openBubbleMenu(host, id: "detail-actions-more")
+                for id in ["detail-action-open-original", "detail-action-folder", "capture-trash-" + capture.id.uuidString] {
+                    _ = try await find(host, id: id)
+                }
+                try await menuAction(host, trigger: "detail-actions-more", title: "Saved folder", bubbleID: "detail-action-folder", ready: true)
+            } else {
+                let more = try await nativeMenu(host, id: "detail-actions-more")
+                evidence.append(["context": "native-more-menu-metadata", "items": menuItems(more).map { item in
+                    let node = DetailNavigationAXNode(object: item)
+                    return ["title": item.title, "identifier": item.identifier?.rawValue ?? "",
+                        "accessibilityIdentifier": node.identifier ?? "", "accessibilityLabel": node.rawAccessibilityLabel ?? "",
+                        "supportsAccessibilityLabel": node.supportsAccessibilityLabel,
+                        "resolvedAccessibilityLabel": node.label, "role": node.role, "enabled": item.isEnabled,
+                        "hidden": item.isHidden, "hasAction": item.action != nil] as [String: Any]
+                }])
+                let original = menuItems(more).first { $0.title == "Open original" }
+                let folder = menuItems(more).first { $0.title == "Show saved folder" || $0.title == "Saved folder" }
+                let trash = menuItems(more).first { $0.title == "Trash" || $0.title.contains("Recently Deleted") }
+                try expect(original != nil && folder != nil && trash != nil,
+                           "More preserves original, saved folder and reversible trash destinations")
+                try perform(folder!); await settle(host)
+                classicOriginal = original
+                classicTrash = trash
+            }
             try expect(services.openedFolders.count == 1 && services.openedFolders[0].path.hasPrefix(services.root.path),
                        "Saved folder menu action uses only the disposable archive and injected opener once")
             let originalURL = services.store.managedURL(for: capture)!
@@ -1049,11 +1093,13 @@ import SwiftUI
                 "Show original cannot copy another payload; actual copy count: \(services.copies.count)")
             try expect(services.openedFolders.count == 1,
                 "Show original cannot open an unrelated folder; actual folder count: \(services.openedFolders.count)")
-            try perform(original!); await settle(host)
+            if let classicOriginal { try perform(classicOriginal); await settle(host) }
+            else { try await menuAction(host, trigger: "detail-actions-more", title: "Open original", bubbleID: "detail-action-open-original") }
             try expect(services.state.status?.severity == .error && capture.attachmentRelativePath != nil,
                        "Open original's safe missing-file error preserves the capture's original metadata")
             try Services.imageData().write(to: originalURL)
-            try perform(trash!); await settle(host)
+            if let classicTrash { try perform(classicTrash); await settle(host) }
+            else { try await menuAction(host, trigger: "detail-actions-more", title: "Trash", bubbleID: "capture-trash-" + capture.id.uuidString) }
             try expect(services.state.pendingRemoval?.id == capture.id && services.store.trashedCaptures.isEmpty,
                        "Trash menu action requests confirmation without deleting the fixture")
             services.state.pendingRemoval = nil
@@ -1118,13 +1164,8 @@ import SwiftUI
                     && reader.selectedRange() == selected && reader.string == fullText,
                            "Moving the same inspector beside/below content preserves native text identity and selection")
             }
-            let reloadMenu = try await nativeMenu(host, id: "detail-actions-more")
-            guard let reload = menuItems(reloadMenu).first(where: { $0.title == "Reload preview" }) else {
-                throw NSError(domain: "CaptureDetailNavigationTests", code: 27,
-                    userInfo: [NSLocalizedDescriptionKey: "Detail More must expose explicit preview reload"])
-            }
             let savedSelection = reader.selectedRange(), savedReadingOrigin = owner.textReadingOrigin
-            try perform(reload); await settle(host)
+            try await menuAction(host, trigger: "detail-actions-more", title: "Reload preview", bubbleID: "detail-action-reload-preview")
             let reloadedNode = try await find(host, id: "capture-preview-text-body")
             guard let reloaded = reloadedNode.object as? NSTextView else { throw NSError(domain: "CaptureDetailNavigationTests", code: 28) }
             try expect(ObjectIdentifier(reloaded) != identity && reloaded.string == fullText
@@ -1457,13 +1498,7 @@ import SwiftUI
         try await withFixture(services, capture: capture, size: CGSize(width: 750, height: 700),
                               factor: 1, board: true) { host, window, draft in
             @MainActor func openTitleFromCard() async throws {
-                let menu = try await nativeMenu(host, id: cardMenuID)
-                guard let edit = menuItems(menu).first(where: { $0.title == "Edit caption title…" }) else {
-                    throw NSError(domain: "CaptureDetailNavigationTests", code: 40,
-                                  userInfo: [NSLocalizedDescriptionKey: "Missing rename action on the caption card"])
-                }
-                try perform(edit)
-                await settle(host)
+                try await menuAction(host, trigger: cardMenuID, title: "Edit caption title…", bubbleID: "capture-edit-title-" + capture.id.uuidString)
                 try expect(services.state.route == .detail && services.state.selectedCapture?.id == capture.id,
                            "The card's rename action opens its own caption")
             }
@@ -1532,11 +1567,98 @@ import SwiftUI
         print("PASS: Day and Week caption title editing, Return, Escape, Save changes and archive reload")
     }
 
+    /// Presents the same reader content as the secondary windows, inside the
+    /// existing non-key fixture, so extended-view navigation never activates Finder.
+    private static func bubbleFocusAndReaders(output: URL) async throws {
+        let services = try Services()
+        defer { services.close() }
+        let task = try services.image(task: true)
+        let theme = ThemeSettings(defaults: services.defaults, systemDarkMode: false, offersBubbleStyle: true)
+        theme.setWorkspaceStyle(.bubble)
+        try await withFixture(services, capture: task, size: CGSize(width: 400, height: 600),
+                              factor: 1, board: true) { host, window, draft in
+            let focusID = "task-focus-duration-" + task.id.uuidString
+            let focus = try await find(host, id: focusID)
+            try expect(focus.press(), "The Bubble task's focus form opens")
+            let preset = try await findLabel(host, label: "45m")
+            try expect(preset.press(), "Focus presets are usable in the compact task window")
+            await settle(host)
+            let start = try await findLabel(host, label: "Start")
+            try expect(start.press(), "Starting the chosen focus interval activates the task timer")
+            await settle(host)
+            try expect(task.taskPlanning?.effortMinutes == 45 && task.taskPlanning?.focusSession?.isRunning == true,
+                       "The active task has its chosen 45-minute focus session")
+            let pause = try await find(host, id: "task-focus-play-" + task.id.uuidString)
+            try expect(pause.press(), "The running focus timer can be paused")
+            await settle(host)
+            try expect(task.taskPlanning?.focusSession?.isRunning == false, "Pausing reaches the saved focus session")
+
+            try await select("reminder", in: host)
+            let remind = try await revealTaskControl(host, id: "reminder-preset-15", window: window)
+            try expect(remind.press(), "The 15-minute reminder preset has a reachable target")
+            await settle(host)
+            try expect(draft.reminderEnabled && draft.reminderMode == .countdown && draft.countdownMinutes == 15,
+                       "Reminder presets update the task's editable countdown")
+            let save = try await find(host, id: "detail-save")
+            try expect(save.press(), "Saving commits the chosen reminder")
+            await settle(host)
+            try expect(task.reminderAt.map { (850...910).contains($0.timeIntervalSinceNow) } == true,
+                       "Saving resolves the exact local countdown for the selected task")
+
+            var extendedCapture: Capture?, extendedDraft: CaptureDraft?
+            services.state.onOpenExtendedCapture = { extendedCapture = $0; extendedDraft = $1 }
+            try await openBubbleMenu(host, id: "detail-actions-more")
+            let extend = try await findLabel(host, label: "Open Extended View")
+            try expect(extend.press(), "More opens the extended capture reader")
+            await settle(host)
+            try expect(extendedCapture === task && extendedDraft === draft,
+                       "Extended view opens the same capture and preserves the current draft")
+            var closeCount = 0
+            window.setContentSize(NSSize(width: 620, height: 520))
+            host.rootView = AnyView(CaptureExtendedScreen(state: services.state, capture: task, draft: draft, theme: theme,
+                zoom: services.state.captureZoomState(for: task), onClose: { closeCount += 1 }))
+            await settle(host)
+            _ = try await find(host, id: "extended-capture-canvas")
+            _ = try await find(host, id: "extended-capture-side-panel")
+            let close = try await find(host, id: "extended-close")
+            try expect(close.press() && closeCount == 1, "Extended Back delivers exactly one dismissal")
+            guard let file = CapturePreviewFileReference.original(store: services.store, capture: task) else {
+                throw NSError(domain: "CaptureDetailNavigationTests", code: 83)
+            }
+            host.rootView = AnyView(TaskMediaFullScreenContent(file: file, kind: .image, onClose: { closeCount += 1 })
+                .environment(\.daBinWorkspaceStyle, .bubble))
+            await settle(host)
+            _ = try await find(host, id: "task-full-screen-reader")
+            let fullClose = try await find(host, id: "task-full-screen-close")
+            try expect(fullClose.press() && closeCount == 2, "The full-screen attachment reader exposes an accessible Close")
+            _ = try render(host, name: "bubble-full-screen-image", output: output)
+        }
+    }
+
+    private static var checkingBubble: Bool {
+        ProcessInfo.processInfo.environment["DABIN_BUBBLE_DETAIL_FLOWS"] == "1"
+    }
     private static func run() async throws {
         let repository = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).deletingLastPathComponent()
         let output = ProcessInfo.processInfo.environment["DABIN_CAPTURE_DETAIL_NAVIGATION_QA_OUTPUT"].map { URL(fileURLWithPath: $0) }
             ?? repository.appendingPathComponent("docs/qa/preview-first-2026-10-16/navigation")
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        if checkingBubble {
+            try await bubbleFocusAndReaders(output: output)
+            try await captionTitleEditing()
+            try await actionsAndConditionalSections()
+            try await completeReadingAndTaskContent()
+            try await boardBudgetAndValidation(output: output)
+            try await shortTaskDeepLinks(output: output)
+            try await shortTaskCommentPosting(output: output)
+            try await persistenceAndRoutes(output: output)
+            try await taskDisclosureDrafts()
+            try await readableTaskAttachments(output: output)
+            try await multipleTaskAttachments(output: output)
+            try await taskNativeScrollHistory()
+            print("PASS: \(checks) Bubble detail editing, attachments, draft and navigation assertions.")
+            return
+        }
         try await captionTitleEditing()
         try await boardBudgetAndValidation(output: output)
         try await layoutMatrix(output: output)

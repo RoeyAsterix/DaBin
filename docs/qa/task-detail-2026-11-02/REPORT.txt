@@ -1,0 +1,151 @@
+DaBin 0.4.92 (148) — Saved-task detail layout
+2 November 2026
+
+Status
+Build 0.4.92 (148) is built, installed and running locally. The exact installed
+application/helper bytes and current inputs match the build receipt, and strict
+installed signature verification passed. Native installed-app checks confirmed
+the version, Settings/Tasks/Back navigation and Search typing/clearing.
+The final three affected suites passed on unchanged source: readability 602
+checks across 27 fixtures, navigation 1609 and task-plan interaction 437.
+Six fictional native visual scenes passed review. The mandatory native Search
+gate passed 1530 checks, for 4178 checks across four current-source suites.
+This is local delivery with scoped acceptance, not full-registry or App Store
+qualification. Existing performance and physical-device gates remain open.
+
+Requested behavior
+Saved tasks keep their mounted text or media reading block at the top.
+Comments, Reminder and section navigation appear directly below that content;
+the task inspector follows below at every width. Reading, media previews,
+drafts and existing actions remain available. Non-task captures retain their
+existing responsive layout.
+
+Verification scope
+The final isolated fixtures cover saved-task reading at compact and expanded
+widths, supported text/media, Comments/Reminder/Task sections, draft retention,
+keyboard/editor input, navigation and reading controls. Exact source identity,
+test receipts, visual evidence and retained failures appear below. Installed
+personal-data checks are narrower and do not stand in for saved-task fixtures.
+
+Scope and release boundary
+The build-147 report at docs/qa/weekly-header-2026-11-02/REPORT.txt retains its
+original source, tests, visuals and delivery scope. Those results do not
+qualify this changed task-detail layout. Existing performance, minimum-Mac,
+physical interaction, battery and signed-product qualification limits remain
+open unless explicitly resolved by new evidence. No App Store metadata,
+historical material or live distribution record is changed by this local
+update. No TestFlight upload or public submission is implied.
+
+Progress and retained attempts
+The initial focused cohort passed 6/8 suites. Its canonical report and logs are
+retained at native/build/qa/runs/20261102T180737983804Z-direct; a campaign copy
+is retained at task-detail-2026-11-02/initial/report.json under the DaBin working
+directory. Passed: DailyCapture 347, HeaderInteraction 5156, WorkspaceWindow 905,
+DetailPreviewInteraction 110, CaptureDetailReadability 602 and SearchInput 1530.
+These passes describe that attempt's source and do not qualify subsequent edits.
+
+CaptureDetailNavigation failed the OCR hidden-focus selection/scroll assertion;
+the cause was undetermined at that stage. TaskPlanInteraction found Apply below the full
+Board viewport after the new stacked layout. Both original failures are retained.
+The followup implementation added actual-overflow detection, distinguished a local
+section choice from an external focus request, and revealed validation controls
+while preserving tab positions. Test diagnostics retain the exact original OCR
+assertion. A targeted normal scroll of the owned view checks that Apply is
+reachable without relaxing the requirement that its bounds be contained.
+
+The two-suite diagnostic completed 0/2. Its canonical report and logs are
+retained at native/build/qa/runs/20261102T181919419611Z-direct.
+CaptureDetailNavigation retained selection {40, 20}, but the OCR scroll origin
+changed from y=60 to y=27 and its clip width from 458 to 475. The exact original
+selection/position assertion remains enforced. A production change reserves
+the overlay-scroller gutter and snapshots position before resigning focus;
+that correction was awaiting verification at that stage.
+
+TaskPlanInteraction terminated with SIGKILL (exit -9) after 9.804 seconds,
+without an assertion message or stack. This was not a runner timeout. Its cause
+is unknown; no connection to the layout or environment is asserted without
+evidence. The original offscreen-Apply failure also remains retained above.
+
+The refined three-suite cohort completed 1/3; its canonical report and logs
+are retained at native/build/qa/runs/20261102T182720223935Z-direct, with campaign
+copy task-detail-2026-11-02/refined/report.json. CaptureDetailReadability passed
+602 checks. Navigation still moved OCR origin y=60 to y=27, now with clip width
+475 to 492: the inner overlay fix removed only the first changing gutter.
+The production followup moved disabled state from the whole inspector pane
+to its inner content, preserving an enabled, stable parent NSScrollView while
+inactive editors remain disabled. That change then awaited its runtime result.
+
+TaskPlan's full-Board matrix found Apply at y=-10007, below the window's
+y=-10000 boundary. Its fixture scroll helper had not scrolled the outer
+ancestor. The helper was subsequently corrected to use normal nested scrolling from
+inner to outer, retaining strict visibility within every ancestor clip and the
+window. This does not waive the original Apply containment requirement.
+
+The final three-suite rerun passed 3/3 with source unchanged during execution.
+Its canonical report and logs are retained at
+native/build/qa/runs/20261102T183336977828Z-direct, with campaign copy
+task-detail-2026-11-02/final/report.json. CaptureDetailReadability passed 602
+checks across 27 fixtures, CaptureDetailNavigation passed 1609 and
+TaskPlanInteraction passed 437. The exact OCR selection and reading-position
+requirements now pass after the inactive-pane scrolling correction. Apply is
+reachable through normal nested scrolling and remains contained by all required
+viewports; the original offscreen-Apply regression is resolved within this scope.
+The earlier unexplained SIGKILL remains retained with no proven cause and no
+observed recurrence in subsequent runs. It was not reclassified as a pass.
+
+Six external native renders passed separate visual review: compact text Task,
+Comments and Reminder, wide text Task, and compact/wide converted image Task.
+The source- and module-bound run receipt and hash-bound visual-review.json are
+retained under the DaBin working directory at
+task-detail-2026-11-02/visuals/runs/task-detail-148-n8k8v310/.
+The actual outer frames are 400x820 and 1000x820 points, rendered at 2x
+(800x1640 and 2000x1640 pixels). All six were reviewed with no overlapping
+controls; long content remains scrollable. The external renderer resets fixture
+scroll positions to the top to make the opening layout comparable. It renders
+the real production UI using fictional data, not an installed application.
+The screenshots do not establish physical input or signed-product acceptance.
+
+Mandatory native Search gate
+SearchInputTests passed 1530 checks with source unchanged during the run. Its
+canonical report and log are retained at
+native/build/qa/runs/20261102T184211245852Z-direct/report.json and the adjacent
+SearchInputTests.log. The campaign copy is
+task-detail-2026-11-02/build-search-report.json under the DaBin working directory.
+This covers permanent Projects/Tasks/Captions/Day/Week search fields, rapid
+native input and exact matches, editing, calendar/detail Back, zoom/display and
+key-window reentry, private paste, immediate/animated reopen and repeated native
+Clear/retype cycles. It is a fresh mandatory build gate, not a full-suite claim.
+Together with the final three affected suites, these four current-source suites
+report 4178 checks. Earlier partial cohorts are not added to that total.
+
+Local build, installation and live verification
+Authoritative receipts under the DaBin working directory:
+task-detail-2026-11-02/build-148-receipt.json
+task-detail-2026-11-02/install-148-verification.json
+The direct Release ARM64 build targets macOS 14 and is locally ad-hoc signed.
+Installed app: /Users/roeylibfeld/Applications/DaBin.app
+Build/source inventory fingerprint:
+48278360895650dbf46d1f639bd4168c38268d728cd2c5d83d39965eca017063
+Main executable SHA256:
+47056eb69ecf3f9ff78cafd099e54b3387b3d3382e9be29751113c81b16fc903
+Updater helper SHA256:
+d296c9027aec3545f36bf2a9bffc7a5979670164d7b68630af44357a483fd6fa
+Current-source matching and strict installed signature verification passed.
+Build 147 was quit normally and its prior bundle was retained for rollback at
+/Users/roeylibfeld/Applications/.DaBinBackups/20261102-204606-ba990352.app.
+
+The exact installed path was launched. Native CUA observed About DaBin showing
+Version 0.4.92 (148), responsive Settings and Tasks controls, and Back returning
+from an existing image follow-up opened read-only. That image was not a saved
+task, so this does not claim live saved-task layout verification. Permanent
+Search accepted "DaBin local QA 148" and Clear search restored its empty field.
+Saved-task layout/editing acceptance comes from the isolated fixtures above.
+Auto Capture remained paused. The installer changed only application bundles;
+the live checks made no personal task, reminder, comment or archive-content edits.
+This does not assert whole-archive byte equality after launching the application.
+
+The Release build retained the pre-existing non-Sendable warning at
+WorkspaceZoomScrollAnchor.swift:198. It was not silently removed or counted as
+a clean warning-free build. Earlier source-specific passes and every failed
+attempt remain distinct; the unexplained diagnostic SIGKILL retains its unknown
+cause. No entire-registry, physical-device or distribution certification is implied.

@@ -5,6 +5,7 @@ import SwiftUI
 struct ReminderClockEditor: View {
     @Environment(\.daBinAccent) private var accent
     @Environment(\.workspaceZoom) private var zoom
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Binding var enabled: Bool
     @Binding var mode: ReminderScheduleMode
     @Binding var date: Date
@@ -63,9 +64,13 @@ struct ReminderClockEditor: View {
                     .font(.system(size: min(13, max(11, zoom.fontSize(11))))).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
-            .background(accent.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(accent.opacity(0.14), lineWidth: 0.7))
+        }.padding(workspaceStyle == .bubble ? 0 : 8).frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if workspaceStyle == .classic {
+                    RoundedRectangle(cornerRadius: 10).fill(accent.opacity(0.045))
+                        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(accent.opacity(0.14), lineWidth: 0.7) }
+                }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Reminder")
             .accessibilityValue(enabled ? summary : "Off")
@@ -103,8 +108,10 @@ struct ReminderClockEditor: View {
             Text(title).font(.system(size: controlFont, weight: .medium))
                 .padding(.horizontal, 10).frame(minHeight: 32)
                 .contentShape(RoundedRectangle(cornerRadius: 7))
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line, lineWidth: 0.7))
+                .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.surface, radius: 7)
+                .overlay {
+                    if workspaceStyle == .classic { RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line, lineWidth: 0.7) }
+                }
         }.buttonStyle(.plain).foregroundStyle(accent)
             .accessibilityLabel(title == "Tomorrow" ? "Remind me tomorrow at 9 AM" : "Remind me in \(title)")
             .accessibilityIdentifier(identifier)
@@ -126,7 +133,13 @@ struct ReminderClockEditor: View {
         Button { mode = target } label: {
             Text(title).font(.system(size: controlFont, weight: .medium))
                 .padding(.horizontal, 6).frame(minHeight: 32).contentShape(RoundedRectangle(cornerRadius: 7))
-                .background(mode == target ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                .background {
+                    if workspaceStyle == .bubble {
+                        DaBinBubbleSurface(tint: accent, role: .control, highlighted: mode == target)
+                    } else {
+                        RoundedRectangle(cornerRadius: 7).fill(mode == target ? accent.opacity(0.14) : .clear)
+                    }
+                }
         }.buttonStyle(.plain).foregroundStyle(accent)
             .accessibilityAddTraits(mode == target ? .isSelected : [])
             .accessibilityIdentifier("reminder-mode-\(target == .date ? "date" : "countdown")")
@@ -137,9 +150,24 @@ struct ReminderClockEditor: View {
             Text(title).font(.system(size: controlFont)).foregroundStyle(Palette.muted)
             TextField(title, value: value, format: .number.grouping(.never))
                 .font(.system(size: min(22, zoom.fontSize(18)), design: .rounded)).monospacedDigit()
-                .textFieldStyle(.roundedBorder).multilineTextAlignment(.center).frame(width: 56, height: 32)
+                .textFieldStyle(ReminderNumberFieldStyle(bubble: workspaceStyle == .bubble, accent: accent))
+                .multilineTextAlignment(.center).frame(width: 56, height: 32)
                 .accessibilityLabel("Countdown \(title.lowercased())")
                 .accessibilityIdentifier(identifier)
+        }
+    }
+}
+
+private struct ReminderNumberFieldStyle: TextFieldStyle {
+    let bubble: Bool
+    let accent: Color
+
+    @ViewBuilder func _body(configuration: TextField<Self._Label>) -> some View {
+        if bubble {
+            configuration.textFieldStyle(.plain).padding(.horizontal, 5).frame(minHeight: 28)
+                .background { DaBinBubbleSurface(tint: accent, role: .control) }
+        } else {
+            configuration.textFieldStyle(.roundedBorder)
         }
     }
 }

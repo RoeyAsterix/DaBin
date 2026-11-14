@@ -1,0 +1,1189 @@
+{
+  "scope": "Local direct Release, aggregate across frozen source snapshots and targeted retests",
+  "date": "2026-11-14",
+  "platform": "macOS 27.0.1 (26A434), arm64",
+  "registered": 167,
+  "passed": 167,
+  "windowSuites": 66,
+  "otherSuites": 101,
+  "results": [
+    {
+      "suite": "ApplicationLifecycleTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "4b9884b69b6b27e75264d6deee5c713b5e96b162d48a7ee226fbe86b43ac71bb",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ArchiveBackupTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "254d08cc16c6f5399bee2b62b4cfbb9e7d864223c3f130ce2fd9d72e058053b4",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ArchiveLayoutTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "df6db6d98b720fe317b5135eea8bb873bcb8d0a4b968617dbeb2a6c2733d33c8",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ArchiveRecoveryTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "4fc370c0bb3007647a4edc97d1dad3907680f4bf73a47376bc4c03d2b4275459",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ArchiveStoreTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "8a73774004c51f870d5b7fb81203ff7ebc300c48c6be8a14dc52b9970de6df49",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "AutoCaptureExplorerResponsivenessTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "6cf709cb2c236ca92549d6783c8c320d603b8d34c9d279d67586d042c8721cd8",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "AutoCaptureRobotCelebrationTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "b1da7c80c24f2aae521fc982571541c215f4e938e13f65a7fa05ae34376de7b8",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "AutoCaptureRobotPresenterTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "5d6a89b1946eb42f504821df2621aa653ffc5f23362f5edbeabe7109666a1630",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "AutoCaptureServiceTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "0178d93f9d8016e61748f7b25469c88d1df0d9bba263fa020f7bb3250b95eec0",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "AutoCaptureSignMotionTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "8f63b1d9c11931df6fd84c9ccb919d1c79d0fc994a08b5f2bfd2782195201b76",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "AutoCaptureSignPresenterTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "72293c69327b260eeb08b6daa178f895db4a53f3ecea992aa837318442f1a2f5",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "AutoCaptureSignRenderTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "bed99026af846e3a7d133e991dbae97beefb3eace2c2e2cceeb56a3f80444a89",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "AutoRecordIndicatorTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "c365694cebbd16d0265e669bbd2e7275fc7f063a7ede242109ae4586549f0fb3",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "BackupRestoreRecoveryTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "7c9a7179b7ea28b5e7b63528e8fdd71c40ed75ee8801acea885ae864cb5d521e",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "BoredRobotArtworkTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "7584e08ca842fa83bd6ad33a84e4a17d504652833c8cf631892975591e7c74b8",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "BoundedTextSearchTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "033382d663d930230fae2de4cb0b757f4e1026b5d98077271746719045ada063",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptionDragTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "7f5d75f52b11068cf2b3fe7c4720f2651b39b970e6d932c6cde9ee731b758d9f",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptionSelectionInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "87fe8a1ac00e010ffbeb8318fa39146227e4638c3db946750f07907d14ff099e",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureActionTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "ee3c90174253ec05eaccec3f5dab28977ce4f03925b940b52849b5c59013b37f",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureAnnotationTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "ddc5cd20b014868b8a7996048214550f70d56c51b7c2e25ef72a36a70381aa64",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureCardPreviewTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "411e65653f199bbe73c5e946057ef46b5c587715b3fbee802b2c57eb2732be47",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureClipboardTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "000b30174a2bd73c069706606bc3092363d1749e860b1d29a1ebac4d91ff730e",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureDetailNavigationTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "183a13e2139fdafe5c39acc0bff3b6632e8945e735dfa7e7fb7a0d76a314bbf4",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureDetailReadabilityTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "c77123d9bea5a546c01f1fd53ffc106e293e8d15f3e9bddbad3347b508169902",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureExtendedInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "2487d91ec83ded2f64a18dce75a370f9bfae0e8b55bd77503a0e68eb7e3962a4",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureOriginalFolderTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "962fcdb01c9745faa21358bd24032cfed244e6f3d171a158294940cd275a07e8",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CapturePreviewPerformanceTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "49cc7c0005fa883b2806bd30c0272a339097d5413a4cadd09522cad60d0cc5a6",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureProvenanceTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "e866e082018ecdd2be34459730f50b7779733df05682b9121f66eead70b09064",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureReceiptLabelCacheTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "4b7a997aa071a59cdd6f25df3efe026ca866f7e37c8fbf36320ef16d99bbee63",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureRemovalTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "ac4818520099f4f05fccda8dba3cb25f504515200729c9a3728d2fa39ea4a7e6",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureTaskConversionTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "cb70a52285ce782d51e9d3f6195314e6df491ad30859952bb5a5ab29ec2de8dc",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureTimestampPresentationTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "30e84ed26c4fb6bc6b7d152a8f3912942026c8bd8d38838db9ce01879f2f9a82",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CaptureZoomStateTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "ee3677be6884f9d1a2c003574975b68b335a31d48f4bf05f2becb73e2f3f62cc",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CardDeletionInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "4b4cb0e10893739074e85a665c5043d7789eee4387baa811f9a51d771e2d8f97",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CardManagementTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "5ed942823f8fa654cb4a774465673aabfe5863e33e7b562afb87f9d60c023ac6",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ClipboardRetentionTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "a2459581c0be15e963a7bde3ce8f6a54a3d183a3300d78920a1055b5015dc5d3",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CollectionCardPresentationTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "d98276c88eb8e934a4a821262a72ba031eaee9cd391fa3f0d5ef9cf8ce34fc63",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CommentDraftArchiveTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "2172e1e5dc728075b419da6e6c8717bde27ca92872c12a7917e657dbcc35bbf2",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ConnectedWorkflowTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "358367ebd4de07ceeaada297c0d4404fa57ecd143214574c3cb8a16cf576db65",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "CrossDisplayStabilityTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "052e46b570adb152f323ae49605e3ef44c6120c97e9f2c38277b8b22d4c1f744",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "DaBinMenuInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "a6a46148de24656661637c10d2315b3049b70274d999dab1e242a26bf5cce23b",
+      "testSHA256": "26a49a1ff8314ec62ce8dd460b00bc94e6a216578536bd8734a0c773c0d9bf05",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "DailyCaptureTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "ff4ce6c0d1913ccb5f422a69caaf5504091a0d6461edcf2b18b5396ef83cda06",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "DailyGridLayoutTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "fe2a60b74cd406812a18dda4c0fa7136edbd7f3db30fa7caeb6eea3bbe98c052",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "DayExportTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "b1c1125745280b19eaea2561b831c023611d131f8cc20ce351cda31d49a579f7",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "DayExportUITests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "6beeec31e09b68071effeaa5476524df011676279ee17eb5e179796d45c03fd3",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "DeferredArchiveRepairTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "7b643e4d2baf3dc02ccc860fc4fb596e04b2986fa40e58586cdfd959ad35d6d4",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "DetailPreviewInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "b5134a054344e2a8fffce120a55e49280c3816a43ee3c8e0bd7c15023cd6f94d",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "DomainTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "cbf45049b42993c4ac00d21dc8dc2a510170252c69ae4694e851d959bc3b8bd3",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "DurabilityStressTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "f5c6eb3a5aa225bf37d154bc093c433a9fdf2a6d0fe0946f8b0ce46cecfe1a73",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ExplorerCaptureCardPresentationTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "5ae4a5b4fbb5251a9fb482f89786010bd8e7dbbac212dcafce814a6c21270356",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ExplorerKeyboardTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "36edb05d6c7d0813eb5ef490f41c5ac6bb3aea076c0d847f3b24dc2b243ca364",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ExplorerQueryTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "f1a2fa9c4625a703e649b9b1568dca59331b06cf371ebe7f4d649863de360a54",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ExplorerTransferTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "959e09ba9db1f1d25ab9a7917e3f4e63cb0771e5fc68f0f766e93c467c2a7afa",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ExtendedMediaInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "6a55fd1558735fc498a88c133386370263f5c9771e220bef1c3fd632040ae19e",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ExternalTransferProcessTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "e0bf983499a631539f4f5b810b1b36795ae52f0e5b5b5b0125a1ff6e78b744ca",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "FilterResizeTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "27efbf94198db235068e81b367b0229f79eefd1c705b76e7aa91ba7c3c75f3b0",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "FlowActionStressTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "2265e101454cb89193cdb502188ce97f4e33a5862d8e3918663d9538ef6b4e8d",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "HeaderInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "a6a46148de24656661637c10d2315b3049b70274d999dab1e242a26bf5cce23b",
+      "testSHA256": "853b74fa6d3e8b5e33a228d468daf4e09568bdc792b62bded2a2b6ccfd04be39",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "HourlyGroupingTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "0165842096033ab0873c07ce093db11c8307a8534ddd6f81805e684d846a5196",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "IndexedTextSnippetSelectionTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "82f7468012df8c2b0a373201fac96db4730e8440a1383f1986a322de209759f2",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "InputTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "89e2eb9f6c2bc639a8af4cd8c08fe3a918f7df6d4bfb27261309537a256985ec",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "IslandRobotChoreographyTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "233ba14d16b25099d2c6c870f5ca35cdebc980d77d909f8b88589da562cbc23a",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "LocalContentSearchTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "190ebb081ca22a2c51d02ff3e911a63a15136fc67c243677bde652359a74b669",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "LocalDOCXTextExtractorTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "dc3f9fc575047364f5e0fe0f1db9334796aaa669cf8cf19fbf81d2f93f1d0976",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "LocalFileLocationTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "77ccbef3467a989c50ff64a92915bc80bfa519ea67a0c6d4325fea2826597c72",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ManagementRecoveryTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "6370a7dfd59b4a042e9cf4de4b3b50e6fd7fa08b6b4e9ef77a8a499edf0ec5f5",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ManualCaptureLifecycleTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "acb0d6821c3cb50e11a81b3600a09f0f1dc8ec351ef57f7f8c32a7c658bb7b37",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "MediaIntegrationTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "b55b25d088ceefd4ae4c14ce26c88b605cdaf0a108c41607d56cd78a880cf8d4",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "NativeBackingScaleTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "21d00fbe3c76b1f3728423547763c320a72e4a182edd96a81738aed3316d0ec2",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "NativeContentDragTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "4a237cfd2a4f3a79ad8d16263e814827685a8a5ff9a7c3e52b19689d45df51c1",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "NativeTooltipPreferenceTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "c960259eda28f58cb53b43b832e049f2586efbc15ec76acea0d02e5967006623",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "NavigationGestureTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "d11d5151cc5e1b0fd0f94def4fba5526a0b71dec19aeb8114fbe03649535496f",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "NavigationHistoryTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "df6c261f6fef387db5679ffdd42a253448dcc0b802ad762bdada1ccde9ab6ba3",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "NormalizedBodySearchTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "81cd702532f61b433dd4e78eeaea02aea2e6946f760921fa324b3e1e43626c0d",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "NotificationPresentationTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "8eb2319d9384e9612b7d27b1feda5e8ff989fd0d1dae717b16c7c31abd1cdd13",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "OutgoingFileBatchTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "50e98d72df7dec91b6e05a9b9153a6e05e1b3f5910d14e4d011ce6b2dec4f4b6",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "OutgoingFileSnapshotTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "12e9a59067a7e65c3e87ccbb6afebf0a654896523a96dae090bfaec982579050",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "PreviewLifecycleTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "08ca990efcd3440c85bf138a7aeb189603d6385a1f4083d949bc023d43af64b6",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "PreviewReadingPerformanceTests",
+      "result": "passed",
+      "sourceFingerprint": "56104f3ad79ed1b259c273461d561d1e2f76452a17ae31af4e2fb09db22ba614",
+      "testSHA256": "1c2d2075bf9c89fb95799f84e72abb3e0d807576cf3ab237769562a511bec625",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "PreviewZoomOwnershipTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "711df808c93ce1fbfcd7232a42a42fb6cccef27590488ef26b187acd9e86ec32",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "PrivacyInformationTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "a80e8d4a66698176e62d157a105d0fbcfa1ab35bb261e0265e174f744290a317",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ProductFoundationTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "7f9cb231e94317b6d9e0eeb0b85d01190c4ee884450c50d6c52eb33cea6fce9c",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ProjectBrowsingNavigationTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "c60688512258260267c6d24091011c1f04e93809c215f37f5b2df64a294324a0",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ProjectFileArchiveTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "7e7b956d7049485b74353558dc61e0f31c5025b872ed94d26080d12ce12491a2",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ProjectManagementInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "e57ec3f774ab44be5df3a2100dd67192a3161ac19345ff6737b0acbd1316ab3d",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ProjectManagementTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "8ff03e8287cb436a1197be0ca241bc4af783a9ce07d0ed29f6725b6dd6fdd851",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ProjectPickerTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "681d0a798b4b421fd0cc100e7d18f1d03a628830eaa4ca3a31bfa15f0d08a309",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ProjectRecordingRobotTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "2e807cb27247c9972fa23329e39641d4fb78b55814a0045ed2f76bd0a962ca60",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ProjectSelectionKeyboardTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "5a27f66fabb55085f7c890a2fc97134997c81e173d3ff8a0e094cd3b9283d639",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ProjectWorkspaceCardTests",
+      "result": "passed",
+      "sourceFingerprint": "238aa0e5f71509ec19cf2e8b5d1e2014fa33369e01566ec97243c07eca3d15f9",
+      "testSHA256": "b14a4f7dd0becff1d933a664cc85240dfa71e3986e68c0832eefb8b54c071bc0",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ProjectWorkspaceExportTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "dc9e4b0e3ffc66845c4b1b4d2650389bacbcc02f50bd5f8ba8821965cb57a911",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ProjectWorkspaceStateTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "6bfd6f61692b46aac2af76e1ef79d1ac8522e94b73cd55300e2b72c67fcf1afb",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ProjectWorkspaceViewTests",
+      "result": "passed",
+      "sourceFingerprint": "67939cdfc0ff1359c4bf822efd4a4456df65641215d03634ad00d8411ecae6a7",
+      "testSHA256": "4b6db2efbc366252631aeb9eaea74448f1223efec0ca6129c682b1e12ab08979",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "QALifecycleTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "3390ee15acbd3fcfe700c4dd2623aa335f85d93d5ec9bf1bb2dc02c6d1910290",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "QAStorageScopedSaveTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "e41fbf714204ad9c08e0ce5cee3de50fa89e81bc2412b7bd8480ce68a33596af",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "QuickAccessTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "e0d1a270a3edb762c41140b5ed2dc5822745f01004779b310b12621698a4d811",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "QuietOrbitRenderTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "7fa789df8497bb80a2579c23df722f7d3d6f821406d00312c1fb568290e0168b",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ReMarkableLibraryTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "f92de70b0da46709ea9fb17cc25689347ef8590e6a4fa98d47e3f1d71b78f4a8",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ReMarkableProjectMappingTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "6e071881ee22dcfd24e0de04205bf037997ed315875fee180cfdd31f432e1a73",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ReMarkableSafetyTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "7c25fdc7cff354740b191f107e900fef4d0a82a88395d8e121f45475e8369068",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ReMarkableSettingsTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "8e2a08d90cf59174bcaa0f85a2228f1330dc98020e46ea168ee92c3e908a16c5",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ReMarkableSyncTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "a7370ea6dca08cdb6bd279084a43fb7fd8a2e47f831ef288708054bdfd0b0588",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RedesignInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "4aa45f82beb56b60bedf797dec8a56dc272e7bbdcc8cb5e224ee250f436c08f6",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ReminderAlertCoordinatorTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "69acf2dfe61dab9e84f9730db00635ba8ea351a21c5837b73815a2e6555a1221",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RepositoryBatchTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "d4b518b16947bf229197c2d22ab2de75b531e2bf0c9714ffe787bf85348d007b",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RichNoteEditorTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "d39a4e693e6f1217d212bebe21c6bc31e1bc544bfdcc28e3d8d19276a606512b",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RichNoteStorageTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "2e13f35a67eb037816a065530df4f78d696c56bb9cd338606599c4722bb8712e",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RobotAppFrameTests",
+      "result": "passed",
+      "sourceFingerprint": "238aa0e5f71509ec19cf2e8b5d1e2014fa33369e01566ec97243c07eca3d15f9",
+      "testSHA256": "e86e801ff861ce19cffe37b6935c333b2659cccb6d8667ce779fd57621744bf7",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RobotCloseVisualTests",
+      "result": "passed",
+      "sourceFingerprint": "56104f3ad79ed1b259c273461d561d1e2f76452a17ae31af4e2fb09db22ba614",
+      "testSHA256": "104c00f9170854456b19fbcd0c0c0890b15bb4a677062f3d1240f339040f4bf3",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RobotDropTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "0b46642bbc029bc5b34a39909f9aef70dd9c1b070addb7521c469d68bf0c373e",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RobotLifecycleTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "612fa7341e67b1f3683cc90002e573a033bfc800d07f1cf8eebcfa2c4b0646a6",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RobotMotionTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "12bb06769f33f28151c26ab6f73d9b20a37dccbd90417d73c2959b0299d4b2f0",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RobotPlacementTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "30f8ae1f10fd867338e49e0729660d50c5d23e376496f2ddea3fad6c5241f9bb",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RobotProjectSignRenderTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "579e432071e5e0878ac77ead9bd3011156ede1c04f09463fd8d8e936c9c5d457",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RobotVisualConsistencyTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "23f9331bfa9cede0cfb399e90d475c79f4b135aef9f4c128d17407b0e460d4ba",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "RobotWindowTransitionTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "b61978008e1d055ad9e170f087d8e62a3859f1e46138e48395c8bac0036ce2d1",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "SearchDateBoardTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "f9b3930e959efb6889a31c96e0a769f32392de308905566331a51da6a38f689c",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "SearchInputTests",
+      "result": "passed",
+      "sourceFingerprint": "a6a46148de24656661637c10d2315b3049b70274d999dab1e242a26bf5cce23b",
+      "testSHA256": "c87cdc34ff48039e57cf74695b309efac8125c461558c50955455cf6fdbe11b5",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "SearchResultExcerptTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "b87eddf21a02649d10bc1a90078c2649d161706e43fd82a8c42d1d1c7e3286d5",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "SearchScopeStateTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "bccd6bc064ae10dad1b6c415346734f319e8b6a0d5a01514eb862ebf9779e5b4",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "SearchWindowTests",
+      "result": "passed",
+      "sourceFingerprint": "a6a46148de24656661637c10d2315b3049b70274d999dab1e242a26bf5cce23b",
+      "testSHA256": "f723c65c773398ef115566ee804a77b2907f00205eaad58881d00402654f67dd",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ServiceTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "c31613fec1051c50bf58d77d72eda3a45be7153400553b2457025b46f2201cf9",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "SnippetNamingInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "f8bdecabceded5080c7584e4f22e1d404e90a44dd47e4e38057165a3b9abf9e2",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "SoftwareUpdateTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "33e9589cbceb388d8c706db2aba08541d9dd19376979ae82ae74971279a08d3d",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TaskAttachmentDropTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "aa725a51161c057ca39c3ad25b29e80571e60c25f72030d19737b0e76f0f6f5c",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TaskCommentsPresentationTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "e40d90bd243f678b5f34e18a00c7f8ae76724409a67a977dc88453c3e6201c16",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TaskExternalAccessibilityTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "912fd21fe4522378fd7b660e52a2e7cd0c84c2d515b5104680cc1193f7a640e0",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TaskFocusTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "29204a75196c9f34634dbc67a40932cc9ad3495b3af2ef88c15514d68e3e94a2",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TaskPagePolicyTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "403183aae09e61284601e0d2b94c0befab92bee10dc14baadee8bf7e6f7aa6d5",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TaskPlanInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "9cb91562d38187d7e2d52f6e4c562fdb0a484aab53a7d8ef84a8f68ffea2b088",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TaskPlanningTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "6661eeb35a03786f27b0127505f14235c1f23b714e37dcad08d43fcfe949354c",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TaskPriorityTagTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "6f79512fbfdb065df122a59b2a78fdd11c0607ee4cb74e37576ddd4df54450d3",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TaskStateTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "e96f309016f1fa6bef138dbc4f3ec8334c76229da2b26b9d231990032b95dae5",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TaskTimerRobotTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "824d45dfb4d5642036020cf6f7bb2e86f9814818a2f5682235c4b0ca8246172d",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ThemeSettingsTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "8c79b0446bbdc4f846e9807a804d261d8783a109be7f8d1f1b65f90ef391db2e",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TimelineCalendarTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "5076f2f2a871c0ffb4ccb7f8d884058b6611ec22824604898e4b5ce8aef181ad",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TodayTaskCardTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "5b8eabf48a87b8b865efa75936ecf8fe61d1ad10a5cb456e496e6c77f2313ed2",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TooltipBehaviorTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "52b9a0309125bf3a58754714caaa68aebc4548f25743dc7609f378769f041def",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "TooltipPresentationTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "5b824f8cec68541ffe0b9e71e14be7cd4f2dc8f4ede6911ab8ed85c8bb69155e",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "UpdateArchiveSecurityTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "84a4bf183547da38766741c8814f2a686007642ff9f7e8384abb88b497dfe577",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "UpdateConfigurationTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "554de1b684290f7b1dedd69f4e46051dfa20aec5f700c99513f2cb165759f531",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "VideoPlaybackIntegrationTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "064fc7e21155752b819ea7209db254ebe5f5cf4188178bc95e1406f2d847baed",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "ViewportLifecycleTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "d9e871e2fd9fbaf4ba66519a8877ef561df19869f35af885aa152b821982f730",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "VisualAnimationStressTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "cdef051d85392f8967981bb8cd7137cae01996cd635a2429cf9fc8965cbc4920",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "VoiceAudioRecorderTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "8601221f8601ab564d573a8b20383f0ffc0c43dab48dc26851e7b311405e2ecc",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "VoiceCaptionPlaybackTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "856f69c7bf19d56467ff63695d3699f0b41c8f5b5cb36dd174b4404020dfbccd",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "VoiceCaptionStorageTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "3291ece395df7347ad9a6fec827bf73434b99ad6ae43ae0c6cda2bfb4f30936a",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "VoiceQuitCoordinatorTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "bbdeef1c51f07ad9a366fb8d27b30525b4a727ec1fb62b8bbff0c6b4aed69214",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "VoiceRecordingCoordinatorTests",
+      "result": "passed",
+      "sourceFingerprint": "823d4e6726cae4bf669ba88a1850357922157a0f356e8c2b91eedd6d92ef1a17",
+      "testSHA256": "5e23a21730067f6de7228aa5de6e85f36281a3cc6657034f3c210e666cd34871",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "VoiceRecordingRobotTests",
+      "result": "passed",
+      "sourceFingerprint": "768854be8fb3bfc9ceac4c3c6f1f6c23ebb399402d8d6a199bc02ffbb7634178",
+      "testSHA256": "d90571ed5829377aa0e18564e2cd0d38edbbcf2e48b9abd5a136ff6caa45a4ed",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "VoiceTranscriptionLifecycleTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "ae0fceb68fac4d97a3fb4244fce7098bf75e9cf49ced307073132a7e8961749a",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "VoiceUIInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "35c9c9b0b175dc902984355d08f5a69155ca6ab61263c84a1b221ec2bfdc023f",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WalkthroughRobotPlaybackTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "2719cd50e847284d69be9565081cf71295596dec7a2db1547bf418558deff442",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WeeklyLayoutTests",
+      "result": "passed",
+      "sourceFingerprint": "9dabedaa03b2243a757df8f9388974fce1ffeeb54e8657672696a4ebf651724b",
+      "testSHA256": "16cce92996fbb2a2951d4f91b2988f3b272bf99576acc940fbecfd332d39eba7",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WeeklyStateTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "f98665bf672322a4c2823b25bd027086871286d460ac9eb42188dbfd10606112",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WeeklyWindowTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "e8b2e63de605bb3c485b62a312e0cab961517ba42c36427ac59dc92a3224b930",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WindowChromePresentationTests",
+      "result": "passed",
+      "sourceFingerprint": "238aa0e5f71509ec19cf2e8b5d1e2014fa33369e01566ec97243c07eca3d15f9",
+      "testSHA256": "e14f596aae347086a15fbd1668cb6dc752b08e65529c15378b79506b18652c98",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WindowDraftDurabilityTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "4321022bb984fae8a2ce5937abb3e562b8aa2ffe1c7c9c6df844f801291fa4f6",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WindowResizeInteractionTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "286626878ebe2d5084020b69f32fe96ae8ab537c465fe6a189cb00e24a83d912",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WindowTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "69cdd75b8aa7875224b001ffdc3a60671720238e9b563e412e41a41d8422228c",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WorkInboxTests",
+      "result": "passed",
+      "sourceFingerprint": "32814c2a1167c0619584163db506bcb0e49c0cd849d7eba8ad01ac10c74533f1",
+      "testSHA256": "cfa2ba5717d733bfd156301d159924b1216b7329badf2cf602480ca2530c3082",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WorkspaceInputTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "ff1d218ec674c3e4ed6b063c4f313964357799e63bfaeb0e42f7716b16edea00",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WorkspaceTests",
+      "result": "passed",
+      "sourceFingerprint": "6921a495d5a2034fcbdf45f0f2724c3b983eada08119d5e72ecdefb4ea1c2dcc",
+      "testSHA256": "e511886d02c6ae9d55715ae0a865c4facc59ffdd83b6cd2afcdbef520b7f04c0",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WorkspaceWindowTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "72d16ec36b3742060f2828b43077cf0ec5b35f56a5c290d419059bdf4c77c138",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WorkspaceZoomLayoutTests",
+      "result": "passed",
+      "sourceFingerprint": "238aa0e5f71509ec19cf2e8b5d1e2014fa33369e01566ec97243c07eca3d15f9",
+      "testSHA256": "b9d3c6978d78aef0a8eb9dce4d177106a85a1d357b927ca35e681b765c40b204",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WorkspaceZoomPerformanceTests",
+      "result": "passed",
+      "sourceFingerprint": "47692234b11fac428fdb24d8cbc261a8eb9e4ecd5817110c8ab7986fa99bef94",
+      "testSHA256": "b719a8ce6a684d48c91e6fca7d42b005cc32c61dac5bb5c8adbfc606eaf7b839",
+      "fixtureAdapterUsed": false
+    },
+    {
+      "suite": "WorkspaceZoomTests",
+      "result": "passed",
+      "sourceFingerprint": "1f828443ed6811e226c4597c6646713f6bb00856dee85ee6098450ec7e20ea97",
+      "testSHA256": "269e923cbfc46b10e3bb4f24eb2f4f168d1caab292b25ef3263cb46bcba15d70",
+      "fixtureAdapterUsed": false
+    }
+  ],
+  "finalSearchRun": {
+    "suite": "SearchInputTests",
+    "result": "passed",
+    "summary": "PASS: 1585 production Search permanent Projects/Tasks/Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste, scoped project Command-A/Space and immediate/animated reopen checks",
+    "finishedAtUTC": "2026-11-14T15:09:08.067663+00:00",
+    "sourceFingerprint": "493f98199cafcbe569b0836fff12d969d80378450fde4179bc5194a09c9e7a9d",
+    "matchedInputCount": 231,
+    "reportSHA256": "bba6b08abffed971851144201bfd9dffc74c06288ddd498dfbc6db84505559c9"
+  }
+}

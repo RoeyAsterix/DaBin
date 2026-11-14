@@ -1,0 +1,93 @@
+DaBin 0.4.90 (146) — internal TestFlight handoff
+2 November 2026
+
+Outcome
+Build 146 is available for a controlled internal pilot. App Store Connect shows
+the binary as Validated and the build as Testing in the existing Personal
+Testing internal group, with one tester and 90 days remaining at verification.
+This establishes internal availability, not an installation on another Mac or
+production qualification. The public App Store release remains unsubmitted.
+
+Install on another Mac
+1. Use an Apple silicon Mac (M1 or newer) running macOS 14 or later. This build
+   is arm64 only; Intel Macs are not supported.
+2. Save unfinished work and export a DaBin backup before updating an existing
+   installation. Backup does not include unfinished drafts or preferences.
+   Do not downgrade after updating: older readers cannot preserve current data.
+3. Open TestFlight using the Apple account already invited to Personal Testing,
+   then install or update DaBin to 0.4.90 (146). Confirm the version before QA.
+4. Use the fictional files and per-Mac worksheet in the accompanying test kit.
+   Its ZIP contains mock data and instructions, not an application installer.
+   Existing direct-download installations need separate migration acceptance.
+
+Delivery and signing
+The approved cloud export and upload completed. Each operation restored the
+exact original keychain search list, after 40.669 and 78.322 seconds respectively.
+No signing keys were exported or deleted, and no password, access-permission or
+trust setting was changed. Both the exported package and the separately retained
+actual upload-pipeline package passed strict signature, installer-chain, team,
+provisioning, sandbox, no-debugger and frozen-source checks. Their package hashes
+differ because Xcode re-exported and signed during upload; both were validated.
+
+The upload wrapper retained a failure because Xcode appended upload history to
+the staged archive's root Info.plist. A separate strict audit established this
+as bookkeeping only: all product, resource, signature and symbol bytes and modes
+remained unchanged. The original failure receipt was preserved. The actual
+uploaded package was independently validated afterward, and Apple's processed
+binary and internal-group availability were then confirmed in the browser.
+
+The candidate remains bound to production/signing fingerprint:
+3dacfe6fd2df90537275d6733c199144d5e5c444016b1086d354933871a197e1
+Uploaded package SHA-256:
+598f8f4c8f954ce0e2aeb5555af524f52bcebc62f77597e91080a6c7da841f0d
+
+Current QA
+The fresh full Store Release run passed 145 of 148 registered suites. Two
+failures were test-fixture problems, corrected without production changes:
+- Cross-display expectations now account for the intentional deferred robot-head
+  drag threshold. The focused rerun passed 8,742 checks and 24 native-handler
+  window drags across the attached displays.
+- Synthetic drag events now contain movement deltas consistent with their
+  positions. The focused three-suite drag cohort passed all checks. The owner
+  separately confirmed physical text, link and mixed-item dragging in the
+  unchanged fictional receiver: "All three drag correctly."
+These followups do not rewrite the original full-run receipt as 148/148.
+
+Passing coverage includes permanent Captions/Day/Week search (923 checks),
+task/project/note and selection flows, originals, archive/restore, interrupted
+saves, storage stress, robot placement and double-click return. A separate
+ad-hoc sandbox fixture passed 31 checks. A synthetic historical build-86 writer
+to current-reader upgrade passed 720 assertions with fresh reopens and original
+byte preservation. Neither probe substitutes for installation and migration
+acceptance of the exact TestFlight build on another Mac.
+
+Known issue and remaining acceptance
+Workspace zoom with 5,000 records still misses the unchanged 33 ms p95 budget:
+46.729 ms measured. Input/layout p95 was 34.971 ms, within its 50 ms budget.
+This remains a documented beta performance issue, not a passed release gate.
+Existing large-image memory and thermal/battery qualification limits, native
+table/range diagnostics and a Swift non-Sendable capture warning remain open.
+
+Testers must still check actual signed installation/upgrades, the minimum
+M1/8 GB/macOS 14 configuration, trackpad and PDF zoom, sleep/wake and Spaces,
+closed-lid/DisplayLink displays, accessibility, and paired battery measurements.
+No claim of complete hardware coverage, absence of bugs or production readiness
+is made. Do not use real client data for the initial pilot.
+
+Handoff and scope
+The final Internal-Test-Kit ZIP contains seven fictional freelancer inputs,
+their manifest, the tester guide, a 52-row per-Mac worksheet and the exact beta
+testing notes saved in App Store Connect. Build 146 was assigned only to the
+existing Personal Testing group. No new testers were invited, older builds were
+left available, and no external beta or public App Store review was submitted.
+The user's installed direct app and personal archive were not replaced by this
+campaign. The support-form integration remains pending in the public draft.
+Changes to tests and documentation remain local; no Git commit or push was made.
+
+Evidence
+See status.json and evidence-manifest.json for receipt paths and hashes.
+QA-REPORT.txt preserves full/focused test distinctions and remaining limits.
+build-146-personal-testing.png shows the internal Testing state.
+build-146-validated-metadata.png shows Apple's processed binary metadata.
+The local package-validation receipts deliberately do not claim Apple processing;
+that separate browser confirmation is recorded in this handoff and screenshots.

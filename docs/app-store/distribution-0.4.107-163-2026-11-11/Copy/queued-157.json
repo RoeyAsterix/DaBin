@@ -1,0 +1,16 @@
+{
+  "version": "0.4.101",
+  "build": 157,
+  "locale": "en-US",
+  "reviewStatus": "Waiting for Review",
+  "description": "A client sends a PDF, you spot a detail in a screenshot, and suddenly there’s a task to follow up on. DaBin keeps the original reference beside the work, so you can pick it up again without hunting through folders.\n\nSave it while it’s in front of you\nPaste a link or a few lines of text, drop in an image, or import a file. Browse screenshots and supported documents as previews. Switch between Day and Week to retrace what you saved, then choose Show original when you need the file or link.\n\nTurn a reference into a task\nMake a task from a capture and keep its preview. Open an image or PDF full screen, add a checklist, leave a comment or set a reminder. Use Today, Upcoming and Completed to plan the work, or start a focus timer when you’re ready.\n\nKeep the project together\nWrite a project note with headings, lists and links. Add an image, attach a file or sketch with your trackpad. Notes autosave on your Mac and export as editable RTFD or PDF. When a project wraps up, archive it or move its contents into another project.\n\nFind it when you need it\nSearch from Projects, Tasks or Captions, including Day and Week. DaBin searches saved text and words recognized locally in supported images, PDFs and documents. Filter by project, type, source or date to narrow the results.\n\nA little robot, within reach\nOpen DaBin at the camera island or a screen corner. Choose a corner for an external display, and double-click the robot’s head to tuck the workspace away.\n\nCaptures, tasks, notes and search stay on your Mac. Auto Capture starts off. You can turn it on for new clipboard changes, new images in a screenshot folder you choose, or both. Optional website previews start off too. Turning them on contacts the websites behind manually saved links.\n\nDaBin is free, with no ads, subscriptions or in-app purchases. No account required. For Apple silicon Macs running macOS 14 or later.",
+  "promotionalText": "Keep the brief, the screenshot and the next step together. Save references, turn them into tasks and find them again on your Mac. Free, with no ads or in-app purchases.",
+  "keywords": "clipboard,screenshot,pdf,planner,reminder,checklist,focus,organizer,offline,reference,notebook",
+  "verifiedAfterReload": {
+    "status": true,
+    "description": true,
+    "promotionalText": true,
+    "keywords": true,
+    "screenshotUploadDisabled": true
+  }
+}

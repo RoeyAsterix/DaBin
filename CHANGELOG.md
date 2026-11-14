@@ -1,5 +1,181 @@
 # Changelog
 
+## 0.4.108 (180) — 2026-11-13
+
+Pin cards to a project shelf with one click. Open a caption to see its preview and comments together, or jump to Reminder and Details. Set an optional keyboard shortcut in Manage projects to file a selected card or save copied files straight to that project. Find reMarkable notebook import at the bottom of Storage.
+
+## 0.4.108 (179) — 2026-11-13
+
+- DaBin’s walkthrough pairs facial expressions and hand gestures with each example. The footer’s **Start walkthrough** link is bold purple. Replay or use spoken explanations in any chapter. Reduce Motion supports stepping through the examples at your pace.
+- The new **Bring the sketchbook off the tablet** chapter demonstrates one-way reMarkable import from a local companion library or PDF export folder. Its fictional notebook appears as a separate PDF in the chosen project. [Release materials](docs/app-store/distribution-0.4.108-179/).
+
+## 0.4.108 (178) — 2026-11-13, guided walkthrough
+
+- A Blender-animated DaBin demonstrates fourteen chapters inside the workspace, moving from the control in use to the result. The robot carries the example file, brings out the reminder clock and lifts its reel recorder during the voice chapter.
+- A single fictional project connects capture, exporting by drag, task reminders, English voice transcription, file organization, search, filters, daily and weekly history, and Appearance and Buddy settings. Each chapter supports replay, optional spoken narration and a still, manually stepped example with Reduce Motion.
+
+## 0.4.108 (177) — 2026-11-13, camera island reactions
+
+- DaBin follows the pointer around the camera housing and holds still for a click.
+- A due reminder keeps DaBin at island size while he tosses and catches an alarm clock. The task title sits on a small brass-mounted sign. Press the clock or DaBin to acknowledge and open the reminder.
+- Reduce Motion uses a steady reminder pose. [Native QA results](docs/qa/island-companion-177/verification.json).
+
+## 0.4.108 (176) — 2026-11-13, island robot and recording controls
+
+- Opening DaBin starts from the robot’s visible pose beside the camera, including a partial peek or retreat. The small robot unfolds into the workspace and follows the same route back to its perch.
+- The header shows an eye for Auto Capture or an ear for a voice session. A filled tile and pulsing outer ring mark active recording. A badge marks pause, and Reduce Motion keeps the symbol and ring still.
+- Installed locally after 12 targeted suites passed 47,336 checks and the native Search gate passed another 1,585. [Build and verification record](docs/qa/record-and-robot-2026-11-13/verification-index.json).
+
+## 0.4.108 (175) — 2026-11-13
+
+- Drag the robot head or use the six-dot grip to the right of Search to move the workspace between displays. An expanded window restores under the pointer as the drag begins.
+- Added a [one-page reMarkable guide](docs/DaBin-reMarkable-Quick-Guide.pdf) covering connection, notebook updates, tasks and PDF fallback.
+
+## 0.4.108 (174) — 2026-11-12, one-way reMarkable notebooks
+
+- Adds an optional local reMarkable folder connection under Settings → Storage, with a project destination, sync status, manual refresh and Disconnect.
+- Imports supported handwritten notebooks and PDF/image exports as previewable PDF captures. Changed notebooks update the same card while preserving tasks, comments, project choices, custom titles and the original capture date.
+- Watches folder changes without a repeating scan timer. Source notebooks stay read-only; unsupported pages request a PDF export, and paper templates currently appear on plain paper with a warning.
+- Journals PDF replacements for interrupted-save recovery. Disconnect and source deletion keep saved copies; local deletion suppresses reimport. Backups retain imported copies; reconnect explicitly after a restore.
+- Installed and signature/byte-verified locally. The approved companion connection imported 51 notebooks, restored after app replacement, and repeated sync kept 51 without duplicates. A real 48-page notebook opened and navigated in DaBin and opened in Preview.
+- Seventeen selected suites pass 1,813 native checks, with 1,585 mandatory Search input checks and 33 Python QA checks. [Validation and actual limits](docs/qa/remarkable-2026-11-12/REPORT.txt). App Store review remains pending at the owner's request; build 174 has not been uploaded.
+
+## 0.4.107 (173) — 2026-11-12, project viewport restoration
+
+- Restores the selected project card after the native list applies its real row heights, and avoids recording an estimated intermediate position as navigation history.
+- Preserves the reading anchor when new captures arrive while keeping manual scrolling and real window resizing in control of the viewport.
+- Final regressions passed and build 173 is installed locally, with matching signatures and app/helper bytes. The latest verified internal TestFlight build is 172. [Installation receipt](docs/qa/full-qa-172-2026-11-12/installed-173.json). [Full QA campaign](docs/qa/full-qa-172-2026-11-12/REPORT.md).
+
+## 0.4.107 (172) — 2026-11-12, task comments and workspace controls
+
+- Uses themed calendar controls throughout Captions, Projects, Search, task planning and reminders. Changing a deadline’s day preserves its local time.
+- Places the focus duration between Copy and More. The same timer editor survives narrow/wide layout changes with unsaved values intact.
+- Opens Add comment with the caret ready for typing. Return creates a line and Command-Return or Post saves a reply below the task description.
+- Previews an extended Projects card on the right with one click and opens the card with a double-click. Compact windows keep their existing opening action.
+- Adds width and height under Appearance, Use current size as default and Reset, with fitting to the active display.
+- Installed locally and available in the Personal Testing internal TestFlight group, with the exact uploaded package validated. [Feature verification](docs/qa/workspace-172-2026-11-12/REPORT.md) · [Delivery evidence](docs/qa/testflight-172-2026-11-12/release-status.json).
+
+## Changes included in 0.4.107 through build 171 · Projects
+
+- Drag a project above or below another in Manage Projects. The project picker follows the saved order. Searching or switching between Active and Archived preserves the positions of hidden projects.
+- Open the current project’s Finder folder directly from the Projects toolbar. All projects opens the archive root and Unfiled opens its own folder.
+- Projects displays bulk actions when cards are selected. The always-visible count and Select all row, pin filter, Paste button and Add files button have been removed. File drops, keyboard paste and individual card selection remain available.
+
+## 0.4.106 (162) — 2026-11-10, task completion switch
+
+- Uses one completion switch across Today, task-status controls, project cards and Explorer: grey/X on the left for open tasks, green/check on the right for completed tasks.
+- Adds a 0.24-second smooth artwork transition within a stable 50×32-point target. Existing saved actions, keyboard behavior and accessibility IDs remain intact; list layout animation stays separately controlled. Reduce Motion is respected in source but the enabled system-preference path was not exercised.
+- Final-source project/Today checks pass 2,210 assertions and fresh native Search passes 1,585. The earlier six-suite run passes 6,574 before a border-only correction; visual evidence matches the exact promoted artwork. [QA report](docs/qa/task-completion-switch-2026-11-10/REPORT.md) · [Release notes](docs/RELEASE_NOTES_0.4.106.md).
+- Installed locally with verified ad-hoc signatures, matching app/helper/updater hashes and successful reopening. The previous app is backed up; the installer did not change archive files. App Store candidate 161 remains unchanged. No Apple upload, submission or broader release-readiness claim.
+
+## 0.4.105 (161) — 2026-11-09, local voice and task-attachment candidate
+
+- Follow-up validation on 10 November bounds the complete voice stop/save/quit wait, preserves ongoing recovery after timeout, and removes polling for save completion. Project filtering now publishes consistent selection/anchor changes together and skips unchanged updates. [Current fixes and validation](docs/qa/remaining-issues-2026-11-10/REPORT.md) records passing desktop-independent tests and the remaining timing, live-input and signing gates.
+- Reuses bounded immutable receipt date/clock labels, preserving locale and saved-offset behavior while avoiding repeated formatter construction. The earlier source passes 96 nonfocus suites and 185 tooling checks; all 64 window fixtures compile. These retain their original source scope. Current-source Header/Search/playback/robot checks, 185 tooling tests and unsigned archive04 pass separately; canonical zoom and VoiceUI hover, actual task drops and live/signing qualifications remain open.
+- Adds local Mac audio/microphone voice captions, optional offline English transcription and anonymous speaker labels, plus-menu recording controls and the robot's tape recorder. See the [voice qualification report](docs/qa/voice-captions-2026-11-09/REPORT.md) for platform requirements and remaining live/hardware checks.
+- Accepts files, images and saved captions as attachments by dropping onto a task card or its open content area. Shared destination feedback covers Tasks, Captions, Projects and search; native receipt preserves file grants/promises and internal caption identity.
+- Keeps repeated internal drops idempotent, Copy/Paste independent, original files intact and delayed imports guarded against deleted destinations. The [task attachment report](docs/qa/task-attachments-2026-11-09/REPORT.md) records 11 selected passing native suites and 101 Python tests.
+- Makes Plus-menu and voice-detail accessibility controls individually reachable, and stops recorder reel animation when its native window hides. The current source-bound checks and retained fixture corrections are recorded separately in the QA report.
+- Subsequently installed locally as 0.4.105 (161), with the required 1,585-check native Search gate, ad-hoc signatures and matching installed app/helper/updater hashes. [Local delivery evidence](docs/qa/local-audio-option-20261110T193500Z/REPORT.md). Archive04 passes 57 unsigned packaging checks; live hardware/input and signed-distribution gates remain open, with no Apple upload or submission implied.
+
+## 0.4.104 (160) — 2026-11-08, full-flow QA and reading-position stability
+
+- Preserves Explorer's current capture and reading position when a native scrollbar gutter changes width during an incoming capture. Real window/pane resize and user scrolling still release insertion protection.
+- Explicitly isolates pending window-layout requests to the main actor, matching AppKit's threading contract.
+- Adds narrow-window native comment-posting and transient scrollbar-gutter regressions; corrects the generated test inventory and local version metadata.
+- The [full-flow QA report](docs/qa/full-flow-2026-11-08/REPORT.md) owns baseline results, final verification, delivery and remaining performance/hardware qualifications. This entry does not claim Apple submission or an all-green release gate.
+
+## 0.4.103 (159) — 2026-11-08, project preview full screen
+
+- Activates DaBin when the image/PDF preview arrows open or re-present their full-screen reader from a nonactivating project/task panel.
+- Uses the preview's actual host window for display placement and return focus. An existing reader follows the workspace if it moved to another display while hidden.
+- Adds actual Projects card → preview arrows → reader regression coverage, including loaded content, inactive-app activation, unrelated key windows, Close/Escape/Command-W, reopening and draft preservation.
+- Qualification and local delivery are tracked in the [preview full-screen report](docs/qa/project-preview-fullscreen-2026-11-08/REPORT.md).
+
+## 0.4.102 (158) — 2026-11-08, task comments and robot activation
+
+- Shows saved task comments immediately below the task content as a readable thread, with an Add comment action beneath it.
+- Opens the editor only when requested or when recovering a pending reply/edit. Closing the editor preserves its draft; posting returns to the saved thread.
+- Retains per-comment editing, confirmed deletion, Undo, native text selection and recovery. Ordinary capture inspectors keep their existing presentation.
+- Accepts quick retry clicks on the companion, rejects queued clicks after it hides, and keeps the camera-island robot above the menu bar while corner/workspace windows retain their normal level.
+- Makes held project and saved-item signs clickable, including the rendered plate during motion, while retaining camera and stage-margin exclusions.
+- Qualification and local delivery are tracked in the [task-comments report](docs/qa/task-comments-2026-11-08/REPORT.md).
+- Robot activation qualification and combined local delivery are tracked in the [island-click report](docs/qa/island-click-2026-11-08/REPORT.md).
+
+## 0.4.101 (157) — 2026-11-03, repair candidate
+
+- Corrects native drag handoff and card-row Select All routing; retains independent controls and native text selection.
+- Uses actual document magnification, prepares PDF fitting after viewport layout, reuses bounded image regions and preserves native 100% pixels.
+- Reduces repeated long-text/archival work and redundant zoom/anchor layout; keeps Notes Undo/Redo accessible.
+- Source preparation only. Exact qualification, retained failures, local installation and distribution status belong to the [repair report](docs/qa/repair-157-2026-11-03/REPORT.txt). Timing, physical transfer, final media, hardware and signed-product gates are not waived. [Release notes](docs/RELEASE_NOTES_0.4.101.md).
+
+## 0.4.100 (156) — 2026-11-03, task and reminder drag access
+
+- Restores a separate saved-content drag label in task and reminder-only detail pages, transferring complete text or the saved original file through the existing native drag path.
+- Keeps title editing, text selection, completion, comments and reminder controls independent; reminder-only captures preserve their original type and reminder.
+- Adds regressions for complete task/follow-up payloads, original-file preservation and independent controls. Corrects test expectations for DaBin clipboard-origin metadata and synthetic external clipboard arrivals without changing production suppression or timing budgets.
+- Completed the full QA campaign and installed local ARM64 Release build 156 with verified ad-hoc signatures and app/updater hashes. Direct QA passed 146/149 suites; selected Store/sandbox/XCTest checks passed. Intermittent native drag, timing, document-visibility, warning and hardware gates remain open in the [QA report](docs/qa/full-qa-155-2026-11-03/REPORT.txt). Last documented TestFlight remains 153; no Apple upload or public submission. [Release notes](docs/RELEASE_NOTES_0.4.100.md).
+
+## 0.4.99 (155) — 2026-11-03, task selection-row cleanup
+
+- Removes the idle item-count and Select all row from Tasks, including the empty-view count.
+- Retains every card's selection button and shows bulk actions after selection. Other destinations keep their existing selection controls. Local validation and delivery are tracked in the [task selection-row report](docs/qa/task-selection-row-2026-11-03/REPORT.txt). [Release notes](docs/RELEASE_NOTES_0.4.99.md).
+
+## 0.4.98 (154) — 2026-11-03, task section cleanup
+
+- Removes the separate Unplanned tasks section and keeps undated tasks in the main Today list without changing their dates or project assignments.
+- Preserves selection, task actions and manual ordering of scheduled tasks. Local validation and delivery are tracked in the [task-section report](docs/qa/tasks-section-2026-11-03/REPORT.txt). [Release notes](docs/RELEASE_NOTES_0.4.98.md).
+
+## 0.4.97 (153) — 2026-11-03, caption original shortcut
+
+- Adds **Show original** beside Copy in caption details for saved files and links, using the Mac's default application. Plain notes omit the unavailable action.
+- Keeps Copy and Show original together in narrow layouts, with Make task and the existing More menu actions retained.
+- Installed locally after five Direct Release suites pass 3,464 assertions, including the fresh native Search gate, and review of three native renders. Clean compilation, strict signatures, installed bytes and live caption presentation pass. The [caption-action report](docs/qa/caption-show-original-2026-11-03/REPORT.txt) retains the unverified physical second-display Search scenario. [Release notes](docs/RELEASE_NOTES_0.4.97.md). No distribution update is implied.
+
+## 0.4.96 (152) — 2026-11-03, clipboard recording local update
+
+- Prevents automatic captions from DaBin's own Copy/Cut actions, including native selections in nonactivating windows and explicit single/multi-item copies. Original clipboard formats and intentional manual Paste remain available.
+- Consumes DaBin's clipboard change at keyboard handoff while preserving excluded external applications across a rapid copy and app switch. Origin checks inspect metadata before loading content; no new polling timer or permission is added.
+- Installed locally after seven final-source Direct Release suites pass 1,991 assertions, including native Search. Final compilation has no compiler warnings or errors; strict signatures, installed bytes and startup readiness pass. Installed recording stayed paused; behavioral regression uses private pasteboards. The [clipboard report](docs/qa/auto-capture-own-copy-2026-11-03/REPORT.txt) retains earlier attempts and the unverified physical second-display Search scenario. [Release notes](docs/RELEASE_NOTES_0.4.96.md). No Apple distribution update is implied.
+
+## 0.4.95 (151) — 2026-11-03, saved-task redesign local update
+
+- Replaces the saved-task tab dropdown and embedded zoom canvas with one scrolling page, a wrapping native title and fitted content. Comments, Reminder and Plan & steps expand below the content without losing drafts or comment Undo.
+- Keeps generated image filenames as original-file metadata. Image/PDF previews offer a lower-right full-screen action with Close, Escape, page navigation and Open original; task cards retain previews and selection.
+- Uses the simpler reading page for captures opened from Tasks while preserving reminder-only follow-ups and original content types. Removes a redundant selectable-filename accessibility label from the separate Captions view after the initial installed candidate exposed a native accessibility recursion crash.
+- Eleven targeted Direct Release suites pass 7,462 assertions; thirteen current-source fictional-data visuals are reviewed. The corrected Release build, fresh native Search gate, strict ad-hoc signatures and installation match their receipts. Read-only installed smoke confirms image opening, full-screen/Escape return and stable external accessibility traversal with the saved reminder unchanged. Failed attempts and the earlier installed candidate's crash are retained in the [task-redesign report](docs/qa/task-redesign-2026-11-03/REPORT.txt). [Release notes](docs/RELEASE_NOTES_0.4.95.md). No full requalification or distribution update is implied.
+
+## 0.4.94 (150) — 2026-11-02, embedded project-management local update
+
+- Opens Manage projects inside DaBin below the shared header, with responsive scrolling and the original view and drafts kept mounted.
+- Done, Back and Escape return to the original view; Back and Escape cancel an open management form first. Rename, archive, restore, move, remove and delete remain available.
+- Seven targeted suites passed 7,913 checks, compact/wide visual review passed, and the local build/install was verified. Live checks confirmed the embedded manager, native Search focus and Done returning to Captions without project changes. Evidence: [project-management report](docs/qa/project-management-inline-2026-11-02/REPORT.txt), [release notes](docs/RELEASE_NOTES_0.4.94.md). No full requalification or distribution update is implied.
+
+## 0.4.93 (149) — 2026-11-02, Captions cleanup local update
+
+- Removes the inline “An Idea/Task for…” box from Captions so saved content starts directly below the view controls. Paste, drop and the header's New task action remain available.
+- Updates empty-state and walkthrough guidance for the simpler layout; existing task/note editors and stored drafts remain.
+- Installed locally after targeted QA, native Search, visual review and strict signature checks; live Captions confirms the box is absent and its retained controls remain available. Evidence: [Captions cleanup report](docs/qa/captions-cleanup-2026-11-02/REPORT.txt), [release notes](docs/RELEASE_NOTES_0.4.93.md). Earlier results retain their original scope; no full requalification or distribution update is implied.
+
+## 0.4.92 (148) — 2026-11-02, saved-task detail local update
+
+- Keeps saved-task text or media at the top, with Comments, Reminder and section navigation directly below. The task inspector follows beneath at compact and expanded widths.
+- Preserves content reading, previews, drafts and existing actions while retaining the responsive layout for non-task captures.
+- Built and installed locally with source-bound tests, six reviewed native visuals, strict signature verification and installed-app checks recorded in the [task-detail report](docs/qa/task-detail-2026-11-02/REPORT.txt). [Release notes](docs/RELEASE_NOTES_0.4.92.md). Prior QA and App Store materials retain their original scope; no upload or public submission is implied.
+
+## 0.4.91 (147) — 2026-11-02, Week and shared-header candidate
+
+- Shows each weekly caption once on its original capture date, without repeating task carryover across later dates; the selected project filters Captions and Tasks.
+- Keeps logo, Record, project, New task, Settings, download/export management, expand and close in one shared header. Long project names truncate to fit.
+- Keeps global search above Projects, Tasks and Captions tabs, with the selected tab's options below. Preserves card selection, bulk actions, unfinished drafts and existing robot interactions.
+- Source-bound test results, local delivery and distribution status belong to the [central report](docs/qa/weekly-header-2026-11-02/REPORT.txt). [Release notes](docs/RELEASE_NOTES_0.4.91.md). Build 146 remains the last verified internal beta; prior results and open performance/release gates retain their original scope.
+
+## 0.4.90 (146) — 2026-11-02, robot-head return action
+
+- Double-click the visible robot head to collapse the open workspace through its existing return animation to the configured companion location, whether the camera island or selected corner.
+- Preserves the current view, unfinished edits, recording state, ordinary dragging and the other expand/restore controls.
+- Source-bound testing and local delivery are pending in the [central report](docs/qa/head-double-click-2026-11-02/REPORT.txt). [Release notes](docs/RELEASE_NOTES_0.4.90.md). Previous QA evidence and unresolved release gates retain their original scope.
+
 ## 0.4.89 (145) — 2026-11-01, recording-sign candidate
 
 - Keeps the regular robot holding the project-name sign during active named-project recording.

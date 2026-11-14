@@ -159,6 +159,7 @@ import SwiftUI
 /// representations use a private pasteboard; the general clipboard, network
 /// previews and external file opening are not exercised.
 @main @MainActor private final class ProjectWorkspaceViewTests: NSObject, NSApplicationDelegate {
+    private static let bubble = EnvironmentValues().daBinWorkspaceStyle == .bubble
     private static var checks = 0
     private static var diagnosticStage = "fixture"
     private static var diagnosticMenuAction: Duration?
@@ -331,13 +332,55 @@ import SwiftUI
             }, "The ZIP summary and manifest exclude unchecked project content and unrelated projects")
     }
 
+    private static func checkBubbleStackNavigation(_ view: NSView, window: NSWindow, state: AppState, project: String) async throws {
+        let originalSize = view.bounds.size
+        let previous = state.projectPresentation[project] ?? ProjectNavigationPresentation()
+        // Enter Bubble with a Classic layout preference already saved.
+        state.projectPresentation[project, default: previous].compact = true
+        try await settle(view)
+        guard let grid = table(in: view) else { throw failure("The Bubble project must keep its native row list") }
+        let wideRows = grid.numberOfRows
+        window.setContentSize(NSSize(width: 400, height: 480))
+        try await settle(view)
+        guard let list = table(in: view), let scroll = list.enclosingScrollView,
+              let last = state.activeCaptures.filter({ $0.projectName == project }).min(by: { $0.capturedAt < $1.capturedAt }) else {
+            throw failure("The Bubble stack must have a native scrolling surface and project captures")
+        }
+        let lastID = ProjectWorkspaceItem.capture(last).id
+        try expect(list.numberOfRows > wideRows && wideRows > 1, "Bubble adapts to available width regardless of the stored Classic list preference")
+        try await checkToolbar(in: view)
+        try await scrollToStart(view)
+        let viewport = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
+        let selectID = "project-select-" + lastID
+        try expect(!nodes(in: view).contains { $0.identifier == selectID && viewport.intersects($0.frame) },
+                   "The oldest Bubble is initially below the visible compact stack")
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        list.scrollRowToVisible(list.numberOfRows - 1)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await settle(view)
+        let choose = try await find(selectID, in: view)
+        try expect(viewport.intersects(choose.interactionFrame) && choose.press(), "Scrolling reveals an actionable selector on the oldest card")
+        try await settle(view)
+        try expect(state.projectPresentation[project]?.selectedIDs.contains(lastID) == true,
+                   "Selecting a previously hidden Bubble updates the project's actual selection")
+        state.projectPresentation[project] = previous
+        window.setContentSize(originalSize)
+        try await settle(view)
+        try await scrollToStart(view)
+    }
+
     private static func checkToolbar(in view: NSView) async throws {
         guard let window = view.window else { throw failure("Project toolbar needs its fixture window") }
         let boundary = window.convertToScreen(view.bounds).insetBy(dx: -1, dy: -1)
         let menuIDs: Set<String> = ["project-filter-menu", "project-actions"]
         var controls: [ProjectWorkspaceAX] = []
-        for identifier in ["project-search", "project-filter-menu", "project-date-filter",
-                           "project-view-toggle", "project-open-folder", "project-export", "project-actions"] {
+        let identifiers = ["project-search", "project-filter-menu", "project-date-filter"]
+            + (bubble ? [] : ["project-view-toggle"]) + ["project-open-folder", "project-export", "project-actions"]
+        if bubble {
+            try expect(!nodes(in: view).contains { $0.identifier == "project-view-toggle" || $0.label == "Show compact list" || $0.label == "Show preview grid" },
+                       "Bubble offers the adaptive card stack without a layout-toggle action")
+        }
+        for identifier in identifiers {
             _ = try await find(identifier, in: view)
             let matches = nodes(in: view).filter { $0.identifier == identifier }
             let diagnostic = matches.map {
@@ -374,10 +417,10 @@ import SwiftUI
         try expect(controls.allSatisfy { abs($0.frame.midY - export.frame.midY) <= 1 },
             "Search, filters, date, list/grid, export, and actions share one line at width \(Int(view.bounds.width))")
         guard let folder = controls.first(where: { $0.identifier == "project-open-folder" }),
-              let layout = controls.first(where: { $0.identifier == "project-view-toggle" }) else {
-            throw failure("The project toolbar needs its direct folder and layout actions")
+              let precedingControl = controls.first(where: { $0.identifier == (bubble ? "project-date-filter" : "project-view-toggle") }) else {
+            throw failure("The project toolbar needs its folder and adjacent view controls")
         }
-        try expect(folder.label == "Open folder" && folder.frame.minX >= layout.frame.maxX - 1
+        try expect(folder.label == "Open folder" && folder.frame.minX >= precedingControl.frame.maxX - 1
             && folder.frame.maxX <= export.frame.minX + 1,
             "Open folder is positioned between view controls and export")
         try expect(!nodes(in: view).contains {
@@ -760,8 +803,11 @@ import SwiftUI
                 throw NSError(domain: "ProjectWorkspaceViewTests", code: 9)
             }
             NSApp.postEvent(up, atStart: true); window.sendEvent(down)
-            if let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
-                try expect(remaining.windowNumber == window.windowNumber, "Native menu release belongs only to the fixture")
+            // Tracking may have consumed our posted release. Leave any unrelated
+            // AppKit menu-window release in its own event queue.
+            if let next = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: false),
+               next.windowNumber == window.windowNumber, next.eventNumber == up.eventNumber, next.timestamp == up.timestamp,
+               let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
                 window.sendEvent(remaining)
             }
         }
@@ -926,8 +972,8 @@ import SwiftUI
         try expect(!nodes(in: hosting).contains { $0.identifier == "project-make-tasks" && $0.frame.width > 0 },
                    "Bulk conversion controls remain hidden until selection")
         let filePreview = try await find("project-preview-" + imageID, in: hosting)
-        let expectedPreviewHeight = min(260, max(160, filePreview.frame.width * 0.67))
-        try expect(filePreview.frame.width >= 32 && filePreview.frame.height >= 160
+        let expectedPreviewHeight = bubble ? min(86, filePreview.frame.width / 1.5) : min(260, max(160, filePreview.frame.width * 0.67))
+        try expect(filePreview.frame.width >= 32 && filePreview.frame.height >= (bubble ? 32 : 160)
             && abs(filePreview.frame.height - expectedPreviewHeight) < 1,
                    "Grid file preview leads with a bounded content area sized to two-thirds of its actual width: \(filePreview.frame)")
         let notePreview = try await find("project-details-" + noteID, in: hosting)
@@ -1070,29 +1116,33 @@ import SwiftUI
             if width == 320 { try saveFixtureImage(hosting, filename: "project-grid-narrow@2x.png", directory: fixtures) }
         }
 
-        let compactToggle = try await find("project-view-toggle", in: hosting)
-        try expect(compactToggle.press(), "Compact view toggle is active")
-        try await settle(hosting)
-        let compactPreview = try await find("project-preview-" + imageID, in: hosting)
-        let compactCard = try await find("project-card-" + imageID, in: hosting)
-        let compactTitle = try await find("project-details-" + imageID, in: hosting)
-        let compactReceipt = try await find("project-receipt-" + imageID, in: hosting)
-        let compactSelection = try await find("project-select-" + imageID, in: hosting)
-        let compactMore = try await find("project-more-" + imageID, in: hosting)
-        let compactPreviewHeight = min(150, max(100, compactPreview.frame.width * 0.58))
-        try expect(abs(compactPreview.frame.height - compactPreviewHeight) < 1 && compactPreview.frame.width >= 64
-            && abs(compactPreview.frame.width - (compactCard.frame.width - 24)) < 2
-            && compactCard.frame.insetBy(dx: -1, dy: -1).contains(compactPreview.frame),
-            "Compact media fills its padded card width with a bounded content-first preview: \(compactPreview.frame) in \(compactCard.frame)")
-        try expect(compactPreview.frame.minY >= compactTitle.frame.maxY - 1
-            && compactTitle.frame.minY >= compactReceipt.frame.maxY - 1
-            && !compactPreview.frame.intersects(compactSelection.frame)
-            && !compactPreview.frame.intersects(compactMore.frame),
-            "Compact media leads its title and receipt without covering selection or actions")
-        try saveFixtureImage(hosting, filename: "project-compact-media@2x.png", directory: fixtures)
-        maximumRows = max(maximumRows, try checkNativeRows(hosting, itemCount: 1_002))
-        try await press("project-view-toggle", in: hosting, message: "Preview grid can be restored")
-        try await settle(hosting)
+        if bubble {
+            try await checkBubbleStackNavigation(hosting, window: window, state: state, project: project)
+        } else {
+            let compactToggle = try await find("project-view-toggle", in: hosting)
+            try expect(compactToggle.press(), "Compact view toggle is active")
+            try await settle(hosting)
+            let compactPreview = try await find("project-preview-" + imageID, in: hosting)
+            let compactCard = try await find("project-card-" + imageID, in: hosting)
+            let compactTitle = try await find("project-details-" + imageID, in: hosting)
+            let compactReceipt = try await find("project-receipt-" + imageID, in: hosting)
+            let compactSelection = try await find("project-select-" + imageID, in: hosting)
+            let compactMore = try await find("project-more-" + imageID, in: hosting)
+            let compactPreviewHeight = min(150, max(100, compactPreview.frame.width * 0.58))
+            try expect(abs(compactPreview.frame.height - compactPreviewHeight) < 1 && compactPreview.frame.width >= 64
+                && abs(compactPreview.frame.width - (compactCard.frame.width - 24)) < 2
+                && compactCard.frame.insetBy(dx: -1, dy: -1).contains(compactPreview.frame),
+                "Compact media fills its padded card width with a bounded content-first preview: \(compactPreview.frame) in \(compactCard.frame)")
+            try expect(compactPreview.frame.minY >= compactTitle.frame.maxY - 1
+                && compactTitle.frame.minY >= compactReceipt.frame.maxY - 1
+                && !compactPreview.frame.intersects(compactSelection.frame)
+                && !compactPreview.frame.intersects(compactMore.frame),
+                "Compact media leads its title and receipt without covering selection or actions")
+            try saveFixtureImage(hosting, filename: "project-compact-media@2x.png", directory: fixtures)
+            maximumRows = max(maximumRows, try checkNativeRows(hosting, itemCount: 1_002))
+            try await press("project-view-toggle", in: hosting, message: "Preview grid can be restored")
+            try await settle(hosting)
+        }
 
         // Empty card padding remains a mouse target without becoming a second
         // hidden keyboard button. Exercise the actual native event path.
@@ -1437,7 +1487,7 @@ import SwiftUI
             // buttons. The redundant non-task inner group is merged away;
             // standalone card QA also uses this outer group for card bounds.
             let content = try await find("project-card-" + imageID, in: host)
-            let expectedHeight = min(260, max(160, media.frame.width * 0.67)) * min(1.15, factor)
+            let expectedHeight = bubble ? min(86 * factor, media.frame.width / 1.5) : min(260, max(160, media.frame.width * 0.67)) * min(1.15, factor)
             titleHeights[factor] = title.frame.height; previewHeights[factor] = media.frame.height
             try expect(zoom.isInteracting && table(in: host) === originalTable && originalTable.numberOfRows == originalRows,
                 "\(Int(factor * 100))% zoom retains the same native table and gesture-locked row identities")
@@ -1448,7 +1498,7 @@ import SwiftUI
                 "Live \(Int(factor * 100))% zoom keeps the readable full-width title, scaled media and complete card content")
             for (identifier, width) in [("project-select-" + imageID, CGFloat(32)),
                                         ("project-select-" + taskID, 32),
-                                        ("project-task-toggle-" + taskID, 50)] {
+                                        ("project-task-toggle-" + taskID, bubble ? 32 : 50)] {
                 let control = try await find(identifier, in: host)
                 let bounds = control.interactionFrame
                 try expect(abs(bounds.width - width) <= 1 && abs(bounds.height - 32) <= 1,
@@ -1519,9 +1569,10 @@ import SwiftUI
         replacement.title = (0..<6).map { "Fictional edited task line \($0)" }.joined(separator: "\n")
         try await settle(host)
         let tallTaskCard = try await find("project-card-" + taskID, in: host)
-        let changedTitle = try await find("capture-card-title-" + replacement.id.uuidString, in: host)
-        try expect(changedTitle.valueText == replacement.title && changedTitle.frame.height <= 42,
-            "The authored title updates in its two-line header before a store revision")
+        let changedTitle = try await find((bubble ? "capture-open-title-" : "capture-card-title-") + replacement.id.uuidString, in: host)
+        let changedText = bubble ? changedTitle.label == "Open " + replacement.title : changedTitle.valueText == replacement.title
+        try expect(changedText && changedTitle.frame.height <= 42,
+            "The authored title updates in its two-line header before a store revision; label=\(changedTitle.label.debugDescription), expected=\(replacement.title.debugDescription), value=\(changedTitle.valueText.debugDescription), frame=\(changedTitle.frame)")
         let tallTaskHeight = tallTaskCard.frame.height
         try expect(abs(tallTaskCard.frame.width - taskWidth) <= 1 && tallTaskCard.frame.height > shortTaskHeight + 30,
             "Observable task content grows the same-width card without saving or replacing its Capture")

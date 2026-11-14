@@ -100,6 +100,8 @@ final class CaptionSelectionTransfer: ObservableObject {
 /// hidden by a filter cannot silently join a pending management operation.
 @MainActor
 struct CaptionSelectionScope<Content: View>: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.daBinAccent) private var accent
     @ObservedObject var state: AppState
     let captures: [Capture]
     let contextID: String
@@ -146,7 +148,10 @@ struct CaptionSelectionScope<Content: View>: View {
                             .font(.system(size: 12, weight: .medium))
                             .accessibilityIdentifier("caption-selection-count")
                         Button { selection.selectAll(in: captures) } label: {
-                            Text("Select all").frame(minHeight: 32).contentShape(Rectangle())
+                            Text("Select all").padding(.horizontal, workspaceStyle == .bubble ? 8 : 0)
+                                .frame(minHeight: 32)
+                                .background { if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) } }
+                                .contentShape(Rectangle())
                         }.buttonStyle(.plain)
                             .accessibilityIdentifier("caption-select-all")
                     }
@@ -173,10 +178,10 @@ struct CaptionSelectionScope<Content: View>: View {
                     }
                 }
                 .disabled(unavailable)
-                .padding(.horizontal, 14).padding(.vertical, 6)
+                .padding(.horizontal, 14).padding(.vertical, workspaceStyle == .bubble ? 0 : 6)
                 .frame(maxWidth: selectionToolbarMaxWidth ?? .infinity, alignment: .leading)
                 .frame(maxWidth: .infinity)
-                .background(Palette.soft)
+                .background(workspaceStyle == .bubble ? Color.clear : Palette.soft)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("caption-selection-actions")
             }
@@ -271,6 +276,7 @@ private struct ObservedCaptionSelectionButton: View {
 
 /// Shared by the actionable card button and the read-only walkthrough sample.
 struct CaptionSelectionMark: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.daBinAccent) private var accent
     let selected: Bool
     var partial = false
@@ -280,8 +286,14 @@ struct CaptionSelectionMark: View {
             .font(.system(size: 16, weight: .medium))
             .foregroundStyle(selected || partial ? accent : Palette.muted)
             .frame(width: 32, height: 32)
-            .background(selected || partial ? accent.opacity(0.15) : Palette.soft,
-                        in: RoundedRectangle(cornerRadius: 8))
+            .background {
+                if workspaceStyle == .bubble {
+                    DaBinBubbleSurface(tint: selected || partial ? accent : Palette.muted, role: .orb)
+                        .frame(width: 23, height: 23)
+                } else {
+                    RoundedRectangle(cornerRadius: 8).fill(selected || partial ? accent.opacity(0.15) : Palette.soft)
+                }
+            }
             .contentShape(Rectangle())
     }
 }

@@ -64,6 +64,8 @@ public final class RobotAppFrameView: NSView {
 
     private let contentContainer = NSView(frame: .zero)
     private let contentRevealMask = CAShapeLayer()
+    private var bubbleChromeEnabled = false
+    private var appliedChromeScale: CGFloat?
     private let projectRecordingSign: RobotProjectSignView
     var recordingProjectName: String? { projectRecordingSign.projectName }
     var recordingSignIsVisible: Bool { !projectRecordingSign.isHidden }
@@ -182,11 +184,15 @@ public final class RobotAppFrameView: NSView {
                                                  y: contentContainer.bounds.midY)
             contentRevealMask.path = BoardWindowChrome.path(in: contentContainer.bounds)
 
-            layoutTorso()
+            // The frame still owns its resize regions in Bubble. Its hidden
+            // metal rails need geometry only for transitions or Classic.
+            if !bubbleChromeEnabled || phase != .open {
+                layoutTorso()
+                layoutArms()
+                layoutOutlineAndSeam()
+            }
             layoutHead()
-            layoutArms()
             layoutLegs()
-            layoutOutlineAndSeam()
             updateChromeBackingScale()
             layoutProjectRecordingSign()
         }
@@ -202,6 +208,25 @@ public final class RobotAppFrameView: NSView {
     public override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         updateChromeBackingScale()
+    }
+
+    /// The robot and its existing drag/resize regions stay mounted. Only the
+    /// metal pieces outlining the hosted workspace are removed in Bubble.
+    func setBubbleChromeEnabled(_ enabled: Bool) {
+        guard enabled != bubbleChromeEnabled else { return }
+        bubbleChromeEnabled = enabled
+        updateInputBacking()
+        withoutActions {
+            if !enabled && !bounds.isEmpty {
+                layoutTorso()
+                layoutArms()
+                layoutOutlineAndSeam()
+            }
+            for chrome in [leftTorsoLayer, rightTorsoLayer, frameOutlineLayer,
+                           centerSeamLayer, transitionSeamLayer, leftArmLayer, rightArmLayer] as [CALayer] {
+                chrome.isHidden = enabled
+            }
+        }
     }
 
     func setProjectRecording(projectName: String?, color: NSColor?, isEnabled: Bool,
@@ -235,6 +260,8 @@ public final class RobotAppFrameView: NSView {
     private func updateChromeBackingScale() {
         let measured = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
         let scale = measured.isFinite && measured > 0 ? measured : 1
+        guard appliedChromeScale != scale else { return }
+        appliedChromeScale = scale
         // SwiftUI/AppKit own their view backing layers. Only update the custom
         // vector layers and masks, including on mixed-density display moves.
         func update(_ target: CALayer) {
@@ -247,6 +274,10 @@ public final class RobotAppFrameView: NSView {
         withoutActions {
             (decorationLayers + [frameOutlineLayer, centerSeamLayer,
                 transitionSeamLayer, contentRevealMask]).forEach(update)
+            // These persistent masks can be detached while a transition is
+            // active. They must also follow a screen change during that time.
+            if leftTorsoLayer.mask == nil { update(leftTorsoMask) }
+            if rightTorsoLayer.mask == nil { update(rightTorsoMask) }
             contentContainer.layer?.allowsEdgeAntialiasing = true
         }
     }
@@ -321,7 +352,7 @@ public final class RobotAppFrameView: NSView {
         guard event.type == .leftMouseDown, let window, isFrameVisible, !isTransitioning else { return }
         let localPoint = convert(event.locationInWindow, from: nil)
         let edge = BoardResizeGeometry.interactionEdge(at: localPoint, in: bounds)
-        let pointer = window.convertPoint(toScreen: event.locationInWindow)
+        let pointer = WindowDragSession.screenPoint(for: event, in: window)
         if acceptsHeadInteraction(at: localPoint) {
             // A first click must not restore an expanded window or resize it:
             // that would move the head away before the second click arrives.
@@ -363,9 +394,9 @@ public final class RobotAppFrameView: NSView {
 
     public override func mouseDragged(with event: NSEvent) {
         guard let window else { return }
-        let pointer = window.convertPoint(toScreen: event.locationInWindow)
+        let pointer = WindowDragSession.screenPoint(for: event, in: window)
         if let pending = pendingHeadPress {
-            guard hypot(pointer.x - pending.x, pointer.y - pending.y) >= 3 else { return }
+            guard WindowDragSession.hasMoved(from: pending, to: pointer) else { return }
             pendingHeadPress = nil
             beginWindowInteraction(edge: [], at: pending, in: window)
         }
@@ -386,7 +417,7 @@ public final class RobotAppFrameView: NSView {
             onResizeEnded?()
         } else if dragSession != nil {
             dragSession = nil
-            if let window { onDragEnded?(window.convertPoint(toScreen: event.locationInWindow)) }
+            if let window { onDragEnded?(WindowDragSession.screenPoint(for: event, in: window)) }
         }
     }
 
@@ -855,7 +886,7 @@ public final class RobotAppFrameView: NSView {
             fade.timingFunction = CAMediaTimingFunction(name: .linear)
             fade.beginTime = layer?.convertTime(started, from: nil) ?? started
             layer?.add(fade, forKey: "robotFrame.reduced")
-            finish(after: fade.duration, generation: generation, open: opening, completion: completion)
+            finish(at: started + fade.duration, generation: generation, open: opening, completion: completion)
             return
         }
 
@@ -950,7 +981,7 @@ public final class RobotAppFrameView: NSView {
         withoutActions { transitionSeamLayer.opacity = 0 }
         animateCharacterEyes(opening: opening, continuing: continuing, duration: duration, started: started,
                              scales: eyeScales, positions: eyePositions)
-        finish(after: duration, generation: generation, open: opening, completion: completion)
+        finish(at: started + duration, generation: generation, open: opening, completion: completion)
     }
 
     private func addTrack(to target: CALayer, keyPath: String, values: [Any], times: [Double],
@@ -1103,6 +1134,7 @@ public final class RobotAppFrameView: NSView {
         transitionTask?.cancel()
         transitionTask = nil
         phase = newPhase
+        updateInputBacking()
         isTransitioning = true
         isFrameVisible = true
         projectRecordingSign.isHidden = true
@@ -1116,10 +1148,13 @@ public final class RobotAppFrameView: NSView {
         isTransitioning = false
     }
 
-    private func finish(after duration: TimeInterval, generation: UInt,
+    private func finish(at deadline: CFTimeInterval, generation: UInt,
                         open: Bool, completion: (() -> Void)?) {
         transitionTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(duration))
+            // The visual clock starts when Core Animation receives its beginTime.
+            // A busy first layout can delay this task's first turn on the main actor.
+            let remaining = deadline - CACurrentMediaTime()
+            if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
             guard let self, !Task.isCancelled, generation == self.transitionGeneration else { return }
             self.transitionTask = nil
             self.removeTransitionAnimations()
@@ -1142,6 +1177,7 @@ public final class RobotAppFrameView: NSView {
             layer?.opacity = 1
         }
         phase = open ? .open : .hidden
+        updateInputBacking()
         isTransitioning = false
         isFrameVisible = open
         contentContainer.isHidden = !open
@@ -1150,6 +1186,16 @@ public final class RobotAppFrameView: NSView {
         nextBlinkTime = open && !reduceMotionActive ? CACurrentMediaTime() + 4.6 : .greatestFiniteMagnitude
         if !open { resetEyes() }
         layoutProjectRecordingSign()
+    }
+
+    private func updateInputBacking() {
+        // WindowServer passes fully transparent pixels of a borderless panel to
+        // the next window before NSView.hitTest is consulted. Retain a faint
+        // full-frame surface for the open workspace, including its resize grips.
+        withoutActions {
+            layer?.backgroundColor = bubbleChromeEnabled && phase == .open
+                ? NSColor.black.withAlphaComponent(0.02).cgColor : NSColor.clear.cgColor
+        }
     }
 
     private func applyOpenModelState() {

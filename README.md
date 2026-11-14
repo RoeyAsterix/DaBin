@@ -1,6 +1,8 @@
 # DaBin
 
-**Build 180 adds caption tabs, shelf pins and project shortcuts.** Comments appear beneath a caption’s preview. Click a card’s pin to add or remove it from its project shelf. Choose a project in **Manage projects** to set an optional filing shortcut. Copy a file or text in another app and press the shortcut to save it directly to that project. The reMarkable integration is at the bottom of **Settings → Storage**.
+**The local Bubble workspace includes compact captions, task cards and an updated capture menu.** [Screenshots, animation and local QA](docs/qa/bubble-workspace-2026-11-14/REPORT.md).
+
+**Build 180 adds caption tabs, shelf pins and project shortcuts.** Comments appear beneath a caption’s preview. Click a card’s pin to add or remove it from its project shelf. Choose a project in **Manage projects** to set an optional filing shortcut. Copy a file or text in another app and press the shortcut to save it directly to that project. The reMarkable integration is at the bottom of **Settings → Storage**. Apple made build 180 available to internal testers on 14 November. [Release verification](docs/qa/testflight-180-final/README.md).
 
 **Build 179 adds reMarkable to the guided tour.** Choose the purple **Start walkthrough** link or open **Settings → Access → Run tutorial**. Watch DaBin lift a print proof, react to a reminder and guide you through importing a notebook into a project. All fifteen chapters use fictional material. [Build 179 release materials](docs/app-store/distribution-0.4.108-179/) · [reMarkable quick guide](docs/DaBin-reMarkable-Quick-Guide.pdf).
 
@@ -12,7 +14,7 @@
 
 **Build 175 introduced cross-display dragging.** Drag the robot head or the six-dot grip beside Search to move DaBin between displays. The installed workspace completed a round trip between a VG27A monitor and the built-in Retina display. [Window test results](docs/qa/window-drag-2026-11-13/drag-release.json) · [Installation and live checks](docs/qa/window-drag-2026-11-13/installed-175.json).
 
-**Build 174 introduced reMarkable notebooks.** Adds optional one-way reMarkable notebooks in **Settings → Storage**. The approved local companion connection imported 51 notebooks, restored after the final app replacement, and repeated sync kept the same 51 cards. Task state, comments, custom titles and project choices survive updates. Unsupported formats or unavailable local pages request a PDF export or a completed companion download. [Feature, limits and validation](docs/qa/remarkable-2026-11-12/REPORT.txt) · [Installation receipt](docs/qa/remarkable-2026-11-12/installed-174.json). Internal TestFlight remains on [build 173](docs/qa/submission-173-2026-11-12/testflight-173.json); its App Store review draft remains pending at the owner's request.
+**Build 174 introduced reMarkable notebooks.** Adds optional one-way reMarkable notebooks in **Settings → Storage**. The approved local companion connection imported 51 notebooks, restored after the final app replacement, and repeated sync kept the same 51 cards. Task state, comments, custom titles and project choices survive updates. Unsupported formats or unavailable local pages request a PDF export or a completed companion download. [Feature, limits and validation](docs/qa/remarkable-2026-11-12/REPORT.txt) · [Installation receipt](docs/qa/remarkable-2026-11-12/installed-174.json). At that checkpoint the internal TestFlight build was [173](docs/qa/submission-173-2026-11-12/release-status.json); its App Store review draft remains pending at the owner's request.
 
 [reMarkable quick guide (PDF)](docs/DaBin-reMarkable-Quick-Guide.pdf) · [Two-page guide](docs/app-store/distribution-0.4.107-172-2026-11-12/Guide/DaBin-Quick-Guide.pdf) · [Animated guide](docs/guide/index.html).
 
@@ -81,7 +83,7 @@ Settings groups appearance, robot/shortcuts, capture, local storage/search, priv
 
 ## Current QA status
 
-The [current full QA report](docs/qa/full-qa-172-2026-11-12/REPORT.md) records the latest function, stress, durability and materials results. Build 172’s preceding targeted run passed 3,069 checks across eleven Release suites and verified local installation. Its exact Apple-signed package was validated and the internal group shows Testing. [Targeted results](docs/qa/workspace-172-2026-11-12/REPORT.md) · [Apple delivery](docs/qa/testflight-172-2026-11-12/delivery.json).
+The [current full QA report](docs/qa/full-qa-172-2026-11-12/REPORT.md) records the latest function, stress, durability and materials results. Build 172’s preceding targeted run passed 3,069 checks across eleven Release suites and verified local installation. Its exact Apple-signed package was validated and the internal group shows Testing. [Targeted results](docs/qa/workspace-172-2026-11-12/REPORT.md) · [Apple delivery](docs/qa/testflight-172-2026-11-12/release-status.json).
 
 ### Historical build 156 qualification
 

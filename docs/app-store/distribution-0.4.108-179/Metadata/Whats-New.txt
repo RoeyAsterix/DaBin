@@ -1,0 +1,1 @@
+Bring reMarkable notebooks into projects from a local companion library or a folder of PDF exports. DaBin refreshes existing copies as the source changes. A new walkthrough uses expressive gestures, a reminder clock and a reel recorder to show each step. Look for the bold purple Start walkthrough link in the footer.

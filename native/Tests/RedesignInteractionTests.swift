@@ -507,7 +507,8 @@ import SwiftUI
         try await type("3", label: "Minutes")
         guard let cancelField = try await find(label: "Minutes").object as? NSTextField,
               let cancelContent = cancelField.window?.contentView else { throw missing("Duration Cancel form") }
-        try await press(label: "Cancel", in: cancelContent)
+        let inlineBubble = nodes(cancelContent).contains { $0.identifier == "bubble-focus-form" }
+        try await press(label: inlineBubble ? "Close focus duration" : "Cancel", in: cancelContent)
         try expect(capture.taskPlanning?.effortMinutes == 2 && capture.taskPlanning?.focusSession?.isRunning != true,
             "Cancelling the native duration form preserves its saved duration and paused state")
         state.back(); await settle()
@@ -694,9 +695,21 @@ import SwiftUI
             try await press(id: "caption-select-\(capture.id.uuidString)")
             try expect(selection.selectedIDs.isEmpty && state.route == route,
                 "Deselecting the narrow task preserves its current destination")
-            for prefix in ["capture-copy-", "capture-trash-", "capture-trail-", "task-focus-duration-", "task-focus-play-"] {
+            for prefix in ["capture-copy-", "capture-trash-", "capture-trail-"] {
                 try expect(!nodes(hosting).contains { $0.identifier == prefix + capture.id.uuidString },
                     "Secondary action \(prefix) is not duplicated across the narrow content area")
+            }
+            for prefix in ["task-focus-duration-", "task-focus-play-"] {
+                let id = prefix + capture.id.uuidString
+                if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+                    let control = try await find(id: id)
+                    try expect(card.interactionFrame.insetBy(dx: -1, dy: -1).contains(control.interactionFrame)
+                               && control.interactionFrame.width >= 25 && control.interactionFrame.height >= 24,
+                               "The compact Bubble task keeps its \(prefix) button accessible inside the card")
+                } else {
+                    try expect(!nodes(hosting).contains { $0.identifier == id },
+                               "The narrow Classic task keeps its \(prefix) action in More")
+                }
             }
             let menu = try await cardMenu(capture, window: window)
             _ = try menuItem(menu, title: "Copy", id: CaptureCopyButton.accessibilityIdentifier(for: [capture]))

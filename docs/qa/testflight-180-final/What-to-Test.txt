@@ -1,0 +1,10 @@
+Caption cards and the shelf
+Open an image, PDF or text caption. Read its comments beneath the preview. Use the four tabs to add a comment, set a reminder and see file details. Switch tabs and resize the window. Use the pin on a card, open Projects → Shelf (or Project actions (…) → Shelf view inside a named project) to find it, then click the pin again to remove it. Reopen DaBin and check that your shelf is how you left it.
+
+A shortcut for one project
+Open Manage projects and choose a project. Record an unused keyboard combination. Select a saved caption in DaBin and press the shortcut. Then copy a file in Finder, keep Finder in front and press the same shortcut. Check that each item appears in the chosen project. Try assigning the same combination to another project, then turn the shortcut off and confirm the combination no longer files items. Shortcuts are off until you set one up.
+
+Menus and Storage
+Use both the pointer and keyboard to choose a menu action. Try Escape, click outside and repeat with Reduce Motion enabled. In Settings → Storage, scroll past the archive controls to find reMarkable notebooks. Use a folder of sample PDFs to try one-way import.
+
+Please report the tab, window width and macOS version if a control is hard to find or behaves unexpectedly.

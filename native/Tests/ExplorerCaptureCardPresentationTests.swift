@@ -201,7 +201,11 @@ import SwiftUI
         try expect(activation == .success && window.frame.maxX < 0 && !window.isKeyWindow, "Only own offscreen non-key Explorer fixtures initialize")
         await settle(hosting)
         let card = try await find(hosting, id: "fixture-explorer-card")
-        let open = try await find(hosting, id: "workspace-item-\(capture.id.uuidString)")
+        let bubble = EnvironmentValues().daBinWorkspaceStyle == .bubble
+        let bodyID = "workspace-item-\(capture.id.uuidString)"
+        let opensThroughTitle = bubble && !nodes(hosting).contains { $0.identifier == bodyID }
+        let openID = opensThroughTitle ? "capture-open-title-\(capture.id.uuidString)" : bodyID
+        let open = try await find(hosting, id: openID)
         let category = capture.isTask ? "Task" : captureTypeLabel(capture.kind)
         let body = CaptureCardPreviewPolicy.contentText(capture,
             attachments: capture.isTask ? state.store.attachments(for: capture) : [])
@@ -210,15 +214,17 @@ import SwiftUI
         try expect(open.label == "Open \(CaptureCardPreviewPolicy.title(capture))"
             && open.valueText == spokenReceipt,
             "The single content action exposes its readable excerpt, exact capture receipt and category")
-        try expect(abs(card.frame.width - width) < 1 && card.frame.height > 80
-            && window.frame.insetBy(dx: -1, dy: -1).contains(card.frame), "Actual Explorer card fits its complete narrow/normal window")
+        let widthFits = bubble ? (32...width + 1).contains(card.frame.width) : abs(card.frame.width - width) < 1
+        try expect(widthFits && card.frame.height > 32 && (bubble || card.frame.height > 80)
+            && window.frame.insetBy(dx: -1, dy: -1).contains(card.frame),
+            "\(name): Explorer card fits the proposed \(width)pt column, measured \(card.frame)")
         let project = try await find(hosting, label: capture.parentTaskID == nil ? "Project" : "Parent task project")
         let more = try await find(hosting, id: "explorer-more-\(capture.id.uuidString)")
         let choose = try await find(hosting, id: "caption-select-\(capture.id.uuidString)")
         let headingID = "capture-card-title-\(capture.id.uuidString)"
         if let expectedAuthoredTitle {
-            let heading = try await find(hosting, id: headingID)
-            try expect(heading.label == expectedAuthoredTitle || heading.valueText == expectedAuthoredTitle,
+            let heading = try await find(hosting, id: bubble ? "capture-open-title-\(capture.id.uuidString)" : headingID)
+            try expect(heading.label == expectedAuthoredTitle || heading.valueText == expectedAuthoredTitle || (bubble && heading.label == "Open " + expectedAuthoredTitle),
                        "The author's complete title is available in the card header")
             try expect(heading.frame.width > 0 && choose.frame.minX <= card.frame.minX + 13 && choose.frame.maxX <= heading.frame.minX + 1
                 && heading.frame.minY < choose.frame.maxY && choose.frame.minY < heading.frame.maxY,
@@ -228,7 +234,7 @@ import SwiftUI
                 && choose.frame.minX <= card.frame.minX + 13,
                 "Untitled captions start with the selection circle and reserve no heading space")
         }
-        try expect(choose.frame.minY >= open.frame.maxY - 1,
+        try expect(choose.frame.minY >= open.frame.maxY - 1 || (opensThroughTitle && choose.frame.maxX <= open.frame.minX),
                    "Selection is always visible above content without requiring hover")
         try expect(abs(choose.frame.midY - more.frame.midY) <= 1
             && choose.frame.maxX <= more.frame.minX,
@@ -250,8 +256,8 @@ import SwiftUI
                        "Content and overflow retain 32-point native hit targets at every zoom")
         }
         try expect(!open.frame.intersects(more.frame), "The open surface never covers overflow actions")
-        try expect(open.frame.width >= card.frame.width - 25,
-                   "Caption content uses the full card width independently of footer controls")
+        try expect(bubble ? open.frame.width >= 32 : open.frame.width >= card.frame.width - 25,
+                   "Caption content has a usable independent target")
         try expect(project.frame.maxY <= open.frame.minY + 1,
                    "Project context follows content instead of leading the creative")
         let expectedProject = ExplorerQuery.project(of: capture, in: state.store.captures) ?? "Unfiled"
@@ -285,12 +291,17 @@ import SwiftUI
         if large {
             let preview = try await find(hosting, id: "explorer-preview-\(capture.id.uuidString)")
             previewHeight = preview.frame.height
-            try expect((99.5...300.5).contains(previewHeight) && preview.frame.width >= previewWidth - 1,
+            let sizeFits = bubble
+                ? (32...300.5).contains(previewHeight) && preview.frame.width >= 32
+                : (99.5...300.5).contains(previewHeight) && preview.frame.width >= previewWidth - 1
+            try expect(sizeFits,
                        "Media and filename fallbacks have a bounded preview area across narrow widths and zoom levels")
             try expect(card.frame.insetBy(dx: -1, dy: -1).contains(preview.frame) && !open.frame.intersects(preview.frame),
                        "Media preview is contained and independent from its supporting label")
-            try expect(preview.frame.minY >= open.frame.maxY - 1,
-                       "Available creative is the first card region, above the label and metadata")
+            let followsHeader = preview.frame.maxY <= open.frame.minY + 1
+            let leadsBody = preview.frame.minY >= open.frame.maxY - 1 || (bubble && preview.frame.maxX <= open.frame.minX + 1)
+            try expect((opensThroughTitle ? followsHeader : leadsBody) && preview.frame.minY >= project.frame.maxY - 1,
+                       "The media fits between its titled header and metadata or leads its supporting body copy")
         } else {
             try expect(!nodes(hosting).contains { $0.identifier == "explorer-preview-\(capture.id.uuidString)" },
                        "Missing local derivatives and text captures reserve no blank preview")
@@ -388,7 +399,7 @@ import SwiftUI
         try expect(selection.calls == 1 && state.workspace.selectedCaptureID == capture.id
             && state.route == .detail && state.selectedCapture?.id == capture.id && state.detailFocus == nil,
                    "Ordinary content opening records selection once and opens this capture's in-app preview")
-        _ = try await find(hosting, id: "workspace-item-\(capture.id.uuidString)")
+        _ = try await find(hosting, id: openID)
         let contentSelectionCalls = selection.calls
         if checkPreviewActivation {
             try expect(large, "Preview activation regression uses a real media or unavailable-file surface")

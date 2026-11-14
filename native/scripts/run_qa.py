@@ -592,6 +592,8 @@ def compilation_conditions(distribution, configuration):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--storage-only", action="store_true", help="Run all non-focus suites, including isolated lifecycle integration")
+    parser.add_argument("--bubble-theme", action="store_true",
+                        help="Use Bubble by default in direct-channel QA boards and standalone views")
     parser.add_argument("--configuration", choices=["Release", "Debug"], default="Release")
     parser.add_argument("--distribution", choices=["direct", "app-store"], default="direct",
                         help="Compile production and tests for this channel; app-store does not sign or verify sandbox runtime")
@@ -607,6 +609,8 @@ def main():
     args = parser.parse_args()
     if args.list:
         print("\n".join(NONFOCUS + WINDOW)); return 0
+    if args.bubble_theme and args.distribution != "direct":
+        parser.error("The Bubble theme is available in local direct builds only")
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
     if args.compile_timeout <= 0:
@@ -629,13 +633,17 @@ def main():
     selected = args.only or (NONFOCUS if args.storage_only else NONFOCUS + WINDOW)
     selected = list(dict.fromkeys(selected))
     started = datetime.datetime.now(datetime.timezone.utc)
-    run_dir = ROOT / "build/qa/runs" / (started.strftime("%Y%m%dT%H%M%S%fZ") + "-" + args.distribution)
-    run_dir.mkdir(parents=True)
+    runs_root = ROOT / "build/qa/runs"
+    runs_root.mkdir(parents=True, exist_ok=True)
+    run_dir = Path(tempfile.mkdtemp(dir=runs_root,
+        prefix=started.strftime("%Y%m%dT%H%M%S%fZ") + "-" + args.distribution + "-"))
     inputs = input_snapshot(selected)
     initial_fingerprint = fingerprint(inputs)
     compiler = capture(["xcrun", "swiftc", "--version"])
     sdk_version = capture(["xcrun", "--sdk", "macosx", "--show-sdk-version"])
     definitions = compilation_conditions(args.distribution, args.configuration)
+    if args.bubble_theme:
+        definitions.append("DABIN_BUBBLE_QA")
     report = {"schemaVersion": 1, "startedAtUTC": started.isoformat(),
               "configuration": args.configuration, "target": TARGET,
               "distribution": args.distribution, "compileDefinitions": definitions,
@@ -646,6 +654,7 @@ def main():
               "swiftVersion": compiler, "sdkVersion": sdk_version,
               "os": capture(["sw_vers"]), "architecture": platform.machine(),
               "guiSessionRequirement": "Window suites require an unlocked, logged-in macOS session; focus failures remain failures.",
+              "defaultWorkspaceStyle": "bubble" if args.bubble_theme else "classic",
               "fixtureRoot": fixture_root,
               "fixtureScope": "Copied test-wrapper temporary roots only; not default product storage/resource qualification"
                   if fixture_root else "Unmodified Foundation temporary-directory behavior",

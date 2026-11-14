@@ -207,6 +207,68 @@ import SwiftUI
         try expect(reader.terminationStatus == 0, "Selected ZIP opens with the native archive reader")
         return unpacked.appendingPathComponent("DaBin project")
     }
+    /// Mount the complete compact board so these controls exercise its actual
+    /// Bubble menu host, native text editors, and routing under a single window.
+    private static func checkBubbleCreation(state: AppState, host: NSHostingView<AnyView>, defaults: UserDefaults) async throws {
+        let theme = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true)
+        theme.setWorkspaceStyle(.bubble)
+        state.route = .daily
+        guard let window = host.window else { throw NSError(domain: "CaptionSelectionInteractionTests", code: 20) }
+        let originalSize = window.frame.size
+        defer { window.setContentSize(originalSize) }
+        window.setContentSize(NSSize(width: 400, height: 480))
+        try await mount(BoardView(state: state, theme: theme), in: host)
+
+        func type(_ text: String) throws {
+            func editor(in view: NSView) -> NSTextView? {
+                if let view = view as? NSTextView, view.isEditable && !view.isFieldEditor { return view }
+                return view.subviews.lazy.compactMap { editor(in: $0) }.first
+            }
+            guard let native = editor(in: host) else {
+                throw NSError(domain: "CaptionSelectionInteractionTests", code: 21,
+                    userInfo: [NSLocalizedDescriptionKey: "The composer has no editable native text surface"])
+            }
+            native.insertText(text, replacementRange: NSRange(location: 0, length: (native.string as NSString).length))
+        }
+
+        func pressLabel(_ label: String) async throws {
+            for _ in 0..<6 {
+                if let node = nodes(host).first(where: { $0.role == "AXButton" && $0.label == label && $0.enabled }) {
+                    try expect(node.press(), "Native Bubble button performs " + label)
+                    try await settle(host)
+                    return
+                }
+                try await settle(host)
+            }
+            throw NSError(domain: "CaptionSelectionInteractionTests", code: 22,
+                userInfo: [NSLocalizedDescriptionKey: "Missing enabled Bubble button " + label])
+        }
+
+        try await pressLabel("New note")
+        try expect(state.route == .newNote, "The empty caption feed opens the native note composer")
+        try type("First Bubble receipt")
+        try await press("new-note-save", in: host)
+        try expect(state.store.captures.contains { $0.originalText == "First Bubble receipt" && !$0.isTask },
+                   "Native Bubble save keeps the entered caption")
+
+        try await press("timeline-action-add", in: host)
+        try await press("new-menu-task", in: host)
+        try expect(state.route == .newTask, "The Bubble create menu opens the task composer")
+        try type("Confirm the Bubble proof")
+        try await pressLabel("Add task")
+        try expect(state.store.captures.contains { $0.title == "Confirm the Bubble proof" && $0.isTask },
+                   "The Bubble task composer saves the entered task")
+        try await press("primary-workspace", in: host)
+        try expect(state.route == .library, "Projects opens from a created task")
+        try await press("primary-today", in: host)
+        try expect(state.route == .reminders, "Tasks opens through the same compact toolbar")
+        try await press("primary-inbox", in: host)
+        try await press("timeline-mode-weekly", in: host)
+        try expect(state.route == .weekly, "The Bubble toolbar switches the caption feed to Week")
+        try await press("timeline-mode-daily", in: host)
+        try expect(state.route == .daily, "The Bubble toolbar returns to Day")
+    }
+
     private static func run() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("DaBinSelectionQA-" + UUID().uuidString)
@@ -239,6 +301,12 @@ import SwiftUI
         }.value
         try expect(initialized == .success, "Own-process accessibility initializes")
         try expect(!window.isMainWindow && window.frame.maxX < 0, "Synthetic content stays offscreen")
+        #if DABIN_BUBBLE_QA
+        try await checkBubbleCreation(state: state, host: host, defaults: defaults)
+        for created in Array(store.captures) {
+            _ = try store.remove(created)
+        }
+        #endif
         let text = try store.capture(text: "Selected exact caption\nSecond line")[0]
         let link = try store.capture(text: "https://example.invalid/selection")[0]
         let bytes = Data("Selected original bytes".utf8)

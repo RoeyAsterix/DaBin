@@ -1,10 +1,38 @@
 # DaBin documentation
 
-Current candidate: **0.4.84 (140), final qualification pending**. [Release notes](RELEASE_NOTES_0.4.84.md) · [Central report](qa/production-ready-2026-10-17/REPORT.txt) · [Native guide](../native/README.md) · [Debugging guide](../native/DEBUGGING.md). Actual installed version, test results and current materials belong to that report. Historical receipts do not qualify changed sources.
+**The local Bubble workspace includes compact captions, task cards and an updated capture menu.** [Screenshots, animation and local QA](qa/bubble-workspace-2026-11-14/REPORT.md).
+
+**DaBin 0.4.108 (180) is available in internal TestFlight.** This build adds caption tabs, comments beneath previews, shelf pins and project filing shortcuts. The guided tour covers reMarkable notebook import. [Release verification](qa/testflight-180-final/README.md) · [Illustrated guide](guide/index.html) · [Store screenshots and videos](app-store/distribution-0.4.108-179/README.md).
+
+**Build 176 introduced the recording control and workspace transition.** The robot carries its visible pose from the camera island into the opening workspace. The header distinguishes Auto Capture and voice recording by symbol, with a pause badge and a steady active indicator under Reduce Motion. [Watch the workspace open and close](qa/record-and-robot-2026-11-13/DaBin-island-round-trip.mp4) · [Build 176 verification record](qa/record-and-robot-2026-11-13/verification-index.json).
+
+**Build 175 introduced cross-display dragging.** Drag the robot head or the six-dot grip beside Search to move DaBin between displays. The installed workspace completed a round trip between a VG27A monitor and the built-in Retina display. [Window test results](qa/window-drag-2026-11-13/drag-release.json) · [Installation and live checks](qa/window-drag-2026-11-13/installed-175.json).
+
+**Build 174 introduced reMarkable notebooks.** One-way reMarkable notebooks are available in Settings → Storage. The approved companion connection has 51 imported notebooks and survives app replacement without duplicates. [Current feature report and limits](qa/remarkable-2026-11-12/REPORT.txt) · [Exact verification index](qa/remarkable-2026-11-12/verification-index.json) · [Installed app](qa/remarkable-2026-11-12/installed-174.json). [Internal TestFlight build 173](qa/submission-173-2026-11-12/release-status.json) and its pending App Store draft are unchanged. The full build-173 QA and frozen materials retain their [dated scope](qa/full-qa-172-2026-11-12/REPORT.md).
+
+[reMarkable quick guide (PDF)](DaBin-reMarkable-Quick-Guide.pdf) · [Two-page guide](app-store/distribution-0.4.108-179/Guide/DaBin-Quick-Guide.pdf) · [Animated guide](guide/index.html).
+
+Build 172 includes styled calendars, task comments, focus duration preserved through resizing, single-click project previews in extended windows, and configurable opening dimensions. See the [native guide](../native/README.md) for controls and the [release workflow](RELEASING.md) for build/export validation.
+
+Speech-model setup is optional. You can record and play back voice captions without it. If you choose setup, Hugging Face sees your connection’s IP address and the model filenames requested; recordings, recording filenames, transcripts and speaker labels are not sent to that host. Transcription runs on your Mac, works offline after setup and has no cloud fallback. [Voice recording and model setup](guide/index.html#voice) · [Maintained guide source](guide/README.md).
+
+The records below are historical checkpoints. Their current-source and installed-build statements describe those dated runs.
+
+Historical build **0.4.101 (157)** repair covered native drag ownership, project keyboard selection, document magnification, zoom layout, long-text search, archive maintenance, image-region reuse and Notes controls. [Release notes](RELEASE_NOTES_0.4.101.md) · [Dated qualification](qa/repair-157-2026-11-03/REPORT.txt).
+
+Historical baseline at the start of build 157 repair: local **0.4.100 (156), Direct/ad-hoc**; recorded TestFlight **0.4.97 (153)**. The [build 156 report](qa/full-qa-155-2026-11-03/REPORT.txt) retains its 146/149 Direct result, selected Store/sandbox/XCTest checks, installation and unresolved gates. Those historical receipts do not qualify changed source. The repair report owns current acceptance and delivery status.
+
+Recent local updates: [task selection row, build 155](RELEASE_NOTES_0.4.99.md), [task sections, build 154](RELEASE_NOTES_0.4.98.md), [Show original, build 153](RELEASE_NOTES_0.4.97.md).
+
+Previous verified local build: **0.4.96 (152)**. Recording skips DaBin’s own copies and native selections while preserving excluded-app protection during keyboard handoff. Seven selected Direct Release suites pass 1,991 assertions, including native Search. Final compilation, signatures, installed app/updater bytes and startup readiness pass; installed recording stayed paused. [Release notes](RELEASE_NOTES_0.4.96.md) · [Clipboard report, evidence and scope limits](qa/auto-capture-own-copy-2026-11-03/REPORT.txt).
+
+Previous verified local build: **0.4.95 (151)**. [Release notes](RELEASE_NOTES_0.4.95.md) · [Central report](qa/task-redesign-2026-11-03/REPORT.txt) · [Native guide](../native/README.md) · [Debugging guide](../native/DEBUGGING.md). Saved tasks now have one scrolling page, fitted media with an explicit full-screen action, and expandable comments, reminders and planning below. Eleven targeted suites pass 7,462 assertions; thirteen current-source fictional-data visuals are reviewed. Corrected build, native Search, strict ad-hoc signature, installed-byte and read-only installed smoke checks pass. The report retains the initial installed candidate's crash and exact correction scope; historical receipts do not qualify changed sources. No Apple upload or public submission is implied.
+
+Earlier November updates remain documented: [inline project management, build 150](RELEASE_NOTES_0.4.94.md), [Captions cleanup, build 149](RELEASE_NOTES_0.4.93.md), [task detail, build 148](RELEASE_NOTES_0.4.92.md), and [weekly/shared-header behavior, build 147](RELEASE_NOTES_0.4.91.md).
 
 ## Historical build 137 checkpoint — 16 October 2026
 
-The following evidence, counts, installed-version statements and materials describe the frozen build 137 checkpoint. References to the latest source within this section mean that checkpoint's source, not the current build 140 candidate. The separate [build 138 workspace zoom verification](qa/workspace-zoom-setting-2026-10-16/REPORT.txt) remains historical as well.
+The following evidence, counts, installed-version statements and materials describe the frozen build 137 checkpoint. References to the latest source within this section mean that checkpoint's source, not the current candidate. The separate [build 138 workspace zoom verification](qa/workspace-zoom-setting-2026-10-16/REPORT.txt) remains historical as well.
 
 The latest source adds permanent global Search to **Captions/Inbox reached through the Captions button or logo**, alongside the existing Day/Week fields, and keeps one Back/Forward pair. This narrow **one-production-file BoardView correction** has a clean **10/10 selected Store Release pass, 4,776 reported checks**, on core `eea421256b6a11562cad04b8e04b0362d5abc453adcd14a225c95e017db164e9` (dylib begins `2f064064`). It uses normal Foundation temp, no fixture adapter or keyboard bypass and no source changes. Independent reconciliation verifies all 170 current production/resource inputs and exactly the BoardView plus two-test delta from the pre-Inbox core. The initial 9/10 run is preserved; only its stale Header date-control expectation was corrected before all ten reran on unchanged production. Latest local delivery and visual evidence is complete within its separate scopes below. This is selected functional acceptance, not a final full 146-suite or distribution readiness claim.
 
@@ -51,6 +79,7 @@ Release notes, walkthroughs, PDF guides and earlier QA reports below preserve th
 - [DaBin 0.4.18 two-second UI messages](RELEASE_NOTES_0.4.18.md)
 - [DaBin 0.4.19 smooth window corners and resize grips](RELEASE_NOTES_0.4.19.md)
 - [Reviewed 0.4.6 candidate notes](RELEASE_NOTES_0.4.6.md)
+- [Current Mac walkthrough](guide/index.html) · [Two-page PDF](app-store/distribution-0.4.107-171-2026-11-11/Guide/DaBin-Quick-Guide.pdf)
 - [Robot-led quick guide (historical PDF)](DaBin-Quick-Guide.pdf)
 - [Friendly product and guide copy](DaBin-Friendly-Copy.txt)
 - [Native app guide](../native/README.md)
@@ -90,7 +119,8 @@ The prototype and handoff folders preserve the design process. Their older invis
 - [Implementation notes](../native/IMPLEMENTATION_NOTES.md)
 - [Implementation plan](../native/IMPLEMENTATION_PLAN.md)
 - [QA results](../native/QA_RESULTS.md)
-- [Current QA campaign — 17 October 2026](qa/production-ready-2026-10-17/REPORT.txt)
+- [Current build 157 repair and qualification status](qa/repair-157-2026-11-03/REPORT.txt)
+- [Historical build 155/156 full QA campaign — 3 November 2026](qa/full-qa-155-2026-11-03/REPORT.txt)
 - [Mac App Store readiness](../native/APP_STORE_READINESS.md)
 - [App Store Connect draft](app-store/APP_STORE_CONNECT_DRAFT.md)
 - [Historical build 137 App Store submission pack](app-store/submission-pack-0.4.81-137-2026-10-16/README.txt)

@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "preparedFor": "Dot — DaBin product manager and R&D learning handoff",
+  "preparedDate": "2026-11-05",
+  "assembledAtUTC": "2026-11-05T19:00:25.001223+00:00",
+  "timezone": "Asia/Jerusalem",
+  "baseline": {
+    "version": "0.4.101",
+    "build": "157",
+    "bundleIdentifier": "com.dabin.mac",
+    "minimumMacOS": "14.0",
+    "architecture": "arm64",
+    "installedApp": "/Users/roeylibfeld/Applications/DaBin.app",
+    "frozenNativeSource": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/repair-157-2026-11-03/candidate11-source/native",
+    "editableRepository": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source",
+    "gitHeadAtHandoff": "4a53a4b69e3196a7e9405ddd90a5e1facba03457",
+    "gitHeadRepresentsCurrentBuild": false,
+    "productionSourceFingerprintFromReleaseRecord": "733b3a6c43bba19f1b6cd82e5f159cbda0110735e3b569bac2f8e83427d4d242"
+  },
+  "sourceParity": {
+    "method": "Read-only byte comparison of every frozen Sources/Resources file against canonical counterpart, plus canonical-extra check",
+    "comparedFiles": 191,
+    "differences": [],
+    "extraCanonicalFiles": [],
+    "scope": "Sources and Resources only; not runtime or test parity"
+  },
+  "releaseReceipt": {
+    "liveAppleCheckPerformed": false,
+    "lastVerifiedAtUTC": "2026-11-04T08:12:36.072020+00:00",
+    "appleState": "Waiting for Review",
+    "submitted": true,
+    "manualReleaseSelected": true,
+    "productionAcceptance": false,
+    "supportURL": "https://dabin-support.asterixrl.chatgpt.site",
+    "privacyURL": "https://dabin-support.asterixrl.chatgpt.site/privacy.html",
+    "supportContactEmail": "dabinsupport@gmail.com",
+    "supportFormActive": false
+  },
+  "handoffValidation": {
+    "sourceReadPerformed": true,
+    "freshRuntimeTestsPerformed": false,
+    "appModified": false,
+    "testScenarioCount": 65,
+    "checklistInitialStatus": "Not run; not a QA result",
+    "requiredDistinctions": [
+      "Tasks weekly deadline view is requested but not exposed; Captions Week is receipt history",
+      "Source-backed functionality does not establish complete runtime acceptance",
+      "Historical failures, latest source checks, physical tests and reference hardware are distinct evidence",
+      "Apple submission does not close internal production gates"
+    ]
+  },
+  "openQualification": [
+    "Strict 33 ms workspace/document zoom runloop gates",
+    "Corrected-build physical drag delivery and final document/media reading checks",
+    "Final sustained 5k/10k archive and large-image resource qualification",
+    "M1 MacBook Air 8 GiB macOS 14 reference hardware",
+    "Signed product launch and external-file grants on another Mac",
+    "Multi-display, sleep/wake, full enabled Auto Capture idle and controlled paired battery"
+  ],
+  "evidenceFiles": [
+    {
+      "path": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/LOCAL_APP_SOURCE.txt",
+      "sha256": "f7bd2c44fddf87c365a4df11a7d18c86511412abffac663d2f9d2a6b456aa5db"
+    },
+    {
+      "path": "/Users/roeylibfeld/Applications/DaBin.app/Contents/Info.plist",
+      "sha256": "3852d4d011818b7696d44d70d1bb785160de02bf48377c8bc74a58a168b3c3ad"
+    },
+    {
+      "path": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/repair-157-2026-11-03/candidate11-local-running-verification.json",
+      "sha256": "a8e14c4f7c374283cac3f6d0f36ff372d91eec95b0d785593c141236111f3bb4"
+    },
+    {
+      "path": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/repair-157-2026-11-03/repair157-acceptance-ledger.json",
+      "sha256": "1520996d65f0c4ecf4897dbafa07b36c8cb4033aa398cf981be4d0433ddf43be"
+    },
+    {
+      "path": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/docs/qa/repair-157-2026-11-03/REPORT.txt",
+      "sha256": "24106af51fb0ff67ffd96a5a96ee381b1b336ab4d03004e6bceebb6bc13246ae"
+    },
+    {
+      "path": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/app-store-review-submission-157-2026-11-04/submission-status.json",
+      "sha256": "62d67b8cd90a8e9818fb68c38ad7ed2a7693ddd71bc18f1e1a8873690c11a4ce"
+    },
+    {
+      "path": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/app-store-review-submission-157-2026-11-04/apple-waiting-for-review.txt",
+      "sha256": "97ccf3c95c472a2fc4f75359ce935b434cb49f78298fb2c1d350a20d325965d9"
+    },
+    {
+      "path": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/repair-157-2026-11-03/candidate11-source/native/Resources/PrivacyPolicy.md",
+      "sha256": "c15b3b0cc8c82470dce4d392bb845bb123bae834e6544a2286b2c9e070ecc552"
+    },
+    {
+      "path": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/repair-157-2026-11-03/candidate11-source/native/ARCHITECTURE.md",
+      "sha256": "bc87ec29722d1021f9475ecf7ef8537ef9a819faf9b1943a3f0042b5b7c31a39"
+    },
+    {
+      "path": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/repair-157-2026-11-03/candidate11-source/native/DEBUGGING.md",
+      "sha256": "17afeffbd0f6bf612f817d211006f78b8d7124745504a2afa1572bb2ee646514"
+    },
+    {
+      "path": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/docs/qa/full-local-qa-2026-10-15/harness/performance-harness/Config/ReleasePerformanceBudgets.json",
+      "sha256": "191a3af7036bf09997bfe34948b252b1cef32a5f986bf3a6a16ae6dcfde087de"
+    }
+  ],
+  "packageFiles": [
+    {
+      "name": "README.md",
+      "sha256": "9262bfe42e302a283ed65173e0239f18388e83665e4ebb94264ffdc6a8b34469"
+    },
+    {
+      "name": "START_HERE_FOR_DOT.txt",
+      "sha256": "8039a6e4125235fce5e3ff872aa983c21413d1ea21da5b692c9989c66a54cce6"
+    },
+    {
+      "name": "DABIN_PRODUCT_AND_RD_HANDOFF.md",
+      "sha256": "105a5df67217169b373c8023c46c4e9ccd32401a5f23ef622297f96f03b27232"
+    },
+    {
+      "name": "FEATURE_AND_FLOW_CHECKLIST.md",
+      "sha256": "49463f0bece88d4a769ec1217b4932b1b3c9476d6491183db3a20eb3b48552ce"
+    },
+    {
+      "name": "PERFORMANCE_TARGETS.json",
+      "sha256": "191a3af7036bf09997bfe34948b252b1cef32a5f986bf3a6a16ae6dcfde087de"
+    }
+  ],
+  "portableScope": "Product documentation and budget configuration only. No source bundle, user archive, credentials, private signing keys or personal review contacts."
+}

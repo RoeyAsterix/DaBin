@@ -1,0 +1,1 @@
+DaBin is a free desktop companion for capturing text, links and files, making tasks and keeping project notes on your Mac. This build adds visible shelf pins, caption tabs and optional project filing shortcuts. It also updates the app’s menus and moves local reMarkable notebook import to the bottom of Storage.

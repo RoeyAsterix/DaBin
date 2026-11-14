@@ -105,8 +105,9 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
 
     init(state: AppState, theme: ThemeSettings? = nil, dayExportController: DayExportActionController? = nil) {
         self.state = state
-        super.init(rootView: BoardView(state: state, theme: theme, dayExportController: dayExportController))
-        workspaceInput = WorkspaceInputController(state: state, host: self)
+        let boardTheme = theme ?? ThemeSettings()
+        super.init(rootView: BoardView(state: state, theme: boardTheme, dayExportController: dayExportController))
+        workspaceInput = WorkspaceInputController(state: state, host: self, theme: boardTheme)
         sizingOptions = []
         registerForDraggedTypes(InputService.dragTypes + [ExplorerTransfer.pasteboardType])
         searchFocusSubscription = state.$globalSearchFocusRequest.dropFirst()

@@ -456,12 +456,13 @@ import QuartzCore
                 eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw failure("Native drag event creation failed") }
             return event
         }
-        let startsOnHead = surface === frame && frame.headInteractionBounds.contains(local)
+        let waitsForMovement = (surface === frame && frame.headInteractionBounds.contains(local))
+            || (surface as? WindowDragHandleView)?.onClick != nil
         let frameBeforePress = board.frame
         surface.mouseDown(with: try event(.leftMouseDown, start))
-        if startsOnHead {
+        if waitsForMovement {
             try expect(!state.navigationWindowInteractionBlocked && board.frame == frameBeforePress,
-                       "The first robot-head press preserves geometry and remains a click until movement starts")
+                       "Click-capable window chrome preserves geometry until the press becomes a drag")
         } else {
             try expect(state.navigationWindowInteractionBlocked, "A header drag start blocks navigation until release")
         }
@@ -471,9 +472,9 @@ import QuartzCore
             let fraction = CGFloat(step) / 16
             let point = CGPoint(x: start.x + (finish.x - start.x) * fraction, y: start.y + (finish.y - start.y) * fraction)
             surface.mouseDragged(with: try event(.leftMouseDragged, point))
-            if !startsOnHead || hypot(point.x - start.x, point.y - start.y) >= 3 {
+            if !waitsForMovement || WindowDragSession.hasMoved(from: start, to: point) {
                 try expect(state.navigationWindowInteractionBlocked,
-                           "An active cross-display drag blocks navigation after the head click threshold")
+                           "An active cross-display drag blocks navigation after the movement threshold")
             }
             try expect(finite(board.frame), "Every intermediate native drag frame remains finite")
         }

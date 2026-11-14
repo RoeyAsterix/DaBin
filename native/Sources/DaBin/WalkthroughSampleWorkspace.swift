@@ -4,6 +4,7 @@ import SwiftUI
 /// the user's selectors, card actions, scroll restoration or attachment store.
 @MainActor
 struct WalkthroughSampleWorkspace: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let step: DaBinTutorialStep
     let beat: WalkthroughBeat
     private let example: WalkthroughExample
@@ -61,8 +62,8 @@ struct WalkthroughSampleWorkspace: View {
                             ForEach(day.captures) { capture in receipt(capture) }
                         }
                         .padding(8).frame(width: layout.columnWidth, alignment: .leading)
-                        .background(highlighted ? accent.opacity(0.07) : Palette.soft, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(highlighted ? accent : Palette.line) }
+                        .background(workspaceStyle == .bubble ? Color.clear : (highlighted ? accent.opacity(0.07) : Palette.soft), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : (highlighted ? accent : Palette.line)) }
                     }
                 }.padding(.horizontal, layout.horizontalPadding).padding(.vertical, 8)
                     .frame(width: layout.contentWidth)
@@ -81,9 +82,12 @@ struct WalkthroughSampleWorkspace: View {
                     Text(title).font(.system(size: 12, weight: selected ? .semibold : .medium))
                         .foregroundStyle(selected ? accent : Palette.muted)
                         .frame(maxWidth: .infinity, minHeight: 32)
-                        .background(selected ? Palette.surface : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                        .background {
+                            if selected && workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
+                            else { RoundedRectangle(cornerRadius: 7).fill(selected ? Palette.surface : Color.clear) }
+                        }
                 }
-            }.padding(2).background(Palette.soft, in: RoundedRectangle(cornerRadius: 10))
+            }.padding(2).background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 10))
                 .daBinTutorialAnchor(.todayControls)
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {

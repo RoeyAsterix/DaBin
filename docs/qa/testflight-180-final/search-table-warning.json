@@ -1,0 +1,9 @@
+{
+  "build": 180,
+  "observedCount": 14,
+  "frameworkMessage": " Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future.",
+  "suite": "SearchInputTests",
+  "result": "PASS: 1575 production Search permanent Projects/Tasks/Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste, scoped project Command-A/Space and immediate/animated reopen checks",
+  "priorInvestigation": "../testflight-179/project-search-table-warning.md",
+  "interpretation": "No failed native typing assertions or lost search results observed. Framework diagnostic remains an open compatibility watch item."
+}

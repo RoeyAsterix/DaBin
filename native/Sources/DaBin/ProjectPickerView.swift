@@ -57,10 +57,12 @@ struct ProjectColorChoice: Identifiable, Hashable {
 
 @MainActor
 struct ProjectChipLabel: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.workspaceZoom) private var zoom
     let name: String?
     let colorHex: String?
     var inherited = false
+    var showsDisclosure = false
 
     private var title: String { name ?? "Unfiled" }
     private var color: Color { colorHex.map(ProjectColorChoice.color(for:)) ?? Palette.muted }
@@ -74,11 +76,18 @@ struct ProjectChipLabel: View {
                 Image(systemName: "link").font(.system(size: zoom.fontSize(8), weight: .semibold)).foregroundStyle(Palette.muted)
                     .accessibilityHidden(true)
             }
+            if showsDisclosure {
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }
         }
         .foregroundStyle(Palette.foreground)
         .padding(.horizontal, 9).frame(minHeight: 28)
-        .background(color.opacity(name == nil ? 0.06 : 0.12), in: Capsule())
-        .overlay(Capsule().strokeBorder(color.opacity(name == nil ? 0.3 : 0.62), lineWidth: 1))
+        .background {
+            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: color, role: .control) }
+            else { Capsule().fill(color.opacity(name == nil ? 0.06 : 0.12)) }
+        }
+        .overlay(Capsule().strokeBorder(workspaceStyle == .bubble ? .clear : color.opacity(name == nil ? 0.3 : 0.62), lineWidth: 1))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(inherited ? "Parent task project" : "Project")
         .accessibilityValue(title)
@@ -88,33 +97,51 @@ struct ProjectChipLabel: View {
 @MainActor
 private struct ProjectCardBackgroundModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.daBinAccent) private var accent
     @ObservedObject var workspace: WorkspaceStore
     let projectName: String?
     let cornerRadius: CGFloat
     let baseColor: Color
     let enabled: Bool
+    let bubbleRole: DaBinBubbleSurface.Role
+    let completed: Bool
+
+    @State private var pointerInside = false
 
     func body(content: Content) -> some View {
         content.background {
             if enabled {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(baseColor)
-                    .overlay {
-                        if let projectName {
-                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                                .fill(ProjectColorChoice.color(for: workspace.projectColorHex(for: projectName)
-                                    ?? WorkspaceStore.defaultProjectColorHex)
-                                    .opacity(colorScheme == .dark ? 0.10 : 0.08))
+                if workspaceStyle == .bubble {
+                    let tint = projectName.map {
+                        ProjectColorChoice.color(for: workspace.projectColorHex(for: $0) ?? WorkspaceStore.defaultProjectColorHex)
+                    } ?? accent
+                    DaBinBubbleSurface(tint: tint, role: bubbleRole, highlighted: pointerInside)
+                        .modifier(BubbleCardMotionModifier(completed: completed, task: bubbleRole == .task, tint: tint))
+                } else {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(baseColor)
+                        .overlay {
+                            if let projectName {
+                                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                                    .fill(ProjectColorChoice.color(for: workspace.projectColorHex(for: projectName)
+                                        ?? WorkspaceStore.defaultProjectColorHex)
+                                        .opacity(colorScheme == .dark ? 0.10 : 0.08))
+                            }
                         }
-                    }
-                    .allowsHitTesting(false)
+                        .allowsHitTesting(false)
+                }
             }
+        }
+        .onHover { inside in
+            if workspaceStyle == .bubble && enabled { pointerInside = inside }
         }
     }
 }
 
 @MainActor
 private struct ProjectCardFrameModifier: ViewModifier {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var workspace: WorkspaceStore
     let projectName: String?
     let activeProject: String?
@@ -129,8 +156,14 @@ private struct ProjectCardFrameModifier: ViewModifier {
                 ?? WorkspaceStore.defaultProjectColorHex)
             : fallbackColor
         content.overlay {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(frameColor, lineWidth: projectIsActive ? 1.8 : fallbackWidth)
+            if workspaceStyle == .classic {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(frameColor, lineWidth: projectIsActive ? 1.8 : fallbackWidth)
+            } else if projectIsActive {
+                Capsule().fill(frameColor).frame(width: 14, height: 2)
+                    .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 2)
+                    .accessibilityHidden(true).allowsHitTesting(false)
+            }
         }
     }
 }
@@ -141,10 +174,11 @@ extension View {
     @MainActor
     func projectCardBackground(workspace: WorkspaceStore, projectName: String?,
                                cornerRadius: CGFloat = 14, baseColor: Color = Palette.surface,
-                               enabled: Bool = true) -> some View {
+                               enabled: Bool = true, bubbleRole: DaBinBubbleSurface.Role = .card,
+                               completed: Bool = false) -> some View {
         modifier(ProjectCardBackgroundModifier(workspace: workspace, projectName: projectName,
                                                cornerRadius: cornerRadius, baseColor: baseColor,
-                                               enabled: enabled))
+                                               enabled: enabled, bubbleRole: bubbleRole, completed: completed))
     }
 
     @MainActor
@@ -161,6 +195,7 @@ extension View {
 /// never rewrites existing project names or their managed folder identities.
 @MainActor
 struct ProjectPickerPanel: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     @ObservedObject private var workspace: WorkspaceStore
     let selectedProject: String?
@@ -212,7 +247,16 @@ struct ProjectPickerPanel: View {
 
     var body: some View {
         let visibleChoices = creating || editingColor != nil ? [] : choices
-        return VStack(alignment: .leading, spacing: 8) {
+        let bubble = workspaceStyle == .bubble
+        return VStack(alignment: .leading, spacing: bubble ? 4 : 8) {
+            if bubble && !creating && editingColor == nil {
+                HStack(spacing: 8) {
+                    Text(allowsAll ? "Choose project" : "Move to project").font(.system(size: 11, weight: .semibold))
+                    Button(action: onDismiss) { Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)) }
+                        .buttonStyle(.plain).accessibilityLabel("Close project menu")
+                }.padding(.horizontal, 10).padding(.vertical, 5)
+                    .background { DaBinBubbleSurface(tint: accent, role: .control) }
+            }
             if let editingColor { colorEditor(for: editingColor) }
             else if creating { creation }
             else {
@@ -222,10 +266,13 @@ struct ProjectPickerPanel: View {
                         move: moveHighlight, submit: selectHighlighted, cancel: onDismiss)
                         .frame(height: 22)
                 }.padding(.horizontal, 9).padding(.vertical, 6)
-                .background(Palette.soft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background {
+                    if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
+                    else { RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.soft) }
+                }
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(spacing: 3) {
+                        LazyVStack(alignment: workspaceStyle == .bubble ? .leading : .center, spacing: 3) {
                             ForEach(visibleChoices) { choice in
                                 ProjectPickerChoice(name: choice.name,
                                     selected: choice.all ? allSelected : !allSelected && choice.project == selectedProject,
@@ -248,26 +295,29 @@ struct ProjectPickerPanel: View {
                     }
                     // A popover asks its replacement content for an ideal height.
                     // Give the lazy list room to show its rows when returning from color editing.
-                    .frame(height: min(238, CGFloat(max(1, visibleChoices.count)) * 51 - 3))
+                    .frame(height: min(bubble ? 173 : 238, CGFloat(max(1, visibleChoices.count)) * (bubble ? 34 : 51) - 3))
                         .onChange(of: highlighted) { _, id in if let id { proxy.scrollTo(id) } }
                 }
-                Divider()
+                if !bubble { Divider() }
                 Button { name = query; creating = true; error = nil; field = .name } label: {
                     Label("New project", systemImage: "folder.badge.plus")
-                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                        .padding(.horizontal, bubble ? 10 : 0)
+                        .frame(maxWidth: bubble ? nil : .infinity, minHeight: bubble ? 27 : 36, alignment: .leading)
                 }.buttonStyle(DaBinMenuRowButtonStyle()).accessibilityIdentifier("project-picker-new")
                 Button {
                     onDismiss()
                     state.presentProjectManagement(project: selectedProject)
                 } label: {
                     Label("Manage projects…", systemImage: "folder.badge.gearshape")
-                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                        .padding(.horizontal, bubble ? 10 : 0)
+                        .frame(maxWidth: bubble ? nil : .infinity, minHeight: bubble ? 27 : 36, alignment: .leading)
                 }.buttonStyle(DaBinMenuRowButtonStyle()).accessibilityIdentifier("project-picker-manage")
                 Button {
                     onDismiss(); state.presentArchivedCards()
                 } label: {
                     Label("Archived cards…", systemImage: "archivebox")
-                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                        .padding(.horizontal, bubble ? 10 : 0)
+                        .frame(maxWidth: bubble ? nil : .infinity, minHeight: bubble ? 27 : 36, alignment: .leading)
                 }.buttonStyle(DaBinMenuRowButtonStyle()).accessibilityIdentifier("project-picker-archived")
             }
             if let error {
@@ -275,7 +325,7 @@ struct ProjectPickerPanel: View {
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("project-picker-error")
             }
         }.font(.system(size: 13)).foregroundStyle(Palette.foreground)
-            .padding(12).frame(width: 288).background(Palette.surface)
+            .padding(bubble ? 4 : 12).frame(width: bubble ? 216 : 288, alignment: .leading).background(workspaceStyle == .bubble ? Color.clear : Palette.surface)
             .onAppear { field = creating ? .name : .search; highlighted = choices.first(where: { $0.all ? allSelected : !allSelected && $0.project == selectedProject })?.id ?? choices.first?.id }
             .onChange(of: query) { _, _ in highlighted = choices.first?.id }
             .onMoveCommand { direction in
@@ -469,6 +519,7 @@ struct ProjectPickerPanel: View {
 }
 
 @MainActor private struct ProjectPickerChoice: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let name: String
     let selected: Bool
     let highlighted: Bool
@@ -482,21 +533,25 @@ struct ProjectPickerPanel: View {
     var body: some View {
         HStack(spacing: 4) {
             Button(action: select) {
-                HStack(spacing: 10) {
-                Image(systemName: symbol).frame(width: 28, height: 28)
+                HStack(spacing: workspaceStyle == .bubble ? 5 : 10) {
+                Image(systemName: symbol).frame(width: workspaceStyle == .bubble ? 16 : 28, height: workspaceStyle == .bubble ? 16 : 28)
                         .foregroundStyle(colorHex.map(ProjectColorChoice.color(for:)) ?? Palette.muted)
-                        .background((colorHex.map(ProjectColorChoice.color(for:)) ?? Palette.background).opacity(colorHex == nil ? 1 : 0.13),
+                        .background(workspaceStyle == .bubble ? .clear : (colorHex.map(ProjectColorChoice.color(for:)) ?? Palette.background).opacity(colorHex == nil ? 1 : 0.13),
                                     in: RoundedRectangle(cornerRadius: 7))
-                Text(name).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                Text(name).lineLimit(2).frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
                 if selected { Image(systemName: "checkmark").foregroundStyle(accent) }
-                }.frame(maxWidth: .infinity, minHeight: 36).padding(6).contentShape(Rectangle())
+                }.frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, minHeight: workspaceStyle == .bubble ? 26 : 36).padding(.horizontal, workspaceStyle == .bubble ? 10 : 6).padding(.vertical, workspaceStyle == .bubble ? 2 : 6).contentShape(Rectangle())
             }.buttonStyle(DaBinMenuRowButtonStyle())
+                .environment(\.daBinAccent, colorHex.map(ProjectColorChoice.color(for:)) ?? accent)
                 .accessibilityLabel("Project \(name)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             if let editColor, let colorHex {
                 Button(action: editColor) {
                     Image(systemName: "paintpalette").font(.system(size: 13, weight: .medium))
-                        .frame(width: 32, height: 32).contentShape(Rectangle())
+                        .frame(width: workspaceStyle == .bubble ? 26 : 32, height: workspaceStyle == .bubble ? 26 : 32)
+                        .background {
+                            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: ProjectColorChoice.color(for: colorHex), role: .orb) }
+                        }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .foregroundStyle(Palette.muted)
                     .accessibilityLabel("Change color for project \(name)")
@@ -505,14 +560,23 @@ struct ProjectPickerPanel: View {
                     .buddyHelp("Change project color")
             }
         }
-            .background(targeted ? accent.opacity(0.12) : selected || highlighted ? Palette.soft : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 9))
+            .background {
+                if workspaceStyle == .bubble {
+                    if targeted || highlighted {
+                        DaBinBubbleShape(role: .control).strokeBorder(accent.opacity(0.66), lineWidth: 1)
+                    }
+                } else {
+                    RoundedRectangle(cornerRadius: 9).fill(targeted ? accent.opacity(0.12) : selected || highlighted ? Palette.soft : Color.clear)
+                }
+            }
             .onDrop(of: receive == nil ? [] : ExplorerTransfer.acceptedTypeIdentifiers, isTargeted: $targeted) { receive?($0) ?? false }
     }
 }
 
 /// The capture type, priority and actions wrap after the project and timestamp.
 @MainActor struct CaptureProjectPriorityHeader<Status: View>: View {
+    @Environment(\.workspaceZoom) private var zoom
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     let category: String
@@ -525,10 +589,10 @@ struct ProjectPickerPanel: View {
                 ProjectReceiptLayout {
                     CaptureProjectPickerButton(state: state, capture: capture)
                         .accessibilityIdentifier("capture-project-picker-\(capture.id.uuidString)")
-                    CaptureReceiptView(capture: capture, category: category, showsCategory: false).allowsHitTesting(false)
+                    receipt
                 }
             } else {
-                CaptureReceiptView(capture: capture, category: category, showsCategory: false).allowsHitTesting(false)
+                receipt
             }
             CaptureReceiptCategory(capture: capture, category: category)
             CaptureTaskPriorityTag(capture: capture)
@@ -542,9 +606,24 @@ struct ProjectPickerPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("capture-project-priority-\(capture.id.uuidString)")
     }
+    @ViewBuilder private var receipt: some View {
+        if workspaceStyle == .bubble {
+            // Capture boards already group receipts by day. Keep the precise
+            // civil date available to VoiceOver and hover without widening a card.
+            Text(captureClock(capture))
+                .font(.system(size: zoom.fontSize(11))).monospacedDigit().foregroundStyle(Palette.muted)
+                .accessibilityLabel(captureReceiptText(capture, includeWeekday: true))
+                .accessibilityIdentifier("capture-receipt-time-" + capture.id.uuidString)
+                .buddyHelp(captureReceiptText(capture, includeWeekday: true))
+        } else {
+            CaptureReceiptView(capture: capture, category: category, showsCategory: false).allowsHitTesting(false)
+        }
+    }
+
 }
 
 @MainActor struct CaptureProjectPickerButton: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     @ObservedObject private var workspace: WorkspaceStore
@@ -570,13 +649,15 @@ struct ProjectPickerPanel: View {
         } else {
             Button { presented.toggle() } label: {
                 HStack(spacing: 5) {
-                    ProjectChipLabel(name: projectName, colorHex: colorHex)
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Palette.muted)
+                    ProjectChipLabel(name: projectName, colorHex: colorHex, showsDisclosure: workspaceStyle == .bubble)
+                    if workspaceStyle == .classic {
+                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Palette.muted)
+                    }
                 }.frame(minWidth: 32, minHeight: 32).contentShape(Rectangle())
             }.buttonStyle(.plain).focused($focused)
                 .accessibilityLabel("Project").accessibilityValue(projectName ?? "Unfiled")
                 .buddyHelp("File this capture to a project")
-                .daBinPopover(isPresented: $presented, arrowEdge: .bottom) {
+                .daBinPopover(isPresented: $presented, arrowEdge: .bottom, floatingChoices: true) {
                     ProjectPickerPanel(state: state, selectedProject: capture.projectName, onSelect: { name, _ in
                         try state.store.setOrganization(capture, pinned: capture.isPinned, projectName: name)
                     }, onDismiss: { presented = false; focused = true })

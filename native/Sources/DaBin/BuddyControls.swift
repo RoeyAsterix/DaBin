@@ -120,7 +120,7 @@ struct BuddyIconButton: View {
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(BuddyIconButtonStyle(accent: accent, isActive: isActive,
-                                          hovered: hovered, focused: focused))
+                                          hovered: hovered, focused: focused, showsText: visualLabel != nil))
         .focused($focused)
         .onHover { hovered = $0 }
         .buddyHelp(title, id: effectiveTooltipID, isFocused: focused)
@@ -136,7 +136,19 @@ struct BuddyIconButton: View {
 struct BuddyActionFlow: Layout {
     var spacing: CGFloat = 6
 
-    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+    struct Cache {
+        var idealSizes: [CGSize]
+        var width: CGFloat?
+        var spacing: CGFloat?
+        var frames: [CGRect] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache(idealSizes: subviews.map { $0.sizeThatFits(.unspecified) })
+    }
+
+    private func frames(width: CGFloat, subviews: Subviews, cache: inout Cache) -> [CGRect] {
+        if cache.width == width && cache.spacing == spacing { return cache.frames }
         var result: [CGRect] = [], x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
         var rowStart = 0
         func alignRow() {
@@ -144,8 +156,7 @@ struct BuddyActionFlow: Layout {
                 result[index].origin.y += (rowHeight - result[index].height) / 2
             }
         }
-        for view in subviews {
-            let ideal = view.sizeThatFits(.unspecified)
+        for (view, ideal) in zip(subviews, cache.idealSizes) {
             let size = view.sizeThatFits(ProposedViewSize(width: min(width, ideal.width), height: nil))
             if x > 0 && x + size.width > width {
                 alignRow()
@@ -156,18 +167,21 @@ struct BuddyActionFlow: Layout {
             x += size.width + spacing; rowHeight = max(rowHeight, size.height)
         }
         alignRow()
+        cache.width = width
+        cache.spacing = spacing
+        cache.frames = result
         return result
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let intrinsic = subviews.reduce(CGFloat(0)) { $0 + $1.sizeThatFits(.unspecified).width }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let intrinsic = cache.idealSizes.reduce(CGFloat(0)) { $0 + $1.width }
             + spacing * CGFloat(max(0, subviews.count - 1))
         let width = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? intrinsic
-        return CGSize(width: width, height: frames(width: width, subviews: subviews).map(\.maxY).max() ?? 0)
+        return CGSize(width: width, height: frames(width: width, subviews: subviews, cache: &cache).map(\.maxY).max() ?? 0)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (index, frame) in frames(width: bounds.width, subviews: subviews).enumerated() {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        for (index, frame) in frames(width: bounds.width, subviews: subviews, cache: &cache).enumerated() {
             subviews[index].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
                                  anchor: .topLeading, proposal: ProposedViewSize(frame.size))
         }
@@ -175,18 +189,27 @@ struct BuddyActionFlow: Layout {
 }
 
 struct BuddyIconButtonStyle: ButtonStyle {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.isEnabled) private var enabled
     let accent: Color
     let isActive: Bool
     let hovered: Bool
     let focused: Bool
+    var showsText = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle((isActive ? accent : Palette.muted).opacity(enabled ? 1 : 0.38))
             .background {
-                RoundedRectangle(cornerRadius: 8).fill(!enabled ? Color.clear : configuration.isPressed ? Palette.line
-                                            : isActive || hovered ? Palette.soft : Color.clear)
+                if workspaceStyle == .bubble {
+                    DaBinBubbleSurface(tint: accent, role: showsText ? .control : .orb,
+                                      highlighted: hovered || focused, pressed: configuration.isPressed)
+                        .padding(showsText ? 1 : 4)
+                        .opacity(isActive || hovered || configuration.isPressed ? 1 : 0.55)
+                } else {
+                    RoundedRectangle(cornerRadius: 8).fill(!enabled ? Color.clear : configuration.isPressed ? Palette.line
+                                                : isActive || hovered ? Palette.soft : Color.clear)
+                }
             }
             .overlay {
                 if focused {

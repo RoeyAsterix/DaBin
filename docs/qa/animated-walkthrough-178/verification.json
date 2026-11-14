@@ -1,0 +1,45 @@
+{
+  "version": "0.4.108",
+  "build": "178",
+  "verifiedAt": "2026-11-13T17:23:54.581558+00:00",
+  "verifiedSHA256": {
+    "Contents/MacOS/DaBin": "dcd61e399b310d17e613c30b0709e1e68fdf055d2801a087b065e08cdcc14530",
+    "Contents/Helpers/DaBin Update.app/Contents/MacOS/DaBinUpdate": "77f64aae210b4038145925214c571cb8f762c8cf592de4aaf12adf3a9d5f777f",
+    "Contents/Helpers/DaBinVoiceHelper": "22e2fc87ee23b6403d0c1e014e32582f26b70bf2bdaf958c41a67f9577293946",
+    "Contents/Resources/DaBinIslandReminder.png": "f31eca67f701949da42fb9f1ed0a43707abced435850c24e205661c4c4badc41",
+    "Contents/Resources/DaBinWalkthroughRobot.png": "ec3c311c2473b8f394ab111ad83cd6e014b37861ab88f778afb633519447b3e6"
+  },
+  "sourceFingerprint": "fd7975949831feb268d8d43f14b22fe0141c23b09dd4e45bd61f6ff36035af3b",
+  "signature": "verified",
+  "searchGate": "passed",
+  "suites": {
+    "SoftwareUpdateTests": "PASS: 178 software update checks; no external network, installed app or user archive used.",
+    "WalkthroughRobotPlaybackTests": "PASS: 72 Blender frames, six held and Reduce Motion poses, target facing, result and dismissal",
+    "HeaderInteractionTests": "PASS: 5232 native labeled-header accessibility and interaction checks",
+    "ProjectPickerTests": "PASS: 36 shared project picker and scope checks",
+    "CaptureTaskConversionTests": "PASS: 183 capture-to-task checks; originals, legacy data, persistence, atomic failure, drafts, routes, filters, carryover, reminders and receipt exports.",
+    "SearchScopeStateTests": "PASS: 151 scoped-search checks; project/type/source intersection, live attachment inheritance, capture-day ranges, scratchpads, DST and Back restoration",
+    "WeeklyStateTests": "PASS: 289 weekly state checks; isolated store, local calendar, fake notifications.",
+    "AutoCaptureServiceTests": "PASS: 135 auto-capture service checks",
+    "VoiceCaptionStorageTests": "PASS: 35 voice storage, task, backup, rollback, schema and recovery checks",
+    "RobotDropTests": "PASS: 290 robot drop checks (private pasteboards, isolated archive, native destination callbacks and corner panels)"
+  },
+  "searchInputQA": {
+    "completionVerified": true,
+    "configuration": "Release",
+    "finishedAtUTC": "2026-11-13T17:21:29.799534+00:00",
+    "reportSHA256": "e5a96927a5a7061be1dff2a6126f454a37ac01063b2e48319d2e544821d28b5e",
+    "sourceFingerprint": "a62df5488c1787ae2d0c6302837382ba809287dbb1654a0f221fbcc77662b0b1",
+    "startedAtUTC": "2026-11-13T17:20:04.149997+00:00",
+    "status": "passed",
+    "suite": "SearchInputTests"
+  },
+  "demoChapters": 14,
+  "animationFrames": 72,
+  "preview": {
+    "file": "DaBin-walkthrough.mp4",
+    "seconds": 56,
+    "source": "ScreenCaptureKit recording of the native BoardView playing all chapters with a fictional archive",
+    "sha256": "5d2dc0242e39b185f5fc2cb5c8492e8d6229f0ad98330a7a8e17f620426a97b6"
+  }
+}

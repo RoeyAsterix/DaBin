@@ -43,6 +43,12 @@ import SwiftUI
     }
     var title: String? { Self.plainText(value("accessibilityTitle")) ?? Self.plainText(attribute("AXTitle")) }
     var valueText: String? { (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String) }
+    var frame: NSRect {
+        let selector = NSSelectorFromString("accessibilityFrame")
+        guard object.responds(to: selector) else { return .zero }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> NSRect
+        return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
+    }
     var diagnostic: String {
         let role = (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String) ?? "no role"
         let names = ["accessibilityLabel", "accessibilityTitle", "accessibilityDescription", "accessibilityValue"]
@@ -146,6 +152,7 @@ import SwiftUI
     }
     private static func fixture<V: View>(_ root: V, size: NSSize) async throws -> Fixture {
         let content = root.frame(width: size.width, height: size.height, alignment: .topLeading)
+            .daBinBubbleMenuHost()
             .background(Palette.background).environment(\.daBinTooltipsEnabled, false)
             .transaction { $0.animation = nil; $0.disablesAnimations = true }
         let hosting = NSHostingView(rootView: AnyView(content))
@@ -225,10 +232,7 @@ import SwiftUI
             RunLoop.main.add(timer, forMode: .common)
             RunLoop.main.add(timer, forMode: .eventTracking)
             defer { timer.invalidate(); center.removeObserver(began); center.removeObserver(ended) }
-            let selector = NSSelectorFromString("accessibilityFrame")
-            guard target.object.responds(to: selector) else { throw failure("More has no native label frame") }
-            typealias FrameGetter = @convention(c) (AnyObject, Selector) -> NSRect
-            let frame = unsafeBitCast(target.object.method(for: selector), to: FrameGetter.self)(target.object, selector)
+            let frame = target.frame
             let point = NSPoint(x: frame.midX, y: frame.midY)
             let sufficientWidth = requiredTitle == nil ? frame.width > 32 : frame.width >= 28
             try expect(sufficientWidth && frame.height >= 32 && window.frame.insetBy(dx: -1, dy: -1).contains(frame),
@@ -392,24 +396,33 @@ import SwiftUI
         let detailInventory = try inventory(store.root)
         let more = try await find(detail.hosting, id: "detail-actions-more")
         try expect(more.label == "More capture actions", "Capture detail exposes the labeled native More menu")
-        let menu = try await nativeMore(more, host: detail.hosting, window: detail.window)
-        guard let savedFolder = menu.items.first(where: {
-                  LocalFolderAX(object: $0).identifier == "detail-action-folder"
-                      || $0.identifier?.rawValue == "detail-action-folder"
-              }) else { throw failure("Detail More must expose its real native saved-folder menu action") }
-        // macOS 27 exposes the visible caption as AXLabel and the explicit
-        // accessible name as AXTitle on this same native menu item.
-        let folderAX = LocalFolderAX(object: savedFolder)
-        try expect(savedFolder.title == "Saved folder"
-            && (folderAX.label == "Show saved folder" || folderAX.title == "Show saved folder")
-            && savedFolder.isEnabled && !savedFolder.isHidden && savedFolder.action != nil,
-                   "Saved folder retains its readable label, stable identity and enabled native menu-item action"
-                   + "; title=\(String(reflecting: savedFolder.title)), attributedTitle=\(String(reflecting: savedFolder.attributedTitle?.string)), "
-                   + "identifier=\(String(describing: savedFolder.identifier?.rawValue)), enabled=\(savedFolder.isEnabled), hidden=\(savedFolder.isHidden), "
-                   + "action=\(String(describing: savedFolder.action)), target=\(String(describing: savedFolder.target)); AX={\(LocalFolderAX(object: savedFolder).diagnostic)}")
-        // Dispatch SwiftUI's actual NSMenuItem action, rather than calling the
-        // AppState method directly or invoking Finder outside the opener spy.
-        menu.performActionForItem(at: menu.index(of: savedFolder))
+        if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+            try expect(more.frame.height >= 32 && detail.window.frame.contains(more.frame) && more.press(),
+                       "The visible Bubble More has a full-size accessible target")
+            _ = try await find(detail.hosting, id: "bubble-action-menu")
+            let folder = try await find(detail.hosting, id: "detail-action-folder")
+            try expect(folder.label == "Show saved folder" && folder.press(),
+                       "The Bubble saved-folder option exposes its name and invokes its action")
+        } else {
+            let menu = try await nativeMore(more, host: detail.hosting, window: detail.window)
+            guard let savedFolder = menu.items.first(where: {
+                      LocalFolderAX(object: $0).identifier == "detail-action-folder"
+                          || $0.identifier?.rawValue == "detail-action-folder"
+                  }) else { throw failure("Detail More must expose its real native saved-folder menu action") }
+            // macOS 27 exposes the visible caption as AXLabel and the explicit
+            // accessible name as AXTitle on this same native menu item.
+            let folderAX = LocalFolderAX(object: savedFolder)
+            try expect(savedFolder.title == "Saved folder"
+                && (folderAX.label == "Show saved folder" || folderAX.title == "Show saved folder")
+                && savedFolder.isEnabled && !savedFolder.isHidden && savedFolder.action != nil,
+                       "Saved folder retains its readable label, stable identity and enabled native menu-item action"
+                       + "; title=\(String(reflecting: savedFolder.title)), attributedTitle=\(String(reflecting: savedFolder.attributedTitle?.string)), "
+                       + "identifier=\(String(describing: savedFolder.identifier?.rawValue)), enabled=\(savedFolder.isEnabled), hidden=\(savedFolder.isHidden), "
+                       + "action=\(String(describing: savedFolder.action)), target=\(String(describing: savedFolder.target)); AX={\(LocalFolderAX(object: savedFolder).diagnostic)}")
+            // Dispatch SwiftUI's actual NSMenuItem action, rather than calling the
+            // AppState method directly or invoking Finder outside the opener spy.
+            menu.performActionForItem(at: menu.index(of: savedFolder))
+        }
         await settle(detail.hosting)
         try expect(opened.count == detailOpens + 1 && opened.last == currentParent,
                    "Production capture-detail folder action opens the current saved original directory")
@@ -429,7 +442,7 @@ import SwiftUI
             let actionID: String
             if family == "Explorer/Projects" {
                 actionID = "qa-explorer-return-actions"
-                actionView = AnyView(Menu {
+                actionView = AnyView(DaBinMenu(.capture) {
                     ExplorerCaptureActions(state: state, workspace: state.workspace, capture: unfiled)
                 } label: {
                     Label("Capture actions", systemImage: "ellipsis").frame(minHeight: 32).contentShape(Rectangle())
@@ -449,16 +462,24 @@ import SwiftUI
             let actions = try await fixture(actionView, size: NSSize(width: 380, height: family == "capture detail" ? 1_300 : 240))
             defer { actions.close() }
             let trigger = try await find(actions.hosting, id: actionID)
-            let native = try await nativeMore(trigger, host: actions.hosting, window: actions.window, requiredTitle: "Return to Captions")
-            guard let item = native.items.first(where: { $0.title == "Return to Captions" }) else {
-                throw failure("Production menu lost Return to Captions")
-            }
-            let expectedReturnID = "capture-return-to-inbox-\(unfiled.id.uuidString)"
-            try expect((item.identifier?.rawValue == expectedReturnID || LocalFolderAX(object: item).identifier == expectedReturnID)
-                && item.isEnabled && !item.isHidden && item.action != nil,
-                       "Return to Captions has its stable capture identity and reachable native action in \(family): nativeID=\(item.identifier?.rawValue ?? "none") enabled=\(item.isEnabled) hidden=\(item.isHidden) action=\(String(describing: item.action)) \(LocalFolderAX(object: item).diagnostic)")
             let historyIndex = state.navigationHistory.index
-            native.performActionForItem(at: native.index(of: item))
+            if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+                try expect(trigger.press(), "More opens Bubble options in \(family)")
+                _ = try await find(actions.hosting, id: "bubble-action-menu")
+                let item = try await find(actions.hosting, id: "capture-return-to-inbox-" + unfiled.id.uuidString)
+                try expect(item.label == "Return to Captions" && item.press(),
+                           "Bubble Return to Captions is actionable in \(family)")
+            } else {
+                let native = try await nativeMore(trigger, host: actions.hosting, window: actions.window, requiredTitle: "Return to Captions")
+                guard let item = native.items.first(where: { $0.title == "Return to Captions" }) else {
+                    throw failure("Production menu lost Return to Captions")
+                }
+                let expectedReturnID = "capture-return-to-inbox-\(unfiled.id.uuidString)"
+                try expect((item.identifier?.rawValue == expectedReturnID || LocalFolderAX(object: item).identifier == expectedReturnID)
+                    && item.isEnabled && !item.isHidden && item.action != nil,
+                           "Return to Captions has its stable capture identity and reachable native action in \(family): nativeID=\(item.identifier?.rawValue ?? "none") enabled=\(item.isEnabled) hidden=\(item.isHidden) action=\(String(describing: item.action)) \(LocalFolderAX(object: item).diagnostic)")
+                native.performActionForItem(at: native.index(of: item))
+            }
             await settle(actions.hosting)
             try expect(state.route == .inbox && state.filter == .all && !state.workspace.processedInboxIDs.contains(unfiled.id),
                        "The \(family) native menu returns the kept item to visible Inbox")

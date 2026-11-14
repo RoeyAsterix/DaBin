@@ -58,12 +58,37 @@ struct ThemeSettingsTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = ThemeSettings(defaults: defaults, systemDarkMode: false)
+        #if DABIN_BUBBLE_QA
+        try expect(settings.offersBubbleStyle && settings.workspaceStyle == .bubble,
+                   "A default board in the Bubble QA run really starts in Bubble")
+        try expect(EnvironmentValues().daBinWorkspaceStyle == .bubble,
+                   "Standalone UI fixtures use the same Bubble environment as the board")
+        #endif
         try expect(settings.boardOpacity == ThemeSettings.defaultBoardOpacity,
                    "A new profile starts with a solid, readable board background")
         try expect(!settings.darkModeEnabled, "A new profile follows the supplied light system appearance")
         try expect(settings.selectedHex == "6D5387", "A new profile starts with the original purple")
         try expect(defaults.persistentDomain(forName: suiteName) == nil,
                    "Reading an unset preference does not create any persisted settings")
+
+        let local = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true)
+        try expect(local.workspaceStyle == .classic, "Existing profiles keep the classic workspace")
+        local.setWorkspaceStyle(.bubble)
+        try expect(local.workspaceStyle == .bubble, "The local theme changes live")
+        try expect(ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true).workspaceStyle == .bubble,
+                   "Bubble is restored by the next local launch")
+        let standard = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: false)
+        standard.setWorkspaceStyle(.bubble)
+        try expect(standard.workspaceStyle == .classic && defaults.string(forKey: ThemeSettings.workspaceStyleKey) == "bubble",
+                   "An ordinary build ignores and preserves the local preview preference")
+        local.setWorkspaceStyle(.classic)
+        try expect(ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true).workspaceStyle == .classic,
+                   "Returning to Classic is also persisted")
+        defaults.set("unknown", forKey: ThemeSettings.workspaceStyleKey)
+        try expect(ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true).workspaceStyle == .classic,
+                   "An unknown style falls back to Classic")
+
+        defaults.removeObject(forKey: ThemeSettings.workspaceStyleKey)
 
         try expect(settings.showTooltips,
                    "Tooltips start enabled without requiring a stored preference")

@@ -6,6 +6,7 @@ enum CaptureDetailSection: String, CaseIterable { case comments, reminder }
 @MainActor
 struct CaptureDetailPanels: View {
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.workspaceZoom) private var zoom
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
@@ -101,7 +102,7 @@ struct CaptureDetailPanels: View {
     }
 
     private var comments: some View {
-        VStack(alignment: .leading, spacing: inlineComments ? 12 : 8) {
+        VStack(alignment: .leading, spacing: inlineComments && workspaceStyle == .classic ? 12 : 8) {
             if inlineComments {
                 HStack(spacing: 7) {
                     Label("Comments", systemImage: "text.bubble")
@@ -136,7 +137,9 @@ struct CaptureDetailPanels: View {
                 } label: {
                     Label(draft.commentComposer.isEmpty ? "Add comment" : "Continue comment", systemImage: "plus.bubble")
                         .font(.system(size: 12, weight: .medium))
-                        .frame(minHeight: 32).contentShape(Rectangle())
+                        .padding(.horizontal, workspaceStyle == .bubble ? 8 : 0).frame(minHeight: 32)
+                        .background { if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) } }
+                        .contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(accent)
                     .accessibilityIdentifier(addCommentIdentifier)
                     .accessibilityHint("Write a comment below the saved conversation")
@@ -166,8 +169,12 @@ struct CaptureDetailPanels: View {
                 .background(NavigationEditorRegion(target: .commentComposer, isActive: isActive && composerVisible))
                 .font(.system(size: 13)).scrollContentBackground(.hidden)
                 .padding(7).frame(minHeight: 80, maxHeight: 150)
-                .background(Palette.soft, in: RoundedRectangle(cornerRadius: 11))
-                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.line, lineWidth: 1))
+                .background {
+                    if workspaceStyle == .classic {
+                        RoundedRectangle(cornerRadius: 11).fill(Palette.soft)
+                            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.line, lineWidth: 1))
+                    }
+                }
                 .accessibilityLabel(draft.editingCommentID == nil ? "New comment" : "Edit comment text")
                 .accessibilityIdentifier("capture-comment-composer")
             HStack {
@@ -259,7 +266,7 @@ struct CaptureDetailPanels: View {
                     HStack {
                         Text(entry.createdAt?.formatted(date: .abbreviated, time: .shortened) ?? "Saved comment")
                             .font(.system(size: 10)).foregroundStyle(Palette.muted)
-                        Spacer()
+                        if workspaceStyle == .classic { Spacer() }
                         Button {
                             draft.editingCommentID = entry.id
                             draft.commentComposer = entry.text
@@ -280,10 +287,16 @@ struct CaptureDetailPanels: View {
                             .buddyHelp("Delete this comment")
                     }
                     Text(entry.text).font(.system(size: 13)).lineSpacing(3).textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
                         .accessibilityIdentifier("capture-comment-text-" + entry.id.uuidString)
                 }
-            }.padding(10).background(Palette.soft, in: RoundedRectangle(cornerRadius: 11))
+            }
+            .padding(workspaceStyle == .bubble ? 7 : 10)
+            .background {
+                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+                else { RoundedRectangle(cornerRadius: 11).fill(Palette.soft) }
+            }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("capture-comment-card-" + entry.id.uuidString)
         }
@@ -376,9 +389,9 @@ struct CaptureDetailPanels: View {
                     .accessibilityHint("Save only the reminder; other draft changes stay pending")
                 if capture.reminderAt != nil {
                     DaBinMenu(.reminder) {
-                        Button("In 10 minutes") { snooze(minutes: 10) }
-                        Button("In 1 hour") { snooze(minutes: 60) }
-                        Button("Tomorrow morning") { state.snoozeFollowUp(capture) }
+                        DaBinMenuAction("In 10 minutes") { snooze(minutes: 10) }
+                        DaBinMenuAction("In 1 hour") { snooze(minutes: 60) }
+                        DaBinMenuAction("Tomorrow morning") { state.snoozeFollowUp(capture) }
                     } label: {
                         Label("Snooze", systemImage: "zzz")
                             .font(.system(size: reminderControlFont))

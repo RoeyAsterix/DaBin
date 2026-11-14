@@ -45,17 +45,23 @@ private struct ProjectWorkspaceZoomLineSpacing: ViewModifier {
 
 private struct ProjectWorkspaceZoomPreview<Content: View>: View {
     @Environment(\.workspaceZoom) private var zoom
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @State private var loadedAspect: CGFloat?
     let content: Content
     var compact = false
+    let fallbackAspect: CGFloat
 
     var body: some View {
-        CaptureCardMediaLayout(compact: compact, factor: zoom.factor) { content }
+        CaptureCardMediaLayout(compact: compact, factor: zoom.factor,
+            bubbleAspect: workspaceStyle == .bubble ? loadedAspect ?? fallbackAspect : nil) { content }
+            .onPreferenceChange(CaptureThumbnailAspect.self) { loadedAspect = $0 }
     }
 }
 
 /// Title, selection and completion are independent 32-point targets. Real
 /// media has a bounded preview; text grows only to the lines it actually uses.
 @MainActor struct ProjectWorkspaceCard: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let state: AppState
     let item: ProjectWorkspaceItem
     let selected: Bool
@@ -108,6 +114,10 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
     }
 
     fileprivate var content: some View {
+        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble) { cardContent }
+    }
+
+    private var cardContent: some View {
         let dateText = item.capture.map { captureReceiptText($0) } ?? item.date.formatted(date: .abbreviated, time: .shortened)
         let category = item.capture.map { $0.kind == .text ? "Text" : captureTypeLabel($0.kind) } ?? "Notes"
         let attachments = item.capture.flatMap { $0.isTask ? state.store.attachments(for: $0) : nil } ?? []
@@ -116,41 +126,52 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
         let heading = item.capture.flatMap { CaptureCardPreviewPolicy.heading(for: $0, hasPreview: media != nil, excerpt: text) }
         let primaryText = heading ?? (text.isEmpty ? item.title : text)
         return VStack(alignment: .leading, spacing: 7) {
-            CaptureCardHeader(state: state, capture: item.capture) {
+            CaptureCardHeader(state: state, capture: item.capture,
+                              customTitleDrag: NativeCardDrag(identity: item.id, items: drag, ended: dragEnded),
+                              resolvedTitleExcerpt: text, open: open, select: select) {
                 selectionButton
             } actions: {
                 actionsMenu
             }
-            if let media { preview(media: media) }
-            Button { CaptureCardInteraction.perform(select: select, open: open) } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    if case .note(let note) = item, note.richTextRTFD != nil {
-                        RichNotePreview(note: note).frame(height: compact ? 104 : 168)
-                            .clipped().allowsHitTesting(false)
-                    } else if item.capture.flatMap(CaptureCardPreviewPolicy.cardTitle) == nil {
-                        Text(primaryText)
-                            .modifier(ProjectWorkspaceZoomFont(size: media == nil ? 15 : 13,
-                                weight: role == .task || item.capture?.hasCustomTitle == true ? .semibold : .regular))
-                            .modifier(ProjectWorkspaceZoomLineSpacing(points: 2))
-                            .lineLimit(compact ? 4 : 6).strikethrough(completed)
-                            .foregroundStyle(completed ? Palette.muted : Palette.foreground)
-                    }
-                    if media == nil, let heading, !text.isEmpty, text != heading {
-                        Text(text).modifier(ProjectWorkspaceZoomFont(size: 12)).lineLimit(compact ? 3 : 5)
-                    }
-                    if role == .task && media == nil {
-                        ForEach(checklist) { entry in
-                            Label(entry.text, systemImage: entry.isCompleted ? "checkmark.square" : "square")
-                                .modifier(ProjectWorkspaceZoomFont(size: 12)).foregroundStyle(Palette.muted).lineLimit(2)
-                        }
-                    }
-                }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                    .multilineTextAlignment(.leading).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("Open \(item.title)")
-                .accessibilityValue(text)
-                .accessibilityIdentifier("project-details-\(item.id)")
-                .nativeContentDrag(identity: item.id, label: item.title, items: drag,
-                    onError: { state.reportFailure($0.localizedDescription) }, onEnd: dragEnded)
+            let hasCopy = item.capture.flatMap(CaptureCardPreviewPolicy.cardTitle) == nil
+                || (media == nil && (!text.isEmpty && text != heading || role == .task && !checklist.isEmpty))
+            let layout = workspaceStyle == .bubble && media != nil
+                ? AnyLayout(BuddyActionFlow(spacing: 7))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 7))
+            layout {
+                if let media { preview(media: media) }
+                if workspaceStyle == .classic || hasCopy {
+                    Button { CaptureCardInteraction.perform(select: select, open: open) } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            if case .note(let note) = item, note.richTextRTFD != nil {
+                                RichNotePreview(note: note).frame(height: compact ? 104 : 168)
+                                    .clipped().allowsHitTesting(false)
+                            } else if item.capture.flatMap(CaptureCardPreviewPolicy.cardTitle) == nil {
+                                Text(primaryText)
+                                    .modifier(ProjectWorkspaceZoomFont(size: media == nil ? 15 : 13,
+                                        weight: role == .task || item.capture?.hasCustomTitle == true ? .semibold : .regular))
+                                    .modifier(ProjectWorkspaceZoomLineSpacing(points: 2))
+                                    .lineLimit(compact ? 4 : 6).strikethrough(completed)
+                                    .foregroundStyle(completed ? Palette.muted : Palette.foreground)
+                            }
+                            if media == nil, let heading, !text.isEmpty, text != heading {
+                                Text(text).modifier(ProjectWorkspaceZoomFont(size: 12)).lineLimit(compact ? 3 : 5)
+                            }
+                            if role == .task && media == nil {
+                                ForEach(checklist) { entry in
+                                    Label(entry.text, systemImage: entry.isCompleted ? "checkmark.square" : "square")
+                                        .modifier(ProjectWorkspaceZoomFont(size: 12)).foregroundStyle(Palette.muted).lineLimit(2)
+                                }
+                            }
+                        }.frame(minWidth: workspaceStyle == .bubble ? 32 : nil, maxWidth: workspaceStyle == .bubble ? nil : .infinity, minHeight: 32, alignment: .leading)
+                            .multilineTextAlignment(.leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("Open \(item.title)")
+                        .accessibilityValue(text)
+                        .accessibilityIdentifier("project-details-\(item.id)")
+                        .nativeContentDrag(identity: item.id, label: item.title, items: drag,
+                            onError: { state.reportFailure($0.localizedDescription) }, onEnd: dragEnded)
+                }
+            }
             if let capture = item.capture {
                 CaptureCardCommentPreview(state: state, capture: capture)
                 CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
@@ -176,22 +197,33 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
                 roleBadge
             }
         }
-        .padding(12)
+        .captureCardPadding(style: workspaceStyle, role: role == .task ? .task : .card, classic: 12)
         .background {
             // Padding is a pointer target; the visible content and selection
             // controls already provide keyboard and accessibility actions.
             Button { CaptureCardInteraction.perform(select: select, open: open) } label: {
-                Color.clear.contentShape(Rectangle())
+                Color.clear.contentShape(workspaceStyle == .bubble
+                    ? AnyShape(DaBinBubbleShape(role: role == .task ? .task : .card)) : AnyShape(Rectangle()))
             }.buttonStyle(.plain).focusable(false).accessibilityHidden(true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(role == .task ? "project-task-content-\(item.id)" : "project-content-\(item.id)")
-        .background(selected || previewed ? color.opacity(0.055) : Palette.surface)
-        .overlay(alignment: .leading) {
-            if role == .task { Rectangle().fill(roleAccent).frame(width: 3).allowsHitTesting(false).accessibilityHidden(true) }
+        .background {
+            if workspaceStyle == .bubble {
+                DaBinBubbleSurface(tint: color, role: role == .task ? .task : .card)
+                    .modifier(BubbleCardMotionModifier(completed: completed, task: role == .task, tint: color))
+            }
+            else { (selected || previewed ? color.opacity(0.055) : Palette.surface) }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(color.opacity(selected ? 0.9 : 0.22), lineWidth: selected ? 2 : 0.8))
+        .overlay(alignment: .leading) {
+            if workspaceStyle == .classic, role == .task { Rectangle().fill(roleAccent).frame(width: 3).allowsHitTesting(false).accessibilityHidden(true) }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: workspaceStyle == .bubble ? 0 : 12))
+        .overlay {
+            if workspaceStyle == .classic {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(color.opacity(selected ? 0.9 : 0.22), lineWidth: selected ? 2 : 0.8)
+            }
+        }
         .daBinContextMenu(.project) { itemActions }
     }
 
@@ -223,7 +255,8 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
         let activate = { CaptureCardInteraction.perform(select: select, open: open) }
         return Button(action: activate) {
             ProjectWorkspaceZoomPreview(content: CaptureCardThumbnail(store: state.store, capture: media,
-                                                                       compactFallback: compact), compact: compact)
+                                                                       compactFallback: compact), compact: compact,
+                                        fallbackAspect: media.kind == .pdf ? 0.75 : 1.32)
                 .clipShape(RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .modifier(CaptureCardPreviewAccessibility(activate: activate))
@@ -268,9 +301,9 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
         if let capture = item.capture {
             ExplorerCaptureActions(state: state, workspace: state.workspace, capture: capture, taskConversion: makeTask)
         } else if case .note(let note) = item {
-            Button("Edit project notes", systemImage: "note.text", action: details)
+            DaBinMenuAction("Edit project notes", systemImage: "note.text", action: details)
             Divider()
-            Button("Delete notes…", systemImage: "trash", role: .destructive) {
+            DaBinMenuAction("Delete notes…", systemImage: "trash", role: .destructive) {
                 state.requestScratchpadRemoval(note)
             }
         }

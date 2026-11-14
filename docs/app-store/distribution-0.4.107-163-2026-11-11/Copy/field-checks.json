@@ -1,0 +1,29 @@
+{
+  "version": "0.4.107",
+  "build": 163,
+  "locale": "en-US",
+  "date": "2026-11-11",
+  "counts": {
+    "name": 5,
+    "subtitle": 30,
+    "description": 2089,
+    "promotionalText": 161,
+    "keywords": 96,
+    "whatsNew": 405,
+    "reviewNotes": 1993
+  },
+  "limits": {
+    "name": 30,
+    "subtitle": 30,
+    "description": 4000,
+    "promotionalText": 170,
+    "keywords": 100,
+    "whatsNew": 4000,
+    "reviewNotes": 4000
+  },
+  "keywordsMeasuredIn": "UTF-8 bytes",
+  "reference": [
+    "https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/",
+    "https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/"
+  ]
+}

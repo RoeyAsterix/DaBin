@@ -1,0 +1,119 @@
+DaBin 0.4.94 (150) — Embedded project management
+2 November 2026
+
+Status
+Build 0.4.94 (150) is installed and running locally. Current build inputs,
+installed main/helper bytes and strict code signature were verified. Live
+native checks confirmed the embedded manager, its keyboard focus and return
+to Captions without project mutations.
+Seven targeted suites passed 7913 checks: corrected manager interaction 298,
+ProjectManagement 241, DailyCapture 347, HeaderInteraction 5165, WorkspaceInput
+236, NavigationGesture 72 and mandatory SearchInput 1554. Their non-test inputs
+match and source stayed unchanged during all final runs. Compact and wide
+native visual review passed. This is scoped local acceptance, not full
+qualification or App Store distribution approval.
+
+Requested behavior
+Manage projects appears inside DaBin below the shared header. Its responsive
+content scrolls to fit the available space. The original route and drafts remain
+mounted. Done, Back or Escape returns to that view; Back and Escape first cancel
+an open management form. Rename, archive, restore, move all project content,
+remove a project and delete its contents retain their existing behavior.
+
+Verification scope
+Targeted native checks cover embedded presentation, compact/wide layout and
+scrolling, header availability, draft/route retention, Done/Back/Escape ordering,
+and retained management operations. Visual review is separate from native input
+acceptance. Build/install and live receipts are recorded below; all failures
+remain retained.
+
+Evidence directory
+/Users/roeylibfeld/Documents/ChatGPT/DaBin/project-management-inline-2026-11-02
+
+Boundary
+This change is not a full-registry, performance, minimum-Mac or signed-product
+requalification. Previous build evidence retains its scope in
+docs/qa/captions-cleanup-2026-11-02/REPORT.txt. Existing release limits remain
+open unless current evidence resolves them. No historical reports, support
+configuration, Apple metadata or live distribution record are changed.
+No upload or public submission is implied.
+
+Retained attempts and verified correction
+The initial six-suite cohort completed 5/6. Its campaign receipt is report.json;
+canonical logs are retained at native/build/qa/runs/20261102T191902090232Z-direct.
+ProjectManagement passed 241, DailyCapture 347, HeaderInteraction 5165,
+WorkspaceInput 236 and NavigationGesture 72 checks. These results describe that
+attempt's source and do not qualify the later production correction.
+
+ProjectManagementInteraction exposed a real focus defect: an invalid unfinished
+New task kept its native editor focused behind the embedded manager. A bounded
+focus-settlement retry, manager-focus-report.json, also failed (0/1). The board
+frame and host remained unchanged, but the hidden editor still owned keyboard
+focus. Both failures are retained as product evidence, not infrastructure errors.
+
+The first production correction used a local ProjectManagementSearchField
+native-view wrapper to transfer focus after the opening menu settled. The
+stronger regression typed "u" and Backspace without first selecting the search
+field, requiring only manager Search to change while the task draft stayed
+unchanged. That six-suite rerun, final-report.json, again completed 5/6 with
+the same hidden-editor focus failure; canonical run
+native/build/qa/runs/20261102T193004909518Z-direct remains retained as failed.
+
+The first native bridge still relied on SwiftUI FocusState.search without a
+bound Search field, so the request did not remain set. The corrected bridge
+decouples native manager focus from that FocusState: wantsFocus follows an
+absent form and idle state, while nameFocused handles only rename input. It
+keeps normal editing and does not refocus the manager on every redraw.
+manager-fixed-report.json passed ProjectManagementInteraction's 298 checks,
+including the stronger native typing/draft-isolation requirement, with source
+unchanged during execution. Canonical report/logs:
+native/build/qa/runs/20261102T193540536725Z-direct
+Receipt source fingerprint:
+66e0f7bab1100825218fbbd5c3d5bdf793a12f9d1fef7d6e572cff5a51b1ed8a
+
+The remaining five suites passed 5/5 in navigation-validated-report.json:
+ProjectManagement 241, DailyCapture 347, HeaderInteraction 5165, WorkspaceInput
+236 and NavigationGesture 72. Canonical report/logs:
+native/build/qa/runs/20261102T193815537372Z-direct
+Receipt source fingerprint:
+082129a7a8c5251e9e3dda3f252ade98671683c4bef3ef2d70358a394ede41e9
+Its non-test inputs match the passing manager receipt. The differing selected
+test inputs account for their separate receipt fingerprints; together these
+six current suites report 6359 checks. Earlier failed runs remain failed.
+
+Native images in the campaign's images directory passed compact 380x430 and
+wide 760x760 review. visual-review.json retains image hashes and review scope;
+these are fictional native fixtures, not installed-app screenshots.
+
+Mandatory Search and combined validation
+SearchInput passed 1554 checks in the fresh build gate, retained in campaign
+build-search-report.json and canonical run
+native/build/qa/runs/20261102T194109551891Z-direct/report.json.
+validation-summary.json binds all three final receipts and records seven
+suites/7913 checks, identical non-test inputs and no source changes during runs.
+The earlier six-suite total is a subset, not an additional pass count.
+
+Local build, installation and live verification
+Authoritative campaign receipts: build-150-receipt.json and
+install-150-verification.json. Installed app:
+/Users/roeylibfeld/Applications/DaBin.app
+Build/source inventory fingerprint:
+9481dc1924e342638b55c5ca859f6bc90674f6a09158db2714bc0e5c8a7c3e48
+Main executable SHA256:
+515bb7f8892e8c5fd87336002f6c2da75ebcfbbc00baa08f2fec4e138812d592
+Updater helper SHA256:
+bde33b1126212ed833eeb8b5bc6bd632d754d0b8351744d2df67795847716f6f
+Strict installed signature and current build-inventory matching passed.
+Previous build 149 rollback bundle:
+/Users/roeylibfeld/Applications/.DaBinBackups/20261102-214435-3de3c03b.app
+
+Native CUA confirmed About Version 0.4.94 (150). Manage Projects opened from
+the shared project picker inside the existing DaBin Daily window, below the
+shared header; Find a project to manage received native keyboard focus.
+Done removed the manager and restored Captions with its original project
+context. These live checks performed no project mutations. The installer did
+not modify the archive; no whole-archive byte-equality claim is made after launch.
+The pre-existing WorkspaceZoomScrollAnchor.swift:198 non-Sendable warning
+remains in the successful build log; this is not a warning-free build claim.
+This local delivery does not certify every workflow, hardware configuration,
+performance gate or signed Store product.

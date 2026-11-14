@@ -19,6 +19,20 @@ import SwiftUI
     func removeDelivered(_ identifiers: [String]) { }
 }
 
+@MainActor private struct BubbleProjectDragFixture: View {
+    let state: AppState
+    let task: Capture
+    let selection: [Capture]
+    @FocusState private var focus: String?
+
+    var body: some View {
+        ProjectWorkspaceCard(state: state, item: .capture(task), selected: true, compact: true,
+            color: .teal, focus: $focus, open: {}, select: {}, details: {}, makeTask: {},
+            drag: { try ExplorerTransfer.pasteboardWriters(for: selection, store: state.store) })
+        .environment(\.daBinWorkspaceStyle, .bubble)
+    }
+}
+
 @MainActor private struct CaptionDragAX {
     let object: NSObject
     private func value(_ name: String) -> Any? {
@@ -280,6 +294,15 @@ import SwiftUI
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let snapshots = try Dictionary(uniqueKeysWithValues: store.captures.map { ($0.id, try encoder.encode(CaptureSnapshot($0))) })
         let fileBytes = try Data(contentsOf: store.managedURL(for: file)!)
+
+        let projectSelection = [task, file]
+        try await withView(BubbleProjectDragFixture(state: state, task: task, selection: projectSelection)) { host, window in
+            let title = try await find("capture-open-title-" + task.id.uuidString, in: host)
+            try checkCapture(source(label: task.title, anchor: title, in: host, window: window),
+                             expected: projectSelection, store: store)
+            let select = try await find("project-select-capture:" + task.id.uuidString, in: host)
+            try outsideSources(select, in: host, window: window, reason: "Bubble title dragging never consumes the project selection control")
+        }
 
         state.openCapture(note.id)
         try await withView(DetailScreen(state: state, capture: note, draft: CaptureDraft(capture: note))) { host, window in

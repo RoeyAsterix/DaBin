@@ -1,0 +1,166 @@
+CURRENT STATUS — 2026-11-04T05:08:49.046229+00:00
+DaBin 0.4.101 (157), source fingerprint 733b3a6c…
+
+INTERNAL TESTFLIGHT DELIVERY IS COMPLETE. Apple finished processing build 157. The existing Personal Testing internal group shows 0.4.101 (157) as Testing, with “Expires in 90 days.” The group has one tester and six builds. Build 157 has only that one internal group. The prepared 2,750-character What to Test text is saved and persists after reload. No external group or public App Review submission was added.
+
+The authorized third upload succeeded in 98.288 seconds. Xcode returned 0 and uploaded=true. The actual successful upload-pipeline package passed signature and signed-app preflight validation, SHA2562315500e95f2cc3365154157d578aa6c28d100808286468db51b8ec0f6b17d3e. The wrapper’s original exit 1 remains preserved: only the staged archive’s root Info.plist gained Xcode upload bookkeeping. Strict metadata-only attestation passed, all product/symbol bytes and modes were unchanged, and the original archive/source were unchanged. Exact keychain restoration and independent absence of the owned group, watchdog and actor were verified. The earlier two timed-out attempts remain preserved unchanged.
+
+Local build 157 is installed and verified running. Availability in TestFlight does not establish installation or behavior on another Mac. Quick validation covers 12 distinct functional suites attributed across C9/C11, 17 selected Store suites, 31 sandbox checks and fresh local Release SearchInput checks; it is not a full 149-suite final production run. OVERALL PRODUCTION ACCEPTANCE REMAINS FALSE: both strict 33 ms zoom runloop gates remain failed, and physical drag receiving, final live-media selection, minimum-supported-Mac and other hardware/resource qualifications remain open.
+
+Current evidence: evidence-internal-testing-final.json and its hashed final Apple availability receipt. All checkpoints below are historical and superseded where they differ; earlier approval, upload, processing, notes and group-availability pending statements no longer describe the current state.
+
+HISTORICAL OBSERVATIONS AND SUPERSEDED CHECKPOINTS
+
+DaBin 0.4.101 (157) — quick internal beta validation with open failures
+
+Current status: Production acceptance:false. C11 affected functional3/3, Store17/17, sandbox31 and unsigned archive/preflight passed; nine other functional passes are attributed to C9. Local157 is installed and verified running. Cloud export package is signed and validated. Upload attempts001/002 timed out after180/240 seconds during Apple final analysis, with exact keychain restoration; attempt002 verified empty/reaped owned processes and unchanged source/archive. No successful upload is claimed. A proposed15-minute retry requires new owner approval. Both33ms timing failures remain. The selected functional scope is12 distinct suites across C9/C11, not a fresh full149-suite C11 run. TestFlight153 remains the last recorded available build. Neither timed-out attempt proves server completion or a legal rejection; Apple status must be checked before any further upload. The pending agreement notice was not accepted by automation. No public submission has occurred.
+
+Historical repair checkpoints (preserved)
+
+DaBin 0.4.101 (157) — repair campaign, final validation pending
+
+Overall acceptance remains false. Candidate 8 is undergoing selected validation; a later drag detach-all correction remains outside that snapshot; no final full run, local 157 install, or Apple update is complete. Build 156 remains the last verified local installation and 153 the last recorded TestFlight build. Earlier candidate failures are retained, not combined into a full pass.
+
+Functional evidence
+Candidate 5 completed 6/8 selected suites unchanged: project 983, detail readability 618, detail navigation 1260, preview ownership 350, preview reading and workspace 163 passed; SearchInput had a fixture compile error, and workspace timing failed. Candidate 6 exposed a mistaken leading-row expectation in the new range oracle and the real focused-card Command-A failure. The row expectation was corrected to the existing oldest-end grouping policy. Candidate 7 then passed all 1,007 project checks, including exact native rows, first/last identities, all 1,006 selected IDs and ordered export. Real focused-card Command-A still failed. A row-host Select All repair with actual Edit-menu and Space regressions is now source-ready, not runtime-qualified. Native external drag remains under repair; the latest live receiver did not confirm transfer. Final full Direct and durability scope remain pending.
+
+Timing and resources
+Candidate 7 still fails the unchanged 33 ms runloop p95 limit at 34.425 ms, while input-to-layout 34.726 ms meets 50 ms. The subsequent exact-C7 diagnostic fixture completed unchanged and again failed timing (37.375 ms runloop,35.423 ms input,23.082 ms native resize). Its system sampler exceeded 30 seconds, produced no stdout/stderr or stack file, and was terminated; all owned processes exited. The failure cause is unknown. Diagnostic timing with a sampler is not a qualifying run or a reason to alter budgets. Candidate 5 preview reading passed 30.097 ms runloop and 30.453 ms input, but final frozen-snapshot qualification is still required.
+
+Image tile reuse is bounded and avoids retaining the full cropped backing. It does not eliminate the earlier 75 MP PNG first-decode peak of about 496 MiB. Final 5k/10k resource, long-text and 600-second workspace checks remain pending. Preserve the earlier thermal-invalid 10k outcome, distinguish ready-state from fully drained startup, and qualify the minimum supported Mac separately.
+
+Visual and document scope
+Live CUA observations on the earlier candidate 4 media fixture show authored PDF corner markers/title at compact and wide Fit, zoom/scroll/Fit recovery, and document replacement; the relevant canvas sources matched candidate 5 at that time. Historical cached blank images remain preserved. DOCX text was visible, but its compact internal page could overflow and frame resizing did not establish glyph magnification. A later standalone public Quick Look probe visibly enlarged actual normal-style DOCX glyphs at 380 points using true native outer magnification and fixed logical bounds. Normal 760 text selection was observed at 100% only. Compact presentation changes native text interaction, so it is not substituted. The production magnification/Reset/owner-lifecycle repair is source-ready; actual final-app selection hit testing and retention after zoom/pan, reading-position restoration and reset remain unverified. Generic document page Fit is not claimed.
+
+Warning diagnostics
+A public SwiftUI-only range probe completed two 1,006→empty→1,006→336-row cycles in each of natural and explicit-layout modes. Every expected native row count matched. Each mode produced three reentrant warnings but no range-truncation warning; native menu tracking was not exercised. The earlier probe compile error is preserved separately from its one-line corrected version. C7's exact restoration oracle supports no observed item loss in that fixture, but the original 1006-versus-296 range warning remains unattributed. The earlier bounded LLDB attempt produced no stack and all owned processes were cleaned up.
+
+A separate public AppKit-only probe tested 18 fresh private pasteboards with owned fictional text, PNG and PDF files, two write forms, and three read APIs. Every exact URL and complete file-content check passed while 18 sandbox-extension warnings appeared between read-before/read-after markers. This independently reproduces a public API path without DaBin; it does not attribute every application warning or qualify another process's sandbox access. Keep signed sandbox/save-reopen and real external file/drop checks open. No warnings were suppressed.
+
+Distribution and hardware
+Final frozen 149-suite Direct, current offline tooling scope (161 expected; historical 153 retained), selected Store, isolated sandbox, unsigned packaging/preflight, actual two XCTest cases, fresh Release SearchInput, and signature/helper-hash/stable-process install verification are pending. Existing 156 receipts remain historical. No 157 Apple action or public submission occurred. The support form still awaits an email delivery provider.
+
+Observed host: M5 Pro, 48 GiB, macOS 27.0.1. Minimum M1 Air / 8 GiB / macOS 14, physical trackpad/external drag, cross-display/hotplug/Spaces behavior, sleep/wake and controlled battery/energy use are not qualified by these diagnostics. There is no guarantee of zero bugs or platform faults.
+
+Exact receipt index
+- repair157-acceptance-ledger.json / .tsv: every original issue, owner, source/evidence hashes, required gate.
+- candidate5-focused/report.json and candidate7-focused/report.json: unchanged selected-run outcomes.
+- diagnostic-batch-1830-summary.json: sampler failure, corrected range and private-board results, cleanup.
+- media/final-visible-fixture/live-visibility-evidence.json: scoped earlier live media observations.
+- media/quicklook-style-probe/live-observations.json: standalone glyph and selection scope.
+- media/quicklook-native-independent-review.json and keyboard-row-command-independent-review.json: source reviews, not runtime passes.
+- finalization-tools/: prepared source-bound Store/build/install wrappers requiring a fully passing final Direct report.
+
+Pre-freeze documentation checkpoint
+Guarded source/release documentation and local draft metadata identify candidate 0.4.101 (157). This report is the mutable status authority. Parent workspace campaign repair-157-2026-11-03 owns the exact receipt files and preserved failures; the repository evidence snapshot/manifest accompanies this checkpoint. Candidate 8 is frozen before the final drag detach-all ownership correction, so its result cannot qualify that later change. Final snapshot, complete Direct/Store/tooling/resource/live-media/install results remain pending. No public submission is authorized by this report.
+
+Candidate 8 completed selected validation — 2026-11-03T18:49:33.977167Z
+The immutable C8 report completed 9/10 selected suites with unchanged inputs. Project 1,007, Readability 618, Preview Ownership 350, Preview Reading 225, Extended Media 245, Native Drag 78, Caption Drag 225, Search Input 1,575 and Workspace Zoom 163 passed. Search now verifies actual scoped card Command-A, Edit Select All, Space and native editor selection. Workspace Zoom Performance remains failed: 36.090250 ms input passes 50 ms; 36.849292 ms runloop fails 33 ms. Preview Reading input 33.132708 ms/runloop 29.451417 ms passes its unchanged gates.
+
+The preserved C8 runner's summary parser incorrectly chose the Extended Media negative-case progress label and left Preview Reading summary empty; exit codes, completion markers and raw logs retain their actual pass. A reporting-only fix and eight offline parser regressions pass separately, with process/completion status logic unchanged. Current full offline tooling now expects 161 distinct tests rather than the historical 153.
+
+C8 precedes the final drag unregister-all/re-register ownership correction and its regression. Its 78-check pass does not qualify that later change or physical receiving. Final production media live pixels/selection, final full regression/resources/Store/install remain pending. No guarded documentation, source/test inputs or C8 artifacts were changed by this report addendum.
+
+C9/C10 quick validation addendum
+
+C9 passed Task State (154 checks), Weekly State (275), Task Page Policy (21), Header (5,165), Extended Media (245), Native Drag (81), Caption Drag (225), Search Input (1,575), Timeline Calendar (33), Weekly Layout (2,699), and Workspace Zoom (163). The added Project equal-column oracle failed Code 478 because it used row width instead of the native cell margins. C10 uses the measured cell and matches its 330-point width and LTR position, but RTL still places the first card on the left: actual x=-9976, expected x=-9292 (Code 498). Root is diagnosing this; no weaker oracle or production pass is substituted.
+
+Workspace input-to-layout p95 was 34.745416604 ms, within 50 ms; its steady runloop p95 was 34.638541634 ms, above 33 ms. Preview input-to-layout p95 was 36.850000033 ms, within 50 ms; its active runloop p95 was 33.020999981 ms, above 33 ms. Both strict timing suites remain failed. Do not round down, select an earlier sample, or rerun for luck.
+
+The user's reported physical transfer failure is attributed to the earlier 16:27/fb48adbe diagnostic. Current C9 physical delivery remains unverified despite its 81 native session/payload checks. The initial C9 tool-sandbox macro-plugin denial is retained separately from the completed unchanged native rerun.
+
+Archive preparation binds 453 C9 files. The production/build fingerprint is 166cca7c7d653a2b412e63f3d30b1626efa09ebc32dc1195a5769624571bf9f7; the QA-input fingerprint is 152c0d2f6526c575a6e27a93adf191d4cd9acdcec285d353ec39c2fde8dcf0b8. These cover different inventories. All 61 mocked cloud-tool checks and an isolated preflight bootstrap check passed. No archive, signing or upload ran during preparation. The latest request does not require all 149 suites before internal beta delivery; this does not waive production failures. The first prepared archive workflow is preserved unexecuted. A forthcoming C11 source correction will require a separately prepared source-bound archive attempt.
+
+C11 partial result — 2026-11-03T20:44:19.635121+00:00
+
+ProjectWorkspaceView passed 1,044 checks on the C11 core. This covers the corrected native cell dimensions, partial/full equal columns, LTR/RTL placement and the retained project membership/order and interaction checks. The previous C9 and C10 failures remain preserved. Search Input and Workspace Zoom are still pending in this affected cohort; no complete cohort, Store, sandbox or upload pass is claimed. The planned next scope is 17 Store suites and 31 sandbox checks, then the separate archive-c11 workflow. Both prior strict zoom timing failures remain open.
+
+C11 affected functional cohort completed — 2026-11-03T20:44:59.001997+00:00
+
+ProjectWorkspaceView passed 1,044 checks, Search Input passed 1,575, and Workspace Zoom passed 163. All three completed with unchanged inputs. Nine other functional suites passed on C9 and are attributed separately: Task State, Weekly State, Task Page Policy, Header, Extended Media, Native Drag, Caption Drag, Timeline Calendar and Weekly Layout. Only ProjectWorkspaceView.swift changed in the production inventory between C9 and C11; the affected three-suite follow-up covers that correction. This supplies 12 distinct functional suite results under the quick internal beta scope, not a fresh 12-suite C11 run or all 149 suites.
+
+Both C9 strict runloop failures remain open: workspace 34.638541634 ms and preview 33.020999981 ms against 33 ms. No timing rerun or waiver occurred. Store validation (17 suites) is now running against the exact frozen C11 source. Signed sandbox (31 checks), archive/package verification, local build and Apple agreement/processing/internal availability remain separate pending steps. Current physical receiving and final live media selection still require verification.
+
+C11 Store validation completed — 2026-11-03T20:48:29.139479+00:00
+
+All 17 selected Store-conditional native suites passed with unchanged inputs. Coverage includes provenance and privacy, lifecycle, task state/planning/conversion, clipboard, local and bounded search, exports, automatic recording, preview policy, original-folder actions, and Store-managed update configuration. The Store update checks verified disabled direct-update actions and zero HTTP(S) requests in their isolated fixture. Exact suite counts and summaries are retained in candidate11-store-quick/report.json.
+
+This validates the selected Store code path; it does not itself enforce the sandbox or establish a distribution signature. Root is running the separate 31-check signed sandbox fixture. Unsigned/archive and signed package validation follow separately. Owner acceptance of the Apple agreement remains pending. Both strict C9 timing failures and the physical/live-media/hardware limits remain open.
+
+C11 sandbox and unsigned archive completed — 2026-11-03T20:53:35.094200+00:00
+
+The isolated ad-hoc Store-core sandbox passed all 31 checks across save and reopen/export processes. It verified that App Sandbox is active, ungranted fictional external reads and writes are denied, and synthetic captures, comments and imported original bytes survive relaunch and are searchable/exportable. The test uses a unique restricted test bundle and does not qualify the distributed app or real cross-application file grants. Synthetic external fixtures were preserved during checks and removed afterward.
+
+The C11 Release archive command and unsigned packaging preflight both exited0; source inputs remained unchanged, version0.4.101/build157 and executable SHA256 9b08073eb83d8c5b0dddde51969e7455a0333136cd69ea660500a45648c38afd were recorded. The unsigned archive was copied and signed ad hoc with exactly the source sandbox entitlements; its original archive bytes stayed unchanged. This is preparation only, not Apple distribution signing.
+
+Root is building the local C11 version with the mandatory fresh Search check. Apple’s new agreement still awaits the owner’s acceptance; no cloud export/signing, upload or internal processing pass is claimed. All previous failed timing gates and physical/media/hardware limitations remain visible.
+
+Cloud eligibility clarification — 2026-11-03T20:54:11.271980+00:00
+
+The pending Apple agreement is an observed account-page notice, not an actual API rejection. Root may use the already-authorized bounded cloud export to check eligibility without accepting terms. If Apple rejects signing/upload because the agreement is missing, preserve that exact failure and stop the dependent upload. This grants no legal acceptance, bypass or broader security scope. Existing source/signature/restoration requirements remain unchanged.
+
+
+HISTORICAL AND SUPERSEDED delivery checkpoint — the following paragraph is preserved verbatim and is not current status
+Current status: the user requested quick tests and an internal TestFlight upload with known limits. C9 completed 11 of 14 selected Direct suites with unchanged inputs. Eleven functional suites passed; Project geometry and both strict zoom timing suites failed. C10 corrected only the native outer-margin test expectation and reused the exact C9 production core: LTR geometry passed, then RTL first-card placement failed (Code 498). C11 contains a narrow production RTL mirror correction, and its Project suite has now passed 1,044 checks, including native cell dimensions and both LTR/RTL column geometry. The affected Search Input (1,575 checks) and Workspace Zoom (163 checks) follow-ups also passed: the C11 cohort finished 3/3 with unchanged inputs. Nine other functional suites are explicitly attributed to the preceding C9 run, for 12 distinct functional suites covered; this is not a fresh full C11 regression. Current selected Store validation completed 17/17 with unchanged inputs. The 31 signed sandbox checks passed, and the exact C11 unsigned archive plus packaging preflight succeeded. A separate ad-hoc archive copy retains the exact source entitlements and leaves the unsigned original unchanged. Local build verification is running. Apple distribution signing, package validation and upload have not started. The account page shows a pending agreement notice, but actual cloud-signing/upload eligibility has not been tested. Owner acceptance of the new Apple agreement is still pending. Overall production acceptance remains false; this is not a full 149-suite run. The last completed delivery receipts here remain local build 156 and recorded TestFlight build 153.
+
+Local157 and two upload timeouts — 2026-11-03T21:30:23.376625+00:00
+
+Production acceptance:false. C11 affected functional3/3, Store17/17, sandbox31 and unsigned archive/preflight passed; nine other functional passes are attributed to C9. Local157 is installed and verified running. Cloud export package is signed and validated. Upload attempts001/002 timed out after180/240 seconds during Apple final analysis, with exact keychain restoration; attempt002 verified empty/reaped owned processes and unchanged source/archive. No successful upload is claimed. A proposed15-minute retry requires new owner approval. Both33ms timing failures remain.
+
+Attempt001 retained a SIGKILL PermissionError after restoration; root independently observed its owned group empty and validated the retained signed package. Attempt002 completed cleanup without errors: group empty, leader reaped, watchdog exited, exact original keychain list restored, source/original/staged archives unchanged. uploaded=false is the local outcome for both; server completion remains unknown. The proposed longer operation is prepared separately and must wait for new explicit owner approval. See evidence-upload-timeouts-addendum.json.
+
+Post-timeout Apple observation and proposed extended window
+
+Root refreshed Apple after attempt002: the newest listed build remained153;157 was not listed at that observation. The exact pipeline package and independent empty-group/watchdog/actor cleanup receipt were retained. A separate15-minute proposal has24 passing mock checks and independent review, but new owner approval is pending and no third attempt has run. Earlier five-minute approval does not cover it. Retained-package-only validation is separate from upload success. See evidence-upload-timeouts-followup.json.
+
+
+Retained attempt002 package verification completed — 2026-11-03T21:32:35.592521+00:00
+
+The exact actual pipeline package SHA256 fa601abbcb3801170aacc7bbccc0a226625d1639e1d55141a83e5dd3ecbcc201 passed signature and signed-app preflight verification for0.4.101 (157), source733b3a6c…. The receipt explicitly retains uploaded=false and appleProcessingVerified=false. The independent cleanup audit confirms process absence and exact restoration. New extended-window approval remains pending.
+
+
+Superseded current-status checkpoint preserved after successful upload
+
+CURRENT STATUS — 2026-11-03T21:32:35.592521+00:00
+DaBin 0.4.101 (157), source fingerprint 733b3a6c…
+
+Local build 157 is installed and verified running. The direct app and embedded helper match the verified build, with strict signatures checked. The cloud export and both retained actual upload-pipeline packages passed independent signature and signed-app preflight validation. Package validity does not establish upload completion.
+
+Upload 001 timed out after 180 seconds and upload 002 after 240 seconds during Apple final analysis. Both retain uploaded=false; Apple processing/internal availability are unconfirmed. Independent post-attempt002 inspection found the owned group 70221, watchdog 70216 and actor 70205 absent, exact original keychain search list restored, and source/original/staged archives unchanged. Apple’s post-attempt002 page showed 153 as the newest listed build and no 157 at that observation.
+
+A separate up-to-15-minute option is prepared and independently reviewed with 24 passing mock-only boundary tests. NEW owner approval is pending. The earlier five-minute approval is insufficient, and no third upload has executed. No Apple terms were accepted and no public submission occurred.
+
+Quick internal-beta validation covers 12 distinct functional suites attributed across C9/C11, 17 selected Store suites, 31 sandbox checks and the fresh local Release SearchInput checks. This is not a full 149-suite final production run. Overall production acceptance remains FALSE: both strict 33 ms zoom timing gates remain failed, and physical drag receiving, final live-media selection and other-Mac/hardware/resource qualifications remain open.
+
+Current evidence: evidence-final-delivery-status.json. Everything below is append-only historical evidence. Earlier statements such as “pending,” “local build running” and “signing not started” describe their recorded checkpoint and are superseded by this current-status section.
+
+
+Upload003 exact receipt assessment — 2026-11-04T05:05:52.397229+00:00
+
+Build157 upload succeeded in98.288 seconds, with Xcode exit0 and uploaded=true. Original wrapper exit1 is preserved; narrow archive root-Info bookkeeping attestation and actual pipeline signature/preflight validation passed. Exact keychain restoration and empty/reaped process cleanup verified. Apple processing and internal availability remain pending; local157 is installed. Production acceptance remains false.
+
+
+Apple processing observed — 2026-11-04T05:06:33.235936+00:00
+
+Apple explicitly lists version0.4.101/build157 Processing. The independent post-upload receipt verifies group78253, watchdog78249 and actor78235 absent, exact original keychain search list restored, source/original archive unchanged and actual pipeline package validated. Internal availability remains pending.
+
+
+Superseded processing checkpoint preserved after internal Testing verification
+
+CURRENT STATUS — 2026-11-04T05:05:52.397229+00:00
+DaBin 0.4.101 (157), source fingerprint 733b3a6c…
+
+The third, newly authorized internal upload SUCCEEDED in 98.288 seconds: Xcode returned 0 and uploaded=true. The exact newly generated upload-pipeline package passed signature and signed-app preflight validation; its SHA256 is 2315500e95f2cc3365154157d578aa6c28d100808286468db51b8ec0f6b17d3e. Apple now explicitly lists version 0.4.101, build 157 as Processing. Processing completion, internal-group availability and installation on another Mac still require separate verification.
+
+The wrapper’s original exit 1 is preserved. Xcode added a successful-upload Distributions entry only to the staged archive’s root Info.plist. The existing strict attestation passed: original fields and all product/symbol bytes and modes remain unchanged. The actual pipeline validator then passed with that explicit attestation. This resolves the narrowly identified metadata difference without rewriting the failed wrapper receipt or treating arbitrary changes as acceptable. Source and original archive remained unchanged. The original keychain list was restored exactly; owned processes were empty/reaped and the watchdog exited.
+
+Local build 157 remains installed and verified running. Earlier 180-second and 240-second upload timeouts and cleanup evidence remain preserved; their uploaded=false outcomes are not changed by the successful third attempt. New approval covered this one bounded 15-minute attempt. No reupload, legal acceptance or public App Review submission is indicated.
+
+Quick internal-beta validation covers 12 distinct functional suites attributed across C9/C11, 17 selected Store suites, 31 sandbox checks and fresh local Release SearchInput checks. It is not a full 149-suite final production run. Overall production acceptance remains FALSE: both strict 33 ms zoom timing gates and the physical drag, final live-media, other-Mac/hardware and resource qualifications remain open.
+
+Current evidence: evidence-upload-success-addendum.json and evidence-apple-processing-observation.json. All earlier checkpoints below are historical and superseded where they differ. Root is checking Apple processing and internal tester availability before claiming delivery complete.
+
+
+Final internal availability confirmed — 2026-11-04T05:08:49.046229+00:00
+
+DaBin0.4.101 (157) is available to the existing Personal Testing internal group: Apple status Testing, expires in90days. Saved What to Test notes persist. Actual upload-pipeline package validation, exact keychain restoration and independent process absence passed; original wrapper1 and narrow metadata attestation remain preserved. Local157 is installed. Internal delivery complete; overall production acceptance remains false.

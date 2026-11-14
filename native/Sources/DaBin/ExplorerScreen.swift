@@ -47,6 +47,7 @@ private struct ExplorerBrowserScope: Equatable {
 /// The saved capture browser shares project, search, and selection across sizes.
 /// Grouping changes the presentation; the inspector always shows the real path.
 @MainActor struct ExplorerScreen: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     let showsSearchEntry: Bool
     @ObservedObject private var workspace: WorkspaceStore
@@ -155,8 +156,8 @@ private struct ExplorerBrowserScope: Equatable {
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Search everything saved in DaBin")
                 .accessibilityIdentifier("explorer-search")
-                .padding(8).background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+                .padding(8).background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line))
             ProjectFolderButton(state: state, project: state.libraryProject)
         }.disabled(intake.isBusy || state.isArchiveOperationRunning)
             .padding(.horizontal, 16).padding(.bottom, 8)
@@ -165,7 +166,7 @@ private struct ExplorerBrowserScope: Equatable {
     private var groupingMenu: some View {
         DaBinMenu(.grouping) {
             ForEach(ExplorerGrouping.allCases) { grouping in
-                Button { workspace.explorerGrouping = grouping } label: {
+                DaBinMenuAction { workspace.explorerGrouping = grouping } label: {
                     Label("Group by \(grouping.title.lowercased())", systemImage: workspace.explorerGrouping == grouping ? "checkmark" : grouping.symbol)
                 }
             }
@@ -306,9 +307,13 @@ private struct ExplorerBrowserScope: Equatable {
                     Text("\(day.projectName ?? "Unfiled") · \(day.captureCount) actions")
                         .font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
                 }
-                Spacer(minLength: 0)
-            }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                .background(documentID == day.id ? accent.opacity(0.1) : Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+                if workspaceStyle == .classic { Spacer(minLength: 0) }
+            }.padding(10).frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
+                .background {
+                    if workspaceStyle == .bubble {
+                        DaBinBubbleSurface(tint: day.projectName.flatMap { workspace.projectColorHex(for: $0) }.map(ProjectColorChoice.color(for:)) ?? accent, role: .card)
+                    } else { RoundedRectangle(cornerRadius: 10).fill(documentID == day.id ? accent.opacity(0.1) : Palette.surface) }
+                }
                 .projectCardFrame(workspace: workspace, projectName: day.projectName,
                                   activeProject: state.libraryProject, cornerRadius: 10,
                                   fallbackColor: .clear, fallbackWidth: 0)
@@ -369,7 +374,7 @@ private struct ExplorerBrowserScope: Equatable {
                 .accessibilityIdentifier("explorer-export-visible")
                 .buddyHelp("Save the items shown by your current filters as a ZIP")
                 .disabled((workspace.explorerShowsDailyFiles ? presentation.dailyFiles.isEmpty : presentation.items.isEmpty) || exporting || intake.isBusy)
-        }.padding(.horizontal, 12).padding(.vertical, 3).background(Palette.surface).overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+        }.padding(.horizontal, 12).padding(.vertical, 3).background(workspaceStyle == .bubble ? Color.clear : Palette.surface).overlay(alignment: .top) { Rectangle().fill(workspaceStyle == .bubble ? Color.clear : Palette.line).frame(height: 1) }
     }
 
     private func refreshDocuments() async {

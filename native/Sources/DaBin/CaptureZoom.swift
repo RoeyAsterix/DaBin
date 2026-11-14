@@ -419,16 +419,16 @@ struct CaptureZoomControls: View {
                         : "Restore the fitted preview")
                     .accessibilityIdentifier("capture-zoom-fit")
                 DaBinMenu(.zoom) {
-                    Button("100%") { zoom.showNative100() }
+                    DaBinMenuAction("100%") { zoom.showNative100() }
                         .disabled(!zoom.isEnabled)
                         .accessibilityIdentifier("capture-zoom-100")
-                    Button("Reset View") { zoom.reset() }
+                    DaBinMenuAction("Reset View") { zoom.reset() }
                         .accessibilityIdentifier("capture-zoom-reset")
                     if zoom.isTextContent {
-                        Button("Decrease text size") { zoom.decreaseTextSize() }
+                        DaBinMenuAction("Decrease text size") { zoom.decreaseTextSize() }
                             .disabled(zoom.textFontSize <= CaptureZoomState.minimumTextFontSize)
                             .accessibilityIdentifier("capture-text-size-decrease")
-                        Button("Increase text size") { zoom.increaseTextSize() }
+                        DaBinMenuAction("Increase text size") { zoom.increaseTextSize() }
                             .disabled(zoom.textFontSize >= CaptureZoomState.maximumTextFontSize)
                             .accessibilityIdentifier("capture-text-size-increase")
                     }
@@ -454,7 +454,7 @@ struct CaptureZoomControls: View {
                 }.fixedSize()
             }
         }
-        .buttonStyle(.borderless)
+        .readerButtonStyle(.borderless, iconOnly: true)
         .controlSize(.small)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Capture zoom controls")

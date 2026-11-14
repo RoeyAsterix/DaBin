@@ -1,6 +1,8 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import Darwin
 import SwiftUI
 
@@ -74,6 +76,12 @@ import SwiftUI
             return window.convertToScreen(view.convert(view.bounds, to: nil))
         }
         return frame
+    }
+    func assertUsable(in bounds: CGRect) throws {
+        let r = interactionFrame
+        guard r.width > 0, r.height > 0, bounds.insetBy(dx: -1, dy: -1).contains(r) else {
+            throw NSError(domain: "TodayCardAX", code: 4, userInfo: [NSLocalizedDescriptionKey: "Outside container: \(identifier ?? role) \(r) in \(bounds)"])
+        }
     }
     var actions: [String] { (value("accessibilityActionNames") as? [String]) ?? [] }
     func showMenu() -> Bool {
@@ -170,6 +178,16 @@ import SwiftUI
         throw failure("Missing Today card control \(id): \(nodes(view).map { $0.identifier ?? $0.label }.joined(separator: "; "))")
     }
     private static func chooseNewTaskFromPlus(_ fixture: Fixture, entryMessage: String) async throws {
+        if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+            let plus = try await find(fixture.hosting, id: "timeline-action-add")
+            try expect(plus.press(), entryMessage)
+            let newTask = try await find(fixture.hosting, id: "new-menu-task")
+            try expect(newTask.press(), "The in-board creation menu activates New task")
+            await settle(fixture.hosting)
+            try expect(!fixture.window.isKeyWindow && !nodes(fixture.hosting).contains { $0.identifier == "new-menu-task" },
+                "Choosing New task closes the Bubble menu in the same compact board")
+            return
+        }
         guard let window = fixture.window as? TodayCardFixtureWindow,
               let screen = NSScreen.screens.first else { throw failure("Native creation needs its owned fixture and a display") }
         let originalFrame = window.frame, wasVisible = window.isVisible
@@ -223,13 +241,15 @@ import SwiftUI
             && window.frame.maxX < 0 && !window.isKeyWindow && !window.canBecomeKey,
                    "After the native creation action, the same card/layout host returns offscreen and non-key at its original size")
     }
-    private static func fixture<V: View>(_ root: V, size: NSSize, dark: Bool = false) async throws -> Fixture {
+    private static func fixture<V: View>(_ root: V, size: NSSize, dark: Bool = false, liveMotion: Bool = false) async throws -> Fixture {
         let selection = CaptionSelection()
         let content = root.frame(width: size.width, height: size.height, alignment: .topLeading)
             .background(Palette.background).environment(\.displayScale, 2)
             .environment(\.captionSelection, selection)
             .environment(\.daBinTooltipsEnabled, false).preferredColorScheme(dark ? .dark : .light)
-            .transaction { $0.animation = nil; $0.disablesAnimations = true }
+            .transaction {
+                if !liveMotion { $0.animation = nil; $0.disablesAnimations = true }
+            }
         let hosting = NSHostingView(rootView: AnyView(content))
         hosting.frame = NSRect(origin: .zero, size: size); hosting.wantsLayer = true
         let window = TodayCardFixtureWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: size.width, height: size.height),
@@ -427,7 +447,8 @@ import SwiftUI
                    "Open content retains the original receipt time in accessibility")
         let container = try await find(fixture.hosting, id: "today-task-card-\(task.id.uuidString)")
         let choose = controls[3]
-        let heading = try await find(fixture.hosting, id: "capture-card-title-\(task.id.uuidString)")
+        let isBubble = EnvironmentValues().daBinWorkspaceStyle == .bubble
+        let heading = try await find(fixture.hosting, id: (isBubble ? "capture-open-title-" : "capture-card-title-") + task.id.uuidString)
         try expect(heading.readableText.contains(task.title)
             && container.frame.insetBy(dx: -1, dy: -1).contains(heading.frame)
             && heading.frame.width > 0 && choose.frame.maxX <= heading.frame.minX + 1
@@ -475,8 +496,17 @@ import SwiftUI
         try expect(tabs.allSatisfy { abs($0.frame.midY - tabs[0].frame.midY) <= 2 },
                    "The three visibly named task tabs share one row at \(Int(fixture.hosting.bounds.width)) points")
         let horizontal = tabs.map(\.interactionFrame).sorted { $0.minX < $1.minX }
-        try expect((horizontal.map(\.width).max()! - horizontal.map(\.width).min()!) <= 2,
-                   "Task views have equal, stable targets rather than shifting with their label lengths")
+        if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+            for tab in tabs {
+                let text = tab.label as NSString
+                let width = text.size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width
+                try expect(tab.interactionFrame.width >= width && tab.interactionFrame.width <= width + 22,
+                           "The \(tab.label) Bubble fits its full tab label and horizontal padding")
+            }
+        } else {
+            try expect((horizontal.map(\.width).max()! - horizontal.map(\.width).min()!) <= 2,
+                       "The Classic segmented tabs retain equal widths")
+        }
         try expect(zip(horizontal, horizontal.dropFirst()).allSatisfy { $0.0.maxX <= $0.1.minX + 1 },
                    "Labeled task tabs remain distinct without overlap")
         try expect(toolbar.frame.height >= 32 && toolbar.frame.height <= 42
@@ -614,6 +644,17 @@ import SwiftUI
     private static func selectSharedProject(_ fixture: Fixture, title: String) async throws {
         let picker = try await find(fixture.hosting, id: "workspace-project-picker")
         try expect(picker.press(), "The shared project picker supports native activation")
+        if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+            _ = try await find(fixture.hosting, id: "project-picker-search")
+            guard let choice = nodes(fixture.hosting).first(where: { $0.label == "Project " + title && $0.role == "AXButton" }) else {
+                throw failure("The in-board project picker did not present Project \(title)")
+            }
+            try expect(choice.press(), "The in-board project choice \(title) supports native activation")
+            await settle(fixture.hosting)
+            try expect(!nodes(fixture.hosting).contains { $0.identifier == "project-picker-search" },
+                "Selecting \(title) dismisses the in-board project chooser")
+            return
+        }
         var popover: NSWindow?
         for _ in 0..<6 {
             await settle(fixture.hosting)
@@ -716,6 +757,312 @@ import SwiftUI
                    "Resuming the draft retains its Unfiled destination while the shared header shows the named browsing scope")
     }
 
+    /// Send local pointer events through AppKit's hit-testing path without
+    /// moving the physical pointer or posting clicks to other applications.
+    private static func click(_ button: TodayCardAX, in fixture: Fixture) throws {
+        let center = CGPoint(x: button.interactionFrame.midX, y: button.interactionFrame.midY)
+        let location = fixture.window.convertPoint(fromScreen: center)
+        let localPoint = fixture.hosting.convert(location, from: nil)
+        try expect(fixture.hosting.hitTest(localPoint) != nil, "Native window hit test reaches the Bubble control")
+        let clock = ProcessInfo.processInfo.systemUptime
+        if let hover = NSEvent.mouseEvent(with: .mouseMoved, location: location, modifierFlags: [], timestamp: clock,
+            windowNumber: fixture.window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+            fixture.window.sendEvent(hover)
+        }
+        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: [], timestamp: clock,
+            windowNumber: fixture.window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
+            let up = NSEvent.mouseEvent(with: .leftMouseUp, location: location, modifierFlags: [], timestamp: clock + 0.02,
+            windowNumber: fixture.window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0) else {
+            throw failure("Cannot create local pointer events for the Bubble control")
+        }
+        NSApp.postEvent(up, atStart: true); fixture.window.sendEvent(down)
+        if let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
+            try expect(remaining.windowNumber == fixture.window.windowNumber, "Mouse release belongs to the fixture")
+            fixture.window.sendEvent(remaining)
+        }
+    }
+
+    /// The cards below are the same capture views and action-menu host as the
+    /// compact board. Only the fixture store, window and clipboard are private.
+    private static func checkBubbleWorkspace(_ state: AppState, defaults: UserDefaults, evidence: URL,
+                                             original: URL, copiedCount: () -> Int) async throws {
+        let theme = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true)
+        theme.setWorkspaceStyle(.bubble)
+        let project = "Juniper"
+        let short = try state.store.createNote(text: "Use ivory.", projectName: project)
+        let long = try state.store.createNote(text: "Check the contrast on uncoated stock before sending the final colour proof to the printer.", projectName: "Studio")
+        try state.workspace.setProjectColor(hex: "368865", for: project)
+        try state.workspace.setProjectColor(hex: "9068BD", for: "Studio")
+
+        let file = original.appendingPathComponent("Print proof.pdf")
+        let paper = NSImage(size: .init(width: 240, height: 160), flipped: false) { bounds in
+            NSColor(red: 0.96, green: 0.91, blue: 0.79, alpha: 1).setFill(); bounds.fill()
+            let ink = NSColor(red: 0.14, green: 0.28, blue: 0.23, alpha: 1)
+            let title: NSString = "Print proof"
+            title.draw(at: NSPoint(x: 17, y: 103), withAttributes: [
+                .font: NSFont(name: "TimesNewRomanPSMT", size: 31) ?? .systemFont(ofSize: 31),
+                .foregroundColor: ink
+            ])
+            let swatches = [ink, NSColor(red: 0.56, green: 0.63, blue: 0.49, alpha: 1),
+                            NSColor(red: 0.80, green: 0.49, blue: 0.34, alpha: 1)]
+            for (index, color) in swatches.enumerated() {
+                color.setFill()
+                NSRect(x: 18 + CGFloat(index) * 68, y: 24, width: 62, height: 55).fill()
+            }
+            return true
+        }
+        let paperView = NSImageView(frame: NSRect(origin: .zero, size: paper.size))
+        paperView.image = paper; paperView.imageScaling = .scaleProportionallyUpOrDown
+        try paperView.dataWithPDF(inside: paperView.bounds).write(to: file)
+        let fileTask = try await state.store.importData(Data(contentsOf: file), filename: file.lastPathComponent)
+        try state.store.convertToTask(fileTask)
+        try state.store.renameCaption(fileTask, to: "Review the print proof")
+        try state.store.setOrganization(fileTask, pinned: false, projectName: project)
+        for dark in [false, true] {
+            for isTaskPage in [false, true] {
+                let work = isTaskPage ? [fileTask] : [short, long]
+                let page = isTaskPage ? "file-task" : "captions"
+                let mode = dark ? "dark" : "light"
+                let content = VStack(alignment: .leading, spacing: 8) {
+                    ForEach(work) { item in
+                        CaptureRow(state: state, capture: item, featured: false)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10).padding(.top, 5)
+                .frame(width: 400, height: 480, alignment: .topLeading)
+                .daBinBubbleMenuHost()
+                .environment(\.daBinWorkspaceStyle, .bubble)
+                .environment(\.daBinAccent, theme.accent)
+                let view = try await fixture(content, size: NSSize(width: 400, height: 480), dark: dark)
+                defer { view.close() }
+                let hosting = view.hosting
+                await settle(hosting)
+                let screenBounds = view.window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
+                try snapshot(hosting, at: evidence.appendingPathComponent("bubbles-400-\(page)-\(mode)@2x.png"))
+                var measured: [CGRect] = []
+                for item in work {
+                    let suffix = item.id.uuidString
+                    let card = try await find(hosting, id: "capture-card-" + suffix)
+                    let screenCard = card.frame.insetBy(dx: 0, dy: 2)
+                    let local = hosting.convert(view.window.convertFromScreen(screenCard), from: nil)
+                    measured.append(local)
+                    let film = DaBinBubbleShape(role: item.isTask ? .task : .card).path(in: local)
+                    try expect(screenBounds.insetBy(dx: -1, dy: -1).contains(screenCard),
+                        "Bubble \(mode) entire card visible in the 400 × 480 window: \(screenCard)")
+                    let ids = ["caption-select-", "capture-more-", "capture-project-picker-"]
+                        + (item.isTask ? ["capture-task-status-", "task-focus-duration-"] : ["capture-open-"])
+                    for id in ids {
+                        let action = try await find(hosting, id: id + suffix)
+                        try action.assertUsable(in: screenCard)
+                        let box = hosting.convert(view.window.convertFromScreen(action.interactionFrame), from: nil)
+                        let middle = CGPoint(x: box.midX, y: box.midY)
+                        try expect(film.contains(middle), "Bubble \(mode) \(id) visible center is inside the membrane: \(box) in \(local)")
+                    }
+                    for label in nodes(hosting) where label.role == "AXStaticText" && label.frame.width > 0
+                        && screenCard.contains(NSPoint(x: label.frame.midX, y: label.frame.midY)) {
+                        let rect = hosting.convert(view.window.convertFromScreen(label.frame), from: nil)
+                        // Static text AX covers the font's layout bounds, including
+                        // unused line height; use its baseline region and both ends.
+                        for x in [rect.minX + min(2, rect.width / 2), rect.maxX - min(2, rect.width / 2)] {
+                            try expect(film.contains(CGPoint(x: x, y: rect.midY)),
+                                       "Bubble \(mode) text extends beyond its film: \(label.label) \(rect) in \(local)")
+                        }
+                    }
+                }
+                if isTaskPage {
+                    let complete = try await find(hosting, id: "capture-task-status-" + fileTask.id.uuidString)
+                    try expect(complete.press(), "The file task completion control is operable")
+                    await settle(hosting)
+                    try expect(fileTask.isCompleted, "Completion reaches the actual file task")
+                    let reopen = try await find(hosting, id: "capture-task-status-" + fileTask.id.uuidString)
+                    try expect(reopen.press(), "The completed file task has a reopen action")
+                    await settle(hosting)
+                    try expect(!fileTask.isCompleted && fileTask.attachmentRelativePath != nil,
+                               "Reopening the task preserves its original file")
+                    continue
+                }
+                try expect(measured[0].width < measured[1].width || measured[0].height < measured[1].height,
+                           "The short caption occupies less space than the long caption")
+                let trigger = try await find(hosting, id: "capture-more-" + short.id.uuidString)
+                try click(trigger, in: view)
+                let menu = try await find(hosting, id: "bubble-action-menu")
+                try snapshot(hosting, at: evidence.appendingPathComponent("bubbles-menu-400-\(mode)@2x.png"))
+                guard let projectChoice = nodes(hosting).first(where: {
+                    $0.role == "AXButton" && $0.label == DaBinMenuHeading.projectChoice.rawValue
+                }) else { throw failure("The nested project choice needs an accessible button label") }
+                try click(projectChoice, in: view)
+                await settle(hosting)
+                guard let back = nodes(hosting).first(where: { $0.label == "Back to previous menu" }) else {
+                    throw failure("The nested project menu needs a back action")
+                }
+                try snapshot(hosting, at: evidence.appendingPathComponent("bubbles-nested-menu-400-\(mode)@2x.png"))
+                try click(back, in: view)
+                await settle(hosting)
+                let copy = try await find(hosting, id: "capture-copy-" + short.id.uuidString)
+                try copy.assertUsable(in: menu.frame.intersection(screenBounds))
+                let start = copiedCount()
+                if dark {
+                    try expect(copy.press(), "VoiceOver can activate Copy in the bubble menu")
+                } else {
+                    try click(copy, in: view)
+                }
+                await settle(hosting)
+                let menusRemaining = nodes(hosting).filter { $0.identifier == "bubble-action-menu" }.count
+                try expect(copiedCount() == start + 1 && menusRemaining == 0,
+                           "Bubble menu Copy wrote \(copiedCount() - start) payload(s) and left \(menusRemaining) menu(s) open")
+                let open = try await find(hosting, id: "capture-open-" + long.id.uuidString)
+                try click(open, in: view)
+                await settle(hosting)
+                try expect(state.route == .detail && state.selectedCapture?.id == long.id,
+                           "Clicking the caption opens its native detail page")
+            }
+        }
+    }
+
+    /// One native board, sampled against the monotonic clock. cacheDisplay
+    /// includes SwiftUI/AppKit's intermediate presentation, not just endpoints.
+    private static func checkBubbleMotion(_ state: AppState, defaults: UserDefaults, evidence: URL) async throws {
+        let theme = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true)
+        theme.setWorkspaceStyle(.bubble)
+        theme.setShowTooltips(false)
+        let task = try state.store.createTask(text: "Review the print proof", projectName: "Juniper")
+        let note = try state.store.createNote(text: "Use ivory paper.", projectName: "Studio")
+        try state.workspace.setProjectColor(hex: "368865", for: "Juniper")
+        try state.workspace.setProjectColor(hex: "9068BD", for: "Studio")
+        state.openInbox()
+        let view = try await fixture(BoardView(state: state, theme: theme),
+                                     size: NSSize(width: 400, height: 520), liveMotion: true)
+        defer { view.close() }
+        let h = view.hosting
+        var captureHost: NSView = h
+        let clock = ContinuousClock()
+        var frames: [(at: ContinuousClock.Instant, image: CGImage, signature: [UInt8])] = []
+        func sample() throws {
+            let time = clock.now
+            captureHost.layoutSubtreeIfNeeded()
+            captureHost.displayIfNeeded()
+            CATransaction.flush()
+            guard let bitmap = captureHost.bitmapImageRepForCachingDisplay(in: captureHost.bounds) else {
+                throw failure("Cannot allocate native animation frame")
+            }
+            captureHost.cacheDisplay(in: captureHost.bounds, to: bitmap)
+            guard let image = bitmap.cgImage else { throw failure("Cannot read the rendered board") }
+            let width = 96, height = 124
+            var values = [UInt8](repeating: 0, count: width * height)
+            let drew = values.withUnsafeMutableBytes { buffer in
+                guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,
+                    bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                    bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+                context.interpolationQuality = .medium
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return true
+            }
+            try expect(drew, "The native animation sample has readable pixels")
+            frames.append((time, image, values))
+        }
+        func distance(_ lhs: [UInt8], _ rhs: [UInt8]) -> Int {
+            zip(lhs, rhs).reduce(0) { $0 + (abs(Int($1.0) - Int($1.1)) >= 5 ? 1 : 0) }
+        }
+        @discardableResult
+        func action(_ name: String, requiresIntermediate: Bool = true, _ perform: () throws -> Void) async throws -> Int {
+            try sample()
+            let start = frames.count - 1
+            try perform()
+            let began = clock.now
+            for index in 0...13 {
+                try await clock.sleep(until: began.advanced(by: .milliseconds(30 * index)))
+                try sample()
+            }
+            try await clock.sleep(until: began.advanced(by: .milliseconds(610)))
+            try sample()
+            let last = frames.count - 1
+            let movement = (start + 1..<last).map { index in
+                min(distance(frames[start].signature, frames[index].signature),
+                    distance(frames[index].signature, frames[last].signature))
+            }.max() ?? 0
+            print("Bubble motion \(name): \(movement) intermediate pixels, \(distance(frames[start].signature, frames[last].signature)) endpoint pixels")
+            if requiresIntermediate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                try expect(movement >= 16, "\(name) must visibly cross an intermediate frame independent of both endpoints (\(movement))")
+            }
+            return movement
+        }
+        let prefix = "capture-more-" + note.id.uuidString
+        let more = try await find(h, id: prefix)
+        try snapshot(h, at: evidence.appendingPathComponent("bubble-motion-board.png"))
+        try await action("Open capture menu") { try click(more, in: view) }
+        let choose = try nodes(h).first { $0.label == DaBinMenuHeading.projectChoice.rawValue }
+            ?? { throw failure("The capture menu needs its native Choose a project action") }()
+        try await action("Open project choices") { try click(choose, in: view) }
+        let back = try nodes(h).first { $0.label == "Back to previous menu" }
+            ?? { throw failure("The project menu needs its Back action") }()
+        try await action("Return to actions") { try click(back, in: view) }
+        let copy = try await find(h, id: "capture-copy-" + note.id.uuidString)
+        try await action("Dismiss capture menu") { try click(copy, in: view) }
+        try expect(!nodes(h).contains { $0.identifier == "bubble-action-menu" }, "Menu dismissal restores the board")
+        let open = try await find(h, id: "capture-open-" + note.id.uuidString)
+        try await action("Open caption") { try click(open, in: view) }
+        try expect(state.route == .detail && state.selectedCapture?.id == note.id, "Settled caption detail remains usable")
+        let backToBoard = try await find(h, id: "board-back")
+        try await action("Return to captions", requiresIntermediate: false) { try click(backToBoard, in: view) }
+        let complete = try await find(h, id: "capture-task-status-" + task.id.uuidString)
+        try await action("Complete the task", requiresIntermediate: false) { try click(complete, in: view) }
+        try expect(task.isCompleted && state.route == .inbox, "Completing the visible task updates the real archive")
+
+        let recording = frames
+        // Compare the same persistent card in a stable feed. Completing a task
+        // on the full Captions board filters it out immediately.
+        func compareCard(_ style: WorkspaceStyle, reduced: Bool = false) async throws -> Int {
+            if task.isCompleted { state.toggleTaskCompletion(task) }
+            let row = CaptureRow(state: state, capture: task, featured: false).padding(12)
+                .frame(width: 350, height: 220, alignment: .topLeading)
+                .environment(\.daBinWorkspaceStyle, style)
+            let window = try await fixture(row, size: NSSize(width: 350, height: 220), liveMotion: true)
+            defer { window.close() }
+            captureHost = window.hosting
+            frames.removeAll()
+            try await Task.sleep(for: .milliseconds(450))
+            let id = "capture-task-status-" + task.id.uuidString
+            let control = try await find(captureHost, id: id)
+            let before = control.interactionFrame
+            let movement = try await action(style.rawValue + (reduced ? " reduced" : "") + " stable task",
+                                            requiresIntermediate: style == .bubble && !reduced) {
+                try click(control, in: window)
+            }
+            let after = try await find(captureHost, id: id)
+            try expect(task.isCompleted && before.equalTo(after.interactionFrame), "The completion target stays fixed during the task wave")
+            return movement
+        }
+        let classic = try await compareCard(.classic)
+        let bubble = try await compareCard(.bubble)
+        let systemReduces = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !systemReduces {
+            // SwiftUI exposes Reduce Motion as a read-only environment. Limit
+            // the simulated AppKit preference to this disposable test process.
+            let selector = #selector(getter: NSWorkspace.accessibilityDisplayShouldReduceMotion)
+            guard let method = class_getInstanceMethod(NSWorkspace.self, selector) else { throw failure("Missing AppKit Reduce Motion preference") }
+            let enabled: @convention(block) (AnyObject) -> Bool = { _ in true }
+            let implementation = imp_implementationWithBlock(enabled)
+            let previous = method_setImplementation(method, implementation)
+            defer { method_setImplementation(method, previous); imp_removeBlock(implementation) }
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+            let reduced = try await compareCard(.bubble, reduced: true)
+            try expect(bubble > max(classic, reduced) + 10, "The project colour wave is visible in Bubble and settles under Reduce Motion")
+        }
+
+        let url = evidence.appendingPathComponent("dabin-bubble-motion.gif")
+        guard let gif = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, recording.count, nil)
+        else { throw failure("Cannot create the Bubble recording") }
+        CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        for (index, frame) in recording.enumerated() {
+            let elapsed = index + 1 == recording.count ? Duration.milliseconds(700) : frame.at.duration(to: recording[index + 1].at)
+            let c = elapsed.components
+            let delay = Double(c.seconds) + Double(c.attoseconds) / 1e18
+            let properties = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: max(0.02, delay)]]
+            CGImageDestinationAddImage(gif, frame.image, properties as CFDictionary)
+        }
+        try expect(CGImageDestinationFinalize(gif), "The native Bubble motion recording was finalized")
+    }
 
     private static func run() async throws {
         let fullAXTitle = "Fictional project — שלום / 日本語"
@@ -740,6 +1087,16 @@ import SwiftUI
         let evidence = ProcessInfo.processInfo.environment["DABIN_TODAY_CARD_QA_OUTPUT"].map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? root.appendingPathComponent("renders", isDirectory: true)
         try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: true)
+        if ProcessInfo.processInfo.environment["DABIN_BUBBLE_MOTION_ONLY"] == "1" {
+            try await checkBubbleMotion(state, defaults: defaults, evidence: evidence)
+            return
+        }
+        // The Bubble scene owns three records and a separate clipboard run. Keep
+        // the classic suite's existing task ordering and payload counts intact.
+        if ProcessInfo.processInfo.environment["DABIN_BUBBLE_FIXTURES_ONLY"] == "1" {
+            try await checkBubbleWorkspace(state, defaults: defaults, evidence: evidence, original: root) { copied.count }
+            return
+        }
         let today = CaptureCalendar.dayString(Date())
         let tomorrow = CaptureCalendar.dayString(Calendar.current.date(byAdding: .day, value: 1, to: Date())!)
         let deadline = Date().addingTimeInterval(7 * 24 * 60 * 60)

@@ -185,6 +185,7 @@ extension EnvironmentValues {
 
 enum Palette {
     static let background = adaptive(light: 0xFDFCFE, dark: 0x1D1C21)
+    static let bubbleBackdrop = adaptive(light: 0xEEF5F4, dark: 0x12262F)
     static let surface = adaptive(light: 0xFFFFFF, dark: 0x252328)
     static let foreground = adaptive(light: 0x2B2731, dark: 0xEBEAED)
     static let muted = adaptive(light: 0x615A69, dark: 0xA9A6AE)
@@ -205,6 +206,7 @@ enum Palette {
 
 @MainActor
 struct FilterBar: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Binding var selection: CaptureFilter
     var body: some View {
         HStack(spacing: TimelineIconRowMetrics.spacing(itemCount: CaptureFilter.allCases.count)) {
@@ -227,7 +229,7 @@ struct FilterBar: View {
                height: TimelineIconRowMetrics.controlHeight)
         .frame(maxWidth: .infinity)
         .padding(.bottom, 4)
-            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 0.5) }
+            .overlay(alignment: .bottom) { if workspaceStyle == .classic { Rectangle().fill(Palette.line).frame(height: 0.5) } }
     }
 
     private func symbol(for filter: CaptureFilter) -> String {
@@ -313,6 +315,7 @@ struct AccentIconButton: View {
 }
 
 private struct AccentIconButtonStyle: ButtonStyle {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.isEnabled) private var isEnabled
     let accent: Color
     let selected: Bool
@@ -324,7 +327,13 @@ private struct AccentIconButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(accent.opacity(isEnabled ? (selected || emphasized ? 1 : 0.92) : 0.35))
             .background {
-                if selected {
+                if workspaceStyle == .bubble {
+                    DaBinBubbleSurface(tint: accent, role: .orb, highlighted: hovered || focused,
+                                      pressed: configuration.isPressed)
+                        .frame(width: TimelineIconRowMetrics.stateSurfaceDiameter,
+                               height: TimelineIconRowMetrics.stateSurfaceDiameter)
+                        .opacity(selected || hovered || configuration.isPressed ? 1 : 0.45)
+                } else if selected {
                     Circle().fill(accent.opacity(configuration.isPressed ? 0.20 : 0.13))
                         .frame(width: TimelineIconRowMetrics.stateSurfaceDiameter,
                                height: TimelineIconRowMetrics.stateSurfaceDiameter)
@@ -350,6 +359,8 @@ private struct AccentIconButtonStyle: ButtonStyle {
 
 @MainActor
 struct SmallIcon: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.daBinAccent) private var accent
     @Environment(\.timelineTooltipController) private var tooltipController
     @State private var helpID = UUID().uuidString
     let symbol: String
@@ -367,6 +378,11 @@ struct SmallIcon: View {
                 .font(.system(size: TimelineIconRowMetrics.navigationSymbolPointSize,
                               weight: .medium))
                 .frame(width: size, height: 30)
+                .background {
+                    if workspaceStyle == .bubble {
+                        DaBinBubbleSurface(tint: accent, role: .orb).frame(width: 23, height: 23).opacity(0.55)
+                    }
+                }
                 .contentShape(Rectangle())
         }
             .buttonStyle(.plain).foregroundStyle(tint).buddyHelp(label, id: helpID).accessibilityLabel(label)
