@@ -52,6 +52,7 @@ struct ExplorerViewportContext: Equatable {
     let origin: String
     let grouping: String
     let selectedID: UUID?
+    var aiWork = AIWorkFilter()
 
     /// Selecting another item gives up insertion protection, but does not
     /// navigate to another collection. Replaying its saved scroll position
@@ -60,7 +61,7 @@ struct ExplorerViewportContext: Equatable {
         Self(project: project, unfiledOnly: unfiledOnly, dailyFiles: dailyFiles,
              query: query, filter: filter, pinnedOnly: pinnedOnly,
              dateFilter: dateFilter, source: source, origin: origin,
-             grouping: grouping, selectedID: nil)
+             grouping: grouping, selectedID: nil, aiWork: aiWork)
     }
 }
 
@@ -73,6 +74,7 @@ struct ExplorerViewportContext: Equatable {
     let rowIDs: [String]
     let context: ExplorerViewportContext
     var handlesZoom = true
+    var reservesLegacyScroller = false
     var historyAnchor: NavigationViewportAnchor? = nil
     var onHistoryAnchor: ((NavigationViewportAnchor) -> Void)? = nil
     @Environment(\.workspaceZoom) private var zoom
@@ -89,6 +91,7 @@ struct ExplorerViewportContext: Equatable {
     }
 
     func updateNSView(_ view: Marker, context: Context) {
+        context.coordinator.reservesLegacyScroller = reservesLegacyScroller
         context.coordinator.update(rowIDs: rowIDs, context: self.context, zoom: handlesZoom ? zoom : nil,
                                    history: historyAnchor, onHistory: onHistoryAnchor)
         context.coordinator.connect(from: view)
@@ -113,6 +116,8 @@ struct ExplorerViewportContext: Equatable {
 
     @MainActor final class Coordinator {
         private let zoomViewport = WorkspaceZoomViewport.Coordinator()
+        var reservesLegacyScroller = false
+        private weak var reservedScrollView: NSScrollView?
         private var handlesZoom = true
         private struct Anchor {
             let id: String
@@ -186,6 +191,15 @@ struct ExplorerViewportContext: Equatable {
         }
 
         func connect(from view: Marker) {
+            // Apply before the native List's first constraint pass. An auto-hiding
+            // legacy scroller changes the width of image/PDF cards, and near the
+            // overflow threshold the new height can immediately hide it again.
+            if reservesLegacyScroller, reservedScrollView == nil,
+               let scroll = NativeListViewport.table(near: view)?.enclosingScrollView {
+                reserveScrollerIfNeeded(scroll)
+            } else if !reservesLegacyScroller {
+                releaseScroller()
+            }
             if handlesZoom { zoomViewport.connect(view) }
             guard !stopped, !connecting else { return }
             connecting = true
@@ -226,13 +240,33 @@ struct ExplorerViewportContext: Equatable {
         private func install(_ table: NSTableView) {
             self.table = table
             guard let scroll = table.enclosingScrollView else { return }
+            reserveScrollerIfNeeded(scroll)
             let center = NotificationCenter.default
             scrollSubscriptions = [
+                scroll.publisher(for: \.scrollerStyle, options: [.new])
+                    .sink { [weak self, weak scroll] _ in
+                        if let scroll { self?.reserveScrollerIfNeeded(scroll) }
+                    },
                 center.publisher(for: NSScrollView.willStartLiveScrollNotification, object: scroll)
                     .sink { [weak self] _ in self?.liveScrolling = true; self?.discardAnchor() },
                 center.publisher(for: NSScrollView.didEndLiveScrollNotification, object: scroll)
                     .sink { [weak self] _ in self?.liveScrolling = false }
             ]
+        }
+
+        private func reserveScrollerIfNeeded(_ scroll: NSScrollView) {
+            if reservedScrollView !== scroll || !reservesLegacyScroller || scroll.scrollerStyle != .legacy {
+                releaseScroller()
+            }
+            guard reservesLegacyScroller, scroll.scrollerStyle == .legacy,
+                  scroll.autohidesScrollers else { return }
+            reservedScrollView = scroll
+            scroll.autohidesScrollers = false
+        }
+
+        private func releaseScroller() {
+            reservedScrollView?.autohidesScrollers = true
+            reservedScrollView = nil
         }
 
         private func captureAnchor() {
@@ -385,6 +419,7 @@ struct ExplorerViewportContext: Equatable {
         }
 
         func shutdown() {
+            releaseScroller()
             zoomViewport.stop(); WorkspaceZoomViewport.unregister(zoomViewport)
             stopped = true
             discardAnchor()

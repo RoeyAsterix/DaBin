@@ -34,7 +34,8 @@ final class CaptureZoomState: ObservableObject {
     @Published private(set) var pdfPageCount = 0
     @Published private(set) var textFontSize: CGFloat
     @Published private(set) var isTextContent = false
-    @Published private(set) var isEnabled = true
+    let allowsMagnification: Bool
+    @Published private(set) var isEnabled: Bool
     private var availabilitySubscription: AnyCancellable?
     var quickLookDisplayState: Any?
     var onUserZoom: ((CapturePreviewZoomChange) -> Void)?
@@ -97,18 +98,21 @@ final class CaptureZoomState: ObservableObject {
     }
     private func publishUserZoom(previousScale: CGFloat, previousRelativeScale: CGFloat,
                                  isFit: Bool = false, isContinuous: Bool = false) {
+        guard allowsMagnification else { return }
         relativeWindowScale = isFit ? 1 : max(0.001, previousRelativeScale * scale / max(0.000001, previousScale))
         onUserZoom?(CapturePreviewZoomChange(previousRelativeScale: previousRelativeScale,
                                              relativeScale: relativeWindowScale, isFit: isFit,
                                              isContinuous: isContinuous))
     }
 
-    init(mode: CaptureZoomMode = .fit, textFontSize: CGFloat = 16, settings: WorkspaceZoomSettings? = nil) {
-        self.mode = mode
+    init(mode: CaptureZoomMode = .fit, textFontSize: CGFloat = 16, settings: WorkspaceZoomSettings? = nil,
+         allowsMagnification: Bool = true) {
+        self.allowsMagnification = allowsMagnification
+        self.isEnabled = allowsMagnification && (settings?.isZoomEnabled ?? true)
+        self.mode = allowsMagnification ? mode : .fit
         self.scale = 1
-        self.textFontSize = Self.clampTextFont(textFontSize)
-        if let settings {
-            isEnabled = settings.isZoomEnabled
+        self.textFontSize = allowsMagnification ? Self.clampTextFont(textFontSize) : Self.defaultTextFontSize
+        if allowsMagnification, let settings {
             availabilitySubscription = settings.$isZoomEnabled.dropFirst().sink { [weak self] enabled in
                 self?.isEnabled = enabled
             }
@@ -137,7 +141,7 @@ final class CaptureZoomState: ObservableObject {
         guard viewport != viewportSize || content != contentSize else { return }
         let nextScale: CGFloat
         switch mode {
-        case .fit: nextScale = Self.fittedScale(viewport: viewport, content: content)
+        case .fit: nextScale = allowsMagnification ? Self.fittedScale(viewport: viewport, content: content) : 1
         case .native100: nextScale = 1
         case .custom: nextScale = Self.clampScale(scale, minimum: min(Self.minimumScale, scale))
         }
@@ -261,7 +265,7 @@ final class CaptureZoomState: ObservableObject {
     /// PDFKit computes fit using its own page insets. Keep that exact native
     /// result visible in the toolbar without turning Fit into custom zoom.
     func adoptFittedScale(_ value: CGFloat) {
-        guard mode == .fit, value.isFinite, value > 0 else { return }
+        guard allowsMagnification, mode == .fit, value.isFinite, value > 0 else { return }
         let next = Self.clampScale(value, minimum: .leastNormalMagnitude)
         guard abs(next - scale) > 0.0001 else { return }
         prepareTextFontChange(scale: next)
@@ -290,6 +294,7 @@ final class CaptureZoomState: ObservableObject {
     func nextPDFPage() { showPDFPage(pdfPage + 1) }
 
     func setTextFontSize(_ value: CGFloat) {
+        guard allowsMagnification else { return }
         let next = Self.clampTextFont(value)
         prepareTextFontChange(fontSize: next)
         textFontSize = next
@@ -298,7 +303,9 @@ final class CaptureZoomState: ObservableObject {
     func decreaseTextSize() { setTextFontSize(textFontSize - 1) }
     func setTextContent(_ value: Bool) { isTextContent = value }
 
-    private var fittedScale: CGFloat { Self.fittedScale(viewport: viewportSize, content: contentSize) }
+    private var fittedScale: CGFloat {
+        allowsMagnification ? Self.fittedScale(viewport: viewportSize, content: contentSize) : 1
+    }
 
     private static func fittedScale(viewport: CGSize, content: CGSize) -> CGFloat {
         guard viewport.width > 0, viewport.height > 0,
@@ -384,16 +391,15 @@ struct CaptureZoomNativeInput {
 @MainActor
 struct CaptureZoomControls: View {
     @ObservedObject var zoom: CaptureZoomState
-    var contentKind: CaptureKind? = nil
+    let contentKind: CaptureKind
 
-    private var resetsDocumentPreview: Bool {
-        switch contentKind {
-        case .document, .ai, .file: return true
-        default: return false
+    var body: some View {
+        if contentKind.supportsPreviewZoom {
+            mediaControls
         }
     }
 
-    var body: some View {
+    private var mediaControls: some View {
         BuddyActionFlow(spacing: 6) {
             HStack(spacing: 6) {
                 Button(action: { zoom.zoomOut() }) { Image(systemName: "minus").frame(width: 32, height: 32) }
@@ -411,12 +417,10 @@ struct CaptureZoomControls: View {
                     .accessibilityIdentifier("capture-zoom-in")
                 Divider().frame(height: 18)
                 Button { zoom.fitToScreen() } label: {
-                    Text(resetsDocumentPreview ? "Reset" : "Fit").frame(minWidth: 32, minHeight: 32)
+                    Text("Fit").frame(minWidth: 32, minHeight: 32)
                 }
-                    .accessibilityLabel(resetsDocumentPreview ? "Reset document preview" : "Fit to Screen")
-                    .accessibilityHint(resetsDocumentPreview
-                        ? "Restore the preview size; document scrolling stays available"
-                        : "Restore the fitted preview")
+                    .accessibilityLabel("Fit to Screen")
+                    .accessibilityHint("Restore the fitted preview")
                     .accessibilityIdentifier("capture-zoom-fit")
                 DaBinMenu(.zoom) {
                     DaBinMenuAction("100%") { zoom.showNative100() }
@@ -424,14 +428,6 @@ struct CaptureZoomControls: View {
                         .accessibilityIdentifier("capture-zoom-100")
                     DaBinMenuAction("Reset View") { zoom.reset() }
                         .accessibilityIdentifier("capture-zoom-reset")
-                    if zoom.isTextContent {
-                        DaBinMenuAction("Decrease text size") { zoom.decreaseTextSize() }
-                            .disabled(zoom.textFontSize <= CaptureZoomState.minimumTextFontSize)
-                            .accessibilityIdentifier("capture-text-size-decrease")
-                        DaBinMenuAction("Increase text size") { zoom.increaseTextSize() }
-                            .disabled(zoom.textFontSize >= CaptureZoomState.maximumTextFontSize)
-                            .accessibilityIdentifier("capture-text-size-increase")
-                    }
                 } label: { Image(systemName: "ellipsis").frame(width: 32, height: 32) }
                 .menuStyle(.borderlessButton).fixedSize()
                 .accessibilityLabel("More preview zoom options")

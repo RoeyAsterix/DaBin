@@ -37,6 +37,10 @@ for path in sources:
     refs.append(ref)
     source_groups.setdefault(source_group(path), []).append(ref)
     builds.append(obj('build:'+rel, f'isa = PBXBuildFile; fileRef = {ref};'))
+decoder_path = 'ThirdParty/Zstandard/zstddeclib.c'
+decoder_ref = obj(decoder_path, f'isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = {q(decoder_path)}; sourceTree = SOURCE_ROOT;')
+source_groups.setdefault('Services', []).append(decoder_ref)
+builds.append(obj('build:'+decoder_path, f'isa = PBXBuildFile; fileRef = {decoder_ref}; settings = {{ COMPILER_FLAGS = "-std=c99 -fvisibility=hidden"; }};'))
 resource_builds = []
 resource_refs = []
 for path in resources():
@@ -78,7 +82,7 @@ configs = {}
 for owner in ['project','app','test']:
     ids = []
     for name in ['Debug','Release']:
-        settings = {'SWIFT_VERSION':'5.0','MACOSX_DEPLOYMENT_TARGET':'14.0','SDKROOT':'macosx','ARCHS':'arm64','ONLY_ACTIVE_ARCH':'NO','CLANG_ENABLE_MODULES':'YES','SWIFT_TREAT_WARNINGS_AS_ERRORS':'YES','GCC_TREAT_WARNINGS_AS_ERRORS':'YES'}
+        settings = {'SWIFT_VERSION':'5.0','MACOSX_DEPLOYMENT_TARGET':'14.0','SDKROOT':'macosx','ARCHS':'arm64','ONLY_ACTIVE_ARCH':'NO','CLANG_ENABLE_MODULES':'YES','SWIFT_INCLUDE_PATHS':'$(inherited) "$(SRCROOT)/ThirdParty/Zstandard/include"','SWIFT_TREAT_WARNINGS_AS_ERRORS':'YES','GCC_TREAT_WARNINGS_AS_ERRORS':'YES'}
         if name == 'Debug': settings.update(SWIFT_OPTIMIZATION_LEVEL='-Onone', SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG', ENABLE_TESTABILITY='YES', DEBUG_INFORMATION_FORMAT='dwarf')
         else: settings.update(SWIFT_OPTIMIZATION_LEVEL='-O', SWIFT_COMPILATION_MODE='wholemodule', DEBUG_INFORMATION_FORMAT='dwarf-with-dsym')
         if owner == 'app':

@@ -284,7 +284,7 @@ enum RichNoteDocument {
         return data as Data
     }
 
-    static func attachment(url: URL, maximumRegularFileBytes: Int = maximumBytes) throws -> NSAttributedString {
+    @MainActor static func attachment(url: URL, maximumRegularFileBytes: Int = maximumBytes) throws -> NSAttributedString {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentTypeKey])
@@ -306,7 +306,7 @@ enum RichNoteDocument {
         return NSAttributedString(attachment: attachment)
     }
 
-    static func imageAttachment(data: Data) throws -> NSAttributedString {
+    @MainActor static func imageAttachment(data: Data) throws -> NSAttributedString {
         guard data.count <= maximumBytes,
               let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -335,7 +335,7 @@ enum RichNoteDocument {
 
     /// AppKit's RTFD reader restores original image cells rather than the
     /// transient attachment.bounds. Fit the actual display cell on reopening.
-    static func fittingAttachments(_ document: NSAttributedString, maximumDimension: CGFloat = 480) -> NSAttributedString {
+    @MainActor static func fittingAttachments(_ document: NSAttributedString, maximumDimension: CGFloat = 480) -> NSAttributedString {
         let result = NSMutableAttributedString(attributedString: document)
         result.enumerateAttribute(.attachment, in: NSRange(location: 0, length: result.length)) { value, _, _ in
             guard let attachment = value as? NSTextAttachment,

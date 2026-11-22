@@ -38,18 +38,20 @@ final class OutgoingFileSnapshot: Sendable {
         // Dropping a provider/session is not proof the receiver finished reading.
     }
 
-    static func prepare(source: URL, filename: String? = nil, stagingRoot: URL? = nil, now: Date = Date()) throws -> OutgoingFileSnapshot {
+    static func prepare(source: URL, filename: String? = nil, stagingRoot: URL? = nil,
+                        now: Date = Date(), expected: OriginalVerification? = nil) throws -> OutgoingFileSnapshot {
         guard now.timeIntervalSinceReferenceDate.isFinite else { throw CaptureStoreError.invalidManagedPath }
         let original = try regularFile(source)
         let filename = try exportFilename(filename ?? original.lastPathComponent)
         let reader = original.withUnsafeFileSystemRepresentation { path in
-            path.map { Darwin.open($0, O_RDONLY | O_NOFOLLOW) } ?? -1
+            path.map { Darwin.open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) } ?? -1
         }
         guard reader >= 0 else { throw posixError() }
         defer { Darwin.close(reader) }
         var before = stat()
         guard fstat(reader, &before) == 0 else { throw posixError() }
         guard before.st_mode & S_IFMT == S_IFREG else { throw CaptureStoreError.invalidManagedPath }
+        if let expected, before.st_size != expected.byteCount { throw CaptureStoreError.importVerificationFailed }
 
         let files = FileManager.default
         let requestedRoot = stagingRoot ?? files.temporaryDirectory.appendingPathComponent("DaBinOutgoingTransfers", isDirectory: true)
@@ -96,7 +98,7 @@ final class OutgoingFileSnapshot: Sendable {
         if !cloned {
             // Any failed clone residue belongs only to this fresh private copy.
             if files.fileExists(atPath: destination.path) { try files.removeItem(at: destination) }
-            try copyBytes(from: reader, to: destination)
+            try copyBytes(from: reader, to: destination, byteLimit: expected?.byteCount)
         }
         let copied = try regularFile(destination)
         var after = stat()
@@ -108,6 +110,9 @@ final class OutgoingFileSnapshot: Sendable {
               byteCount?.int64Value == Int64(before.st_size) else {
             throw CaptureStoreError.importVerificationFailed
         }
+        if let expected, try OriginalFileStorage.verify(copied) != expected {
+            throw CaptureStoreError.importVerificationFailed
+        }
         let receipt = Receipt(schemaVersion: 1, kind: ownershipKind, id: id, filename: filename,
                               createdAt: now, byteCount: Int64(before.st_size))
         try JSONEncoder().encode(receipt).write(to: directory.appendingPathComponent(receiptName), options: .atomic)
@@ -115,12 +120,13 @@ final class OutgoingFileSnapshot: Sendable {
         return OutgoingFileSnapshot(url: copied, directoryKey: key)
     }
 
-    private static func copyBytes(from reader: Int32, to destination: URL) throws {
+    private static func copyBytes(from reader: Int32, to destination: URL, byteLimit: Int64?) throws {
         let writer = destination.withUnsafeFileSystemRepresentation { path in
             path.map { Darwin.open($0, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600)) } ?? -1
         }
         guard writer >= 0 else { throw posixError() }
         defer { Darwin.close(writer) }
+        var total: Int64 = 0
         var buffer = [UInt8](repeating: 0, count: 1_048_576)
         try buffer.withUnsafeMutableBytes { bytes in
             while true {
@@ -130,6 +136,8 @@ final class OutgoingFileSnapshot: Sendable {
                     if errno == EINTR { continue }
                     throw posixError()
                 }
+                total += Int64(count)
+                if let byteLimit, total > byteLimit { throw CaptureStoreError.importVerificationFailed }
                 var written = 0
                 while written < count {
                     let amount = Darwin.write(writer, bytes.baseAddress?.advanced(by: written), count - written)

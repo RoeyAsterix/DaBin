@@ -37,22 +37,34 @@ import CoreData
         container.loadPersistentStores { _, error in loadError = error }
         if let loadError { throw loadError }
         context = container.viewContext
-        context.mergePolicy = NSErrorMergePolicy
+        context.mergePolicy = NSMergePolicy(merge: .errorMergePolicyType)
         context.undoManager = nil
     }
 
     func load() throws -> [CaptureSnapshot] {
         let request = NSFetchRequest<NSManagedObject>(entityName: "CaptureRecord")
-        let snapshots = try context.fetch(request).map { record in
-            guard let data = record.value(forKey: "payload") as? Data else {
-                throw CaptureStoreError.invalidOriginal("A saved metadata record is unreadable.")
-            }
-            let snapshot = try JSONDecoder().decode(CaptureSnapshot.self, from: data)
-            try validate(snapshot, recordID: record.value(forKey: "captureID") as? UUID)
-            return snapshot
-        }
+        let snapshots = try context.fetch(request).map(decodeSnapshot)
         try validateRelationships(snapshots)
         return snapshots
+    }
+
+    /// Uses the unique captureID index and includes records in Trash. Imports can
+    /// replay a turn without scanning the whole archive or resurrecting user deletions.
+    func load(ids: [UUID]) throws -> [UUID: CaptureSnapshot] {
+        guard !ids.isEmpty else { return [:] }
+        let request = NSFetchRequest<NSManagedObject>(entityName: "CaptureRecord")
+        request.predicate = NSPredicate(format: "captureID IN %@", ids.map { $0 as NSUUID })
+        let records = try context.fetch(request).map(decodeSnapshot)
+        return Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+    }
+
+    private func decodeSnapshot(_ record: NSManagedObject) throws -> CaptureSnapshot {
+        guard let data = record.value(forKey: "payload") as? Data else {
+            throw CaptureStoreError.invalidOriginal("A saved metadata record is unreadable.")
+        }
+        let snapshot = try JSONDecoder().decode(CaptureSnapshot.self, from: data)
+        try validate(snapshot, recordID: record.value(forKey: "captureID") as? UUID)
+        return snapshot
     }
 
     /// Upsert the supplied captures as one transaction, preserving every unrelated record.
@@ -158,7 +170,14 @@ import CoreData
             snapshot.schemaVersion >= 12 && $0.isValid && snapshot.kindRaw == CaptureKind.file.rawValue
                 && snapshot.attachmentRelativePath != nil
         } ?? true
-        guard (1...12).contains(snapshot.schemaVersion), CaptureKind(rawValue: snapshot.kindRaw) != nil,
+        let aiWorkValid = snapshot.aiWork.map { metadata in
+            snapshot.schemaVersion == 13 && origin == .aiWork && metadata.isValid
+                && metadata.captureID == snapshot.id && metadata.occurredAt == snapshot.capturedAt
+                && snapshot.voiceMetadata == nil && snapshot.automaticActionID == nil
+                && (snapshot.attachmentRelativePath != nil) == (metadata.snapshotSHA256 != nil)
+        } ?? (origin != .aiWork && snapshot.schemaVersion < 13)
+        let approvalValid = snapshot.aiApproval.map { $0.isValid && snapshot.aiWork?.canApproveVersion == true } ?? true
+        guard aiWorkValid, approvalValid, (1...13).contains(snapshot.schemaVersion), CaptureKind(rawValue: snapshot.kindRaw) != nil,
               recordID == snapshot.id,
               snapshot.captureOriginRaw.map({ CaptureOrigin(rawValue: $0) != nil }) ?? true,
               (!origin.isAutomatic || snapshot.automaticActionID != nil), indexValid, voiceValid,

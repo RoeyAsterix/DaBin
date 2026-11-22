@@ -6,10 +6,17 @@ private final class CaptureExtendedNativeWindow: NSWindow {
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if zoom?.isEnabled == false,
-           let command = WorkspaceInputPolicy.command(characters: event.charactersIgnoringModifiers ?? "",
-                                                       modifiers: event.modifierFlags),
-           command == .zoomIn || command == .zoomOut { return true }
+        if let zoom, let command = WorkspaceInputPolicy.command(characters: event.charactersIgnoringModifiers ?? "",
+                                                                 modifiers: event.modifierFlags) {
+            switch command {
+            case .zoomIn: zoom.zoomIn(); return true
+            case .zoomOut: zoom.zoomOut(); return true
+            case .resetZoom:
+                if zoom.allowsMagnification { zoom.reset() }
+                return true
+            case .back, .forward: break
+            }
+        }
         return super.performKeyEquivalent(with: event)
     }
 }
@@ -24,7 +31,7 @@ final class CaptureExtendedWindowController: NSObject, NSWindowDelegate {
     private weak var returnWindow: NSWindow?
     private var shutDown = false
     private var hasPositioned = false
-    private var zoomStates: [UUID: CaptureZoomState] = [:]
+    private var zoomStates: [UUID: (primaryID: UUID, state: CaptureZoomState)] = [:]
     private var recentCaptureIDs: [UUID] = []
     private(set) var captureID: UUID?
     private(set) var zoom: CaptureZoomState
@@ -49,20 +56,32 @@ final class CaptureExtendedWindowController: NSObject, NSWindowDelegate {
         (window as? CaptureExtendedNativeWindow)?.zoom = zoom
     }
 
-    func show(capture: Capture, draft: CaptureDraft) {
-        guard !shutDown, state.store.captures.contains(where: { $0 === capture }) else { return }
-        if captureID != capture.id {
-            zoom = zoomStates[capture.id] ?? CaptureZoomState(settings: state.workspaceZoom)
-            zoomStates[capture.id] = zoom
-            recentCaptureIDs.removeAll { $0 == capture.id }
-            recentCaptureIDs.append(capture.id)
-            while recentCaptureIDs.count > 16 { zoomStates.removeValue(forKey: recentCaptureIDs.removeFirst()) }
+    private func readingState(for primary: Capture, ownerID: UUID) -> CaptureZoomState {
+        if let cached = zoomStates[ownerID], cached.primaryID == primary.id,
+           cached.state.allowsMagnification == primary.kind.supportsPreviewZoom {
+            zoom = cached.state
+        } else {
+            zoom = CaptureZoomState(settings: state.workspaceZoom, allowsMagnification: primary.kind.supportsPreviewZoom)
+            zoomStates[ownerID] = (primary.id, zoom)
         }
         (window as? CaptureExtendedNativeWindow)?.zoom = zoom
+        return zoom
+    }
+
+    func show(capture: Capture, draft: CaptureDraft) {
+        guard !shutDown, state.store.captures.contains(where: { $0 === capture }) else { return }
+        let primary = CaptureCardPreviewPolicy.primaryReadingCapture(store: state.store, capture: capture)
+        _ = readingState(for: primary, ownerID: capture.id)
+        recentCaptureIDs.removeAll { $0 == capture.id }
+        recentCaptureIDs.append(capture.id)
+        if recentCaptureIDs.count > 16 { zoomStates.removeValue(forKey: recentCaptureIDs.removeFirst()) }
         captureID = capture.id
         let hasList = !alertReceipts.isEmpty
         let content = CaptureExtendedScreen(state: state, capture: capture, draft: draft,
-            theme: theme, zoom: zoom, onClose: { [weak self] in self?.window.performClose(nil) },
+            theme: theme, zoomForPrimary: { [weak self, ownerID = capture.id, zoom] primary in
+                guard let self, self.captureID == ownerID else { return zoom }
+                return self.readingState(for: primary, ownerID: ownerID)
+            }, onClose: { [weak self] in self?.window.performClose(nil) },
             onReminderList: hasList ? { [weak self] in self?.showReminderListContent() } : nil)
         window.contentView = NSHostingView(rootView: content)
         present()
@@ -77,6 +96,7 @@ final class CaptureExtendedWindowController: NSObject, NSWindowDelegate {
     }
 
     private func showReminderListContent() {
+        (window as? CaptureExtendedNativeWindow)?.zoom = nil
         captureID = nil
         window.contentView = NSHostingView(rootView: CompletedReminderList(state: state, receipts: alertReceipts,
             theme: theme, open: { [weak self] receipt in self?.state.openExtendedCapture(receipt.taskID) },
@@ -136,7 +156,7 @@ struct CaptureExtendedScreen: View {
     @ObservedObject var capture: Capture
     @ObservedObject var draft: CaptureDraft
     @ObservedObject var theme: ThemeSettings
-    @ObservedObject var zoom: CaptureZoomState
+    let zoomForPrimary: (Capture) -> CaptureZoomState
     let onClose: () -> Void
     var onReminderList: (() -> Void)? = nil
     @State private var selection: CaptureDetailSection = .comments
@@ -148,8 +168,8 @@ struct CaptureExtendedScreen: View {
                     .readerButtonStyle(.bordered).accessibilityLabel("Back to capture page")
                     .accessibilityIdentifier("extended-close")
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(capture.title).font(.system(size: 17, weight: .semibold, design: .rounded)).lineLimit(2)
-                    Text(metadata).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(2)
+                    Text(capture.title).daBinFont(17, weight: .semibold, design: .rounded).lineLimit(2)
+                    Text(metadata).daBinFont(11).foregroundStyle(Palette.muted).lineLimit(2)
                         .accessibilityIdentifier("extended-capture-metadata").buddyHelp(metadata)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if let onReminderList {
@@ -172,6 +192,7 @@ struct CaptureExtendedScreen: View {
         }.background(Palette.background).foregroundStyle(Palette.foreground)
             .daBinBubbleMenuHost()
             .environment(\.daBinWorkspaceStyle, theme.workspaceStyle)
+            .daBinTextSize(theme.textSize)
             .environment(\.daBinAccent, theme.accent).tint(theme.accent)
             .environment(\.daBinTooltipsEnabled, theme.showTooltips)
             .daBinMenuAppearance(theme).preferredColorScheme(theme.darkModeEnabled ? .dark : .light)
@@ -190,9 +211,12 @@ struct CaptureExtendedScreen: View {
 
     private var canvas: some View {
         let primary = CaptureCardPreviewPolicy.primaryReadingCapture(store: state.store, capture: capture)
+        let zoom = zoomForPrimary(primary)
         return VStack(spacing: 0) {
-            CaptureZoomControls(zoom: zoom, contentKind: primary.kind).padding(.horizontal, 10).padding(.vertical, 8)
-            if theme.workspaceStyle == .classic { Divider() }
+            if primary.kind.supportsPreviewZoom {
+                CaptureZoomControls(zoom: zoom, contentKind: primary.kind).padding(.horizontal, 10).padding(.vertical, 8)
+                if theme.workspaceStyle == .classic { Divider() }
+            }
             ExtendedCaptureCanvas(store: state.store, capture: primary, zoom: zoom,
                 textContentOverride: primary.id == capture.id && capture.kind == .task
                     ? DetailTaskReadingContent.text(capture: capture, draft: draft) : nil,
@@ -208,7 +232,7 @@ struct CaptureExtendedScreen: View {
             VStack(alignment: .leading, spacing: 12) {
                 CaptureDetailPanels(state: state, capture: capture, draft: draft, selection: $selection)
                 if let message = draft.visibleMessage {
-                    Text(message).font(.system(size: 12)).foregroundStyle(draft.hasError ? Color.red : Palette.muted)
+                    Text(message).daBinFont(12).foregroundStyle(draft.hasError ? Color.red : Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if draft.hasChanges {
@@ -231,12 +255,12 @@ private struct CompletedReminderList: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Label("\(receipts.count) completed reminders", systemImage: "alarm")
-                    .font(.system(size: 21, weight: .semibold, design: .rounded))
+                    .daBinFont(21, weight: .semibold, design: .rounded)
                 Spacer()
                 Button("Close", action: close).readerButtonStyle(.automatic)
             }
             Text("Acknowledged. Open a capture to review it or set another reminder.")
-                .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                .daBinFont(13).foregroundStyle(Palette.muted)
             ScrollView {
                 LazyVStack(alignment: theme.workspaceStyle == .bubble ? .leading : .center, spacing: 10) {
                     ForEach(receipts) { receipt in
@@ -246,14 +270,14 @@ private struct CompletedReminderList: View {
                         Button { open(receipt) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: receipt.reminderRevision == nil ? "timer" : "alarm")
-                                    .font(.system(size: 20)).foregroundStyle(theme.accent)
+                                    .daBinFont(20).foregroundStyle(theme.accent)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(capture?.title ?? receipt.title).font(.system(size: 15, weight: .medium)).lineLimit(3)
+                                    Text(capture?.title ?? receipt.title).daBinFont(15, weight: .medium).lineLimit(3)
                                     if let date = receipt.dueAt {
                                         Text(date.formatted(date: .abbreviated, time: .shortened))
-                                            .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                                            .daBinFont(12).foregroundStyle(Palette.muted)
                                     }
-                                    if capture == nil { Text("Capture no longer available").font(.system(size: 12)) }
+                                    if capture == nil { Text("Capture no longer available").daBinFont(12) }
                                 }
                                 if theme.workspaceStyle == .classic { Spacer() }
                                 Image(systemName: "chevron.right").foregroundStyle(Palette.muted)
@@ -271,6 +295,7 @@ private struct CompletedReminderList: View {
             }
         }.padding(22).background(Palette.background).foregroundStyle(Palette.foreground)
             .environment(\.daBinWorkspaceStyle, theme.workspaceStyle)
+            .daBinTextSize(theme.textSize)
             .environment(\.daBinAccent, theme.accent).daBinMenuAppearance(theme).preferredColorScheme(theme.darkModeEnabled ? .dark : .light)
             .accessibilityElement(children: .contain).accessibilityIdentifier("completed-reminder-list").onExitCommand(perform: close)
     }

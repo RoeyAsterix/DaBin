@@ -6,7 +6,6 @@ import SwiftUI
 @MainActor
 struct WindowDragHandle: NSViewRepresentable {
     @Environment(\.daBinTooltipsEnabled) private var tooltipsEnabled
-    var showsGrip = false
     var onClick: (() -> Void)? = nil
     var onDragStarted: ((CGPoint) -> Void)? = nil
     var onDragEnded: ((CGPoint) -> Void)? = nil
@@ -19,7 +18,6 @@ struct WindowDragHandle: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: WindowDragHandleView, context: Context) {
-        nsView.showsGrip = showsGrip
         nsView.onClick = onClick
         nsView.toolTip = tooltipsEnabled && onClick == nil ? "Drag to move DaBin between screens" : nil
         nsView.onDragStarted = onDragStarted
@@ -34,22 +32,6 @@ final class WindowDragHandleView: NSView {
     var onClick: (() -> Void)?
     private var pendingClick: CGPoint?
     private var dragSession: WindowDragSession?
-    var showsGrip = false {
-        didSet { if showsGrip != oldValue { needsDisplay = true } }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        guard showsGrip else { return }
-        NSColor.secondaryLabelColor.setFill()
-        for column in [-2.5, 2.5] as [CGFloat] {
-            for row in [-5, 0, 5] as [CGFloat] {
-                let dot = CGRect(x: bounds.midX + column - 1.25, y: bounds.midY + row - 1.25,
-                                 width: 2.5, height: 2.5)
-                NSBezierPath(ovalIn: dot).fill()
-            }
-        }
-    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 

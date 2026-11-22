@@ -23,7 +23,11 @@ extension EnvironmentValues {
 
 /// Decorative only. The same path is also available for the card hit region.
 struct DaBinBubbleSurface: View {
-    enum Role { case card, task, control, orb }
+    enum Role {
+        case card, task, control, command, orb
+
+        var isCompact: Bool { self == .control || self == .command || self == .orb }
+    }
 
     let tint: Color
     var role: Role = .card
@@ -51,8 +55,8 @@ struct DaBinBubbleSurface: View {
                 film.id(tint).transition(reduceMotion ? .identity : .opacity)
             }
         }
-        // Only the film compresses. Its owner's text, hit region and focus stay in place.
-        .scaleEffect(x: pressed && !reduceMotion ? 0.975 : 1, y: pressed && !reduceMotion ? 0.92 : 1)
+        // Pressure changes the shoulder and the reflected light within the
+        // existing bounds. Even a long, wrapped row retains its text insets.
         .animation(reduceMotion ? nil : DaBinBubbleMotion.release, value: tint)
         .animation(reduceMotion ? nil : DaBinBubbleMotion.settle, value: highlighted)
         .animation(reduceMotion ? nil : pressed ? .easeOut(duration: 0.09) : DaBinBubbleMotion.settle, value: pressed)
@@ -83,14 +87,14 @@ struct DaBinBubbleSurface: View {
                       opaqueMenu: film.menuFace, highlighted: film.highlighted, contrast: film.highContrast,
                       pressed: film.travel == 1, scale: max(1, scale))
         if let image = images[key] { return image }
-        let compact = film.role == .control || film.role == .orb
-        let size = compact ? CGSize(width: 56, height: 36) : CGSize(width: 112, height: 72)
+        let compact = film.role.isCompact
+        let size = compact ? CGSize(width: 56, height: 36) : CGSize(width: 118, height: 78)
         let renderer = ImageRenderer(content: film.frame(width: size.width, height: size.height)
             .environment(\.colorScheme, film.dark ? .dark : .light))
         renderer.scale = key.scale
         guard let pixels = renderer.cgImage else { return nil }
-        let horizontal: CGFloat = compact ? 19 : 32
-        let vertical: CGFloat = compact ? 14 : 23
+        let horizontal: CGFloat = compact ? 19 : 36
+        let vertical: CGFloat = compact ? 14 : 26
         let insets = film.role == .orb ? EdgeInsets()
             : EdgeInsets(top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal)
         let image = Image(decorative: pixels, scale: key.scale).resizable(capInsets: insets)
@@ -112,7 +116,7 @@ private struct BubbleFilm: View, Animatable {
     let highContrast: Bool
     var pressure: CGFloat
     var travel: CGFloat
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(pressure, travel) }
         set { pressure = newValue.first; travel = newValue.second }
     }
@@ -123,54 +127,47 @@ private struct BubbleFilm: View, Animatable {
             guard !rect.isEmpty else { return }
             let shape = DaBinBubbleShape(role: role, pressure: pressure)
             let path = shape.path(in: rect)
-            let end = CGPoint(x: size.width, y: size.height)
-            let face = dark ? Color(red: 0.068, green: 0.15, blue: 0.18)
-                            : Color(red: 0.95, green: 0.98, blue: 0.98)
-            context.fill(path, with: .color(face.opacity(solid || menuFace ? 1 : 0.89)))
-            context.fill(path, with: .linearGradient(Gradient(colors: [
-                tint.opacity(dark ? 0.30 : 0.24), tint.opacity(dark ? 0.14 : 0.08),
-                tint.opacity(dark ? 0.32 : 0.23)
-            ]), startPoint: .zero, endPoint: end))
+            let compact = role.isCompact
+            // One continuous edge and a quiet middle keep both long captions and
+            // small menu labels readable. Only the lower edge carries much color.
+            let base = dark ? Color(red: 0.16, green: 0.15, blue: 0.19)
+                            : Color(red: 0.995, green: 0.991, blue: 1.0)
+            context.fill(path, with: .color(base.opacity(solid || menuFace ? 1 : 0.98)))
+            let tintAmount = highlighted ? (dark ? 0.21 : 0.12) : (dark ? 0.10 : 0.055)
+            context.fill(path, with: .color(tint.opacity(tintAmount)))
+
             if !solid {
-                var sheen = context
-                sheen.clip(to: path)
-                sheen.scaleBy(x: size.width, y: size.height)
+                var reflection = context
+                reflection.clip(to: path)
+                reflection.scaleBy(x: size.width, y: size.height)
                 let unit = Path(CGRect(x: 0, y: 0, width: 1, height: 1))
-                sheen.fill(unit, with: .radialGradient(Gradient(colors: [.white.opacity(dark ? 0.22 : 0.56), .clear]),
-                    center: CGPoint(x: 0.20, y: -0.04), startRadius: 0, endRadius: 0.43))
-                sheen.fill(unit, with: .radialGradient(Gradient(colors: [tint.opacity(dark ? 0.62 : 0.52), .clear]),
-                    center: CGPoint(x: 0.78, y: 1.11), startRadius: 0, endRadius: 0.54))
+                let movement = min(1, max(0, travel))
+                reflection.fill(unit, with: .radialGradient(Gradient(colors: [
+                    .white.opacity(dark ? 0.105 : 0.85), .white.opacity(0)
+                ]), center: CGPoint(x: 0.18 + movement * 0.17, y: -0.16),
+                     startRadius: 0, endRadius: 0.52))
+                reflection.fill(unit, with: .radialGradient(Gradient(colors: [
+                    tint.opacity(dark ? 0.40 : 0.28), tint.opacity(0)
+                ]), center: CGPoint(x: 0.82 - movement * 0.08, y: 1.26),
+                     startRadius: 0, endRadius: compact ? 0.62 : 0.57))
             }
-            let rim = shape.inset(by: 0.5).path(in: rect)
-            context.stroke(rim, with: .conicGradient(Gradient(stops: [
-                .init(color: tint.opacity(0.38), location: 0),
-                .init(color: Color(red: 0.76, green: 0.84, blue: 1).opacity(0.68), location: 0.10),
-                .init(color: tint.opacity(0.92), location: 0.21),
-                .init(color: Color(red: 0.78, green: 0.66, blue: 0.85).opacity(0.48), location: 0.36),
-                .init(color: tint.opacity(0.31), location: 0.49), .init(color: .white.opacity(0.90), location: 0.64),
-                .init(color: tint.opacity(0.65), location: 0.72), .init(color: .white.opacity(0.25), location: 0.86),
-                .init(color: tint.opacity(0.38), location: 1)
-            ]), center: CGPoint(x: rect.midX, y: rect.midY)), lineWidth: 1)
-            if !solid {
-                let offset = min(1, max(0, travel)) * 0.32
-                context.stroke(shape.inset(by: 1.6).path(in: rect), with: .linearGradient(Gradient(stops: [
-                    .init(color: .clear, location: offset), .init(color: .white.opacity(dark ? 0.78 : 0.94), location: 0.14 + offset),
-                    .init(color: .clear, location: 0.37 + offset)
-                ]), startPoint: .zero, endPoint: end), lineWidth: role == .control || role == .orb ? 1 : 1.45)
-                if role == .task {
-                    let band = tint.opacity(dark ? 0.60 : 0.54)
-                    context.stroke(shape.inset(by: 3.225).path(in: rect), with: .linearGradient(Gradient(stops: [
-                        .init(color: .clear, location: 0), .init(color: band, location: 0.20),
-                        .init(color: .clear, location: 0.37), .init(color: .clear, location: 0.57),
-                        .init(color: band, location: 0.86), .init(color: .clear, location: 1)
-                    ]), startPoint: .zero, endPoint: end), lineWidth: 0.85)
-                }
-            }
-            if highlighted {
-                context.stroke(shape.inset(by: 1.1).path(in: rect), with: .color(tint.opacity(dark ? 0.74 : 0.62)), lineWidth: 1)
-            }
+
+            let lineWidth: CGFloat = highContrast ? 1.75 : highlighted ? 1.5 : 1
+            let rim = shape.inset(by: lineWidth / 2).path(in: rect)
             if highContrast {
-                context.stroke(shape.inset(by: 0.75).path(in: rect), with: .color(.primary.opacity(0.74)), lineWidth: 1.5)
+                context.stroke(rim, with: .color(.primary.opacity(0.82)), lineWidth: lineWidth)
+            } else {
+                // The same stroke catches the light around the upper shoulder
+                // and deepens to the project color along the lower curve.
+                let rimColors = Gradient(stops: [
+                    .init(color: tint.opacity(highlighted ? 0.87 : 0.50), location: 0),
+                    .init(color: dark ? .white.opacity(0.65) : .white, location: 0.19),
+                    .init(color: tint.opacity(highlighted ? 0.78 : dark ? 0.36 : 0.29), location: 0.46),
+                    .init(color: tint.opacity(highlighted ? 0.96 : dark ? 0.69 : 0.55), location: 1)
+                ])
+                context.stroke(rim, with: .linearGradient(rimColors,
+                    startPoint: CGPoint(x: size.width * 0.05, y: 0),
+                    endPoint: CGPoint(x: size.width * 0.72, y: size.height)), lineWidth: lineWidth)
             }
         }
     }
@@ -193,9 +190,10 @@ struct DaBinBubbleShape: InsettableShape {
     }
 
     static func contentInsets(for role: DaBinBubbleSurface.Role) -> EdgeInsets {
-        let compact = role == .control || role == .orb
-        return EdgeInsets(top: compact ? 4 : 7, leading: compact ? 7 : 9,
-                          bottom: compact ? 4 : 7, trailing: compact ? 7 : 9)
+        if role == .command { return EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10) }
+        let compact = role.isCompact
+        return EdgeInsets(top: compact ? 4 : 9, leading: compact ? 7 : 10,
+                          bottom: compact ? 4 : 9, trailing: compact ? 7 : 10)
     }
 
     func inset(by amount: CGFloat) -> Self {
@@ -209,9 +207,9 @@ struct DaBinBubbleShape: InsettableShape {
         guard r.width > 0, r.height > 0 else { return Path() }
         if role == .orb { return Path(ellipseIn: r) }
 
-        let compact = role == .control
-        let rx = min(compact ? 19 : 32, r.width * 0.40, r.height * 0.62)
-        let ry = min(compact ? 14 : 23, r.height * 0.48)
+        let compact = role.isCompact
+        let rx = min(compact ? 19 : 36, r.width * 0.40, r.height * 0.62)
+        let ry = min(compact ? 14 : 26, r.height * 0.48)
         // An eased corner enters the straight edge tangentially. Each shoulder
         // has its own radius; the content-safe rectangle stays inside the rim.
         let k: CGFloat = 0.66
@@ -225,18 +223,23 @@ struct DaBinBubbleShape: InsettableShape {
         let tr = CGSize(width: rx * (1 - 0.40 * p), height: ry)
         let br = CGSize(width: rx * 0.89, height: ry * (0.91 - 0.22 * p))
         let bl = CGSize(width: rx * (0.74 - 0.22 * p), height: ry)
-        path.move(to: point(tl.width, 0))
-        path.addLine(to: point(w - tr.width, 0))
+        // Keep the wave shallow even for a tall menu item or a zoomed note.
+        // Its text can gain any number of lines without entering the rim.
+        let wave = min(compact ? 0.6 : 1.4, h * 0.028) * (1 - 0.35 * p)
+        path.move(to: point(tl.width, wave * 0.32))
+        path.addCurve(to: point(w - tr.width, 0), control1: point(tl.width + (w - tl.width - tr.width) * 0.32, wave * 1.85),
+                      control2: point(w - tr.width - (w - tl.width - tr.width) * 0.26, wave * 0.30))
         path.addCurve(to: point(w, tr.height), control1: point(w - tr.width * (1-k), 0),
                       control2: point(w, tr.height * (1-k)))
         path.addLine(to: point(w, h - br.height))
         path.addCurve(to: point(w - br.width, h), control1: point(w, h - br.height * (1-k)),
                       control2: point(w - br.width * (1-k), h))
-        path.addLine(to: point(bl.width, h))
+        path.addCurve(to: point(bl.width, h), control1: point(w - br.width - (w - br.width - bl.width) * 0.32, h - wave * 1.9),
+                      control2: point(bl.width + (w - br.width - bl.width) * 0.25, h - wave * 0.35))
         path.addCurve(to: point(0, h - bl.height), control1: point(bl.width * (1-k), h),
                       control2: point(0, h - bl.height * (1-k)))
         path.addLine(to: point(0, tl.height))
-        path.addCurve(to: point(tl.width, 0), control1: point(0, tl.height * (1-k)),
+        path.addCurve(to: point(tl.width, wave * 0.32), control1: point(0, tl.height * (1-k)),
                       control2: point(tl.width * (1-k), 0))
         path.closeSubpath()
         return path

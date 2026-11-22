@@ -1,6 +1,6 @@
 # DaBin privacy & your data
 
-Updated 13 November 2026
+Updated 21 November 2026
 
 ## Your daily board stays on your Mac
 
@@ -20,7 +20,7 @@ Search may also use a bounded, encrypted temporary index cache on this Mac. DaBi
 
 With Auto Capture off, DaBin reads the clipboard when you explicitly paste or use a shortcut to save copied content. Hovering over the robot does not read it. DaBin reads your pointer position to reveal the robot at a screen corner or, if you select it on a compatible Mac, around the built-in camera island. Camera-island placement uses ordinary macOS screen safe-area geometry; it does not use the camera, record your screen or monitor what you type elsewhere.
 
-Manual file captures are accessed through your paste, drop or Import files selection. Outside the screenshot location you separately authorize for Auto Capture, DaBin does not scan your folders. Theme, window position, robot-home, preview and Auto Capture preferences are stored locally. Optional global shortcuts register only the combinations you choose in Settings or Manage Projects. Project shortcuts are off by default. A project shortcut can file a selected DaBin card or save copied content directly to its project. Shortcuts do not monitor general typing or require Accessibility permission.
+Manual file captures are accessed through your paste, drop or Import files selection. DaBin monitors the folders you separately authorize for Auto Capture screenshots, reMarkable notebook import, or Codex history. For Codex, your saved project, chat, date, and file-type selections control which deliverables are imported. Theme, window position, robot-home, preview and Auto Capture preferences are stored locally. Optional global shortcuts register only the combinations you choose in Settings or Manage Projects. Project shortcuts are off by default. A project shortcut can file a selected DaBin card or save copied content directly to its project. Shortcuts do not monitor general typing or require Accessibility permission.
 
 ## Optional Auto Capture
 
@@ -55,6 +55,18 @@ Speech models are optional and download only when you explicitly choose model se
 If you choose model setup, DaBin downloads the model files from Hugging Face without signing you in: about 464 MB for English speech, plus about 22 MB for speaker separation on macOS 15 or later (about 486 MB for both). The host receives your IP address and the files requested. It may log the download time, approximate location and a hashed IP address. DaBin does not send your recordings, transcripts or speaker labels to the model host. For details about the host's use and retention of download information, see its privacy policy at https://huggingface.co/privacy. These download requests are separate from transcription, which runs on your Mac.
 
 Models are kept in VoiceModels inside the DaBin data folder; helper scratch audio is removed after each job. Saved recordings, transcripts and anonymous speaker segments are part of the same local archive, task conversion, search, exports, Recently Deleted and backups as other captions. Model downloads and unfinished recording sessions are not included in ordinary archive backups. Local recordings and transcripts are not separately encrypted by DaBin. Stop recording and quit before manually copying or removing the complete data folder. Model and SDK credits are available from the voice-recording controls.
+
+## Optional AI work import
+
+Choose **Connect Codex** in Settings → Capture → AI work. macOS asks you to select your local Codex sessions folder and DaBin keeps a read-only bookmark. DaBin reads local workspace paths, conversation identifiers and titles or a short opening prompt to build the project and chat picker. Choose a workspace, all its chats or individual chats, a date scope, and a destination in DaBin. Each connected project has its own chat selection and destination.
+
+DaBin saves completed user prompts, available final replies, conversation and turn identifiers, dates, reported file changes, explicit output references, and historical file contents when present in the record. It saves the names of MCP servers associated with an exchange. Internal model reasoning, tool arguments and tool results are excluded. You can search the saved exchanges offline. Opening the original chat reads visible user and assistant messages, including progress updates, from the connected local history within your selection. A current file revealed in Finder can differ from the saved version. Codex operates under its own account and data settings.
+
+DaBin watches for changes while open and catches up when it reopens. **All chats** includes future chats in that workspace. **Pause capture** defers imports until you resume. You can stop syncing individual projects or disconnect Codex and remove its history bookmark. Previously saved captures remain in your archive. Older activity-export connections can switch to automatic capture.
+
+**Import Claude chats** reads a data export you select on your Mac. You choose which conversations to save. DaBin stores their visible prompts, replies, dates, conversation identifiers and any MCP server names identified by tool calls in the export. It copies files you explicitly attach to an exchange.
+
+**Save Figma Make work** stores the editor link, text, date, optional file and any MCP server names you supply. Opening the editor link takes you to Figma. Importing either source takes place locally without signing in to Claude or Figma through DaBin. Items you select for a project ZIP include their saved conversation text, MCP server names when present, and attachments.
 
 ## Optional reMarkable notebook import
 

@@ -10,6 +10,8 @@ struct TodayTaskCard: View {
     var reorderIndex: Int? = nil
     var reorderCount = 0
     var onMove: (Int, Int) -> Void = { _, _ in }
+    var onOpen: (() -> Void)? = nil
+    var isPreviewed = false
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
@@ -20,10 +22,10 @@ struct TodayTaskCard: View {
     private var running: Bool { capture.taskPlanning?.focusSession?.isRunning == true && !capture.isCompleted }
     private var checklist: [TaskChecklistItem] { capture.taskPlanning?.checklist ?? [] }
     private var attachments: [Capture] { state.store.attachments(for: capture) }
-    private var hasMedia: Bool { CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: attachments) != nil }
+    private var hasSteps: Bool { capture.isTask && !checklist.isEmpty }
     private var title: String { CaptureCardPreviewPolicy.title(capture) }
     private var hasSummary: Bool {
-        capture.taskPlanning?.deadline != nil || capture.reminderAt != nil || (hasMedia && !checklist.isEmpty)
+        capture.taskPlanning?.deadline != nil || capture.reminderAt != nil
             || capture.taskPlanning?.plannedTime != nil
             || (capture.taskPlanning?.plannedDay != nil && !plannedToday)
     }
@@ -31,20 +33,25 @@ struct TodayTaskCard: View {
     var body: some View {
         CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble) { cardContent }
         .captureCardPadding(style: workspaceStyle, role: capture.isTask ? .task : .card, classic: 12)
-        .captureCardOpenBackground(state: state, capture: capture)
+        .captureCardOpenBackground(state: state, capture: capture, open: onOpen)
         .projectCardBackground(workspace: state.workspace,
                                projectName: workspaceStyle == .bubble ? ExplorerQuery.project(of: capture, in: state.store.captures) : nil,
                                cornerRadius: 12, bubbleRole: capture.isTask ? .task : .card, completed: capture.isCompleted)
         .overlay {
             if workspaceStyle == .classic {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(running ? accent.opacity(0.55) : Palette.line,
-                                  lineWidth: running ? 1 : 0.7)
+                    .strokeBorder(isPreviewed ? accent : running ? accent.opacity(0.55) : Palette.line,
+                                  lineWidth: isPreviewed ? 1.8 : running ? 1 : 0.7)
+                    .allowsHitTesting(false)
+            } else if isPreviewed {
+                DaBinBubbleShape(role: capture.isTask ? .task : .card)
+                    .strokeBorder(accent, lineWidth: 1.8).allowsHitTesting(false)
             }
         }
         .workspaceZoomItem("capture:" + capture.id.uuidString)
         .captureProjectAccent(workspace: state.workspace, projectName: ExplorerQuery.project(of: capture, in: state.store.captures))
         .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(isPreviewed ? .isSelected : [])
         .accessibilityIdentifier("today-task-card-\(capture.id.uuidString)")
         .daBinContextMenu(.task) { menuItems }
         .taskAttachmentDropTarget(state: state, task: capture)
@@ -52,33 +59,59 @@ struct TodayTaskCard: View {
     }
 
     private var cardContent: some View {
-        VStack(alignment: .leading, spacing: workspaceStyle == .bubble ? 3 : 7) {
-            CaptureCardHeader(state: state, capture: capture) {
-                CaptionSelectionButton(state: state, captures: [capture])
-            } actions: {
-                more
-            }
-            let mediaLayout = workspaceStyle == .bubble && hasMedia
-                ? AnyLayout(BuddyActionFlow(spacing: 7))
-                : AnyLayout(VStackLayout(alignment: .leading, spacing: workspaceStyle == .bubble ? 3 : 7))
-            mediaLayout {
-                CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized, attachments: attachments)
-                HStack(alignment: .top, spacing: 6) {
-                    completion
-                    CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized,
-                        showsMedia: false, showsAttachments: false,
-                        openIdentifier: "\(capture.isTask ? "today-plan-task" : "today-follow-up-open")-\(capture.id.uuidString)")
+        let header = CaptureCardHeader(state: state, capture: capture, showsIdentity: !hasSteps, open: onOpen) {
+            CaptionSelectionButton(state: state, captures: [capture])
+        } actions: { more }
+        let preview = CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized,
+            open: onOpen.map { action in { _ in action() } }, attachments: attachments)
+        let text = CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized,
+            showsMedia: false, showsAttachments: false, hasInlineTaskSteps: hasSteps,
+            openIdentifier: "\(capture.isTask ? "today-plan-task" : "today-follow-up-open")-\(capture.id.uuidString)",
+            open: onOpen, openComments: onOpen)
+        return VStack(alignment: .leading, spacing: workspaceStyle == .bubble ? 2 : 7) {
+            if workspaceStyle == .bubble {
+                BubbleCardFace(header: header) { preview } details: {
+                    text
+                    if hasSteps { steps }
+                    metadata
+                    BuddyActionFlow(spacing: 4) {
+                        if capture.isTask && !capture.isMinimized {
+                            TaskFocusControls(state: state, capture: capture, showsSchedule: false, taskCardStyle: true)
+                                .disabled(capture.isCompleted)
+                        }
+                        completion
+                    }
                 }
-            }
-            CaptureProjectPriorityHeader(state: state, capture: capture,
-                category: capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind)) {}
-            CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
-            if !capture.isMinimized && hasSummary { summary }
-            if workspaceStyle == .bubble && capture.isTask && !capture.isCompleted && !capture.isMinimized {
-                TaskFocusControls(state: state, capture: capture, showsSchedule: false, taskCardStyle: true)
+            } else {
+                VStack(alignment: .leading, spacing: 7) {
+                    header
+                    if !hasSteps { preview }
+                    HStack(alignment: .top, spacing: 6) {
+                        completion
+                        VStack(alignment: .leading, spacing: 5) {
+                            text
+                            if hasSteps { steps }
+                        }
+                    }
+                    if hasSteps { preview }
+                    metadata
+                }
             }
             CaptureConversionUndo(state: state, capture: capture)
         }
+    }
+
+    private var steps: some View {
+        TaskCardSteps(capture: capture, items: checklist) { id, completed in
+            state.setTaskChecklistItem(capture, itemID: id, completed: completed)
+        }
+    }
+
+    @ViewBuilder private var metadata: some View {
+        CaptureProjectPriorityHeader(state: state, capture: capture,
+            category: capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind)) {}
+        CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
+        if !capture.isMinimized && hasSummary { summary }
     }
 
     private var completion: some View {
@@ -87,7 +120,7 @@ struct TodayTaskCard: View {
             else { state.completeFollowUp(capture) }
         } label: {
             if capture.isTask {
-                TaskCompletionSwitchLabel(isCompleted: capture.isCompleted)
+                TaskCompletionSwitchLabel(isCompleted: capture.isCompleted, showsActionLabel: true)
             } else {
                 ZStack {
                     Circle().strokeBorder(Palette.muted.opacity(0.7), lineWidth: 1.4)
@@ -124,11 +157,6 @@ struct TodayTaskCard: View {
             if let reminder = capture.reminderAt {
                 Label(reminder.formatted(date: .abbreviated, time: .shortened), systemImage: "bell")
                     .lineLimit(1).accessibilityLabel("Reminder, \(reminder.formatted(date: .complete, time: .shortened))")
-            }
-            if hasMedia && !checklist.isEmpty {
-                Label("\(checklist.filter(\.isCompleted).count) of \(checklist.count) steps", systemImage: "checklist")
-                    .lineLimit(1).fixedSize().frame(minHeight: 32)
-                    .accessibilityIdentifier("today-task-checklist-summary-\(capture.id.uuidString)")
             }
         }.font(.system(size: zoom.fontSize(11))).foregroundStyle(Palette.muted)
             .accessibilityElement(children: .contain)
@@ -175,12 +203,54 @@ struct TodayTaskCard: View {
             Divider()
         }
         CaptureActionMenuItems(state: state, capture: capture, includesRemoval: true,
-                               openingLabel: "Open capture", includesCopy: false)
+                               openingLabel: onOpen == nil ? "Open capture" : capture.isTask ? "Open full task" : "Open full capture",
+                               includesCopy: false)
     }
 
     private func schedule(offset: Int) {
         guard let today = TaskPlanningPolicy.date(for: state.currentDayKey),
               let day = Calendar.current.date(byAdding: .day, value: offset, to: today) else { return }
         _ = state.scheduleTask(capture, day: CaptureCalendar.dayString(day), time: capture.taskPlanning?.plannedTime)
+    }
+}
+
+@MainActor private struct TaskCardSteps: View {
+    @ObservedObject var capture: Capture
+    let items: [TaskChecklistItem]
+    let setCompleted: (UUID, Bool) -> Void
+    @Environment(\.workspaceZoom) private var zoom
+    @State private var expanded: Bool?
+
+    var body: some View {
+        let showsItems = expanded ?? !capture.isMinimized
+        let progress = "\(items.filter(\.isCompleted).count) of \(items.count) steps"
+        VStack(alignment: .leading, spacing: 4) {
+            Button { expanded = !showsItems } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: showsItems ? "chevron.down" : "chevron.right").font(.caption2)
+                    Text("Subtasks").fontWeight(.semibold)
+                    Text(progress).foregroundStyle(Palette.muted)
+                }
+                .multilineTextAlignment(.leading).frame(minHeight: 24).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Subtasks")
+            .accessibilityValue(progress + (showsItems ? ", expanded" : ", collapsed"))
+            .accessibilityIdentifier("today-task-checklist-summary-" + capture.id.uuidString)
+            if showsItems {
+                ForEach(items) { item in
+                    Toggle(isOn: Binding(get: { item.isCompleted }, set: { setCompleted(item.id, $0) })) {
+                        Text(verbatim: item.text).strikethrough(item.isCompleted)
+                            .foregroundStyle(item.isCompleted ? Palette.muted : Palette.foreground)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .toggleStyle(.checkbox)
+                    .accessibilityIdentifier("today-task-step-" + capture.id.uuidString + "-" + item.id.uuidString)
+                }
+            }
+        }
+        .font(.system(size: zoom.fontSize(12, maximum: 18)))
+        .onChange(of: capture.isMinimized) { _, _ in expanded = nil }
+        .accessibilityElement(children: .contain)
     }
 }

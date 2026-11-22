@@ -12,6 +12,8 @@ import re
 import tempfile
 import unittest
 
+from project_inventory import decoder_inputs
+
 RUNNER = Path(__file__).with_name("run_qa.py")
 UPDATE_TEST = Path(__file__).resolve().parents[1] / "Tests/UpdateConfigurationTests.swift"
 
@@ -22,7 +24,7 @@ def load_snapshot(path, root):
     if len(functions) != 1:
         raise ValueError("Expected exactly one input_snapshot function")
     namespace = {
-        "ROOT": root,
+        "ROOT": root, "decoder_inputs": decoder_inputs,
         "hashlib": hashlib,
         "sources": lambda: sorted(root.glob("Sources/DaBin/*.swift")),
         "resources": lambda: [root / "Resources/PrivacyPolicy.md", root / "Resources/robot.svg"],
@@ -65,6 +67,18 @@ class InputSnapshotTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(("synthetic input " + name).encode())
         self.snapshot = load_snapshot(RUNNER, self.root)
+
+    def test_decoder_source_and_module_headers_invalidate_native_results(self):
+        files = ["ThirdParty/Zstandard/zstddeclib.c", "ThirdParty/Zstandard/include/DaBinZstd/zstd.h",
+                 "ThirdParty/Zstandard/include/DaBinZstd/zstd_errors.h", "ThirdParty/Zstandard/include/DaBinZstd/module.modulemap"]
+        for name in files:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("first")
+        snapshot = self.snapshot(["OtherTests"])
+        for name in files:
+            (self.root / name).write_text("changed")
+            self.assertNotEqual(snapshot[name], self.snapshot(["OtherTests"])[name])
 
     def test_all_consumed_update_inputs_are_content_hashed(self):
         snapshot = self.snapshot(["UpdateConfigurationTests"])

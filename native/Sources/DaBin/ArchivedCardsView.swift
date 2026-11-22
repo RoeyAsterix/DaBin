@@ -101,7 +101,8 @@ import SwiftUI
                                         .readerButtonStyle(.automatic).accessibilityIdentifier("archived-card-restore-" + capture.id.uuidString)
                                 }
                                 HStack(alignment: .center, spacing: 12) {
-                                    if let media = CaptureCardPreviewPolicy.primaryCapture(store: store, capture: capture) {
+                                    let media = CaptureCardPreviewPolicy.primaryCapture(store: store, capture: capture)
+                                    if let media {
                                         CaptureCardThumbnail(store: store, capture: media, compactFallback: true)
                                             .frame(width: 88, height: 72).clipShape(RoundedRectangle(cornerRadius: 7))
                                     }
@@ -109,6 +110,7 @@ import SwiftUI
                                         Text(CaptureCardPreviewPolicy.title(capture)).font(.system(size: 14, weight: .medium)).lineLimit(2)
                                         Text(ExplorerQuery.project(of: capture, in: store.captures) ?? "Unfiled")
                                             .font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
+                                        if let media { AIWorkCardDownload(state: state, capture: media) }
                                     }
                                     Spacer(minLength: 0)
                                 }

@@ -48,68 +48,42 @@ struct BubbleCardMotionModifier: ViewModifier {
     let task: Bool
     var tint: Color? = nil
     @State private var impulse = 0
-    @State private var entry = true
-    @State private var energy: CGFloat = 1
-    @State private var impulseX: CGFloat = 0.84
-    @State private var impulseY: CGFloat = 0.86
-    @State private var impulseOffset: CGFloat = 6
+    @State private var energy: CGFloat = 0
 
     func body(content: Content) -> some View {
         let shape = DaBinBubbleShape(role: task ? .task : .card)
-        let color = tint ?? accent
         content
             .environment(\.bubbleRipple, reduceMotion || zooming ? 0 : energy)
             .overlay {
                 if !reduceMotion && !zooming {
-                    ZStack {
-                        shape.inset(by: 1.6).fill(LinearGradient(colors: [
-                            .white.opacity(0.22), color.opacity(0.09), .clear, color.opacity(0.25)
-                        ], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        shape.inset(by: 1.6).strokeBorder(LinearGradient(colors: [
-                            .white.opacity(0.86), color.opacity(0.46), .white.opacity(0.23)
-                        ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.6)
-                    }
-                    .scaleEffect(x: impulseX, y: impulseY)
-                    .offset(y: impulseOffset)
-                    .opacity(energy)
-                    .clipShape(shape.inset(by: 1.5))
-                    .allowsHitTesting(false).accessibilityHidden(true)
+                    shape.inset(by: 2.5).strokeBorder(
+                        AngularGradient(colors: [.white.opacity(0.9), .clear, (tint ?? accent).opacity(0.9),
+                                                  .clear, .white.opacity(0.9)], center: .center),
+                        lineWidth: 2.5)
+                        .opacity(energy)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .onChange(of: completed) { _, _ in pulse(x: 0.89, y: 0.82, offset: 0) }
-            .onChange(of: task) { _, _ in pulse(x: 0.90, y: 0.91, offset: 0) }
+            .onChange(of: completed) { _, _ in pulse() }
+            .onChange(of: task) { _, _ in pulse() }
             .onChange(of: index) { old, new in
-                guard let old, let new, old != new else { return }
-                pulse(x: 0.98, y: 0.86, offset: new > old ? -6 : 6)
+                if let old, let new, old != new { pulse() }
             }
-            .task(id: zooming ? nil : impulse) {
-                // Present the compressed reflection for a refresh before releasing
-                // it. A recycled card or a newer click cancels a pending release.
-                if zooming || reduceMotion {
-                    impulseX = 1; impulseY = 1; impulseOffset = 0; energy = 0; entry = false
-                    return
-                }
-                guard energy > 0 else { return }
-                let stagger = entry ? min(3, max(0, index ?? 0)) * 18 : 0
-                do { try await Task.sleep(for: .milliseconds(24 + stagger)) }
-                catch { return }
-                withAnimation(DaBinBubbleMotion.settle) {
-                    impulseX = 1; impulseY = 1; impulseOffset = 0; energy = 0; entry = false
-                }
-            }
-            .onChange(of: reduceMotion) { _, reduced in
-                if reduced {
-                    impulseX = 1; impulseY = 1; impulseOffset = 0; energy = 0; entry = false
-                }
+            .task(id: impulse) {
+                guard impulse > 0, energy > 0 else { return }
+                // Keep one visible pressure frame, then release only the perimeter.
+                // A recycled card cancels the work instead of animating on entry.
+                do { try await Task.sleep(for: .milliseconds(24)) } catch { return }
+                withAnimation(reduceMotion || zooming ? nil : DaBinBubbleMotion.settle) { energy = 0 }
             }
     }
 
-    private func pulse(x: CGFloat, y: CGFloat, offset: CGFloat) {
+    private func pulse() {
         guard !reduceMotion, !zooming else { return }
-        var immediate = Transaction(animation: nil)
-        immediate.disablesAnimations = true
-        withTransaction(immediate) {
-            impulseX = x; impulseY = y; impulseOffset = offset; energy = 1; entry = false
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            energy = 1
             impulse &+= 1
         }
     }
@@ -228,6 +202,7 @@ struct CaptureRow: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("capture-card-\(capture.id.uuidString)")
         .daBinContextMenu(.capture) { CaptureActionMenuItems(state: state, capture: capture, includesRemoval: true, allowsMinimization: !compactReceipt, showsParentTask: compactReceipt) }
+        .bubbleMenuCard(capture.id.uuidString)
         .taskAttachmentDropTarget(state: state, task: capture)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: capture.isTask)
     }
@@ -243,17 +218,33 @@ struct CaptureRow: View {
     private var cardContent: some View {
         let excerpt = inlineExcerpt
         let identifier = "capture-\(compactReceipt ? "compact-open" : "open")-\(capture.id.uuidString)"
-        return VStack(alignment: .leading, spacing: workspaceStyle == .bubble ? 3 : 7) {
-            CaptureCardHeader(state: state, capture: capture, inlineExcerpt: excerpt,
+        let header = CaptureCardHeader(state: state, capture: capture, inlineExcerpt: excerpt,
                               excerptLines: compactReceipt || capture.isMinimized ? 4 : 6,
                               excerptIdentifier: identifier) {
                 CaptionSelectionButton(state: state, captures: [capture])
             } actions: {
                 CaptureControls(state: state, capture: capture, includesRemoval: true)
             }
+        return Group {
+            if workspaceStyle == .bubble {
+                BubbleCardFace(header: header) {
+                    CaptureCardMedia(state: state, capture: capture, compact: compactReceipt || capture.isMinimized)
+                } details: {
+                    cardDetails(excerpt: excerpt, identifier: identifier, includeMedia: false)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 7) {
+                    header
+                    cardDetails(excerpt: excerpt, identifier: identifier, includeMedia: true)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func cardDetails(excerpt: String?, identifier: String, includeMedia: Bool) -> some View {
             if excerpt == nil {
                 CaptureCardContent(state: state, capture: capture,
-                    compact: compactReceipt || capture.isMinimized, openIdentifier: identifier)
+                    compact: compactReceipt || capture.isMinimized, showsMedia: includeMedia, openIdentifier: identifier)
             } else {
                 CaptureCardCommentPreview(state: state, capture: capture)
             }
@@ -274,15 +265,15 @@ struct CaptureRow: View {
             }
             if workspaceStyle == .bubble && capture.isTask {
                 BuddyActionFlow(spacing: 4) {
-                    TaskStatusButton(state: state, capture: capture)
-                    if !capture.isCompleted && !capture.isMinimized {
+                    if !capture.isMinimized {
                         TaskFocusControls(state: state, capture: capture, showsSchedule: false, taskCardStyle: true)
+                            .disabled(capture.isCompleted)
                     }
+                    TaskStatusButton(state: state, capture: capture)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
             CaptureConversionUndo(state: state, capture: capture)
-        }
     }
 
 }
@@ -351,6 +342,7 @@ private struct BubbleCardHeaderLayout: Layout {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let state: AppState?
     let capture: Capture?
+    var showsIdentity = true
     var spacing: CGFloat = 6
     var inlineExcerpt: String? = nil
     var excerptLines = 6
@@ -381,50 +373,79 @@ private struct BubbleCardHeaderLayout: Layout {
             : AnyLayout(HStackLayout(alignment: .top, spacing: spacing))
         return layout {
             selection().fixedSize()
-            if let inlineExcerpt, let capture, let state {
-                CaptureCardOpenButton(state: state, capture: capture, open: open, select: select) {
-                    Text(inlineExcerpt)
-                        .font(.system(size: min(22, zoom.fontSize(14))))
-                        .lineSpacing(2).lineLimit(excerptLines).foregroundStyle(Palette.foreground)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(minWidth: 32, minHeight: 32, alignment: .leading)
-                        .multilineTextAlignment(.leading).contentShape(Rectangle())
+            identityLabel
+            if workspaceStyle == .classic { Spacer(minLength: 0) }
+            shelfPin
+            actions()
+        }
+    }
+    @ViewBuilder var shelfPin: some View {
+        if let state, let capture {
+            ShelfPinButton(state: state, workspace: state.workspace, captures: [capture])
+        }
+    }
+
+    @ViewBuilder var identityLabel: some View {
+        if showsIdentity, let capture, inlineExcerpt != nil || CaptureCardPreviewPolicy.cardTitle(capture) != nil {
+            CaptureCardIdentity(state: state, capture: capture, inlineExcerpt: inlineExcerpt,
+                                excerptLines: excerptLines, excerptIdentifier: excerptIdentifier,
+                                customTitleDrag: customTitleDrag, resolvedTitleExcerpt: resolvedTitleExcerpt,
+                                open: open, select: select)
+                .layoutValue(key: CaptureHeaderTitle.self, value: true)
+        }
+    }
+}
+
+@MainActor private struct CaptureCardIdentity: View {
+    @Environment(\.workspaceZoom) private var zoom
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    let state: AppState?
+    @ObservedObject var capture: Capture
+    let inlineExcerpt: String?
+    let excerptLines: Int
+    let excerptIdentifier: String?
+    let customTitleDrag: NativeCardDrag?
+    let resolvedTitleExcerpt: String?
+    let open: (() -> Void)?
+    let select: (() -> Void)?
+
+    @ViewBuilder var body: some View {
+        if let inlineExcerpt, let state {
+            CaptureCardOpenButton(state: state, capture: capture, open: open, select: select) {
+                Text(inlineExcerpt)
+                    .font(.system(size: zoom.fontSize(14, maximum: 22)))
+                    .lineSpacing(2).lineLimit(excerptLines).foregroundStyle(Palette.foreground)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 32, minHeight: 32, alignment: .leading)
+                    .multilineTextAlignment(.leading).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Open " + CaptureCardPreviewPolicy.title(capture))
+            .accessibilityValue([inlineExcerpt, captureReceiptText(capture), captureTypeLabel(capture.kind)].joined(separator: ", "))
+            .accessibilityIdentifier(excerptIdentifier ?? "capture-open-" + capture.id.uuidString)
+            .captureDragSource(state: state, capture: capture)
+        } else if CaptureCardPreviewPolicy.cardTitle(capture) != nil {
+            if workspaceStyle == .bubble, let state {
+                let button = CaptureCardOpenButton(state: state, capture: capture, open: open, select: select) {
+                    CaptureCardTitle(capture: capture)
                 }
                 .accessibilityLabel("Open " + CaptureCardPreviewPolicy.title(capture))
-                .accessibilityValue([inlineExcerpt, captureReceiptText(capture), captureTypeLabel(capture.kind)].joined(separator: ", "))
-                .accessibilityIdentifier(excerptIdentifier ?? "capture-open-" + capture.id.uuidString)
-                .captureDragSource(state: state, capture: capture)
-                .layoutValue(key: CaptureHeaderTitle.self, value: true)
-            } else if let capture, CaptureCardPreviewPolicy.cardTitle(capture) != nil {
-                if workspaceStyle == .bubble, let state {
-                    let button = CaptureCardOpenButton(state: state, capture: capture, open: open, select: select) {
-                        CaptureCardTitle(capture: capture)
+                .accessibilityValue([String((resolvedTitleExcerpt ?? CaptureCardPreviewPolicy.contentText(capture,
+                    attachments: capture.kind == .task ? state.store.attachments(for: capture) : [])).prefix(900)),
+                    captureReceiptText(capture), capture.isTask ? "Task" : captureTypeLabel(capture.kind)]
+                    .filter { !$0.isEmpty }.joined(separator: ", "))
+                .accessibilityIdentifier("capture-open-title-" + capture.id.uuidString)
+                Group {
+                    if let customTitleDrag {
+                        button.nativeContentDrag(identity: customTitleDrag.identity, label: CaptureCardPreviewPolicy.title(capture),
+                            items: customTitleDrag.items, onError: { state.reportFailure($0.localizedDescription) },
+                            onEnd: customTitleDrag.ended)
+                    } else {
+                        button.captureDragSource(state: state, capture: capture)
                     }
-                    .accessibilityLabel("Open " + CaptureCardPreviewPolicy.title(capture))
-                    .accessibilityValue([String((resolvedTitleExcerpt ?? CaptureCardPreviewPolicy.contentText(capture,
-                        attachments: capture.kind == .task ? state.store.attachments(for: capture) : [])).prefix(900)),
-                        captureReceiptText(capture), capture.isTask ? "Task" : captureTypeLabel(capture.kind)]
-                        .filter { !$0.isEmpty }.joined(separator: ", "))
-                    .accessibilityIdentifier("capture-open-title-" + capture.id.uuidString)
-                    Group {
-                        if let customTitleDrag {
-                            button.nativeContentDrag(identity: customTitleDrag.identity, label: CaptureCardPreviewPolicy.title(capture),
-                                items: customTitleDrag.items, onError: { state.reportFailure($0.localizedDescription) },
-                                onEnd: customTitleDrag.ended)
-                        } else {
-                            button.captureDragSource(state: state, capture: capture)
-                        }
-                    }.layoutValue(key: CaptureHeaderTitle.self, value: true)
-                } else {
-                    CaptureCardTitle(capture: capture)
-                        .layoutValue(key: CaptureHeaderTitle.self, value: true)
                 }
+            } else {
+                CaptureCardTitle(capture: capture)
             }
-            if workspaceStyle == .classic { Spacer(minLength: 0) }
-            if let state, let capture {
-                ShelfPinButton(state: state, workspace: state.workspace, captures: [capture])
-            }
-            actions()
         }
     }
 }
@@ -437,7 +458,7 @@ private struct BubbleCardHeaderLayout: Layout {
     var body: some View {
         if let title = CaptureCardPreviewPolicy.cardTitle(capture) {
             Text(title)
-                .font(.system(size: min(22, zoom.fontSize(14)), weight: .semibold))
+                .font(.system(size: zoom.fontSize(14, maximum: 22), weight: .semibold))
                 .strikethrough(capture.isTask && capture.isCompleted)
                 .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
                 .lineLimit(2).truncationMode(.tail)
@@ -642,12 +663,13 @@ struct CaptureProjectMenu: View {
 
 @MainActor
 struct CaptionTitleMenuItem: View {
+    @Environment(\.daBinWorkspaceStyle) private var style
     let state: AppState
     @ObservedObject var capture: Capture
 
     var body: some View {
         if !capture.isTask {
-            DaBinMenuAction("Edit caption title…", systemImage: "pencil") {
+            DaBinMenuAction(style == .bubble ? "Rename" : "Edit caption title…", systemImage: "pencil") {
                 state.openCapture(capture.id, focus: "caption-title")
             }
             .accessibilityIdentifier("capture-edit-title-\(capture.id.uuidString)")
@@ -657,6 +679,7 @@ struct CaptionTitleMenuItem: View {
 
 @MainActor
 struct CaptureActionMenuItems: View {
+    @Environment(\.daBinWorkspaceStyle) private var style
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     let includesRemoval: Bool
@@ -665,12 +688,41 @@ struct CaptureActionMenuItems: View {
     var openingLabel = "Open capture"
     var includesCopy = true
     var body: some View {
+        if style == .bubble {
+            titleAndCopy
+            conversionAndProject
+            DaBinMenu(.moreActions) {
+                openCapture
+                fileAndPlanning
+                management
+            } label: { Label("More actions", systemImage: "ellipsis") }
+        } else {
+            openCapture
+            titleAndCopy
+            fileAndPlanning
+            conversionAndProject
+            management
+        }
+    }
+
+    private var openCapture: some View {
         DaBinMenuAction(openingLabel, systemImage: "arrow.up.forward.square") { state.openCapture(capture.id) }
+    }
+
+    @ViewBuilder private var titleAndCopy: some View {
         CaptionTitleMenuItem(state: state, capture: capture)
         if includesCopy {
             DaBinMenuAction("Copy", systemImage: "doc.on.doc") { state.copyCapturesToClipboard([capture]) }
                 .accessibilityIdentifier(CaptureCopyButton.accessibilityIdentifier(for: [capture]))
         }
+    }
+
+    @ViewBuilder private var conversionAndProject: some View {
+        CaptureTaskConversionMenu(state: state, capture: capture)
+        CaptureProjectMenu(state: state, capture: capture)
+    }
+
+    @ViewBuilder private var fileAndPlanning: some View {
         if capture.attachmentRelativePath != nil || capture.kind == .link {
             DaBinMenuAction("Open in default app", systemImage: "arrow.up.forward.app") { state.openOriginal(capture) }
         }
@@ -681,8 +733,9 @@ struct CaptureActionMenuItems: View {
         DaBinMenuAction(capture.comment.isEmpty ? "Add comment" : "Edit comment", systemImage: "text.bubble") { state.openCapture(capture.id, focus: "comment") }
         DaBinMenuAction(capture.reminderAt == nil ? "Add reminder" : "Edit reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
         CaptureReturnToInboxMenuItem(state: state, capture: capture)
-        CaptureTaskConversionMenu(state: state, capture: capture)
-        CaptureProjectMenu(state: state, capture: capture)
+    }
+
+    @ViewBuilder private var management: some View {
         if capture.isTask {
             CaptureTaskFocusMenuItems(state: state, capture: capture)
             DaBinMenuAction("Add task attachments", systemImage: "paperclip") { state.openCapture(capture.id, focus: "task") }
@@ -696,7 +749,9 @@ struct CaptureActionMenuItems: View {
         if allowsMinimization {
             DaBinMenuAction(capture.isMinimized ? "Expand capture" : "Minimize capture", systemImage: capture.isMinimized ? "chevron.down" : "chevron.up") { state.toggleMinimized(capture) }
         }
-        DaBinMenuAction("Show capture day", systemImage: "calendar") { state.showCaptureDay(capture) }
+        if !capture.isTask {
+            DaBinMenuAction("Show capture day", systemImage: "calendar") { state.showCaptureDay(capture) }
+        }
         CaptureArchiveMenuItem(state: state, capture: capture)
         if includesRemoval {
             DaBinMenuAction("Move to Recently Deleted", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
@@ -762,11 +817,12 @@ struct CaptureTaskConversionButton: View {
 
 @MainActor
 struct CaptureTaskConversionMenu: View {
+    @Environment(\.daBinWorkspaceStyle) private var style
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     var body: some View {
         if !capture.isTask {
-            DaBinMenuAction { state.convertToTask(capture) } label: { Label("Turn into task", systemImage: "checkmark.circle") }
+            DaBinMenuAction { state.convertToTask(capture) } label: { Label(style == .bubble ? "Make task" : "Turn into task", systemImage: "checkmark.circle") }
                 .accessibilityLabel("Turn \(capture.title) into a task")
                 .accessibilityIdentifier("capture-convert-to-task-menu-\(capture.id.uuidString)")
                 .disabled(state.removingCaptureID == capture.id)
@@ -781,7 +837,7 @@ struct TaskStatusButton: View {
     private var label: String { capture.isCompleted ? "Completed" : "Task" }
     var body: some View {
         Button { state.toggleTaskCompletion(capture) } label: {
-            TaskCompletionSwitchLabel(isCompleted: capture.isCompleted)
+            TaskCompletionSwitchLabel(isCompleted: capture.isCompleted, showsActionLabel: true)
         }.buttonStyle(.plain).buddyHelp(capture.isCompleted ? "Mark incomplete" : "Mark completed")
             .accessibilityLabel("\(label): \(capture.title)")
             .accessibilityHint(capture.isCompleted ? "Mark this task incomplete" : "Mark this task completed")

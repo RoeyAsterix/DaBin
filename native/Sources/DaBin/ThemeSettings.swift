@@ -11,6 +11,47 @@ enum WorkspaceStyle: String, CaseIterable, Identifiable {
     var title: String { self == .classic ? "Classic" : "Bubble" }
 }
 
+/// The percentage applies to text only. Workspace magnification owns card and window geometry.
+enum DaBinTextSize: Int, CaseIterable, Identifiable {
+    case small = 90, standard = 100, large = 120, extraLarge = 140
+    var id: Self { self }
+
+    func points(_ base: CGFloat) -> CGFloat { base * CGFloat(rawValue) / 100 }
+
+    func font(_ base: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(size: points(base), weight: weight, design: design)
+    }
+}
+
+private struct DaBinTextSizeKey: EnvironmentKey {
+    static let defaultValue = DaBinTextSize.standard
+}
+
+private struct DaBinFont: ViewModifier {
+    @Environment(\.daBinTextSize) private var textSize
+    let base: CGFloat
+    let weight: Font.Weight
+    let design: Font.Design
+
+    func body(content: Content) -> some View {
+        content.font(textSize.font(base, weight: weight, design: design))
+    }
+}
+
+extension View {
+    func daBinFont(_ base: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> some View {
+        modifier(DaBinFont(base: base, weight: weight, design: design))
+    }
+
+    func daBinTextSize(_ size: DaBinTextSize) -> some View {
+        environment(\.daBinTextSize, size)
+            .transformEnvironment(\.workspaceZoom) { $0.textSize = size }
+            .transformEnvironment(\.font) { font in
+                if font == nil, size != .standard { font = size.font(NSFont.systemFontSize) }
+            }
+    }
+}
+
 private struct WorkspaceStyleKey: EnvironmentKey {
     #if DABIN_BUBBLE_QA
     // Standalone UI fixtures inherit the same style as the local board.
@@ -21,6 +62,11 @@ private struct WorkspaceStyleKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    var daBinTextSize: DaBinTextSize {
+        get { self[DaBinTextSizeKey.self] }
+        set { self[DaBinTextSizeKey.self] = newValue }
+    }
+
     var daBinWorkspaceStyle: WorkspaceStyle {
         get { self[WorkspaceStyleKey.self] }
         set { self[WorkspaceStyleKey.self] = newValue }
@@ -62,11 +108,13 @@ final class ThemeSettings: ObservableObject {
     nonisolated static let darkModeKey = "DaBin.darkMode.v1"
     nonisolated static let showTooltipsKey = "DaBin.showTooltips.v1"
 
+    nonisolated static let textSizeKey = "DaBin.textSize.v1"
     nonisolated static let workspaceStyleKey = "DaBin.workspaceStyle.v1"
     nonisolated static let localBubbleThemeEnabled =
         Bundle.main.object(forInfoDictionaryKey: "DaBinLocalBubbleTheme") as? Bool == true
 
     let offersBubbleStyle: Bool
+    @Published private(set) var textSize: DaBinTextSize
     @Published private(set) var workspaceStyle: WorkspaceStyle
     @Published private(set) var selectedHex: String
     @Published private(set) var boardOpacity: Double
@@ -89,6 +137,7 @@ final class ThemeSettings: ObservableObject {
          offersBubbleStyle: Bool) {
         self.defaults = defaults
         self.offersBubbleStyle = offersBubbleStyle
+        textSize = (defaults.object(forKey: Self.textSizeKey) as? Int).flatMap(DaBinTextSize.init(rawValue:)) ?? .standard
         workspaceStyle = offersBubbleStyle
             ? (defaults.string(forKey: Self.workspaceStyleKey).flatMap(WorkspaceStyle.init(rawValue:)) ?? .classic)
             : .classic
@@ -112,6 +161,12 @@ final class ThemeSettings: ObservableObject {
     var accent: Color { Self.accentColor(for: selectedHex) }
 
     func select(_ preset: ThemePreset) { setHex(preset.hex) }
+
+    func setTextSize(_ size: DaBinTextSize) {
+        guard size != textSize else { return }
+        textSize = size
+        defaults.set(size.rawValue, forKey: Self.textSizeKey)
+    }
 
     func setWorkspaceStyle(_ style: WorkspaceStyle) {
         guard offersBubbleStyle, workspaceStyle != style else { return }
@@ -239,6 +294,17 @@ extension NSColor {
         guard components.allSatisfy(\.isFinite) else { return nil }
         let bytes = components.map { Int((max(0, min(1, $0)) * 255).rounded()) }
         return String(format: "%02X%02X%02X", bytes[0], bytes[1], bytes[2])
+    }
+}
+
+extension ProjectColorChoice {
+    /// A project chip keeps the user's exact background in either appearance.
+    /// Pick whichever opaque foreground has the stronger sRGB contrast.
+    static func textColor(for hex: String) -> NSColor {
+        let background = RGB(hex: hex)
+        let black = RGB(hex: "000000")
+        let white = RGB(hex: "FFFFFF")
+        return background.contrast(with: black) >= background.contrast(with: white) ? black.color : white.color
     }
 }
 

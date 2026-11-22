@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from project_inventory import ROOT, TARGET, sources, resources, build_inventory, fingerprint
+from project_inventory import ROOT, TARGET, sources, resources, build_inventory, fingerprint, decoder_compile_command
 from run_qa import input_snapshot, compilation_conditions
 from stage_voice_helper import stage_voice_helper
 
@@ -159,7 +159,11 @@ def main():
     parser.add_argument("--debug", action="store_true", help="Shortcut for --configuration Debug")
     parser.add_argument("--local-bubble-theme", action="store_true",
                         help="Enable the optional Bubble workspace style in this local app")
+    parser.add_argument("--local-build-number", type=int, metavar="NUMBER",
+                        help="Set the build number for this local app and its updater")
     args = parser.parse_args()
+    if args.local_build_number is not None and args.local_build_number < 1:
+        parser.error("--local-build-number must be positive")
     configuration = "Debug" if args.debug else args.configuration
     os.chdir(ROOT)
     search_qa_inputs, search_qa_receipt = run_search_input_gate(configuration)
@@ -180,7 +184,10 @@ def main():
         executable.parent.mkdir(parents=True)
         resource_directory = app / "Contents/Resources"
         resource_directory.mkdir()
+        decoder_object = stage / "zstddeclib.o"
+        run(decoder_compile_command(ROOT, decoder_object))
         run(["xcrun", "swiftc", "-swift-version", "5", "-target", TARGET,
+             "-I", ROOT / "ThirdParty/Zstandard/include", decoder_object,
              "-module-cache-path", build / "ModuleCache", "-sdk", sdk,
              "-warnings-as-errors", "-g", "-D", "DABIN_DIRECT_UPDATES", *flags,
              "-parse-as-library", "-framework", "AVKit", *sources(), "-o", executable])
@@ -191,6 +198,8 @@ def main():
         else:
             run(["xcrun", "dsymutil", executable, "-o", symbols])
         info = plistlib.loads((ROOT / "Resources/Info.plist").read_bytes())
+        if args.local_build_number is not None:
+            info["CFBundleVersion"] = str(args.local_build_number)
         if args.local_bubble_theme:
             info["DaBinLocalBubbleTheme"] = True
         info["DaBinBuildConfiguration"] = configuration

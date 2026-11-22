@@ -10,7 +10,7 @@ struct LibraryScreen: View {
     @Environment(\.daBinAccent) private var accent
     @Environment(\.daBinTutorialTargets) private var tutorialTargets
     @State private var targeted = false
-    @State private var exporting = false
+    @State private var exportReview: [HandoffExportCandidate]?
 
     private struct ScrollContext: Equatable {
         let project: String?
@@ -28,9 +28,6 @@ struct LibraryScreen: View {
             filter: state.filter, query: "", pinnedOnly: false)
     }
     private var applications: [String] { Set(state.activeCaptures.compactMap(WorkspaceQuery.sourceName)).sorted() }
-    private var shelfItems: [Capture] {
-        WorkspaceQuery.shelfItems(state.store.captures, workspace: workspace, project: state.libraryProject)
-    }
     private var hasMetadataFilters: Bool {
         workspace.sourceApplication != nil || workspace.dateFilter != .anytime || workspace.originFilter != .all
     }
@@ -69,6 +66,13 @@ struct LibraryScreen: View {
                 }
             }
         }
+        .sheet(isPresented: Binding(get: { exportReview != nil }, set: { if !$0 { exportReview = nil } })) {
+            if let exportReview {
+                HandoffExportReview(state: state, title: "Shelf handoff",
+                    scope: "Shown Shelf items · current filters applied", candidates: exportReview,
+                    close: { self.exportReview = nil })
+            }
+        }
     }
 
     private var controls: some View {
@@ -80,7 +84,7 @@ struct LibraryScreen: View {
                             Image(systemName: mode.symbol).font(.system(size: 13, weight: .medium)).accessibilityHidden(true)
                             Text(mode.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
                         }.padding(.horizontal, workspaceStyle == .bubble ? 5 : 0)
-                         .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, minHeight: 32)
+                         .frame(maxWidth: .infinity, minHeight: 32)
                             .contentShape(RoundedRectangle(cornerRadius: 10))
                     }.buttonStyle(.plain).disabled(state.isNavigationBlocked)
                         .foregroundStyle(workspace.mode == mode ? Palette.foreground : Palette.muted)
@@ -171,12 +175,12 @@ struct LibraryScreen: View {
                 Text(shelfCapture.isBusy ? "Saving your items…" : "Drop items here to save them on the shelf.")
                     .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Button { exportShelf() } label: { Label(exporting ? "Exporting…" : "Export shelf", systemImage: "arrow.down.to.line") }
+                Button { exportShelf() } label: { Label("Handoff & export", systemImage: "arrow.down.to.line") }
                     .font(.system(size: 12)).fixedSize()
-                    .disabled(shelfItems.isEmpty || exporting)
-                    .accessibilityLabel("Export shelf as ZIP")
+                    .disabled(items.isEmpty || exportReview != nil)
+                    .accessibilityLabel("Review and export shown Shelf items")
                     .accessibilityIdentifier("workspace-export-shelf")
-                    .buddyHelp("Export \(shelfItems.count) shelf items for this project as a ZIP")
+                    .buddyHelp("Review the \(items.count) shown Shelf items before copying or exporting")
             }.disabled(shelfCapture.isBusy)
         }.padding(workspaceStyle == .bubble ? 8 : 12)
             .background {
@@ -252,26 +256,9 @@ struct LibraryScreen: View {
 
     private func clearFilters() { workspace.dateFilter = .anytime; workspace.sourceApplication = nil; workspace.originFilter = .all }
     private func exportShelf() {
-        do {
-            let entries = try ShelfExport.entries(for: shelfItems, store: state.store)
-            let picker = NSSavePanel()
-            picker.allowedContentTypes = [.zip]
-            picker.nameFieldStringValue = "DaBin-Collection.zip"
-            picker.title = "Export shelf"
-            picker.prompt = "Save ZIP"
-            picker.message = "Entire shelf · \(shelfItems.count) \(shelfItems.count == 1 ? "item" : "items"). Includes saved files and text."
-            guard picker.runModal() == .OK, let destination = picker.url else { return }
-            exporting = true
-            Task { @MainActor in
-                defer { exporting = false }
-                let scope = destination.startAccessingSecurityScopedResource()
-                defer { if scope { destination.stopAccessingSecurityScopedResource() } }
-                do {
-                    try await Task.detached(priority: .utility) { try ShelfExport.write(entries, to: destination) }.value
-                    state.status = AppStatusMessage(text: "Collection ZIP saved.", severity: .success)
-                } catch { state.reportFailure(error.localizedDescription) }
-            }
-        } catch { state.reportFailure(error.localizedDescription) }
+        let shown = items
+        guard !shown.isEmpty else { return }
+        exportReview = shown.map { HandoffExportCandidate(capture: $0, store: state.store) }
     }
 }
 

@@ -17,11 +17,13 @@ struct AppStatusMessage: Equatable {
     let text: String
     let severity: Severity
     let reminderCaptureID: UUID?
+    let taskConversionCaptureID: UUID?
 
-    init(text: String, severity: Severity, reminderCaptureID: UUID? = nil) {
+    init(text: String, severity: Severity, reminderCaptureID: UUID? = nil, taskConversionCaptureID: UUID? = nil) {
         self.text = text
         self.severity = severity
         self.reminderCaptureID = reminderCaptureID
+        self.taskConversionCaptureID = taskConversionCaptureID
     }
 
     var symbol: String {
@@ -41,6 +43,7 @@ private struct SearchCacheKey: Equatable {
     let project: String?
     let unfiledOnly: Bool
     let source: String?
+    let aiWork: AIWorkFilter
     let timeZoneIdentifier: String
     let revision: UInt
     let snippetRevision: UInt
@@ -80,6 +83,7 @@ final class AppState: ObservableObject {
     let focusSessions: TaskFocusCoordinator
     let voiceTranscription: VoiceTranscriptionController
     let voiceRecording: VoiceRecordingCoordinator
+    let aiWorkSync: AIWorkSyncController
     let reMarkableSync: ReMarkableSyncController
     @Published var showingVoiceRecording = false
     @Published private(set) var lastConvertedCaptureID: UUID?
@@ -125,6 +129,7 @@ final class AppState: ObservableObject {
         }
     }
     @Published var todayPlanningScope = "today"
+    @Published var taskPaneSelectionID: UUID?
     @Published var workspaceViewport: NavigationViewportAnchor?
     @Published var projectPresentation: [String: ProjectNavigationPresentation] = [:]
     @Published private(set) var navigationHistory = NavigationHistory()
@@ -151,7 +156,10 @@ final class AppState: ObservableObject {
     private var removalReturnWarning: (revision: UInt, message: AppStatusMessage)?
     @Published var route: BoardRoute = .inbox {
         didSet {
-            if route != oldValue { captureNavigationRevision &+= 1 }
+            if route != oldValue {
+                captureNavigationRevision &+= 1
+                closeAIWorkThread()
+            }
             if route != .daily && route != .reminders { isDailyDropTargeted = false }
             if route != .weekly { weeklySearchActionsPresented = false }
         }
@@ -184,6 +192,9 @@ final class AppState: ObservableObject {
     @Published var searchSource: String? {
         didSet { if searchSource != oldValue { resetSearchPosition() } }
     }
+    @Published var searchAIWorkFilter = AIWorkFilter() {
+        didSet { if searchAIWorkFilter != oldValue { resetSearchPosition() } }
+    }
     @Published private(set) var searchScope: CaptureSearchScope = .all {
         didSet { if searchScope != oldValue { resetSearchPosition() } }
     }
@@ -194,6 +205,8 @@ final class AppState: ObservableObject {
     @Published var weeklySearchActionsPresented = false
     @Published private(set) var autoCaptureSetupRequested = false
     @Published var selectedCapture: Capture?
+    @Published private(set) var aiWorkThreadCaptureID: UUID?
+    @Published private(set) var aiWorkThreadBackRequest: UInt = 0
     @Published var showingProjectManagement = false
     @Published private(set) var projectManagementBackRequest: UInt = 0
     @Published var managedProjectName: String?
@@ -253,6 +266,7 @@ final class AppState: ObservableObject {
     var onBoardDragStarted: ((CGPoint) -> Void)?
     var onBoardDragEnded: ((CGPoint) -> Void)?
     var onTutorialEscape: (() -> Bool)?
+    var consumeFirstJobIntro: (() -> Bool)?
     private var origin: BoardRoute = .daily
     private var searchReturnRoute: BoardRoute = .daily
     private var searchSessionEnded = false
@@ -270,37 +284,57 @@ final class AppState: ObservableObject {
     private var creationReturnRoute: BoardRoute = .inbox
     private var auxiliaryReturnRoute: BoardRoute = .inbox
     private var drafts: [UUID: CaptureDraft] = [:]
-    private var capturePreviewZooms: [UUID: CaptureZoomState] = [:]
+    private struct CapturePreviewEntry {
+        let primaryID: UUID
+        let state: CaptureZoomState
+        var storeRevision: UInt
+    }
+    private var capturePreviewZooms: [UUID: CapturePreviewEntry] = [:]
     private var capturePreviewZoomOrder: [UUID] = []
 
     /// Keep lightweight per-item reading state, never decoded originals. History
     /// restoration reuses it; an ordinary fresh card open explicitly starts Fit.
     func captureZoomState(for capture: Capture) -> CaptureZoomState {
-        if let existing = capturePreviewZooms[capture.id] { return existing }
-        let zoom = CaptureZoomState(settings: workspaceZoom)
         let id = capture.id
+        let primary = CaptureCardPreviewPolicy.primaryReadingCapture(store: store, capture: capture)
+        if var existing = capturePreviewZooms[id], existing.primaryID == primary.id,
+           existing.state.allowsMagnification == primary.kind.supportsPreviewZoom {
+            existing.storeRevision = captureStoreRevision
+            capturePreviewZooms[id] = existing
+            return existing.state
+        }
+        capturePreviewZooms[id]?.state.onUserZoom = nil
+        let zoom = CaptureZoomState(settings: workspaceZoom, allowsMagnification: primary.kind.supportsPreviewZoom)
         zoom.onUserZoom = { [weak self, weak zoom] change in
-            guard let self, zoom != nil, self.route == .detail, self.selectedCapture?.id == id else { return }
+            guard let self, let zoom, self.selectedCapture?.id == id,
+                  self.activeCapturePreviewZoom === zoom else { return }
             self.onCapturePreviewZoomChanged?(id, change)
         }
-        capturePreviewZooms[id] = zoom
-        capturePreviewZoomOrder.append(id)
+        if capturePreviewZooms[id] == nil { capturePreviewZoomOrder.append(id) }
+        capturePreviewZooms[id] = CapturePreviewEntry(primaryID: primary.id, state: zoom, storeRevision: captureStoreRevision)
         if capturePreviewZoomOrder.count > 100 {
             let evicted = capturePreviewZoomOrder.removeFirst()
-            capturePreviewZooms.removeValue(forKey: evicted)?.onUserZoom = nil
+            capturePreviewZooms.removeValue(forKey: evicted)?.state.onUserZoom = nil
         }
         return zoom
     }
 
     var activeCapturePreviewZoom: CaptureZoomState? {
         guard route == .detail, let capture = selectedCapture else { return nil }
+        // Gesture updates are frequent. Resolve task attachments again only
+        // after a store change could have replaced the displayed original.
+        if let entry = capturePreviewZooms[capture.id], entry.storeRevision == captureStoreRevision {
+            return entry.state
+        }
         return captureZoomState(for: capture)
     }
     private var subscriptions = Set<AnyCancellable>()
     private var reminderServiceFeedback: (captureID: UUID, message: String?)?
     @Published private(set) var currentDayKey = CaptureCalendar.dayString(Date())
     private var boardTimeZone = TimeZone.current
-    private var searchRevision: UInt = 0
+    let captureTimelineCache = CaptureTimelineCache()
+    @Published var timelineAIWorkFilter = AIWorkFilter()
+    private var captureStoreRevision: UInt = 0
     private var searchCacheKey: SearchCacheKey?
     private var searchCache: [SearchGroup] = []
     private var searchDateCacheKey: SearchDateCacheKey?
@@ -314,6 +348,7 @@ final class AppState: ObservableObject {
          quickAccessSettings: QuickAccessSettings? = nil,
          workspaceZoom: WorkspaceZoomSettings? = nil,
          reMarkableSync: ReMarkableSyncController? = nil,
+         aiWorkSync: AIWorkSyncController? = nil,
          manualInput: InputService? = nil,
          folderOpener: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
         self.store = store
@@ -332,6 +367,7 @@ final class AppState: ObservableObject {
         self.focusSessions = TaskFocusCoordinator(store: store)
         self.voiceTranscription = VoiceTranscriptionController(store: store)
         self.voiceRecording = VoiceRecordingCoordinator(store: store, transcription: voiceTranscription)
+        self.aiWorkSync = aiWorkSync ?? AIWorkSyncController(store: store)
         self.reMarkableSync = reMarkableSync ?? ReMarkableSyncController(store: store)
         self.draftArchive = DraftArchive(root: store.root)
         self.libraryProjectStorage = self.workspace.selectedProject
@@ -390,7 +426,8 @@ final class AppState: ObservableObject {
             }
         }.store(in: &subscriptions)
         store.objectWillChange.sink { [weak self] _ in
-            self?.searchRevision &+= 1
+            self?.captureTimelineCache.invalidate()
+            self?.captureStoreRevision &+= 1
             self?.objectWillChange.send()
         }.store(in: &subscriptions)
         workspace.objectWillChange.sink { [weak self] _ in
@@ -496,14 +533,18 @@ final class AppState: ObservableObject {
 
     private func restoreDrafts() {
         guard let snapshot = draftArchive.load() else { draftPersistenceError = draftArchive.recoveryError; return }
-        workspace.restorePendingScratchpads(snapshot.pendingScratchpads ?? [:])
+        // Current sidecars include the full draft with its edit date. Only
+        // pass the plain entry on its own when recovering a legacy draft.
+        workspace.restorePendingScratchpads((snapshot.pendingScratchpads ?? [:]).filter {
+            snapshot.pendingScratchpadNotes?[$0.key] == nil
+        })
         workspace.restorePendingScratchpadNotes(snapshot.pendingScratchpadNotes ?? [:])
         // Older recovery files followed the selected Workspace project. Keep
         // that destination on migration and disclose it in the composer.
         newNoteDestination = snapshot.note.isEmpty ? nil :
-            (snapshot.noteDestination ?? ComposerDestination(projectName: libraryProject))
+            recoveringComposerDestination(snapshot.noteDestination)
         newNoteText = snapshot.note
-        newTaskDraft.destination = snapshot.task.destination ?? ComposerDestination(projectName: libraryProject)
+        newTaskDraft.destination = recoveringComposerDestination(snapshot.task.destination)
         newTaskDraft.text = snapshot.task.text
         newTaskDraft.planning = snapshot.task.planning
         newTaskDraft.pendingChecklistText = snapshot.task.pendingChecklistText ?? ""
@@ -546,6 +587,15 @@ final class AppState: ObservableObject {
         }
     }
 
+    private func recoveringComposerDestination(_ saved: ComposerDestination?) -> ComposerDestination {
+        let destination = saved ?? ComposerDestination(projectName: libraryProject)
+        if let project = destination.projectName, workspace.snapshot.projectDeletionDates?[project] != nil,
+           !allProjectNames.contains(project) {
+            return ComposerDestination(projectName: nil)
+        }
+        return destination
+    }
+
     private func observeDraft(_ draft: CaptureDraft) {
         draft.objectWillChange.sink { [weak self, weak draft] _ in
             guard let self, let draft, let id = self.lastConvertedCaptureID,
@@ -559,7 +609,17 @@ final class AppState: ObservableObject {
     }
     var activeCaptures: [Capture] {
         let visibility = CardArchiveVisibility(workspace: workspace, records: store.captures)
-        return store.captures.filter { !visibility.isArchived($0) }
+        return store.captures.filter { $0.showsWorkspaceCard && !visibility.isArchived($0) }
+    }
+    var activeCaptions: [Capture] { activeCaptures.filter { !$0.isTask } }
+    /// Search and navigation history can carry a Tasks filter onto Captions.
+    var captionFilter: CaptureFilter { filter == .tasks ? .all : filter }
+    var inboxCaptions: [Capture] {
+        capturesInSelectedProject(activeCaptions).filter {
+            $0.parentTaskID == nil && !$0.isCompleted
+            && !workspace.processedInboxIDs.contains($0.id)
+            && captionFilter.includes($0) && timelineAIWorkFilter.matches($0)
+        }.sorted { $0.capturedAt > $1.capturedAt }
     }
     var dailyCaptures: [Capture] { captures(for: selectedDay) }
     var weeklyDays: [Date] {
@@ -643,8 +703,8 @@ final class AppState: ObservableObject {
     private var currentSearchCacheKey: SearchCacheKey {
         SearchCacheKey(query: query, filter: filter, scope: searchScope, context: showSearchContext,
                        project: searchProject, unfiledOnly: searchUnfiledOnly,
-                       source: searchSource, timeZoneIdentifier: TimeZone.current.identifier,
-                       revision: searchRevision, snippetRevision: workspace.snippetSearchRevision)
+                       source: searchSource, aiWork: searchAIWorkFilter, timeZoneIdentifier: TimeZone.current.identifier,
+                       revision: captureStoreRevision, snippetRevision: workspace.snippetSearchRevision)
     }
 
     var searchGroups: [SearchGroup] {
@@ -660,9 +720,10 @@ final class AppState: ObservableObject {
         })
         let groups = CaptureSearch.groups(captures: store.captures.filter { capture in
             let project = effectiveProjects[capture.id] ?? ""
-            return (searchProject == nil || project == searchProject)
+            return capture.showsWorkspaceCard && (searchProject == nil || project == searchProject)
                 && (!searchUnfiledOnly || project.isEmpty)
                 && (searchSource == nil || WorkspaceQuery.sourceName(capture) == searchSource)
+                && searchAIWorkFilter.matches(capture)
         }, query: query, filter: filter,
                              scope: searchScope, includeContext: showSearchContext,
                              includeEmptyQuery: true,
@@ -691,7 +752,7 @@ final class AppState: ObservableObject {
 
     var searchScratchpads: [WorkspaceScratchpad] {
         let words = CaptureSearch.normalized(query).split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        guard searchSource == nil, filter == .all || filter == .text else { return [] }
+        guard searchSource == nil, !searchAIWorkFilter.isActive, filter == .all || filter == .text else { return [] }
         return workspace.scratchpads.filter { note in
             guard (searchProject == nil || note.projectName == searchProject),
                   !searchUnfiledOnly || note.projectName == nil,
@@ -750,7 +811,7 @@ final class AppState: ObservableObject {
     }
     var currentTodayCaptures: [Capture] { receiptCaptures(dayKey: currentDayKey) }
     static func todayReceiptItemID(_ id: UUID) -> String { "today-receipt:" + id.uuidString }
-    var todayTimelineCaptures: [Capture] { projectReceiptCaptures(for: selectedDay).filter { filter.includes($0) } }
+    var todayTimelineCaptures: [Capture] { dailyCaptureSnapshot.captures }
     var allProjectNames: [String] {
         let byID = Dictionary(uniqueKeysWithValues: store.captures.map { ($0.id, $0) })
         let names = store.captures.compactMap { capture -> String? in
@@ -971,6 +1032,7 @@ final class AppState: ObservableObject {
     func performSearchCommand() {
         guard !isNavigationBlocked else { return }
         guard !isTutorialPresented else { return }
+        closeAIWorkThread()
         openSearch()
         globalSearchFocusRequest &+= 1
     }
@@ -1009,6 +1071,7 @@ final class AppState: ObservableObject {
         // searchProject observer without touching the selected Library project.
         searchProject = nil
         searchSource = nil
+        searchAIWorkFilter = AIWorkFilter()
         filter = .all
         searchScope = .all
         showSearchContext = false
@@ -1375,8 +1438,7 @@ final class AppState: ObservableObject {
             newTaskDraft.reset()
             persistDrafts()
             route = creationReturnRoute
-            status = AppStatusMessage(text: project.map { "Task saved in \($0)." } ?? "Task saved to Captions.", severity: .success)
-            dailyScrollID = feedID(for: capture, on: selectedDay)
+            status = AppStatusMessage(text: project.map { "Task saved in \($0)." } ?? "Task saved to Tasks.", severity: .success)
             if reminder != nil {
                 Task { await saveReminderAndReport(for: capture) }
             }
@@ -1393,12 +1455,11 @@ final class AppState: ObservableObject {
             try store.convertToTask(capture)
             guard !wasTask else { return }
             captureLayoutRevision &+= 1
-            // Conversion can split a file batch or an automatic-hour summary.
-            // Keep the converted card as the return-to-Daily scroll target.
-            dailyScrollID = feedID(for: capture, on: selectedDay)
+            // Drop the converted card's scroll target as it leaves Captions.
+            dailyScrollID = nil
             lastConvertedCaptureID = capture.id
             lastConversionParentID = previousParent
-            status = AppStatusMessage(text: "Turned into a task. You can undo this.", severity: .success)
+            status = AppStatusMessage(text: "Moved to Tasks.", severity: .success, taskConversionCaptureID: capture.id)
             if openDetails { openCapture(capture.id, focus: "task") }
             else if route == .detail && selectedCapture?.id == capture.id { detailFocus = "task" }
         } catch {
@@ -1505,6 +1566,20 @@ final class AppState: ObservableObject {
             drafts[capture.id]?.adoptImmediateTiming(from: capture, schedule: true, duration: false)
             return true
         } catch { reportFailure("Could not save the work schedule: \(error.localizedDescription)"); return false }
+    }
+
+    func setTaskChecklistItem(_ capture: Capture, itemID: UUID, completed: Bool) {
+        guard capture.isTask, var planning = capture.taskPlanning,
+              let index = planning.checklist.firstIndex(where: { $0.id == itemID }),
+              planning.checklist[index].isCompleted != completed else { return }
+        planning.checklist[index].isCompleted = completed
+        do {
+            try store.setTaskPlanning(capture, planning: planning)
+            drafts[capture.id]?.adoptImmediateChecklistCompletion(itemID: itemID, completed: completed)
+            persistDrafts()
+        } catch {
+            reportFailure("Could not update the step: \(error.localizedDescription)")
+        }
     }
 
     func toggleTaskCompletion(_ capture: Capture) {
@@ -1644,8 +1719,12 @@ final class AppState: ObservableObject {
 
     func requestRemoval(_ capture: Capture) {
         guard !hasWorkspaceNavigationBlocker, !workspaceZoom.isInteracting,
-              removingCaptureID == nil, store.captures.contains(where: { $0 === capture }) else { return }
-        pendingRemoval = capture
+              removingCaptureID == nil else { return }
+        guard capture.deletedAt == nil, let current = store.captures.first(where: { $0.id == capture.id }) else {
+            reportFailure("This card is no longer in the active archive.")
+            return
+        }
+        pendingRemoval = current
     }
 
     func confirmRemoval() {
@@ -1654,10 +1733,18 @@ final class AppState: ObservableObject {
         Task { await removeCapture(capture) }
     }
 
+    func removalDiscardsEdits(_ capture: Capture) -> Bool {
+        store.captureFamily(for: capture).contains { drafts[$0.id]?.hasRecoverableEdits == true }
+    }
+
     /// Quiesce background writes before moving the record to Recently Deleted.
     /// Its files and annotations stay available until explicit permanent removal.
     func removeCapture(_ capture: Capture) async {
-        guard removingCaptureID == nil, store.captures.contains(where: { $0 === capture }) else { return }
+        guard removingCaptureID == nil else { return }
+        guard store.captures.contains(where: { $0 === capture }) else {
+            reportFailure("This card changed or was removed. Select it again before deleting it.")
+            return
+        }
         removingCaptureID = capture.id
         defer { removingCaptureID = nil }
         let family = store.captureFamily(for: capture)
@@ -1685,6 +1772,9 @@ final class AppState: ObservableObject {
             removalParent = parent
         }
         do {
+            guard Set(store.captureFamily(for: capture).map(\.id)) == familyIDs else {
+                throw ProjectManagementError.invalid("The task’s attachments changed. Select the card again before deleting it.")
+            }
             try store.moveToTrash(capture)
             undoRemovalIDs = [capture.id]
             undoScratchpadRemovalID = nil
@@ -1908,6 +1998,9 @@ final class AppState: ObservableObject {
         picker.title = "Restore a DaBin backup"
         picker.prompt = "Restore backup"
         picker.message = "Choose a .dabinbackup folder. Missing captures are added; existing captures are never overwritten."
+        if aiWorkSync.connection != nil {
+            picker.message += " AI work will disconnect during restore. Reconnect it to resume importing."
+        }
         if reMarkableSync.isConnected {
             picker.message += " reMarkable will disconnect during restore; reconnect its folder afterward to resume syncing."
         }
@@ -1918,6 +2011,7 @@ final class AppState: ObservableObject {
         guard picker.runModal() == .OK, let url = picker.url else { return }
         isArchiveOperationRunning = true
         defer { isArchiveOperationRunning = false }
+        aiWorkSync.disconnect()
         reMarkableSync.disconnect()
         do {
             let result = try store.restoreBackup(from: url)
@@ -1940,10 +2034,36 @@ final class AppState: ObservableObject {
         } catch { reportFailure("Could not restore the backup: \(error.localizedDescription)") }
     }
 
+    func openAIWorkThread(_ id: UUID) {
+        guard !isNavigationBlocked, aiWorkThreadCaptureID != id, store.currentCapture(id: id)?.aiWork != nil else { return }
+        aiWorkThreadCaptureID = id
+    }
+
+    func closeAIWorkThread() {
+        if aiWorkThreadCaptureID != nil { aiWorkThreadCaptureID = nil }
+    }
+
+    @discardableResult
+    func handleAIWorkThreadBack() -> Bool {
+        guard aiWorkThreadCaptureID != nil else { return false }
+        aiWorkThreadBackRequest &+= 1
+        return true
+    }
+
     func openCapture(_ id: UUID, focus: String? = nil) {
+        guard !isNavigationBlocked, !isTutorialPresented else { return }
+        if focus == nil, let item = store.currentCapture(id: id), item.aiWork != nil, !item.isTask {
+            if route == .search { searchSelectedResultID = "capture:" + id.uuidString }
+            openAIWorkThread(id)
+            return
+        }
+        openCaptureDetails(id, focus: focus)
+    }
+
+    func openCaptureDetails(_ id: UUID, focus: String? = nil) {
         guard !isNavigationBlocked else { return }
         guard !isTutorialPresented else { return }
-        guard let capture = store.captures.first(where: { $0.id == id }) else {
+        guard let capture = store.currentCapture(id: id) else {
             reportFailure("This capture could not be found.")
             return
         }
@@ -1956,17 +2076,10 @@ final class AppState: ObservableObject {
             attachmentReturnTaskID = current.id
         } else { attachmentReturnTaskID = nil }
         if route == .search || !returnRouteChain(from: route).contains(.detail) { origin = route }
+        let previousID = selectedCapture?.id
         selectedCapture = capture
         workspace.selectedCaptureID = id
-        if drafts[id] == nil {
-            let draft = CaptureDraft(capture: capture)
-            drafts[id] = draft
-            observeDraft(draft)
-        }
-        selectedDraft = drafts[id]
-        if let draft = selectedDraft, !draft.hasTitleChanges, draft.title != capture.title {
-            draft.discardTitleEdit(from: capture)
-        }
+        selectedDraft = detailDraft(for: capture)
         // An explicit section request starts in that pane. History restoration
         // assigns its saved viewport separately and never comes through here.
         if route == .detail, let focus, detailFocus != focus {
@@ -1974,19 +2087,38 @@ final class AppState: ObservableObject {
         }
         detailFocus = focus
         route = .detail
+        let preview = captureZoomState(for: capture)
+        if let previousID, previousID != id, !preview.allowsMagnification {
+            // A fitted reader cannot issue a zoom command. Retire any window
+            // enlargement borrowed by the previous media before displaying it.
+            onCapturePreviewZoomChanged?(id, CapturePreviewZoomChange(
+                previousRelativeScale: 1, relativeScale: 1, isFit: true))
+        }
         if focus == nil {
             // Deliver Fit after ownership transfers to Detail, including a
             // rapid return before the controller's layout debounce fires.
-            captureZoomState(for: capture).reset()
+            preview.reset()
             workspaceViewport = nil
             capturePresentationRevision &+= 1
         }
     }
 
+    /// Both task layouts edit one recoverable draft for each capture.
+    func detailDraft(for capture: Capture) -> CaptureDraft {
+        if let draft = drafts[capture.id] {
+            if !draft.hasTitleChanges, draft.title != capture.title { draft.discardTitleEdit(from: capture) }
+            return draft
+        }
+        let draft = CaptureDraft(capture: capture)
+        drafts[capture.id] = draft
+        observeDraft(draft)
+        return draft
+    }
+
     func openExtendedCapture(_ id: UUID) {
         guard !isNavigationBlocked else { return }
         guard !isTutorialPresented else { return }
-        if selectedCapture?.id != id || route != .detail { openCapture(id) }
+        if selectedCapture?.id != id || route != .detail { openCaptureDetails(id) }
         guard route == .detail, let capture = selectedCapture, capture.id == id,
               let draft = selectedDraft else { return }
         onOpenExtendedCapture?(capture, draft)
@@ -2040,7 +2172,8 @@ final class AppState: ObservableObject {
     }
 
     var canGoBack: Bool {
-        navigationHistory.canGoBack || (navigationHistory.entries.isEmpty && route == .detail && selectedCapture != nil)
+        aiWorkThreadCaptureID != nil || navigationHistory.canGoBack
+            || (navigationHistory.entries.isEmpty && route == .detail && selectedCapture != nil)
     }
     var canGoForward: Bool { navigationHistory.canGoForward }
     private var hasWorkspaceNavigationBlocker: Bool { hasWorkspaceNavigationBlocker(allowArchivedCards: false) }
@@ -2070,6 +2203,7 @@ final class AppState: ObservableObject {
     /// protection; views use these same methods and enabled state.
     func back() {
         if handleProjectManagementBack() { return }
+        if handleAIWorkThreadBack() { return }
         moveInHistory(forward: false)
     }
     func forward() { moveInHistory(forward: true) }
@@ -2122,6 +2256,7 @@ final class AppState: ObservableObject {
     func beginNavigation(previousWorkspace: NavigationWorkspacePresentation? = nil) {
         guard !isRestoringNavigation else { return }
         if navigationDepth == 0 {
+            closeAIWorkThread()
             navigationTransitionRevision &+= 1
             WorkspaceZoomViewport.flushHistory()
             navigationFocusTarget = onCaptureNavigationFocus?()
@@ -2253,9 +2388,11 @@ final class AppState: ObservableObject {
         result.selectedCaptureID = selectedCapture?.id
         result.selectedNoteProjectKey = selectedSearchNote.map { WorkspaceSnapshot.projectKey($0.projectName) }
         result.day = selectedDay; result.weekEndingDay = weekEndingDay; result.weeklyDays = customWeeklyDays
+        result.timelineAIWorkFilter = timelineAIWorkFilter
         result.filter = filter; result.pinnedOnly = libraryPinnedOnly
         result.query = String(query.prefix(2_000)); result.searchProject = searchProject
         result.searchUnfiledOnly = searchUnfiledOnly; result.searchSource = searchSource
+        result.searchAIWorkFilter = searchAIWorkFilter
         result.searchScope = searchScope; result.searchDay = searchDay
         result.searchWeekEndingDay = searchWeekEndingDay; result.searchRangeStartDay = searchRangeStartDay
         result.searchRangeEndDay = searchRangeEndDay; result.searchContext = showSearchContext
@@ -2362,10 +2499,12 @@ final class AppState: ObservableObject {
         libraryProjectStorage = snapshot.project
         libraryPinnedOnly = snapshot.pinnedOnly
         selectedDay = snapshot.day; weekEndingDay = snapshot.weekEndingDay; customWeeklyDays = snapshot.weeklyDays
+        timelineAIWorkFilter = snapshot.timelineAIWorkFilter
         filter = snapshot.filter
         if snapshot.belongsToSearchSession {
             query = snapshot.query; searchProject = snapshot.searchProject
             searchUnfiledOnly = snapshot.searchUnfiledOnly; searchSource = snapshot.searchSource
+            searchAIWorkFilter = snapshot.searchAIWorkFilter
             searchScope = snapshot.searchScope; searchDay = snapshot.searchDay
             searchWeekEndingDay = snapshot.searchWeekEndingDay; searchRangeStartDay = snapshot.searchRangeStartDay
             searchRangeEndDay = snapshot.searchRangeEndDay; showSearchContext = snapshot.searchContext
@@ -2408,9 +2547,10 @@ final class AppState: ObservableObject {
         let calendar = Calendar.current
         selectedDay = ProjectDateSelection.date(for: capture.captureDay, calendar: calendar)
             .map { calendar.startOfDay(for: $0) } ?? capture.capturedAt
+        if !timelineAIWorkFilter.matches(capture) { timelineAIWorkFilter = AIWorkFilter() }
         filter = .all
         route = .daily
-        dailyScrollID = feedID(for: capture, on: selectedDay)
+        setDailyScrollTarget(capture)
         if case .automaticHour(let hour) = dailyScrollID {
             expandedAutomaticHours.insert(hour)
         }
@@ -2593,6 +2733,10 @@ final class AppState: ObservableObject {
     }
 
     func openOriginal(_ capture: Capture) {
+        if capture.aiWork != nil {
+            Task { await openAIWorkVersion(capture) }
+            return
+        }
         let url: URL?
         if let original = capture.originalURL, let parsed = URL(string: original),
            ["https", "http"].contains(parsed.scheme?.lowercased() ?? "") {
@@ -2606,6 +2750,39 @@ final class AppState: ObservableObject {
         }
         guard let url else { reportFailure("No original file or link is available for this capture."); return }
         if !NSWorkspace.shared.open(url) { reportFailure("macOS could not open this original. Choose a compatible application in Finder.") }
+    }
+
+    /// External editors receive their own file. The expected size and digest are
+    /// checked on that copy, before passing its URL to macOS.
+    func openAIWorkVersion(_ capture: Capture, stagingRoot: URL? = nil,
+                           open: ((URL) -> Bool)? = nil) async {
+        let retention = AIWorkFileRetention(capture: capture)
+        guard let work = capture.aiWork, let expected = retention.expectedVerification,
+              let source = store.managedURL(for: capture), let filename = capture.originalFilename else {
+            reportFailure(retention.afterVerification(false).detail)
+            return
+        }
+        do {
+            let staged = Task.detached(priority: .userInitiated) {
+                try OutgoingFileSnapshot.prepare(source: source, filename: filename, stagingRoot: stagingRoot,
+                                                  expected: expected)
+            }
+            let snapshot = try await withTaskCancellationHandler(operation: { try await staged.value },
+                                                                  onCancel: { staged.cancel() })
+            try Task.checkCancellation()
+            guard store.currentCapture(id: capture.id)?.aiWork == work else {
+                reportFailure("This capture is no longer available.")
+                return
+            }
+            if let open {
+                if !open(snapshot.url) { reportFailure("macOS could not open this copy of the saved version.") }
+            } else if case .revealAfterOpenFailed = await AIWorkFileOpenPolicy.present(snapshot.url) {
+                reportFailure("The saved copy could not be opened. Showing it in Finder.")
+            }
+        } catch is CancellationError { }
+        catch {
+            reportFailure(AIWorkFileRetention.unavailable.detail)
+        }
     }
 
     /// Cards open the folder containing DaBin's preserved original. The import
@@ -2648,9 +2825,18 @@ final class AppState: ObservableObject {
         objectWillChange.send()
     }
 
-    func feedID(for capture: Capture, on day: Date) -> CaptureFeedCardID? {
-        HourlyCaptureFeed.cards(from: projectReceiptCaptures(for: day), filter: filter)
-            .first { $0.captures.contains(where: { $0.id == capture.id }) }?.id
+    func setDailyScrollTarget(_ capture: Capture) {
+        let card = dailyCaptureSnapshot.cards
+            .first { $0.captures.contains(where: { $0.id == capture.id }) }
+        dailyScrollID = card?.id
+        guard route == .daily, let card else { return }
+        // Materialize the lazy group first, then reveal the exact receipt even
+        // when its card wraps onto a second line. A collapsed collection has
+        // only its representative's marker until it is expanded.
+        let marker = "capture:" + capture.id.uuidString
+        let representative = card.captures.first.map { "capture:" + $0.id.uuidString }
+        workspaceViewport = NavigationViewportAnchor(itemID: marker,
+            neighbors: representative.flatMap { $0 == marker ? nil : [$0] } ?? [])
     }
 }
 
@@ -2661,6 +2847,7 @@ final class AppState: ObservableObject {
         // The embedded manager leaves the editor and its draft in place. An unfinished
         // task's validation state must not prevent project archiving.
         guard !hasWorkspaceNavigationBlocker, !workspaceZoom.isInteracting else { return }
+        closeAIWorkThread()
         managedProjectName = project ?? libraryProject
         showingProjectManagement = true
     }
@@ -2688,6 +2875,17 @@ final class AppState: ObservableObject {
                                            scratchpad: workspace.scratchpad(project: project))
     }
 
+    func projectDeletionDiscardsEdits(_ project: String) -> Bool {
+        workspace.pendingScratchpads[WorkspaceSnapshot.projectKey(project)] != nil
+            || ProjectWorkspaceContents.captures(in: project, from: store.captures)
+                .contains { drafts[$0.id]?.hasRecoverableEdits == true }
+    }
+
+    func projectDeletionMovesComposer(_ project: String) -> Bool {
+        (!newNoteText.isEmpty && newNoteDestination?.projectName == project)
+            || (newTaskDraft.hasChanges && newTaskDraft.destination?.projectName == project)
+    }
+
     private func requireManagementAdmission(preservingDrafts: Bool = false) throws {
         guard !isImporting, !autoCapture.hasPendingInput, !clipboardRetention.isRunning,
               removingCaptureID == nil, !store.hasPendingManagementRecovery else {
@@ -2706,11 +2904,11 @@ final class AppState: ObservableObject {
     func manageProject(name: String, action: ProjectManagementAction) async throws -> ProjectManagementResult {
         guard !isArchiveOperationRunning, pendingRemoval == nil, pendingScratchpadRemoval == nil,
               pendingCardManagement == nil else { throw ArchiveBackupError.busy }
-        // Archive/Restore changes visibility, not authored content. Unfinished
-        // composers and detail edits stay recoverable without validation prompts.
-        let preservesDrafts = action == .archive || action == .restore
-        try requireManagementAdmission(preservingDrafts: preservesDrafts)
-        if preservesDrafts { persistDrafts() }
+        // Deletion retires only drafts belonging to existing items in the
+        // confirmed project. Other drafts can stay open during the transaction.
+        let allowsDrafts = action.allowsOpenDrafts
+        try requireManagementAdmission(preservingDrafts: allowsDrafts)
+        if allowsDrafts { persistDrafts() }
         isArchiveOperationRunning = true
         defer { isArchiveOperationRunning = false }
         let affected = ProjectWorkspaceContents.captures(in: name, from: store.captures)
@@ -2727,12 +2925,12 @@ final class AppState: ObservableObject {
         }
         do {
             try Task.checkCancellation()
-            try requireManagementAdmission(preservingDrafts: preservesDrafts)
+            try requireManagementAdmission(preservingDrafts: allowsDrafts)
             let result = try store.manageProject(name: name, action: action, workspace: workspace)
             reconcileManagedProject(result)
-            if preservesDrafts { persistDrafts() }
             captureLayoutRevision &+= 1
             if action == .delete { reconcileRemovedCards(Set(result.affectedCaptureIDs)) }
+            if allowsDrafts { persistDrafts() }
             let message: String
             switch action {
             case .rename: message = "Project renamed."
@@ -2755,28 +2953,39 @@ final class AppState: ObservableObject {
         }
     }
 
-    func requestCardManagement(captures: [Capture], notes: [WorkspaceScratchpad] = [], action: CardManagementAction) {
+    func requestCardManagement(captures: [Capture], notes: [WorkspaceScratchpad] = [], action: CardManagementAction,
+                               related: [Capture] = []) {
         guard !isArchiveOperationRunning, removingCaptureID == nil, pendingRemoval == nil,
               pendingScratchpadRemoval == nil, pendingCardManagement == nil else { return }
         let liveIDs = Set(store.captures.map(\.id))
         let chosen = Array(Dictionary(captures.filter { liveIDs.contains($0.id) }.map { ($0.id, $0) },
                                       uniquingKeysWith: { first, _ in first }).values)
         let ids = Set(chosen.map(\.id))
+        let extras = related.filter { liveIDs.contains($0.id) && !ids.contains($0.id) }
+        let allIDs = ids.union(extras.map(\.id))
         let uniqueNotes = Dictionary(notes.map { (WorkspaceSnapshot.projectKey($0.projectName), $0) },
                                      uniquingKeysWith: { first, _ in first }).values.sorted {
             WorkspaceSnapshot.projectKey($0.projectName) < WorkspaceSnapshot.projectKey($1.projectName)
         }
         let count = chosen.filter { $0.parentTaskID.map { !ids.contains($0) } ?? true }.count + uniqueNotes.count
         guard count > 0 else { return }
-        pendingCardManagement = CardManagementRequest(captureIDs: ids,
-            familyIDs: Set(chosen.flatMap { store.captureFamily(for: $0) }.map(\.id)),
-            notes: uniqueNotes, action: action, itemCount: count)
+        pendingCardManagement = CardManagementRequest(captureIDs: allIDs,
+            familyIDs: Set((chosen + extras).flatMap { store.captureFamily(for: $0) }.map(\.id)),
+            notes: uniqueNotes, action: action, itemCount: count,
+            versionCount: extras.filter { $0.aiWork?.operation != "referenced" }.count,
+            referenceCount: extras.filter { $0.aiWork?.operation == "referenced" }.count)
     }
 
     func confirmCardManagement() {
         guard let request = pendingCardManagement else { return }
         pendingCardManagement = nil
         Task { await performCardManagement(request) }
+    }
+
+    private func requireSavedEditsForRemoval(_ ids: Set<UUID>) throws {
+        if let edited = store.captures.first(where: { ids.contains($0.id) && drafts[$0.id]?.hasRecoverableEdits == true }) {
+            throw ProjectManagementError.invalid("Open “\(CaptureCardPreviewPolicy.title(edited))” and save or discard its edits before deleting it.")
+        }
     }
 
     /// Restore is reversible and needs no second confirmation in Archived cards.
@@ -2791,7 +3000,7 @@ final class AppState: ObservableObject {
 
     @discardableResult private func performCardManagement(_ request: CardManagementRequest) async -> Bool {
         guard !isArchiveOperationRunning else { return false }
-        do { try requireManagementAdmission() }
+        do { try requireManagementAdmission(preservingDrafts: true) }
         catch { reportFailure(error.localizedDescription); return false }
         isArchiveOperationRunning = true
         defer { isArchiveOperationRunning = false }
@@ -2804,7 +3013,8 @@ final class AppState: ObservableObject {
         }
         do {
             try Task.checkCancellation()
-            try requireManagementAdmission()
+            try requireManagementAdmission(preservingDrafts: true)
+            if request.action == .trash { try requireSavedEditsForRemoval(request.familyIDs) }
             let current = store.captures.filter { request.captureIDs.contains($0.id) }
             guard Set(current.map(\.id)) == request.captureIDs,
                   Set(current.flatMap { store.captureFamily(for: $0) }.map(\.id)) == request.familyIDs else {
@@ -2874,6 +3084,7 @@ final class AppState: ObservableObject {
         case .rename, .moveAll, .remove, .delete:
             manualInput.remapPendingProject(from: source, to: destination)
             if reMarkableSync.selectedProject == source { reMarkableSync.selectedProject = destination }
+            aiWorkSync.remapDestination(from: source, to: destination)
             autoCapture.remapPendingProject(from: source, to: destination)
             shelfInput.remapPendingProject(from: source, to: destination)
             voiceRecording.remapPendingProject(from: source, to: destination)
@@ -2883,6 +3094,7 @@ final class AppState: ObservableObject {
         case .archive:
             manualInput.remapPendingProject(from: source, to: nil)
             if reMarkableSync.selectedProject == source { reMarkableSync.selectedProject = nil }
+            aiWorkSync.remapDestination(from: source, to: nil)
             autoCapture.remapPendingProject(from: source, to: nil)
             shelfInput.remapPendingProject(from: source, to: nil)
             voiceRecording.remapPendingProject(from: source, to: nil)
@@ -2896,6 +3108,13 @@ final class AppState: ObservableObject {
             // Do not retarget unrelated work or discard partially edited fields.
             if newNoteText.isEmpty { newNoteDestination = nil }
             if !newTaskDraft.hasChanges { newTaskDraft.destination = nil }
+        } else if result.action == .delete {
+            if newNoteDestination?.projectName == source {
+                newNoteDestination = newNoteText.isEmpty ? nil : ComposerDestination(projectName: nil)
+            }
+            if newTaskDraft.destination?.projectName == source {
+                newTaskDraft.destination = newTaskDraft.hasChanges ? ComposerDestination(projectName: nil) : nil
+            }
         } else {
             newNoteDestination = nil; newTaskDraft.destination = nil
         }

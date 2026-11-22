@@ -9,16 +9,19 @@ struct NewCaptureMenuButton: View {
     @Environment(\.daBinAccent) private var accent
     @State private var presented = false
     @State private var hoverTask: Task<Void, Never>?
+    @State private var openedByHover = false
+    @Environment(\.bubbleHeaderMenuSession) private var headerSession
+    @FocusState private var triggerFocused: Bool
 
     var body: some View {
-        Button { hoverTask?.cancel(); presented.toggle() } label: {
+        Button(action: toggleMenu) {
             Image(systemName: "plus").font(.system(size: 16, weight: .semibold)).frame(width: 28, height: 32)
                 .background {
                     if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb).frame(width: 25, height: 25) }
                     else { RoundedRectangle(cornerRadius: 8).fill(accent.opacity(0.13)) }
                 }
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).fixedSize()
+        }.buttonStyle(.plain).fixedSize().focused($triggerFocused)
             .accessibilityLabel("New task or recording").accessibilityIdentifier("timeline-action-add")
             .accessibilityHint("Opens New task, Voice recording and Auto Capture")
             .disabled(state.isNavigationBlocked)
@@ -27,56 +30,94 @@ struct NewCaptureMenuButton: View {
                 guard inside, !presented, !state.isNavigationBlocked else { return }
                 hoverTask = Task { @MainActor in
                     do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-                    guard !Task.isCancelled, !state.isNavigationBlocked else { return }
+                    // Passing over + must never replace another menu's text editor.
+                    guard !Task.isCancelled, !state.isNavigationBlocked, !presented,
+                          headerSession?.hasOpenMenu != true else { return }
+                    openedByHover = true
                     presented = true
                 }
             }
-            .daBinPopover(isPresented: $presented, arrowEdge: .bottom, floatingChoices: true) {
-                VStack(alignment: .leading, spacing: 4) {
-                    menuItem("New task", subtitle: "An idea, plan or next step", symbol: "checklist", id: "new-menu-task") {
-                        state.openNewTask()
+            .daBinPopover(isPresented: $presented, arrowEdge: .bottom, floatingChoices: true, handlesMenuKeys: true) {
+                if workspaceStyle == .bubble {
+                    // A hover preview leaves the current keyboard editor alone.
+                    // Clicking the opener gives the command list keyboard focus.
+                    let keyboardActive = !openedByHover
+                    BubbleMenuPanel(title: "Create", dismiss: closeMenu, isPresented: { presented && keyboardActive }) {
+                        actions
                     }
-                    if workspaceStyle == .classic { Divider().padding(.vertical, 3) }
-                    menuItem("Voice recording", subtitle: "Mac audio and microphone", symbol: "ear", id: "new-menu-voice") {
-                        state.showVoiceRecording()
-                    }
-                    menuItem("Auto Capture", subtitle: "Clipboard and screenshot folder", symbol: "eye", id: "new-menu-auto-capture") {
-                        state.toggleAutoCaptureFromHeader()
-                    }
-                }.padding(8).frame(width: 260, alignment: .leading)
-                    .onExitCommand { presented = false }
-                    // Give the popover its own accessibility group without
-                    // merging or replacing the three independent actions.
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("new-capture-menu")
+                } else {
+                    VStack(alignment: .leading, spacing: 4) { actions }
+                        .padding(8).frame(width: 260, alignment: .leading)
+                        .onExitCommand(perform: closeMenu)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("new-capture-menu")
+                }
             }
             .onDisappear { hoverTask?.cancel(); hoverTask = nil; presented = false }
     }
 
-    private func menuItem(_ title: String, subtitle: String, symbol: String, id: String,
-                          action: @escaping () -> Void) -> some View {
-        Button {
-            presented = false
-            // Dismiss the popover before presenting a recording sheet.
+    private func toggleMenu() {
+        hoverTask?.cancel()
+        if presented && openedByHover {
+            // A deliberate click after the dwell confirms the open menu.
+            openedByHover = false
+        } else if presented {
+            closeMenu()
+        } else {
+            openedByHover = false
+            presented = true
+        }
+    }
+
+    private func closeMenu() {
+        presented = false
+        openedByHover = false
+        triggerFocused = true
+    }
+
+    @ViewBuilder private var actions: some View {
+        menuItem("New task", subtitle: "An idea, plan or next step", symbol: "checklist", id: "new-menu-task") {
+            state.openNewTask()
+        }
+        if workspaceStyle == .classic { Divider().padding(.vertical, 3) }
+        menuItem("Voice recording", subtitle: "Mac audio and microphone", symbol: "ear", id: "new-menu-voice") {
+            state.showVoiceRecording()
+        }
+        menuItem("Auto Capture", subtitle: "Clipboard and screenshot folder", symbol: "eye", id: "new-menu-auto-capture") {
+            state.toggleAutoCaptureFromHeader()
+        }
+    }
+
+    @ViewBuilder private func menuItem(_ title: String, subtitle: String, symbol: String, id: String,
+                                       action: @escaping () -> Void) -> some View {
+        let activate: () -> Void = {
+            closeMenu()
+            // Dismiss the current menu before presenting a recording sheet.
             Task { @MainActor in await Task.yield(); action() }
-        } label: {
-            HStack(spacing: 11) {
-                Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 30, height: 30)
-                    .foregroundStyle(accent)
-                    .background {
-                        if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb).padding(2) }
-                        else { RoundedRectangle(cornerRadius: 9, style: .continuous).fill(accent.opacity(0.10)) }
+        }
+        if workspaceStyle == .bubble {
+            DaBinMenuAction(title, systemImage: symbol, action: activate)
+                .accessibilityHint(subtitle)
+                .accessibilityIdentifier(id)
+        } else {
+            Button(action: activate) {
+                HStack(spacing: 11) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(width: 30, height: 30)
+                        .foregroundStyle(accent)
+                        .background { RoundedRectangle(cornerRadius: 9, style: .continuous).fill(accent.opacity(0.10)) }
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title).font(.system(size: 13, weight: .medium))
+                        Text(subtitle).font(.system(size: 11)).foregroundStyle(Palette.muted)
                     }
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 13, weight: .medium))
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(Palette.muted)
-                }
-                if workspaceStyle == .classic { Spacer(minLength: 0) }
-            }.padding(8).contentShape(Rectangle())
-        }.buttonStyle(DaBinMenuRowButtonStyle()).accessibilityIdentifier(id)
+                    Spacer(minLength: 0)
+                }.padding(8).contentShape(Rectangle())
+            }.buttonStyle(DaBinMenuRowButtonStyle()).accessibilityIdentifier(id)
+        }
     }
 }
 
@@ -91,8 +132,8 @@ protocol HeaderVoiceSession: ObservableObject {
 
 extension VoiceRecordingCoordinator: HeaderVoiceSession {}
 
-/// Audio takes the fixed header recording slot while it is active. The eye
-/// returns afterward and retains the user's existing Auto Capture state.
+/// Audio takes the fixed recording slot while its session is open. Closing
+/// the session restores the current clipboard and screenshot capture controls.
 @MainActor
 struct RecordingHeaderButton<Voice: HeaderVoiceSession>: View {
     @ObservedObject var state: AppState
@@ -114,7 +155,7 @@ struct RecordingHeaderButton<Voice: HeaderVoiceSession>: View {
                 runtimeIsRunning: voice.isRecording, isEnabled: true, isPaused: voice.isPaused,
                 isVisible: state.isBoardVisible, reduceMotion: reduceMotion)
             RecordControl(mode: .audio, presentation: presentation, label: "Audio recording controls",
-                          status: voice.statusText, help: voice.statusText, id: "timeline-voice-recording") {
+                          status: voice.statusText, help: "Audio recording controls · \(voice.statusText)", id: "timeline-voice-recording") {
                 state.showActiveVoiceRecording()
             }
         } else {
@@ -148,7 +189,7 @@ private struct AutoCaptureHeaderButton: View {
         let status = service.overallStatusText
         RecordControl(mode: .autoCapture, presentation: presentation, label: label,
                       status: presentation.isRecording ? "Recording · \(status)" : status,
-                      help: status, id: "timeline-auto-capture", action: action)
+                      help: "\(label) · \(status)", id: "timeline-auto-capture", action: action)
     }
 }
 

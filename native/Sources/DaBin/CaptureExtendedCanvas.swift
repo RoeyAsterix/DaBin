@@ -37,7 +37,7 @@ struct ExtendedCaptureCanvas: View {
                 } else { unavailable }
             case .video:
                 if let url = store.managedURL(for: capture) {
-                    ExtendedCaptureVideo(url: url, zoom: zoom, onOpenOriginal: onOpenOriginal)
+                    ExtendedCaptureVideo(url: url, onOpenOriginal: onOpenOriginal)
                 } else { unavailable }
             case .document, .ai, .file:
                 if let url = store.managedURL(for: capture) {
@@ -45,6 +45,11 @@ struct ExtendedCaptureCanvas: View {
                 } else { unavailable }
             case .text, .task, .link:
                 ExtendedCaptureText(text: CaptureTextSource(displayedText), zoom: zoom, link: capture.kind == .link ? contentLink : nil)
+            }
+        }
+        .background {
+            if !capture.kind.supportsPreviewZoom {
+                CaptureZoomPassiveInputSurface(zoom: zoom, isPDF: false)
             }
         }
         .padding(workspaceStyle == .bubble ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets())
@@ -182,8 +187,7 @@ private struct ExtendedCapturePDF: View {
                     ProgressView().controlSize(.small).accessibilityLabel("Loading PDF")
                 }
             }
-            .background(CaptureZoomPassiveInputSurface(zoom: zoom,
-                handlesMagnification: false, preciseScrollPansState: false, handlesWheelZoom: false))
+            .background(CaptureZoomPassiveInputSurface(zoom: zoom, isPDF: true))
             .onAppear { updateGeometry(geometry.size) }
             .onChange(of: geometry.size) { _, size in updateGeometry(size) }
             .onChange(of: pageSize) { _, _ in updateGeometry(geometry.size) }
@@ -547,8 +551,6 @@ private struct ExtendedCaptureText: View {
     var body: some View {
         GeometryReader { geometry in
             CaptureSelectableTextReader(text: text, link: link, zoom: zoom, viewport: geometry.size)
-            .background(CaptureZoomPassiveInputSurface(zoom: zoom,
-                handlesMagnification: true, preciseScrollPansState: false))
             .onAppear { updateGeometry(geometry.size) }
             .onChange(of: geometry.size) { _, size in updateGeometry(size) }
         }
@@ -557,8 +559,7 @@ private struct ExtendedCaptureText: View {
     }
 
     private func updateGeometry(_ viewport: CGSize) {
-        // Text remains vector and reflows to the current viewport. Zoom changes
-        // its native font metrics rather than scaling a bitmap snapshot.
+        // The native reader wraps text when the window width changes.
         zoom.updateGeometry(viewport: viewport, content: viewport)
     }
 }
@@ -605,36 +606,24 @@ private struct ExtendedCaptureText: View {
 
 @MainActor private struct ExtendedCaptureVideo: View {
     let url: URL
-    @ObservedObject var zoom: CaptureZoomState
     var onOpenOriginal: (() -> Void)? = nil
     @StateObject private var model = CaptureVideoPreviewModel()
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                if model.phase == .failed {
-                    CapturePreviewFailure(message: "This video could not be played.",
-                        retry: { model.load(url) }, openOriginal: onOpenOriginal)
-                } else {
-                    VideoPlayer(player: model.player)
-                        .scaleEffect(zoom.scale).offset(zoom.pan).clipped()
-                    if model.phase == .loading {
-                        ProgressView().controlSize(.small).accessibilityLabel("Loading video")
-                    }
+        ZStack {
+            if model.phase == .failed {
+                CapturePreviewFailure(message: "This video could not be played.",
+                    retry: { model.load(url) }, openOriginal: onOpenOriginal)
+            } else {
+                VideoPlayer(player: model.player)
+                if model.phase == .loading {
+                    ProgressView().controlSize(.small).accessibilityLabel("Loading video")
                 }
             }
-                .background(CaptureZoomPassiveInputSurface(zoom: zoom,
-                    handlesMagnification: true, preciseScrollPansState: true))
-                .onAppear {
-                    model.load(url)
-                    zoom.updateGeometry(viewport: geometry.size, content: geometry.size)
-                }
-                .onChange(of: url) { _, current in model.load(current) }
-                .onChange(of: geometry.size) { _, size in
-                    zoom.updateGeometry(viewport: size, content: size)
-                }
-                .onDisappear { model.stop() }
         }
+        .onAppear { model.load(url) }
+        .onChange(of: url) { _, current in model.load(current) }
+        .onDisappear { model.stop() }
         .accessibilityLabel("Video capture")
         .accessibilityIdentifier("capture-extended-video")
     }
@@ -662,11 +651,6 @@ private struct ExtendedCaptureQuickLook: View {
                         .id(retryRevision)
                 }
             }
-                // The local monitor only consumes zoom gestures. Precise
-                // scrolling still reaches the native scroll view and text
-                // selection remains owned by Quick Look.
-                .background(CaptureZoomPassiveInputSurface(zoom: zoom,
-                    handlesMagnification: true, preciseScrollPansState: false))
         }
         .accessibilityLabel("Document preview")
         .accessibilityIdentifier("capture-extended-document")
@@ -697,179 +681,60 @@ private struct QuickLookCaptureView: NSViewRepresentable {
     }
 }
 
-/// Quick Look owns document selection and its internal reading position. Keep
-/// its logical viewport stable while NSScrollView magnifies the native content;
-/// changing QLPreviewView.frame alone merely reflows many document generators.
-/// Reset restores this surface, not an unknown document's internal page extent.
+/// Quick Look owns document selection, scrolling and playback. Fit it directly
+/// to the available viewport so resizing a window reflows the original file.
 @MainActor
 final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGestureOwner {
-    private let documentHost = NSView()
-    private let preview: QLPreviewView?
+    private let preview = QLPreviewView(frame: .zero, style: .normal)
     var hasPreview: Bool { preview != nil }
-    private weak var zoom: CaptureZoomState?
+    private weak var readingState: CaptureZoomState?
     private var loadedURL: URL?
-    private var viewport = CGSize.zero
-    private var applyingBounds = false
     private var stopped = false
-    private var geometryRevision: UInt64 = 0
-    private var scheduledGeometryRevision: UInt64?
 
     override init(frame frameRect: NSRect) {
-        preview = QLPreviewView(frame: .zero, style: .normal)
         super.init(frame: frameRect)
         drawsBackground = false
         borderType = .noBorder
-        hasHorizontalScroller = true
-        hasVerticalScroller = true
-        autohidesScrollers = true
-        scrollerStyle = .overlay
-        // DaBin's existing local input policy owns pinch/wheel gestures. Native
-        // magnification is driven programmatically so one gesture applies once.
         allowsMagnification = false
-        minMagnification = CaptureZoomState.minimumScale
-        maxMagnification = CaptureZoomState.maximumScale
-        contentView.postsBoundsChangedNotifications = true
-        documentView = documentHost
         if let preview {
-            documentHost.addSubview(preview)
+            preview.frame = contentView.bounds
             preview.autostarts = false
             preview.shouldCloseWithWindow = false
+            documentView = preview
         }
-        NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged),
-            name: NSView.boundsDidChangeNotification, object: contentView)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    deinit { NotificationCenter.default.removeObserver(self) }
-
     func configure(url: URL, viewport: CGSize, zoom: CaptureZoomState) {
         guard !stopped, let preview else { return }
-        let ownerChanged = self.zoom !== zoom
+        let ownerChanged = readingState !== zoom
         let itemChanged = loadedURL != url
-        if ownerChanged || itemChanged {
-            if ownerChanged { self.zoom?.quickLookDisplayState = preview.displayState }
-            geometryRevision &+= 1
-            scheduledGeometryRevision = nil
-        }
-        self.zoom = zoom
-        self.viewport = CGSize(width: max(0, viewport.width), height: max(0, viewport.height))
-        // Loading is asynchronous, but the generator can inspect its initial
-        // frame immediately. Size its surface before assigning a new item.
-        layoutDocument()
+        if ownerChanged { readingState?.quickLookDisplayState = preview.displayState }
+        readingState = zoom
+        if preview.frame.isEmpty { preview.frame = CGRect(origin: .zero, size: viewport) }
         if itemChanged {
             loadedURL = url
             preview.previewItem = url as NSURL
         }
-        // Two captures can refer to the same file while owning independent
-        // saved reading positions. Restoring must follow the owner too.
-        if ownerChanged || itemChanged {
-            if let displayState = zoom.quickLookDisplayState { preview.displayState = displayState }
+        if (ownerChanged || itemChanged), let saved = zoom.quickLookDisplayState {
+            preview.displayState = saved
         }
     }
 
     override func layout() {
         super.layout()
-        layoutDocument()
+        if let preview, preview.frame != contentView.bounds {
+            preview.frame = contentView.bounds
+        }
     }
 
     func stop() {
         guard !stopped else { return }
         stopped = true
-        geometryRevision &+= 1
-        scheduledGeometryRevision = nil
-        zoom?.quickLookDisplayState = preview?.displayState
-        NotificationCenter.default.removeObserver(self)
+        readingState?.quickLookDisplayState = preview?.displayState
+        readingState = nil
         preview?.close()
-        zoom = nil
-    }
-
-    private func layoutDocument() {
-        guard !stopped, !applyingBounds, let preview, let zoom,
-              viewport.width > 0, viewport.height > 0 else { return }
-        let requestedPan = zoom.pan
-        // Resizing the document can itself move NSClipView's bounds. Suppress
-        // that intermediate notification until both size and pan are installed,
-        // or it feeds a spurious pan back into the model during zoom/reflow.
-        applyingBounds = true
-        defer { applyingBounds = false }
-        let scale = zoom.mode == .fit ? 1 : zoom.scale
-        let minimum = min(CaptureZoomState.minimumScale, scale)
-        if minMagnification != minimum { minMagnification = minimum }
-        // Scroller visibility can change the actual clip viewport during a
-        // scale/reset. Resolve that native geometry without growing QL's source
-        // extent with each scale update. The second pass settles scroller space.
-        for _ in 0..<2 {
-            var geometryChanged = false
-            let visible = actualViewport
-            let hasReference = zoom.contentSize.width > 0 && zoom.contentSize.height > 0
-            let extent = zoom.mode == .fit || !hasReference ? visible : zoom.contentSize
-            let hostSize = CGSize(width: max(extent.width, visible.width / scale),
-                                  height: max(extent.height, visible.height / scale))
-            if documentHost.frame.size != hostSize {
-                documentHost.frame = CGRect(origin: .zero, size: hostSize)
-                geometryChanged = true
-            }
-            let previewFrame = CGRect(x: (hostSize.width - extent.width) / 2,
-                                      y: (hostSize.height - extent.height) / 2,
-                                      width: extent.width, height: extent.height)
-            if preview.frame != previewFrame { preview.frame = previewFrame; geometryChanged = true }
-            if abs(magnification - scale) > 0.000001 { magnification = scale; geometryChanged = true }
-            guard geometryChanged else { break }
-            tile()
-        }
-        let center = centeredClipOrigin
-        let proposed = CGRect(origin: CGPoint(x: center.x - requestedPan.width / scale,
-                                              y: center.y + requestedPan.height / scale),
-                              size: contentView.bounds.size)
-        let origin = contentView.constrainBoundsRect(proposed).origin
-        if abs(contentView.bounds.origin.x - origin.x) * scale > 0.5 ||
-            abs(contentView.bounds.origin.y - origin.y) * scale > 0.5 {
-            contentView.scroll(to: origin)
-            reflectScrolledClipView(contentView)
-        }
-        scheduleViewportPublication()
-    }
-
-    private var actualViewport: CGSize {
-        let size = contentView.frame.size
-        return size.width > 0 && size.height > 0 ? size : viewport
-    }
-
-    private var centeredClipOrigin: CGPoint {
-        CGPoint(x: max(0, (documentHost.frame.width - contentView.bounds.width) / 2),
-                y: max(0, (documentHost.frame.height - contentView.bounds.height) / 2))
-    }
-
-    private func scheduleViewportPublication() {
-        guard let zoom, scheduledGeometryRevision != geometryRevision else { return }
-        let visible = actualViewport
-        let hasReference = zoom.contentSize.width > 0 && zoom.contentSize.height > 0
-        let extent = zoom.mode == .fit || !hasReference ? visible : zoom.contentSize
-        guard zoom.viewportSize != visible || zoom.contentSize != extent else { return }
-        let revision = geometryRevision
-        scheduledGeometryRevision = revision
-        DispatchQueue.main.async { [weak self, weak zoom] in
-            guard let self, let zoom, !self.stopped, self.geometryRevision == revision,
-                  self.zoom === zoom else { return }
-            self.scheduledGeometryRevision = nil
-            // Read fresh geometry after native tiling. Publishing from layout
-            // itself would update SwiftUI while it is laying out this view.
-            let visible = self.actualViewport
-            let hasReference = zoom.contentSize.width > 0 && zoom.contentSize.height > 0
-            let extent = zoom.mode == .fit || !hasReference ? visible : zoom.contentSize
-            zoom.updateGeometry(viewport: visible, content: extent)
-        }
-    }
-
-    @objc private func boundsChanged(_ notification: Notification) {
-        guard !stopped, !applyingBounds, let zoom else { return }
-        let center = centeredClipOrigin
-        let next = CGSize(width: (center.x - contentView.bounds.origin.x) * magnification,
-                          height: (contentView.bounds.origin.y - center.y) * magnification)
-        if abs(next.width - zoom.pan.width) > 0.01 || abs(next.height - zoom.pan.height) > 0.01 {
-            zoom.setPan(next)
-        }
     }
 }
 
@@ -879,20 +744,16 @@ final class ExtendedQuickLookScrollView: NSScrollView, DaBinDocumentGestureOwner
 @MainActor
 private struct CaptureZoomPassiveInputSurface: NSViewRepresentable {
     @ObservedObject var zoom: CaptureZoomState
-    let handlesMagnification: Bool
-    let preciseScrollPansState: Bool
-    var handlesWheelZoom = true
+    let isPDF: Bool
 
     func makeNSView(context: Context) -> CaptureZoomPassiveInputView {
         let view = CaptureZoomPassiveInputView()
-        view.configure(zoom: zoom, handlesMagnification: handlesMagnification,
-                       preciseScrollPansState: preciseScrollPansState, handlesWheelZoom: handlesWheelZoom)
+        view.configure(zoom: zoom, isPDF: isPDF)
         return view
     }
 
     func updateNSView(_ view: CaptureZoomPassiveInputView, context: Context) {
-        view.configure(zoom: zoom, handlesMagnification: handlesMagnification,
-                       preciseScrollPansState: preciseScrollPansState, handlesWheelZoom: handlesWheelZoom)
+        view.configure(zoom: zoom, isPDF: isPDF)
     }
 
     static func dismantleNSView(_ view: CaptureZoomPassiveInputView, coordinator: ()) { view.stop() }
@@ -901,27 +762,18 @@ private struct CaptureZoomPassiveInputSurface: NSViewRepresentable {
 @MainActor
 final class CaptureZoomPassiveInputView: NSView, DaBinDocumentGestureOwner {
     private weak var zoom: CaptureZoomState?
-    private var handlesMagnification = true
-    private var preciseScrollPansState = false
-    private var handlesWheelZoom = true
+    private var isPDF = false
     private var monitor: Any?
     private var stopped = false
-    private var pinch = CapturePinchInput()
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override var isFlipped: Bool { true }
 
-    func configure(zoom: CaptureZoomState, handlesMagnification: Bool,
-                   preciseScrollPansState: Bool, handlesWheelZoom: Bool) {
-        if self.zoom !== zoom { pinch.reset() }
+    func configure(zoom: CaptureZoomState, isPDF: Bool) {
         self.zoom = zoom
-        self.handlesMagnification = handlesMagnification
-        self.preciseScrollPansState = preciseScrollPansState
-        self.handlesWheelZoom = handlesWheelZoom
+        self.isPDF = isPDF
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        pinch.reset()
         removeMonitor()
         guard window != nil, !stopped else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify, .smartMagnify]) {
@@ -933,7 +785,6 @@ final class CaptureZoomPassiveInputView: NSView, DaBinDocumentGestureOwner {
 
     func stop() {
         stopped = true
-        pinch.reset()
         removeMonitor()
         zoom = nil
     }
@@ -944,75 +795,19 @@ final class CaptureZoomPassiveInputView: NSView, DaBinDocumentGestureOwner {
     }
 
     func handle(_ event: NSEvent) -> NSEvent? {
-        defer {
-            if event.type == .magnify && (event.phase.contains(.ended) || event.phase.contains(.cancelled)) {
-                pinch.reset()
-            }
+        guard !stopped, let window, event.window === window, window.isVisible,
+              !isHiddenOrHasHiddenAncestor, let zoom,
+              !event.modifierFlags.contains(.control) else { return event }
+        let inside = visibleRect.contains(convert(event.locationInWindow, from: nil))
+        // PDFKit handles its own pinch and wheel. Intercept its smart zoom
+        // only when the global switch locks the preview.
+        if event.type == .smartMagnify {
+            return inside && (!isPDF || !zoom.isEnabled) ? nil : event
         }
-        guard !stopped, event.window === window, window?.isVisible == true,
-              bounds.width > 0, bounds.height > 0, !hasHiddenAncestor,
-              let zoom else { return event }
-        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
-        switch event.type {
-        case .smartMagnify where !zoom.isEnabled:
-            // Quick Look may implement its own double-tap smart zoom beneath
-            // this passive surface. Lock it without intercepting other input.
-            return inside && !event.modifierFlags.contains(.control) ? nil : event
-        case .scrollWheel where handlesWheelZoom:
-            let forceZoom = !event.modifierFlags.intersection([.command, .option]).isEmpty
-            switch CaptureZoomNativeInput.wheelIntent(deltaX: event.scrollingDeltaX,
-                                                      deltaY: event.scrollingDeltaY,
-                                                      isPrecise: event.hasPreciseScrollingDeltas,
-                                                      forceZoom: forceZoom) {
-            case .zoom(let factor):
-                guard inside || CapturePreviewGestureAdmission.ownsGesture(event, in: self) else { return event }
-                switch CapturePreviewGestureAdmission.resolve(event, in: self) {
-                case .native: return event
-                case .consumed: return nil
-                case .preview: break
-                }
-                guard zoom.isEnabled else {
-                    if forceZoom { return nil }
-                    guard preciseScrollPansState else { return event }
-                    zoom.pan(by: CGSize(width: -event.scrollingDeltaX, height: event.scrollingDeltaY))
-                    return nil
-                }
-                zoom.zoom(by: factor, anchor: convert(event.locationInWindow, from: nil))
-                return nil
-            case .pan(let translation):
-                guard inside, preciseScrollPansState else { return event }
-                switch CapturePreviewGestureAdmission.resolve(event, in: self) {
-                case .native: return event
-                case .consumed: return nil
-                case .preview: break
-                }
-                zoom.pan(by: translation)
-                return nil
-            }
-        case .magnify where handlesMagnification:
-            guard inside || CapturePreviewGestureAdmission.ownsGesture(event, in: self) else { return event }
-            switch CapturePreviewGestureAdmission.resolve(event, in: self) {
-            case .native: return event
-            case .consumed: return nil
-            case .preview: break
-            }
-            guard zoom.isEnabled else { pinch.reset(); return nil }
-            if let factor = pinch.factor(magnification: event.magnification, phase: event.phase, scale: zoom.scale) {
-                zoom.zoom(by: factor, anchor: convert(event.locationInWindow, from: nil))
-            }
-            return nil
-        default:
-            return event
-        }
-    }
-
-    private var hasHiddenAncestor: Bool {
-        var candidate: NSView? = self
-        while let view = candidate {
-            if view.isHidden { return true }
-            candidate = view.superview
-        }
-        return false
+        guard !isPDF, inside || CapturePreviewGestureAdmission.ownsGesture(event, in: self) else { return event }
+        let modifiedWheel = event.type == .scrollWheel && !event.modifierFlags.intersection([.command, .option]).isEmpty
+        guard event.type == .magnify || modifiedWheel else { return event }
+        return CapturePreviewGestureAdmission.resolve(event, in: self) == .native ? event : nil
     }
 }
 

@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// A week is an overview: distribute the available width across populated
-/// dates instead of imposing a zoom-scaled minimum that hides later columns.
+/// Fit the requested dates without making card controls narrower than 132pt.
 struct WeeklyBoardLayout {
     let horizontalPadding: CGFloat
     let gap: CGFloat
@@ -24,49 +23,119 @@ struct WeeklyBoardLayout {
 @MainActor
 struct WeeklyScreen: View {
     @ObservedObject var state: AppState
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var selection = CaptionSelection()
     @State private var columnsSettled = false
+    @State private var cardMenus = BubbleCardMenuContinuity()
 
     var body: some View {
         let snapshot = state.weeklyCaptureSnapshot
-        let days = snapshot.visibleDays
-        CaptionSelectionScope(state: state, captures: snapshot.visibleCaptures,
-                              contextID: "weekly-" + state.weeklyDays.map { CaptureCalendar.dayString($0) }.joined(separator: ",")) {
-        VStack(spacing: 0) {
-            if days.isEmpty {
-                EmptyMessage(symbol: "calendar",
-                    title: state.filter == .all ? "No captures in these days" : "No \(state.filter.title.lowercased()) in these days",
-                    message: state.filter == .all ? "Choose other dates to see your captures." : "Try another filter or choose other dates.")
-                    .accessibilityIdentifier("weekly-empty-state")
-            } else {
-            GeometryReader { geometry in
-                let layout = WeeklyBoardLayout(viewportWidth: geometry.size.width, dayCount: days.count)
-                ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: layout.gap) {
-                    ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
-                        WeeklyDayColumn(state: state, snapshot: day, columnWidth: layout.columnWidth)
-                            .frame(width: layout.columnWidth, height: max(0, geometry.size.height - 16))
-                            .opacity(columnsSettled || reduceMotion ? 1 : 0)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.18)
-                                .delay(Double(state.weeklyExpansionDirection == .left ? days.count - 1 - index : index) * 0.02), value: columnsSettled)
+        let isBubble = workspaceStyle == .bubble
+        let days = isBubble ? snapshot.days : snapshot.visibleDays
+        GeometryReader { geometry in
+            let layout = WeeklyBoardLayout(viewportWidth: geometry.size.width, dayCount: days.count)
+            let compact = isBubble && layout.contentWidth > geometry.size.width + 0.5
+            let day = compact ? days.first(where: { Calendar.current.isDate($0.date, inSameDayAs: state.selectedDay) }) ?? days.last : nil
+            CaptionSelectionScope(state: state, captures: day?.captures ?? snapshot.visibleCaptures,
+                                  contextID: "weekly-" + snapshot.days.map(\.id).joined(separator: ","),
+                                  showsSelectionPrompt: !isBubble, selection: selection,
+                                  retainedCaptures: day == nil ? nil : snapshot.visibleCaptures) {
+                if let day {
+                    compactWeek(days: days, selected: day, width: geometry.size.width)
+                } else {
+                    VStack(spacing: 0) {
+                        if days.isEmpty {
+                            EmptyMessage(symbol: "calendar",
+                                title: state.timelineAIWorkFilter.isActive ? "No matching AI work in these days" :
+                                    (state.filter == .all ? "No captures in these days" : "No \(state.filter.title.lowercased()) in these days"),
+                                message: "Try another filter or choose other dates.")
+                                .accessibilityIdentifier("weekly-empty-state")
+                        } else {
+                            GeometryReader { board in columns(days, layout: layout, height: board.size.height) }
+                        }
+                        if !isBubble {
+                            HStack {
+                                Text("\(days.count) of \(state.weeklyDays.count) days shown")
+                                Spacer(minLength: 8)
+                                Text(days.isEmpty ? "Choose dates in the calendar" : "Select a day to open Daily")
+                            }.font(.system(size: 11)).foregroundStyle(Palette.muted)
+                                .padding(.horizontal, 17).padding(.vertical, 9)
+                                .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+                        }
                     }
                 }
-                .padding(.horizontal, layout.horizontalPadding).padding(.vertical, 8)
-                .frame(width: layout.contentWidth, alignment: .center)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("weekly-columns")
-                .onAppear { columnsSettled = true }
-                }.scrollIndicators(.automatic)
             }
+            .onChange(of: day?.id) { old, new in
+                // Switching tabs is a new day selection. A width change keeps
+                // the user's checks so returning to the week restores them.
+                if old != nil && new != nil { selection.clear() }
             }
-            HStack {
-                Text("\(days.count) of \(state.weeklyDays.count) days shown")
-                Spacer(minLength: 8)
-                Text(days.isEmpty ? "Choose dates in the calendar" : "Select a day to open Daily")
-            }.font(.system(size: 11)).foregroundStyle(Palette.muted)
-                .padding(.horizontal, 17).padding(.vertical, 9)
-                .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
         }
+        .bubbleMenuGrid(cardMenus)
+    }
+
+    private func compactWeek(days: [WeeklyCaptureSnapshot.Day], selected: WeeklyCaptureSnapshot.Day, width: CGFloat) -> some View {
+        VStack(spacing: 4) {
+            WeeklyDayStrip(days: days, selection: selected.id, select: state.selectWeeklyActionDay)
+            WeeklyDayColumn(state: state, snapshot: selected, columnWidth: max(0, width - 16), showsDailyAction: true)
+                .id(selected.id)
+        }
+        .padding(8)
+    }
+
+    private func columns(_ days: [WeeklyCaptureSnapshot.Day], layout: WeeklyBoardLayout, height: CGFloat) -> some View {
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: layout.gap) {
+                ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+                    WeeklyDayColumn(state: state, snapshot: day, columnWidth: layout.columnWidth)
+                        .frame(width: layout.columnWidth, height: max(0, height - 16))
+                        .opacity(columnsSettled || reduceMotion ? 1 : 0)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.18)
+                            .delay(Double(state.weeklyExpansionDirection == .left ? days.count - 1 - index : index) * 0.02), value: columnsSettled)
+                }
+            }
+            .padding(.horizontal, layout.horizontalPadding).padding(.vertical, 8)
+            .frame(width: layout.contentWidth, alignment: .center)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("weekly-columns")
+            .onAppear { columnsSettled = true }
+        }.scrollIndicators(.automatic)
+    }
+}
+
+/// On compact boards the seven dates stay in view while one day gets enough room for its cards.
+struct WeeklyDayStrip: View {
+    @Environment(\.daBinAccent) private var accent
+    let days: [WeeklyCaptureSnapshot.Day]
+    let selection: String
+    let select: (Date) -> Void
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(days) { day in
+                let selected = day.id == selection
+                Button { select(day.date) } label: {
+                    VStack(spacing: 2) {
+                        Text(day.date, format: .dateTime.weekday(.abbreviated))
+                            .font(.system(size: 10, weight: .medium)).lineLimit(1)
+                        Text(day.date, format: .dateTime.day())
+                            .font(.system(size: 17, weight: .semibold, design: .rounded)).monospacedDigit()
+                        Circle().fill(day.captures.isEmpty ? Color.clear : accent).frame(width: 4, height: 4)
+                    }
+                    .foregroundStyle(selected ? accent : Palette.foreground)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background {
+                        if selected { DaBinBubbleSurface(tint: accent, role: .control, highlighted: true) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(day.date.formatted(date: .complete, time: .omitted)), \(day.captures.count) captures")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("weekly-tab-" + day.id)
+            }
         }
     }
 }
@@ -78,6 +147,7 @@ private struct WeeklyDayColumn: View {
     @ObservedObject var state: AppState
     let snapshot: WeeklyCaptureSnapshot.Day
     let columnWidth: CGFloat
+    var showsDailyAction = false
 
     private var day: Date { snapshot.date }
     private var captures: [Capture] { snapshot.captures }
@@ -89,14 +159,19 @@ private struct WeeklyDayColumn: View {
         VStack(spacing: 0) {
             Button { state.selectWeeklyDay(day) } label: {
                 HStack(alignment: .center, spacing: 7) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(day, format: .dateTime.weekday(.abbreviated))
-                            .font(.system(size: 11, weight: .semibold)).textCase(.uppercase)
-                            .foregroundStyle(isToday ? accent : Palette.muted)
-                        HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Text(day, format: .dateTime.day()).font(.system(size: 23, weight: .medium, design: .rounded))
-                            Text(day, format: .dateTime.month(.abbreviated)).font(.system(size: 11))
-                                .foregroundStyle(Palette.muted)
+                    if showsDailyAction {
+                        Text(day, format: .dateTime.weekday(.wide).month(.abbreviated).day())
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    } else {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(day, format: .dateTime.weekday(.abbreviated))
+                                .font(.system(size: 11, weight: .semibold)).textCase(.uppercase)
+                                .foregroundStyle(isToday ? accent : Palette.muted)
+                            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                Text(day, format: .dateTime.day()).font(.system(size: 23, weight: .medium, design: .rounded))
+                                Text(day, format: .dateTime.month(.abbreviated)).font(.system(size: 11))
+                                    .foregroundStyle(Palette.muted)
+                            }
                         }
                     }
                     Spacer(minLength: 0)
@@ -109,6 +184,10 @@ private struct WeeklyDayColumn: View {
                             if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
                             else { Capsule().fill(Palette.background.opacity(0.8)) }
                         }
+                    if showsDailyAction {
+                        Image(systemName: "arrow.up.right").font(.caption.weight(.semibold))
+                            .foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).buddyHelp("Open \(day.formatted(date: .complete, time: .omitted))")
@@ -120,7 +199,8 @@ private struct WeeklyDayColumn: View {
                     Image(systemName: state.filter == .tasks ? "checkmark" : "tray")
                         .font(.system(size: 18, weight: .light)).foregroundStyle(accent.opacity(0.55))
                         .accessibilityHidden(true)
-                    Text(state.filter == .all ? "No captures" : "No \(state.filter.title.lowercased())")
+                    Text(state.timelineAIWorkFilter.isActive ? "No matching AI work" :
+                        (state.filter == .all ? "No captures" : "No \(state.filter.title.lowercased())"))
                         .font(.system(size: 11)).foregroundStyle(Palette.muted)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -130,7 +210,13 @@ private struct WeeklyDayColumn: View {
                         ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
                             switch card {
                             case .capture(let captureCard):
-                                if captureCard.isImportedBatch {
+                                if captureCard.isAIThreadDay {
+                                    AIWorkDayCard(state: state, group: captureCard, compact: true,
+                                                  narrowColumn: columnWidth - 12 < 195)
+                                        .workspaceZoomItem("capture:" + captureCard.primary.id.uuidString)
+                                        .environment(\.bubbleStackIndex, index)
+                                        .id("capture:" + captureCard.primary.id.uuidString)
+                                } else if captureCard.isImportedBatch {
                                     WeeklyCollectionCard(state: state, captures: captureCard.captures,
                                         title: "\(captureCard.captures.count) captures", subtitle: captureClock(captureCard.primary),
                                         isExpanded: !captureCard.isMinimized, isBatch: true, day: day,
@@ -260,6 +346,7 @@ struct WeeklyCollectionCard: View {
                                         state.copyCapturesToClipboard(action.captures)
                                     }
                                 } label: { moreLabel }
+                                    .bubbleFloatingMenuSource("action-" + action.id.uuidString)
                                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                                     .accessibilityLabel("More actions for captures at \(captureClock(action.primary))")
                                     .accessibilityIdentifier("capture-more-action-\(action.id.uuidString)")
@@ -323,6 +410,7 @@ struct WeeklyCollectionCard: View {
                 .disabled(removalUnavailable)
                 .accessibilityIdentifier(isBatch ? "capture-trash-batch-" + (captures.first?.id.uuidString ?? "") : "capture-delete-hour-\(hourIdentity)")
         } label: { moreLabel }
+            .bubbleFloatingMenuSource(isBatch ? "batch-" + (captures.first?.id.uuidString ?? "") : "hour-" + hourIdentity)
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("More actions for \(title), \(subtitle)")
             .accessibilityIdentifier(isBatch ? "capture-more-batch-" + (captures.first?.id.uuidString ?? "") : "capture-more-hour-\(hourIdentity)")
@@ -359,19 +447,25 @@ private struct WeeklyCaptureCard: View {
     }
 
     private var cardContent: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            CaptureCardHeader(state: state, capture: capture, spacing: 2) {
-                CaptionSelectionButton(state: state, captures: [capture])
-            } actions: {
-                CaptureControls(state: state, capture: capture, includesRemoval: true)
+        let compact = capture.isMinimized || cardWidth < 175
+        let header = CaptureCardHeader(state: state, capture: capture, spacing: 2) {
+            CaptionSelectionButton(state: state, captures: [capture])
+        } actions: { CaptureControls(state: state, capture: capture, includesRemoval: true) }
+        return Group {
+            if workspaceStyle == .bubble {
+                BubbleCardFace(header: header) {
+                    CaptureCardMedia(state: state, capture: capture, compact: compact)
+                } details: {
+                    CaptureCardContent(state: state, capture: capture, compact: compact, showsMedia: false)
+                    cardMetadata
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    header
+                    CaptureCardContent(state: state, capture: capture, compact: compact)
+                    cardMetadata
+                }
             }
-            CaptureCardContent(state: state, capture: capture,
-                               compact: capture.isMinimized || cardWidth < 175)
-            CaptureProjectPriorityHeader(state: state, capture: capture,
-                                        category: capture.isTask ? "Task" : captureTypeLabel(capture.kind)) {
-                if capture.isTask { TaskStatusButton(state: state, capture: capture) }
-            }
-            CaptureConversionUndo(state: state, capture: capture)
         }.captureCardPadding(style: workspaceStyle, role: capture.isTask ? .task : .card, classic: 6).workspaceZoomItem("capture:" + capture.id.uuidString)
             .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
             .captureCardOpenBackground(state: state, capture: capture)
@@ -381,8 +475,17 @@ private struct WeeklyCaptureCard: View {
             .taskAttachmentDropTarget(state: state, task: capture)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("weekly-card-" + capture.id.uuidString)
-            .daBinContextMenu(.selection) {
+            .daBinContextMenu(.capture) {
                 CaptureActionMenuItems(state: state, capture: capture, includesRemoval: true)
             }
+            .bubbleMenuCard(capture.id.uuidString)
     }
+    @ViewBuilder private var cardMetadata: some View {
+        CaptureProjectPriorityHeader(state: state, capture: capture,
+                                    category: capture.isTask ? "Task" : captureTypeLabel(capture.kind)) {
+            if capture.isTask { TaskStatusButton(state: state, capture: capture) }
+        }
+        CaptureConversionUndo(state: state, capture: capture)
+    }
+
 }

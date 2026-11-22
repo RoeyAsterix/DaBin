@@ -30,6 +30,7 @@ struct ProjectManagementView: View {
     private enum Form: Equatable {
         case action(ActionForm)
         case color(project: String)
+        case cards(project: String)
     }
 
     init(state: AppState) {
@@ -86,6 +87,9 @@ struct ProjectManagementView: View {
         .onChange(of: state.allProjectNames) { _, names in
             if case let .color(project) = form, !names.contains(project) {
                 cancelUnavailableColorEdit(project)
+            } else if case let .cards(project) = form, !names.contains(project) {
+                cancelForm()
+                reconcileSelection()
             } else if !isBusy && form == nil { reconcileSelection() }
         }
         .onChange(of: state.projectManagementBackRequest) { _, _ in handleBack() }
@@ -292,6 +296,10 @@ struct ProjectManagementView: View {
                 }
             }
             switch form {
+            case .cards:
+                ProjectCardManagementList(state: state, project: project, archivedProject: archived,
+                                          all: projectCardItems(project, archived: archived), close: cancelForm)
+                    .id(project)
             case .color(let editingProject):
                 ProjectColorEditor(initialHex: colorHex,
                                    onApply: { saveColor($0, for: editingProject) },
@@ -299,6 +307,11 @@ struct ProjectManagementView: View {
             case .action(let action):
                 editForm(action, project: project)
             case nil:
+                actionButton("Manage cards…", symbol: "rectangle.on.rectangle", id: "cards") {
+                    error = nil
+                    message = nil
+                    form = .cards(project: project)
+                }
                 if !archived { projectShortcut(for: project).id(project) }
                 VStack(spacing: 8) {
                     HStack(spacing: 8) {
@@ -328,6 +341,16 @@ struct ProjectManagementView: View {
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func projectCardItems(_ project: String, archived: Bool) -> [ProjectWorkspaceItem] {
+        let source = archived ? store.captures.filter(\.showsWorkspaceCard) : state.activeCaptures
+        var items = ProjectWorkspaceContents.captures(in: project, from: source).map(ProjectWorkspaceItem.capture)
+        if (archived || !workspace.isNoteArchived(project: project)),
+           !workspace.scratchpad(project: project).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            items.append(.note(workspace.scratchpadNote(project: project)))
+        }
+        return items.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
     }
 
     private func projectShortcut(for project: String) -> some View {
@@ -410,10 +433,22 @@ struct ProjectManagementView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("project-management-remove-summary")
             case .delete:
-                Text("Delete \(project) and move its captures, tasks, attachments and notes to Recently Deleted? You can restore the saved items there. Files at their original locations are kept.")
+                Text("Delete \(project)? Its saved captures, tasks, attachments, and project notes move to Recently Deleted. You can restore them there. Original files stay where they are.")
                     .font(.system(size: 12)).foregroundStyle(Palette.foreground)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("project-management-delete-summary")
+                if state.projectDeletionDiscardsEdits(project) {
+                    Label("Unsaved edits to existing cards and project notes will be discarded.", systemImage: "exclamationmark.circle")
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.task)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("project-management-delete-unsaved-edits")
+                }
+                if state.projectDeletionMovesComposer(project) {
+                    Text("New task and note drafts for this project are kept with Unfiled as their destination.")
+                        .font(.system(size: 12)).foregroundStyle(Palette.foreground)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("project-management-delete-unfiled-drafts")
+                }
             }
             HStack {
                 Button("Cancel", action: cancelForm)
@@ -512,6 +547,93 @@ struct ProjectManagementView: View {
         case .delete: return "Project deleted. Its saved items are in Recently Deleted."
         }
     }
+}
+
+@MainActor private struct ProjectCardManagementList: View {
+    @Environment(\.daBinAccent) private var accent
+    @ObservedObject var state: AppState
+    let archivedProject: Bool
+    let items: [ProjectWorkspaceItem]
+    let collapsed: [UUID: [Capture]]
+    let close: () -> Void
+    @State private var checked: Set<String>
+    @State private var query = ""
+    @State private var actionStatus: AppStatusMessage?
+
+    init(state: AppState, project: String, archivedProject: Bool, all: [ProjectWorkspaceItem], close: @escaping () -> Void) {
+        self.state = state
+        self.archivedProject = archivedProject
+        items = ProjectWorkspaceItem.showingLatestDeliverables(all)
+        collapsed = ProjectWorkspaceItem.collapsedRecords(in: all, showing: items)
+        self.close = close
+        _checked = State(initialValue: state.projectPresentation[project]?.selectedIDs ?? [])
+    }
+
+    var body: some View {
+        let selected = items.filter { checked.contains($0.id) }
+        let filtered = query.isEmpty ? items : items.filter {
+            $0.title.localizedStandardContains(query) || $0.capture?.aiWork?.path?.localizedStandardContains(query) == true
+        }
+        let hiddenSelection = selected.count - filtered.filter { checked.contains($0.id) }.count
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Project cards").font(.headline)
+                Spacer()
+                Button("Done with cards", action: close).accessibilityIdentifier("project-management-cards-done")
+            }
+            if items.isEmpty {
+                Text("No cards to manage.").foregroundStyle(Palette.muted)
+            } else {
+                TextField("Find a card", text: $query).textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("project-management-find-card")
+                if filtered.isEmpty { Text("No matching cards.").font(.caption).foregroundStyle(Palette.muted) }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(filtered) { item in
+                            Button {
+                                if !checked.insert(item.id).inserted { checked.remove(item.id) }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: checked.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(checked.contains(item.id) ? accent : Palette.muted)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.capture?.aiWork?.path.map { ($0 as NSString).lastPathComponent } ?? item.title)
+                                            .lineLimit(2)
+                                        HStack(spacing: 4) {
+                                            Text(item.date.formatted(date: .abbreviated, time: .shortened))
+                                            if let id = item.capture?.id, let records = collapsed[id] {
+                                                Text("· \(records.count + 1) file records")
+                                            }
+                                        }.font(.caption).foregroundStyle(Palette.muted)
+                                    }
+                                    Spacer(minLength: 0)
+                                }.padding(.vertical, 4).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .accessibilityAddTraits(checked.contains(item.id) ? .isSelected : [])
+                                .accessibilityIdentifier("project-management-card-" + item.id)
+                        }
+                    }
+                }.frame(height: min(225, CGFloat(filtered.count) * 48))
+                Text(hiddenSelection == 0 ? "\(selected.count) selected" : "\(selected.count) selected (\(hiddenSelection) outside this search)")
+                    .font(.caption).foregroundStyle(Palette.muted)
+                HStack {
+                    if !archivedProject {
+                        Button("Archive selected…") { state.requestProjectCardManagement(selected, collapsed: collapsed, action: .archive) }
+                            .accessibilityIdentifier("project-management-cards-archive")
+                    }
+                    Button("Delete selected…", role: .destructive) { state.requestProjectCardManagement(selected, collapsed: collapsed, action: .trash) }
+                        .accessibilityIdentifier("project-management-cards-delete")
+                }.buttonStyle(.bordered).disabled(selected.isEmpty || state.isArchiveOperationRunning)
+            }
+            if let actionStatus {
+                Label(actionStatus.text, systemImage: actionStatus.symbol).font(.caption)
+                    .foregroundStyle(actionStatus.severity == .error ? Palette.task : Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }.onChange(of: state.status) { _, value in actionStatus = value }
+            .onChange(of: items.map(\.id)) { _, ids in checked.formIntersection(ids) }
+    }
+
 }
 
 /// Project sorting stays inside the list. A mouse-up above or below a row is

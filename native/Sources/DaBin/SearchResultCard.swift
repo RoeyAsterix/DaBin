@@ -8,6 +8,24 @@ struct SearchResultExcerpt {
     @MainActor static func make(entry: SearchEntry, query: String) -> SearchResultExcerpt? {
         let capture = entry.capture
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        if let reason = capture.aiApproval?.reason,
+           let snippet = excerpt(reason, words: words, requiresMatch: true) {
+            return .init(text: snippet, label: "Approval reason")
+        }
+        if let work = capture.aiWork, !words.isEmpty {
+            let fields: [(label: String, text: String?)] = [
+                (work.isFigmaLinkOnly ? "Source link" : "Prompt", work.prompt),
+                ("Reply", work.assistantReply),
+                ("Previous prompt", work.precedingPrompts?.last),
+                ("Next prompt", work.followingPrompt),
+                ("Chat title", work.path != nil && work.threadTitle != work.cardHeading ? work.threadTitle : nil)
+            ]
+            for field in fields {
+                if let text = field.text, let snippet = excerpt(text, words: words, requiresMatch: true) {
+                    return .init(text: snippet, label: field.label)
+                }
+            }
+        }
         if let indexed = entry.indexedTextMatch,
            let snippet = excerpt(indexed, words: words, requiresMatch: false) {
             return .init(text: snippet, label: "Extracted text")
@@ -24,6 +42,7 @@ struct SearchResultExcerpt {
                 }
             }
         }
+        if capture.aiWork != nil { return nil }
         let fallback = capture.originalText ?? (capture.previewDescription.isEmpty ? capture.comment : capture.previewDescription)
         guard let snippet = excerpt(fallback, words: [], requiresMatch: false), snippet != capture.title else { return nil }
         return .init(text: snippet, label: nil)
@@ -55,7 +74,7 @@ struct SearchResultCard: View {
     @State private var copiedNote = false
 
     var body: some View {
-        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble) { cardContent }
+        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble && item.captureEntry?.capture.aiWork == nil) { cardContent }
     }
 
     private var cardContent: some View {
@@ -85,19 +104,47 @@ struct SearchResultCard: View {
                     .accessibilityIdentifier("search-more-\(item.id)")
                     .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
             }
-            CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized || !expanded,
-                openIdentifier: "search-select-\(capture.id.uuidString)",
-                open: { openContent(capture) }, select: { selectContent(capture) })
-                .focusable().focused(focus, equals: item.id)
+            Group {
+                if capture.aiWork != nil {
+                    AIWorkCardButton(action: { openContent(capture) }) {
+                        AIWorkCardTile(store: state.store, capture: capture, compact: !expanded || capture.isMinimized,
+                                       matchedPrompt: excerpt?.label == "Prompt" ? excerpt?.text : nil,
+                                       showsFallbackPrompt: excerpt == nil, opensTask: capture.isTask)
+                            .contentShape(Rectangle())
+                    }
+                        .accessibilityHint(capture.isTask ? "Open this task" : "Open the saved AI work in DaBin")
+                        .accessibilityIdentifier("search-select-\(capture.id.uuidString)")
+                } else {
+                    CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized || !expanded,
+                        openIdentifier: "search-select-\(capture.id.uuidString)",
+                        open: { openContent(capture) }, select: { selectContent(capture) })
+                }
+            }.focusable().focused(focus, equals: item.id)
                 .accessibilityAddTraits(selected ? .isSelected : [])
-            if let excerpt, excerpt.text != CaptureCardPreviewPolicy.contentText(capture) {
+            if capture.aiWork != nil {
+                AIWorkCardDownload(state: state, capture: capture)
+            }
+            if let excerpt, excerpt.label != "Prompt",
+               capture.aiWork != nil || excerpt.text != CaptureCardPreviewPolicy.contentText(capture) {
                 VStack(alignment: .leading, spacing: 3) {
                     if let label = excerpt.label {
                         Text(label).font(.system(size: zoom.fontSize(10), weight: .medium)).foregroundStyle(accent)
                     }
                     Text(excerpt.text).font(.system(size: zoom.fontSize(12))).lineSpacing(zoom.lineSpacing(2))
-                        .lineLimit(3).foregroundStyle(Palette.muted)
+                        .lineLimit(capture.aiWork == nil ? 3 : 2).foregroundStyle(Palette.muted)
                 }.allowsHitTesting(false)
+            }
+            if capture.aiWork != nil && (capture.aiApproval != nil || capture.isTask) {
+                BuddyActionFlow(spacing: 8) {
+                    if capture.aiApproval != nil {
+                        AIWorkApprovalBadge(state: state, displayed: capture, approved: capture)
+                    }
+                    if capture.isTask {
+                        AIWorkThreadLink(state: state, capture: capture) {
+                            Label("View chat", systemImage: "bubble.left")
+                        }
+                    }
+                }.font(.system(size: zoom.fontSize(12))).foregroundStyle(accent)
             }
             BuddyActionFlow(spacing: 6) {
                 ProjectReceiptLayout {
@@ -106,7 +153,9 @@ struct SearchResultCard: View {
                     CaptureReceiptView(capture: capture, category: category, fontSize: 10, showsCategory: false)
                         .allowsHitTesting(false)
                 }
-                CaptureReceiptCategory(capture: capture, category: category, fontSize: 10)
+                if capture.aiWork == nil || capture.isTask {
+                    CaptureReceiptCategory(capture: capture, category: category, fontSize: 10)
+                }
                 CaptureTaskPriorityTag(capture: capture)
                 if capture.isTask { TaskStatusButton(state: state, capture: capture) }
                 if state.workspace.isCaptureArchived(capture, in: state.store.captures) {
@@ -144,6 +193,9 @@ struct SearchResultCard: View {
     }
 
     @ViewBuilder private func captureActions(_ capture: Capture, includesInspectorButtons: Bool = true) -> some View {
+        if capture.aiWork?.snapshotSHA256 != nil {
+            AIWorkVersionAction(state: state, capture: capture)
+        }
         ExplorerCaptureActions(state: state, workspace: state.workspace, capture: capture,
                                includesInspectorButtons: includesInspectorButtons)
 
@@ -250,6 +302,7 @@ private struct SearchNearbyCaptures: View {
                 && (state.searchProject == nil || project == state.searchProject)
                 && (!state.searchUnfiledOnly || project == nil)
                 && (state.searchSource == nil || WorkspaceQuery.sourceName(item) == state.searchSource)
+                && state.searchAIWorkFilter.matches(item)
         })
         guard let index = items.firstIndex(where: { $0.id == capture.id }) else { return [] }
         return [index - 1, index + 1].filter { items.indices.contains($0) }.map { items[$0] }

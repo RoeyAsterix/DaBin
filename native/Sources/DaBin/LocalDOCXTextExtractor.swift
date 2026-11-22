@@ -56,6 +56,13 @@ enum LocalDOCXTextExtractor {
                       truncated: textParser.truncated)
     }
 
+    /// Read one named root member of a local ZIP using the same size, name and CRC checks.
+    static func readRootMember(named name: String, from data: Data, limit: Int) throws -> Data {
+        guard limit > 0, data.count <= limit else { throw Failure.tooLarge }
+        guard !name.isEmpty, !name.contains("/") else { throw Failure.malformed }
+        return try Package(data: Data(data), limit: limit).read(name)
+    }
+
     private struct Member {
         let name: String
         let flags: UInt16

@@ -212,7 +212,9 @@ import Foundation
                 if entry != nil, existing == nil { continue } // A user-deleted notebook stays removed.
                 if let existing, existing.deletedAt != nil {
                     if entry == nil {
-                        manifest.entries[notebook.id] = ReMarkableSyncEntry(captureID: existing.id, fingerprint: notebook.fingerprint)
+                        // Backups can contain an older PDF. Keep its removal identity
+                        // and leave the version unknown until sync copies the source.
+                        manifest.entries[notebook.id] = ReMarkableSyncEntry(captureID: existing.id, fingerprint: "")
                         try ReMarkableSyncPersistence.save(manifest, root: store.root, library: library)
                     }
                     continue

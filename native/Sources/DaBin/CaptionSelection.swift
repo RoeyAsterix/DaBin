@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class CaptionSelection: ObservableObject {
     @Published private(set) var selectedIDs: Set<UUID> = []
+    private var offscreenIDs: Set<UUID> = []
     let isArchivedContext: Bool
 
     init(isArchivedContext: Bool = false) { self.isArchivedContext = isArchivedContext }
@@ -16,7 +17,8 @@ final class CaptionSelection: ObservableObject {
     }
 
     func selectedCaptures(in captures: [Capture]) -> [Capture] {
-        Self.orderedCaptures(captures).filter { selectedIDs.contains($0.id) }
+        guard !selectedIDs.isEmpty else { return [] }
+        return Self.orderedCaptures(captures.filter { selectedIDs.contains($0.id) })
     }
 
     func toggle(_ captures: [Capture]) {
@@ -28,12 +30,22 @@ final class CaptionSelection: ObservableObject {
 
     func selectAll(in captures: [Capture]) { selectedIDs = Set(captures.map(\.id)) }
 
-    func reconcile(with captures: [Capture]) {
-        let surviving = selectedIDs.intersection(captures.map(\.id))
-        if surviving != selectedIDs { selectedIDs = surviving }
+    /// A responsive week can briefly show one of its days. Keep previously checked
+    /// week members for restoration while exposing only visible IDs to actions.
+    func reconcile(with captures: [Capture], retainingWithin week: [Capture]? = nil) {
+        guard !selectedIDs.isEmpty || !offscreenIDs.isEmpty else { return }
+        let previous = selectedIDs.union(offscreenIDs)
+        let visible = previous.intersection(captures.map(\.id))
+        if let week {
+            offscreenIDs = previous.subtracting(visible).intersection(week.map(\.id))
+        } else { offscreenIDs.removeAll() }
+        if visible != selectedIDs { selectedIDs = visible }
     }
 
-    func clear() { selectedIDs.removeAll() }
+    func clear() {
+        offscreenIDs.removeAll()
+        selectedIDs.removeAll()
+    }
 }
 
 private struct CaptionSelectionKey: EnvironmentKey {
@@ -55,33 +67,42 @@ final class CaptionSelectionTransfer: ObservableObject {
     typealias ChooseDestination = @MainActor (ProjectWorkspaceExportDocument) -> URL?
     typealias Export = @Sendable (ProjectWorkspaceExportDocument, URL) async throws -> Void
     @Published private(set) var isExporting = false
-    private let pasteboard: NSPasteboard
+    private let clipboard: CaptureClipboardService
     private let chooseDestination: ChooseDestination
     private let exportDocument: Export
+    private let reviewDocument: ProjectExportReview.ReviewDocument
 
-    init(pasteboard: NSPasteboard = .general,
+    init(clipboard: CaptureClipboardService,
          chooseDestination: @escaping ChooseDestination = CaptionSelectionTransfer.chooseDestination,
-         exportDocument: @escaping Export = { try await ProjectWorkspaceExport.export($0, to: $1) }) {
-        self.pasteboard = pasteboard
+         exportDocument: @escaping Export = { try await ProjectWorkspaceExport.export($0, to: $1) },
+         reviewDocument: @escaping ProjectExportReview.ReviewDocument = ProjectExportReview.present) {
+        self.clipboard = clipboard
         self.chooseDestination = chooseDestination
         self.exportDocument = exportDocument
+        self.reviewDocument = reviewDocument
     }
 
     func copy(_ captures: [Capture], store: CaptureStore) throws {
-        try ProjectWorkspaceExport.copyItems(captures: captures, store: store, pasteboard: pasteboard)
+        try ProjectWorkspaceExport.validateLiveSelection(captures, in: store)
+        try clipboard.copy(captures, managedURL: store.managedURL(for:))
     }
 
     /// The value-only document freezes exactly this selection before the panel
     /// opens. A later arrival cannot be added to an in-progress export.
     func export(_ captures: [Capture], store: CaptureStore) async throws -> Int? {
+        try Task.checkCancellation()
         guard !isExporting else { return nil }
-        let document = try ProjectWorkspaceExport.document(project: nil, captures: captures, store: store, scope: .selection)
-        guard let url = chooseDestination(document) else { return nil }
         isExporting = true
         defer { isExporting = false }
+        let requested = try ProjectWorkspaceExport.document(project: nil, captures: captures, store: store, scope: .selection)
+        guard let document = try await reviewDocument(requested) else { return nil }
+        try Task.checkCancellation()
+        guard let url = chooseDestination(document) else { return nil }
+        try Task.checkCancellation()
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         try await exportDocument(document, url)
+        try Task.checkCancellation()
         return document.itemCount
     }
 
@@ -105,6 +126,7 @@ struct CaptionSelectionScope<Content: View>: View {
     @ObservedObject var state: AppState
     let captures: [Capture]
     let contextID: String
+    let retainedCaptures: [Capture]?
     let archivedItems: Bool
     let selectionToolbarMaxWidth: CGFloat?
     /// Compact lists start selection from a card and reveal bulk actions only
@@ -114,17 +136,20 @@ struct CaptionSelectionScope<Content: View>: View {
     let content: Content
     @StateObject private var selection: CaptionSelection
     @StateObject private var transfer: CaptionSelectionTransfer
+    @State private var exportTask: Task<Void, Never>?
 
     init(state: AppState, captures: [Capture], contextID: String, archivedItems: Bool = false,
          selectionToolbarMaxWidth: CGFloat? = nil, showsSelectionPrompt: Bool = true, showsSelectionOverview: Bool = true,
+         selection: CaptionSelection? = nil, retainedCaptures: [Capture]? = nil,
          transfer: CaptionSelectionTransfer? = nil, @ViewBuilder content: () -> Content) {
         self.state = state; self.captures = captures; self.contextID = contextID
         self.archivedItems = archivedItems
+        self.retainedCaptures = retainedCaptures
         self.selectionToolbarMaxWidth = selectionToolbarMaxWidth
         self.showsSelectionPrompt = showsSelectionPrompt
         self.showsSelectionOverview = showsSelectionOverview
-        _selection = StateObject(wrappedValue: CaptionSelection(isArchivedContext: archivedItems))
-        _transfer = StateObject(wrappedValue: transfer ?? CaptionSelectionTransfer())
+        _selection = StateObject(wrappedValue: selection ?? CaptionSelection(isArchivedContext: archivedItems))
+        _transfer = StateObject(wrappedValue: transfer ?? CaptionSelectionTransfer(clipboard: state.captureClipboard))
         self.content = content()
     }
 
@@ -187,8 +212,13 @@ struct CaptionSelectionScope<Content: View>: View {
             }
             content.environment(\.captionSelection, selection)
         }
-        .onChange(of: captures.map(\.id), initial: true) { _, _ in selection.reconcile(with: captures) }
-        .onChange(of: contextID) { _, _ in selection.clear() }
+        .onChange(of: captures.map(\.id), initial: true) { _, _ in
+            selection.reconcile(with: captures, retainingWithin: retainedCaptures)
+        }
+        .onChange(of: retainedCaptures?.map(\.id)) { _, _ in
+            selection.reconcile(with: captures, retainingWithin: retainedCaptures)
+        }
+        .onChange(of: contextID) { _, _ in exportTask?.cancel(); selection.clear() }
         .onChange(of: selection.selectedIDs) { _, ids in
             if !ids.isEmpty && !archivedItems {
                 state.projectShortcutSelection = selection
@@ -196,6 +226,7 @@ struct CaptionSelectionScope<Content: View>: View {
             }
         }
         .onDisappear {
+            exportTask?.cancel()
             if state.projectShortcutSelection === selection { state.projectShortcutSelection = nil }
         }
     }
@@ -209,14 +240,17 @@ struct CaptionSelectionScope<Content: View>: View {
     }
 
     private func exportSelected() {
-        guard !unavailable, !selected.isEmpty else { return }
+        guard !unavailable, !selected.isEmpty, exportTask == nil else { return }
         let chosen = selected
-        Task { @MainActor in
+        exportTask = Task { @MainActor in
+            defer { exportTask = nil }
             do {
                 if let count = try await transfer.export(chosen, store: state.store) {
+                    try Task.checkCancellation()
                     state.status = AppStatusMessage(text: "\(count) selected \(count == 1 ? "item" : "items") saved as ZIP.", severity: .success)
                 }
-            } catch { state.reportFailure(error.localizedDescription) }
+            } catch is CancellationError { }
+            catch { state.reportFailure(error.localizedDescription) }
         }
     }
 
@@ -282,18 +316,28 @@ struct CaptionSelectionMark: View {
     var partial = false
 
     var body: some View {
-        Image(systemName: selected ? "checkmark.circle.fill" : partial ? "minus.circle.fill" : "circle")
-            .font(.system(size: 16, weight: .medium))
-            .foregroundStyle(selected || partial ? accent : Palette.muted)
-            .frame(width: 32, height: 32)
-            .background {
-                if workspaceStyle == .bubble {
-                    DaBinBubbleSurface(tint: selected || partial ? accent : Palette.muted, role: .orb)
-                        .frame(width: 23, height: 23)
-                } else {
-                    RoundedRectangle(cornerRadius: 8).fill(selected || partial ? accent.opacity(0.15) : Palette.soft)
+        Group {
+            if workspaceStyle == .bubble {
+                ZStack {
+                    if selected || partial {
+                        Circle().fill(Palette.foreground)
+                        Image(systemName: selected ? "checkmark" : "minus")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Palette.surface)
+                    } else {
+                        Circle().strokeBorder(Palette.muted, lineWidth: 1.25)
+                    }
                 }
+                .frame(width: 17, height: 17)
+                .frame(width: 32, height: 32)
+            } else {
+                Image(systemName: selected ? "checkmark.circle.fill" : partial ? "minus.circle.fill" : "circle")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(selected || partial ? accent : Palette.muted)
+                    .frame(width: 32, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(selected || partial ? accent.opacity(0.15) : Palette.soft))
             }
-            .contentShape(Rectangle())
+        }
+        .contentShape(Rectangle())
     }
 }

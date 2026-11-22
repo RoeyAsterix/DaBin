@@ -71,6 +71,9 @@ enum AutoCaptureSignReaction: String, CaseIterable, Identifiable, Sendable {
     case happyNod = "happy-nod"
     case happyWiggle = "happy-wiggle"
     case happyRaise = "happy-raise"
+    case signSeesaw = "sign-seesaw"
+    case rimDrumroll = "rim-drumroll"
+    case peekOverSign = "peek-over-sign"
     case proudRaise = "proud-raise"
     case oversizedUnfold = "oversized-unfold"
     case heavyPullDown = "heavy-pull-down"
@@ -86,7 +89,9 @@ enum AutoCaptureSignReaction: String, CaseIterable, Identifiable, Sendable {
 
     /// Live saves use small, readable whole-body gestures. Historical reactions
     /// remain available for recorded render fixtures and saved diagnostics.
-    static let companionReactions: [Self] = [.happyNod, .happyWiggle, .happyRaise]
+    static let companionReactions: [Self] = [
+        .happyNod, .happyWiggle, .happyRaise, .signSeesaw, .rimDrumroll, .peekOverSign
+    ]
 
     var isCompanionReaction: Bool { Self.companionReactions.contains(self) }
 
@@ -98,6 +103,9 @@ enum AutoCaptureSignReaction: String, CaseIterable, Identifiable, Sendable {
         case .happyNod: return "Enthusiastic Nod"
         case .happyWiggle: return "Happy Wiggle"
         case .happyRaise: return "Triumphant Sign Raise"
+        case .signSeesaw: return "Sign Seesaw"
+        case .rimDrumroll: return "Rim Drumroll"
+        case .peekOverSign: return "Peek over the Sign"
         case .proudRaise: return "Proud Raise"
         case .oversizedUnfold: return "Oversized Unfold"
         case .heavyPullDown: return "Heavy Pull Down"
@@ -115,7 +123,7 @@ enum AutoCaptureSignReaction: String, CaseIterable, Identifiable, Sendable {
 
     fileprivate var baseDuration: TimeInterval {
         switch self {
-        case .happyNod, .happyWiggle, .happyRaise: return 2.4
+        case .happyNod, .happyWiggle, .happyRaise, .signSeesaw, .rimDrumroll, .peekOverSign: return 2.4
         case .proudRaise: return 1.88
         case .oversizedUnfold: return 1.90
         case .heavyPullDown: return 1.92
@@ -133,7 +141,7 @@ enum AutoCaptureSignReaction: String, CaseIterable, Identifiable, Sendable {
 
     fileprivate var gazeBias: Double {
         switch self {
-        case .happyNod, .happyWiggle, .happyRaise: return 0
+        case .happyNod, .happyWiggle, .happyRaise, .signSeesaw, .rimDrumroll, .peekOverSign: return 0
         case .proudRaise, .oversizedUnfold, .gentleBonk: return 0.12
         case .heavyPullDown, .hangAndClimb, .lastMomentCatch: return -0.12
         case .wrongSideFlip, .spinToFace, .mechanicalBillboard: return 0.08
@@ -161,6 +169,8 @@ enum AutoCaptureSignArmPose: String, Equatable, Sendable {
     case catchReach
     case hangGrip
     case stamp
+    case rimTapReady
+    case rimTap
     case present
     case bow
     case recover
@@ -308,9 +318,12 @@ struct AutoCaptureSignPerformance: Equatable, Sendable {
         let frames = reaction.isCompanionReaction
             ? companionFrames(reaction: reaction, variation: variation, entrance: entrance)
             : normalFrames(reaction: reaction, variation: variation, entrance: entrance)
+        // The seesaw levels out after its short tilt. All other live signs
+        // stay front-facing from the initial hop onward.
+        let readableStart = reaction.isCompanionReaction && reaction != .signSeesaw ? 0.28 : 0.48
         return Self(reaction: reaction, variation: variation, entrance: entrance,
                     reduceMotion: false, frames: frames, totalDuration: duration,
-                    readableStartTime: duration * (reaction.isCompanionReaction ? 0.28 : 0.48),
+                    readableStartTime: duration * readableStart,
                     readableEndTime: duration * 0.86,
                     entranceEndTime: duration * (reaction.isCompanionReaction ? 0.20 : 0.28),
                     exitStartTime: duration * 0.86)
@@ -451,6 +464,48 @@ struct AutoCaptureSignPerformance: Equatable, Sendable {
                 frame(0.68, robotY: 5, signY: 10, gazeX: gaze * 0.5,
                       leftArm: .signRaise, rightArm: .signRaise, eyeBrightness: 1.12)
             ])
+        case .signSeesaw:
+            // Rock the board from grip to grip; the head follows the rising end.
+            result.append(contentsOf: [
+                frame(0.32, robotX: -2, signX: -2, signY: 3, signRotation: -6,
+                      gazeX: -0.42, headRotation: 5, feetRotation: -10, eyeBrightness: 1.22),
+                frame(0.39, robotX: 2, robotY: 3, signX: 2, signY: 5, signRotation: 6,
+                      gazeX: 0.42, headRotation: -5, feetY: 2, feetRotation: 11, eyeBrightness: 1.25),
+                frame(0.445, robotX: -1, signY: 3, signRotation: -2,
+                      gazeX: -0.15, headRotation: 2, feetRotation: -5, eyeBrightness: 1.18),
+                frame(0.48, robotY: 1, signY: 2, gazeX: gaze, gazeY: -0.16, eyeBrightness: 1.13),
+                frame(0.63, robotY: 2, signY: 2, gazeX: gaze, headRotation: 3, eyeBrightness: 1.2)
+            ])
+        case .rimDrumroll:
+            // Lift one hand, tap the upper rim, then answer with the other.
+            result.append(contentsOf: [
+                frame(0.33, robotX: -1, gazeX: -0.30, gazeY: -0.25,
+                      leftArm: .rimTapReady, headRotation: -3, feetRotation: -10),
+                frame(0.385, signY: -2, gazeX: -0.30, gazeY: -0.22,
+                      leftArm: .rimTap, torsoScaleY: 0.96, eyeBrightness: 1.2),
+                frame(0.45, robotY: 2, signY: 1, gazeX: 0.30, gazeY: -0.25,
+                      rightArm: .rimTapReady, headRotation: 3, feetRotation: 11),
+                frame(0.505, signY: -2, gazeX: 0.30, gazeY: -0.22,
+                      rightArm: .rimTap, torsoScaleY: 0.96, eyeBrightness: 1.2),
+                frame(0.58, robotY: 3, signY: 3, gazeX: gaze,
+                      torsoScaleY: 1.03, feetY: 2, feetRotation: -6, eyeBrightness: 1.25),
+                frame(0.69, robotY: 1, signY: 1, gazeX: gaze, eyeBrightness: 1.13)
+            ])
+        case .peekOverSign:
+            // Hide behind the lifted board, peek over one side, then pop back.
+            result.append(contentsOf: [
+                frame(0.36, robotY: -11, signY: 19, gazeX: gaze, gazeY: 0.3,
+                      leftArm: .catchReach, rightArm: .catchReach,
+                      torsoScaleY: 0.91, feetRotation: -11),
+                frame(0.43, robotX: 4, robotY: -10, signY: 18, gazeX: 0.45, gazeY: 0.3,
+                      leftArm: .catchReach, rightArm: .catchReach, headRotation: -5),
+                frame(0.52, robotX: 5, robotY: 5, signY: 3, gazeX: 0.3,
+                      headRotation: -6, torsoScaleY: 1.04, feetY: 3,
+                      feetRotation: 12, eyeBrightness: 1.27),
+                frame(0.60, robotX: -1, robotY: 1, signY: 2, gazeX: gaze,
+                      headRotation: 2, torsoScaleY: 0.98, feetRotation: -5, eyeBrightness: 1.18),
+                frame(0.71, robotY: 1, gazeX: gaze, eyeBrightness: 1.12)
+            ])
         default: break
         }
         let raise = reaction == .happyRaise
@@ -528,7 +583,7 @@ struct AutoCaptureSignPerformance: Equatable, Sendable {
     private static func reactionFrames(_ reaction: AutoCaptureSignReaction,
                                        gaze: Double) -> [AutoCaptureSignFrame] {
         switch reaction {
-        case .happyNod, .happyWiggle, .happyRaise: return []
+        case .happyNod, .happyWiggle, .happyRaise, .signSeesaw, .rimDrumroll, .peekOverSign: return []
         case .proudRaise:
             return [
                 frame(0.30, robotY: -18, signY: 34, signScaleX: 0.9, signScaleY: 0.9,
@@ -752,8 +807,8 @@ struct AutoCaptureSignDeck: Sendable {
             remaining.swapAt(0, burstIndex)
         }
 
-        // Three gestures rotate without an immediate repeat across bag edges.
-        // Larger diagnostic libraries retain their previous-three exclusion.
+        // Avoid the previous three across bag boundaries whenever the deck
+        // is large enough. Short custom decks still avoid immediate repeats.
         let excluded = reactions.count > 3 ? previousThree : Array(previousThree.suffix(1))
         let index = remaining.firstIndex { !excluded.contains($0) } ?? 0
         let reaction = remaining.remove(at: index)

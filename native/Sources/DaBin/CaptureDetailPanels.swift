@@ -428,6 +428,6 @@ struct CaptureDetailPanels: View {
         }.accessibilityElement(children: .contain).accessibilityIdentifier("capture-reminder-panel")
     }
 
-    private var reminderControlFont: CGFloat { min(15, max(12, zoom.fontSize(13))) }
+    private var reminderControlFont: CGFloat { zoom.fontSize(13, minimum: 12, maximum: 15) }
     private func snooze(minutes: Int) { state.setDetailReminder(capture, date: Date().addingTimeInterval(Double(minutes) * 60)) }
 }

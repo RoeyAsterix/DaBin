@@ -41,7 +41,11 @@ import SwiftUI
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-enum WorkspaceCommand: Equatable { case back, forward, zoomIn, zoomOut, resetZoom }
+enum WorkspaceCommand: Equatable {
+    case back, forward, zoomIn, zoomOut, resetZoom
+
+    var isZoom: Bool { self == .zoomIn || self == .zoomOut || self == .resetZoom }
+}
 enum WorkspaceCommandTarget: Equatable { case automatic, workspace }
 
 /// Pure input classification keeps driver-specific button mapping small and
@@ -190,7 +194,7 @@ enum WorkspaceInputPolicy {
             switch command {
             case .zoomIn: return preview.canZoomIn
             case .zoomOut: return preview.canZoomOut
-            case .resetZoom: return preview.mode != .fit || preview.pdfPage != 0 || preview.textFontSize != CaptureZoomState.defaultTextFontSize
+            case .resetZoom: return preview.allowsMagnification && (preview.mode != .fit || preview.pdfPage != 0)
             default: break
             }
         }
@@ -248,12 +252,14 @@ enum WorkspaceInputPolicy {
             return perform(command, event: event)
         }
         guard !blocked else { return false }
+        // A native text or Quick Look responder can also claim these keys.
+        // Fixed-size previews consume zoom shortcuts before that responder.
+        if command.isZoom, state?.activeCapturePreviewZoom?.allowsMagnification == false { return true }
         // Child responders get first refusal without recursing back through the
         // hosting view. Document commands keep their native responder chain.
         if let responder = window?.firstResponder as? NSView {
             if isDocument(responder) {
-                if state?.activeCapturePreviewZoom != nil,
-                   command == .zoomIn || command == .zoomOut || command == .resetZoom {
+                if command.isZoom, state?.activeCapturePreviewZoom != nil {
                     if state?.workspaceZoom.isZoomEnabled == false, command != .resetZoom { return true }
                     return perform(command, event: event)
                 }
@@ -396,6 +402,15 @@ enum WorkspaceInputPolicy {
             guard insideWorkspace(event.locationInWindow) else { return false }
             beganOverHorizontalScroller = horizontalScrollerOwns(event.locationInWindow)
             owner = documentOwns(event.locationInWindow) ? .child : .undecided
+        }
+        // Keep the entire detail fixed for a nonmedia preview. The same
+        // gesture can start in its padding, outside the native reader.
+        let isZoomGesture = event.type == .magnify || (event.type == .scrollWheel &&
+            !event.modifierFlags.intersection([.command, .option]).isEmpty)
+        if isZoomGesture, state.activeCapturePreviewZoom?.allowsMagnification == false {
+            if owner == .zoom { cancel() }
+            else if ended || event.phase.isEmpty { clearOwner() }
+            return true
         }
         // A horizontal scroller reserves scrolling, not magnification. Keep
         // the initial surface through mayBegin without stealing a later pinch.

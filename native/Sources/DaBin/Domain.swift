@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 enum CaptureKind: String, Codable, CaseIterable, Sendable {
     case link, text, image, video, pdf, document, ai, file, task
+
+    var supportsPreviewZoom: Bool { self == .image || self == .pdf }
 }
 
 /// How an immutable capture receipt entered DaBin. Manual is the safe legacy
@@ -12,12 +14,15 @@ enum CaptureOrigin: String, Codable, CaseIterable, Sendable {
     case manual
     case automaticClipboard
     case automaticScreenshot
+    case aiWork
 
-    var isAutomatic: Bool { self != .manual }
+    // Clipboard and screenshot events participate in automatic hourly batches.
+    var isAutomatic: Bool { self == .automaticClipboard || self == .automaticScreenshot }
 
     var displayName: String {
         switch self {
         case .manual: return "Manual capture"
+        case .aiWork: return "AI work"
         case .automaticClipboard: return "Copied content"
         case .automaticScreenshot: return "Screenshot"
         }
@@ -77,7 +82,12 @@ enum CaptureFilter: String, CaseIterable, Identifiable {
     /// Task status is independent of content type: an image task remains an
     /// image in Media and is also available in Tasks.
     func includes(_ capture: Capture) -> Bool {
-        self == .tasks ? capture.isTask : includes(capture.kind)
+        if self == .tasks { return capture.isTask }
+        if capture.aiWork?.path != nil && capture.kind == .text {
+            if self == .files { return true }
+            if self == .text { return false }
+        }
+        return includes(capture.kind)
     }
 }
 
@@ -100,6 +110,8 @@ final class Capture: ObservableObject, Identifiable {
     private(set) var automaticActionID: UUID?
     private(set) var sourceApplicationName: String?
     private(set) var sourceApplicationBundleIdentifier: String?
+    private(set) var aiWork: AIWorkMetadata?
+    @Published private(set) var aiApproval: AIWorkApproval?
     /// A task attachment remains an independently archived receipt with immutable content.
     @Published private(set) var parentTaskID: UUID?
     @Published private(set) var voiceMetadata: VoiceCaptionMetadata?
@@ -143,6 +155,7 @@ final class Capture: ObservableObject, Identifiable {
     @Published var updatedAt: Date
     private var indexedSearchIndex: SearchTextIndex?
     private var originalSearchIndex: SearchTextIndex?
+    private var aiWorkSearchIndex: SearchTextIndex?
     var kind: CaptureKind { CaptureKind(rawValue: kindRaw) ?? .file }
 
     func validatedTitle(_ proposed: String) throws -> String {
@@ -180,7 +193,7 @@ final class Capture: ObservableObject, Identifiable {
         return originalSearchIndex!.contains(word)
     }
 
-    private var searchableIndexedText: SearchTextIndex {
+    fileprivate var searchableIndexedText: SearchTextIndex {
         if let indexedSearchIndex { return indexedSearchIndex }
         // Some captures intentionally have identical original and indexed text.
         // Reuse its index only for identical bytes, preserving snippet spelling.
@@ -193,8 +206,30 @@ final class Capture: ObservableObject, Identifiable {
         return indexedSearchIndex!
     }
 
+    // Older Codex imports also stored conversational turns and working files.
+    // Keep them available to the chat reader, and keep explicitly used cards visible.
+    var showsWorkspaceCard: Bool {
+        guard let work = aiWork, work.source == "Codex", !work.isCodexDeliverable else { return true }
+        return hasUserCardActivity
+    }
+
+    var hasUserCardActivity: Bool {
+        isTask || isPinned || hasCustomTitle || parentTaskID != nil || reminderAt != nil
+            || !comment.isEmpty || !commentEntries.isEmpty || !pasteHistory.isEmpty
+            || aiApproval != nil || aiWork?.confirmedInputIDs?.isEmpty == false
+    }
+
     func bodyContains(_ word: String) -> Bool {
         if originalTextContains(word) { return true }
+        if let aiWork {
+            if aiWorkSearchIndex == nil {
+                let messages: [String?] = [aiWork.threadTitle, aiWork.path, aiWork.precedingPrompts?.last,
+                                aiWork.prompt, aiWork.assistantReply, aiWork.followingPrompt,
+                                aiApproval.map { _ in "Approved" }, aiApproval?.reason]
+                aiWorkSearchIndex = SearchTextIndex(messages.compactMap { $0 }.joined(separator: "\n"))
+            }
+            if aiWorkSearchIndex?.contains(word) == true { return true }
+        }
         guard !indexedText.isEmpty else { return "".contains(word) }
         let index = searchableIndexedText
         // A miss in a shared original/indexed body is already conclusive.
@@ -218,18 +253,24 @@ final class Capture: ObservableObject, Identifiable {
          contentType: String? = nil, byteCount: Int64? = nil, title: String,
          captureDay: String? = nil, captureTimeZoneID: String? = nil,
          captureUTCOffsetSeconds: Int? = nil, sourceFilePath: String? = nil, sourceURL: String? = nil,
-         receipt: CaptureReceiptContext = .manual, parentTaskID: UUID? = nil) {
+         receipt: CaptureReceiptContext = .manual, parentTaskID: UUID? = nil, aiWork: AIWorkMetadata? = nil) {
         self.id = id
+        self.aiWork = aiWork
         self.parentTaskID = parentTaskID
         self.capturedAt = capturedAt
         self.captureDay = captureDay ?? CaptureCalendar.dayString(capturedAt, timeZone: timeZone)
         self.captureTimeZoneID = captureTimeZoneID ?? timeZone.identifier
         self.captureUTCOffsetSeconds = captureUTCOffsetSeconds ?? timeZone.secondsFromGMT(for: capturedAt)
-        self.kindRaw = kind.rawValue
-        self.originalURL = originalURL
-        self.originalText = originalText
+        // Legacy snapshots stored Figma editor links as text. Resolve both new
+        // and restored cards here so filtering, opening and exporting agree.
+        let figmaLink = aiWork?.figmaLinkCardURL
+        let resolvedKind: CaptureKind = figmaLink == nil ? kind : .link
+        let resolvedURL = figmaLink ?? originalURL
+        self.kindRaw = resolvedKind.rawValue
+        self.originalURL = resolvedURL
+        self.originalText = figmaLink ?? originalText
         self.sourceFilePath = sourceFilePath
-        self.sourceURL = sourceURL ?? (kind == .link ? originalURL : nil)
+        self.sourceURL = figmaLink ?? sourceURL ?? (resolvedKind == .link ? resolvedURL : nil)
         self.attachmentRelativePath = attachmentRelativePath
         self.originalFilename = originalFilename
         self.contentType = contentType
@@ -252,6 +293,24 @@ final class Capture: ObservableObject, Identifiable {
         self.notificationState = "none"
         self.createdAt = Date()
         self.updatedAt = self.createdAt
+    }
+
+    /// Called after the store commits supplemental provenance for this same exchange.
+    func setEnrichedAIWork(_ metadata: AIWorkMetadata) {
+        objectWillChange.send()
+        aiWork = metadata
+        if let link = metadata.figmaLinkCardURL {
+            if originalText != link { originalSearchIndex = nil }
+            originalURL = link
+            originalText = link
+            sourceURL = link
+        }
+        aiWorkSearchIndex = nil
+    }
+
+    func setAIApproval(_ value: AIWorkApproval?) {
+        aiApproval = value
+        aiWorkSearchIndex = nil
     }
 
     // Repository-coordinated relocation changes only managed storage, never provenance.
@@ -293,7 +352,7 @@ final class Capture: ObservableObject, Identifiable {
                     automaticActionID: snapshot.automaticActionID,
                     sourceApplicationName: snapshot.sourceApplicationName,
                     sourceApplicationBundleIdentifier: snapshot.sourceApplicationBundleIdentifier),
-                  parentTaskID: snapshot.parentTaskID)
+                  parentTaskID: snapshot.parentTaskID, aiWork: snapshot.aiWork)
         // Preserve explicit future/damaged values so reopening cannot turn an
         // unknown receipt into a manual capture eligible for website requests.
         self.captureOriginRaw = snapshot.captureOriginRaw ?? CaptureOrigin.manual.rawValue
@@ -308,6 +367,7 @@ final class Capture: ObservableObject, Identifiable {
         self.contentIndexVersion = snapshot.contentIndexVersion ?? 0
         self.contentIndexCanRetry = snapshot.contentIndexCanRetry ?? false
         self.comment = snapshot.comment
+        self.aiApproval = snapshot.aiApproval
         self.voiceMetadata = snapshot.voiceMetadata
         self.commentEntries = snapshot.commentEntries ?? []
         self.convertedToTask = snapshot.convertedToTask ?? false
@@ -337,11 +397,11 @@ struct CaptureSnapshot: Codable {
     let captureTimeZoneID: String
     let captureUTCOffsetSeconds: Int
     let kindRaw: String
-    let originalURL: String?
-    let originalText: String?
+    private(set) var originalURL: String?
+    private(set) var originalText: String?
     // Optional fields decode as nil in v1 records, preserving existing databases.
     let sourceFilePath: String?
-    let sourceURL: String?
+    private(set) var sourceURL: String?
     let attachmentRelativePath: String?
     let originalFilename: String?
     let contentType: String?
@@ -355,6 +415,16 @@ struct CaptureSnapshot: Codable {
     let parentTaskID: UUID?
     /// Added in schema 12. Older captures keep their original representation.
     let voiceMetadata: VoiceCaptionMetadata?
+    var aiWork: AIWorkMetadata?
+    mutating func setEnrichedAIWork(_ metadata: AIWorkMetadata) {
+        aiWork = metadata
+        if let link = metadata.figmaLinkCardURL {
+            originalURL = link
+            originalText = link
+            sourceURL = link
+        }
+    }
+    let aiApproval: AIWorkApproval?
     let title: String
     /// Older records use the title supplied by capture or preview generation.
     let hasCustomTitle: Bool?
@@ -395,7 +465,9 @@ struct CaptureSnapshot: Codable {
     let updatedAt: Date
 
     init(_ capture: Capture) {
-        schemaVersion = capture.voiceMetadata == nil ? 11 : 12
+        schemaVersion = capture.aiWork != nil ? 13 : (capture.voiceMetadata == nil ? 11 : 12)
+        aiWork = capture.aiWork
+        aiApproval = capture.aiApproval
         id = capture.id
         capturedAt = capture.capturedAt
         captureDay = capture.captureDay
@@ -512,8 +584,49 @@ struct SearchGroup: Identifiable {
 struct SearchEntry: Identifiable {
     let capture: Capture
     let isMatch: Bool
-    let indexedTextMatch: String?
     var id: UUID { capture.id }
+
+    private enum Excerpt {
+        case supplied(String?)
+        case indexed(IndexedSearchExcerpt)
+    }
+    private let excerpt: Excerpt
+
+    var indexedTextMatch: String? {
+        switch excerpt {
+        case .supplied(let text): return text
+        case .indexed(let excerpt): return excerpt.text
+        }
+    }
+
+    init(capture: Capture, isMatch: Bool, indexedTextMatch: String?) {
+        self.capture = capture
+        self.isMatch = isMatch
+        self.excerpt = .supplied(indexedTextMatch)
+    }
+
+    fileprivate init(capture: Capture, isMatch: Bool, words: [String]) {
+        self.capture = capture
+        self.isMatch = isMatch
+        if isMatch, !words.isEmpty, !capture.indexedText.isEmpty {
+            excerpt = .indexed(IndexedSearchExcerpt(index: capture.searchableIndexedText, words: words))
+        } else {
+            excerpt = .supplied(nil)
+        }
+    }
+}
+
+/// The board needs every matching ID, but only visible cards need highlighted text.
+/// Copies of the same result share the excerpt and retain the OCR revision that matched.
+private final class IndexedSearchExcerpt {
+    private let index: SearchTextIndex
+    private let words: [String]
+    private(set) lazy var text = CaptureSearch.indexedTextSnippet(index, words: words)
+
+    init(index: SearchTextIndex, words: [String]) {
+        self.index = index
+        self.words = words
+    }
 }
 
 /// Limits a search to immutable receipt dates. A week is represented by its
@@ -607,18 +720,15 @@ enum CaptureSearch {
                 }
             }
             return SearchGroup(day: day, entries: included.sorted().map {
-                let isMatch = hits.contains($0)
-                return SearchEntry(capture: items[$0], isMatch: isMatch,
-                    indexedTextMatch: isMatch && !words.isEmpty
-                        ? indexedTextSnippet(items[$0], words: words) : nil)
+                SearchEntry(capture: items[$0], isMatch: hits.contains($0), words: words)
             })
         }
     }
 
     /// Prefer the recognized line containing the most query terms. This avoids
     /// manufacturing a summary and gives the user direct evidence for a hit.
-    private static func indexedTextSnippet(_ capture: Capture, words: [String]) -> String? {
-        guard let best = capture.indexedTextBestLine(matching: words) else { return nil }
+    fileprivate static func indexedTextSnippet(_ index: SearchTextIndex, words: [String]) -> String? {
+        guard let best = index.bestLine(matching: words) else { return nil }
         let compact = best.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         guard compact.count > 180 else { return compact }
         // A long PDF paragraph or TXT line can match far beyond its opening.

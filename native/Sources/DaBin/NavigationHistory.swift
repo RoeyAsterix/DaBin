@@ -108,12 +108,14 @@ struct NavigationSnapshot: Equatable {
     var day = Date()
     var weekEndingDay = Date()
     var weeklyDays: [Date]?
+    var timelineAIWorkFilter = AIWorkFilter()
     var filter: CaptureFilter = .all
     var pinnedOnly = false
     var query = ""
     var searchProject: String?
     var searchUnfiledOnly = false
     var searchSource: String?
+    var searchAIWorkFilter = AIWorkFilter()
     var searchScope: CaptureSearchScope = .all
     var searchDay = Date()
     var searchWeekEndingDay = Date()

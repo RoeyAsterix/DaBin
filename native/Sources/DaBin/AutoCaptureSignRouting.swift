@@ -8,7 +8,7 @@ extension AutoCaptureSignReceipt {
         switch action.origin {
         case .automaticScreenshot: self.init(kind: .screenshot, count: 1)
         case .automaticClipboard: self.init(kind: .clipboard, count: 1)
-        case .manual: return nil
+        case .manual, .aiWork: return nil
         }
     }
 }

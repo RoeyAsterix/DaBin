@@ -78,8 +78,11 @@ struct WorkspaceDeletedScratchpad: Codable, Equatable, Identifiable {
     let note: WorkspaceScratchpad
     let deletedAt: Date
 
-    init(id: UUID = UUID(), note: WorkspaceScratchpad, deletedAt: Date = Date()) {
-        self.id = id; self.note = note; self.deletedAt = deletedAt
+    /// Older workspaces kept this choice on the project, even while a note was in the trash.
+    var wasArchived: Bool?
+
+    init(id: UUID = UUID(), note: WorkspaceScratchpad, deletedAt: Date = Date(), wasArchived: Bool = false) {
+        self.id = id; self.note = note; self.deletedAt = deletedAt; self.wasArchived = wasArchived
     }
 }
 
@@ -90,6 +93,9 @@ struct WorkspaceSnapshot: Codable, Equatable {
     var scratchpads: [String: WorkspaceScratchpad] = [:]
     /// Additive recovery data; older workspaces omit this field.
     var deletedScratchpads: [WorkspaceDeletedScratchpad]?
+    /// The deletion commits before the draft sidecar is rewritten. Keep recent
+    /// deletion dates so stale autosave drafts cannot recreate removed projects.
+    var projectDeletionDates: [String: Date]?
     /// Optional so workspaces written before project colors remain readable.
     /// Keys are the exact persisted project names; values are six RGB hex digits.
     var projectColors: [String: String]?
@@ -135,6 +141,10 @@ struct WorkspaceSnapshot: Codable, Equatable {
 
     func validated() throws -> WorkspaceSnapshot {
         guard schemaVersion == 1, scratchpads.count <= 5_000,
+              (projectDeletionDates?.count ?? 0) <= 5_000,
+              projectDeletionDates?.allSatisfy({
+                  WorkspaceStore.isValidProjectName($0.key) && $0.value.timeIntervalSinceReferenceDate.isFinite
+              }) != false,
               (deletedScratchpads?.count ?? 0) <= 5_000,
               Set((deletedScratchpads ?? []).map(\.id)).count == (deletedScratchpads?.count ?? 0),
               deletedScratchpads?.allSatisfy({ deleted in
@@ -188,13 +198,45 @@ struct WorkspaceSnapshot: Codable, Equatable {
               }), snippetNames.allSatisfy({ UUID(uuidString: $0.key) != nil && !$0.value.isEmpty && $0.value.count <= 120 }) else {
             throw WorkspaceError.invalidArchive
         }
-        return self
+        return resolvingNoteArchiveOwnership()
+    }
+
+    mutating func recordProjectDeletion(_ project: String, at date: Date) {
+        var dates = projectDeletionDates ?? [:]
+        if dates.count == 5_000, dates[project] == nil,
+           let oldest = dates.min(by: { ($0.value, $0.key) < ($1.value, $1.key) })?.key {
+            dates.removeValue(forKey: oldest)
+        }
+        dates[project] = max(date, dates[project] ?? date)
+        projectDeletionDates = dates
+    }
+
+    private func resolvingNoteArchiveOwnership() -> WorkspaceSnapshot {
+        var value = self
+        let archivedKeys = Set(archivedNoteProjectKeys ?? [])
+        if let receipts = deletedScratchpads, receipts.contains(where: { $0.wasArchived == nil }) {
+            // Legacy receipts had only a per-project archive flag. Preserve its
+            // original restore behavior before releasing any empty project slot.
+            value.deletedScratchpads = receipts.map { old in
+                var receipt = old
+                if receipt.wasArchived == nil {
+                    receipt.wasArchived = archivedKeys.contains(Self.projectKey(receipt.note.projectName))
+                }
+                return receipt
+            }
+        }
+        if let keys = archivedNoteProjectKeys {
+            let authored = keys.filter { scratchpads[$0]?.text.isEmpty == false }
+            value.archivedNoteProjectKeys = authored.isEmpty ? nil : authored
+        }
+        return value
     }
 
     /// Restore is additive and refuses ambiguous replacements of authored text.
-    static func merging(_ incoming: WorkspaceSnapshot, into current: WorkspaceSnapshot,
+    static func merging(_ backup: WorkspaceSnapshot, into workspace: WorkspaceSnapshot,
                         existingCaptures: [CaptureSnapshot] = []) throws -> WorkspaceSnapshot {
-        _ = try incoming.validated(); _ = try current.validated()
+        let incoming = try backup.validated()
+        let current = try workspace.validated()
         let existingByID = Dictionary(existingCaptures.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let existingProjects = Set(existingCaptures.filter { $0.deletedAt == nil }.compactMap { capture in
             if let parent = capture.parentTaskID.flatMap({ existingByID[$0] }) { return parent.projectName }
@@ -204,13 +246,21 @@ struct WorkspaceSnapshot: Codable, Equatable {
         // Keep the shortcuts already chosen here through the additive merge.
         var result = current
         for (key, note) in incoming.scratchpads {
-            if let existing = result.scratchpads[key], !existing.text.isEmpty,
-               !note.text.isEmpty, existing.text != note.text
-                || (existing.richTextRTFD != nil && note.richTextRTFD != nil && existing.richTextRTFD != note.richTextRTFD) {
+            guard let existing = current.scratchpads[key], !existing.text.isEmpty else {
+                result.scratchpads[key] = note
+                continue
+            }
+            // Clearing the rich editor leaves an encoded, empty RTFD. A blank
+            // backup note cannot replace text already authored in this workspace.
+            guard !note.text.isEmpty else { continue }
+            guard existing.text == note.text,
+                  existing.richTextRTFD == nil || note.richTextRTFD == nil || existing.richTextRTFD == note.richTextRTFD else {
                 throw WorkspaceError.restoreConflict(note.projectName ?? "Inbox scratchpad")
             }
-            if result.scratchpads[key]?.text.isEmpty != false
-                || (result.scratchpads[key]?.richTextRTFD == nil && note.richTextRTFD != nil) {
+            // Formatting carries its original text. Canonically equivalent
+            // Unicode can still have different bytes from the local note.
+            if existing.richTextRTFD == nil, note.richTextRTFD != nil,
+               existing.text.utf8.elementsEqual(note.text.utf8) {
                 result.scratchpads[key] = note
             }
         }
@@ -218,7 +268,13 @@ struct WorkspaceSnapshot: Codable, Equatable {
         var deletedByID = Dictionary(uniqueKeysWithValues: deleted.map { ($0.id, $0) })
         for receipt in incoming.deletedScratchpads ?? [] {
             if let existing = deletedByID[receipt.id] {
-                guard existing == receipt else {
+                // Renaming a project rehomes its deleted notes. Keep the local
+                // placement and visibility when the same receipt still owns
+                // the exact authored content and both original timestamps.
+                guard existing.note.text.utf8.elementsEqual(receipt.note.text.utf8),
+                      existing.note.richTextRTFD == receipt.note.richTextRTFD,
+                      existing.note.updatedAt == receipt.note.updatedAt,
+                      existing.deletedAt == receipt.deletedAt else {
                     throw WorkspaceError.restoreConflict((receipt.note.projectName ?? "Unfiled") + " deleted notes")
                 }
             } else {
@@ -331,6 +387,9 @@ final class WorkspaceStore: ObservableObject {
             if oldValue.shelfCaptureIDs != snapshot.shelfCaptureIDs {
                 shelfCaptureIDs = Set(snapshot.shelfCaptureIDs)
             }
+            if oldValue.processedInboxIDs != snapshot.processedInboxIDs {
+                processedInboxIDs = Set(snapshot.processedInboxIDs)
+            }
         }
     }
     @Published private(set) var error: String?
@@ -351,6 +410,7 @@ final class WorkspaceStore: ObservableObject {
             archivedCaptureIDs = Set(snapshot.archivedCaptureIDs ?? [])
             archivedProjects = Set(snapshot.archivedProjects ?? [])
             shelfCaptureIDs = Set(snapshot.shelfCaptureIDs)
+            processedInboxIDs = Set(snapshot.processedInboxIDs)
         }
         catch { self.error = error.localizedDescription; unreadable = true }
         // Restored older workspaces may select a now-archived project. Keep
@@ -457,7 +517,7 @@ final class WorkspaceStore: ObservableObject {
     private var archivedCaptureIDs = Set<UUID>()
     private var archivedProjects = Set<String>()
     private(set) var shelfCaptureIDs = Set<UUID>()
-    var processedInboxIDs: Set<UUID> { Set(snapshot.processedInboxIDs) }
+    private(set) var processedInboxIDs = Set<UUID>()
     var allProjectNames: [String] { snapshot.orderedProjectNames(Set(snapshot.scratchpads.values.compactMap(\.projectName))) }
     var projectNames: [String] { allProjectNames.filter { !isProjectArchived($0) } }
     func isProjectArchived(_ name: String) -> Bool { archivedProjects.contains(name) }
@@ -606,9 +666,10 @@ final class WorkspaceStore: ObservableObject {
     /// saved notes. A previously saved exact match needs no pending draft.
     func restorePendingScratchpads(_ drafts: [String: String]) {
         for (key, text) in drafts where Self.isValidScratchpadDraftKey(key) {
+            let project = key == "inbox:" ? nil : String(key.dropFirst(8))
+            guard canRecoverScratchpadDraft(project: project, editedAt: nil) else { continue }
             guard snapshot.scratchpads[key]?.text != text,
                   pendingScratchpads[key] != text else { continue }
-            let project = key == "inbox:" ? nil : String(key.dropFirst(8))
             pendingScratchpadNotes[key] = WorkspaceScratchpad(text: text, projectName: project,
                 updatedAt: snapshot.scratchpads[key]?.updatedAt ?? Date())
             pendingScratchpads[key] = text
@@ -621,12 +682,29 @@ final class WorkspaceStore: ObservableObject {
     func restorePendingScratchpadNotes(_ drafts: [String: WorkspaceScratchpad]) {
         for (key, note) in drafts where Self.isValidScratchpadDraftKey(key)
             && key == WorkspaceSnapshot.projectKey(note.projectName) {
+            guard canRecoverScratchpadDraft(project: note.projectName, editedAt: note.updatedAt) else { continue }
             guard snapshot.scratchpads[key]?.text != note.text
                     || snapshot.scratchpads[key]?.richTextRTFD != note.richTextRTFD else { continue }
             pendingScratchpadNotes[key] = note
             pendingScratchpads[key] = note.text
         }
         if hasUnsavedChanges { error = "Unsaved project notes were recovered. Your draft is kept separately from saved notes." }
+    }
+
+    func canRecoverScratchpadDraft(project: String?, editedAt: Date?) -> Bool {
+        guard let project, let deletion = snapshot.projectDeletionDates?[project] else { return true }
+        return editedAt.map { $0 > deletion } ?? false
+    }
+
+    func discardDraftForDeletedProject(_ project: String) {
+        let key = WorkspaceSnapshot.projectKey(project)
+        pendingScratchpadNotes.removeValue(forKey: key)
+        pendingScratchpads.removeValue(forKey: key)
+        if !hasUnsavedChanges {
+            scratchpadSaveTask?.cancel()
+            scratchpadSaveTask = nil
+            error = nil
+        }
     }
 
     /// Recovery and the empty project marker commit together. A failed delete
@@ -643,7 +721,7 @@ final class WorkspaceStore: ObservableObject {
         let note = WorkspaceScratchpad(text: text, projectName: project,
                                        updatedAt: snapshot.scratchpads[key]?.updatedAt ?? now,
                                        richTextRTFD: currentNote.richTextRTFD)
-        let receipt = WorkspaceDeletedScratchpad(note: note, deletedAt: now)
+        let receipt = WorkspaceDeletedScratchpad(note: note, deletedAt: now, wasArchived: isNoteArchived(project: project))
         var next = snapshot
         next.deletedScratchpads = (next.deletedScratchpads ?? []) + [receipt]
         next.scratchpads[key] = WorkspaceScratchpad(text: "", projectName: project, updatedAt: now)
@@ -662,6 +740,11 @@ final class WorkspaceStore: ObservableObject {
         let key = WorkspaceSnapshot.projectKey(receipt.note.projectName)
         var next = snapshot
         next.scratchpads[key] = receipt.note
+        if receipt.wasArchived == true {
+            var archived = Set(next.archivedNoteProjectKeys ?? [])
+            archived.insert(key)
+            next.archivedNoteProjectKeys = archived.sorted()
+        }
         next.deletedScratchpads = (next.deletedScratchpads ?? []).filter { $0.id != id }
         try save(next)
         pendingScratchpadNotes.removeValue(forKey: key)

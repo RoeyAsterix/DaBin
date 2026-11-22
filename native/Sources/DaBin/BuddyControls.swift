@@ -105,8 +105,9 @@ struct BuddyIconButton: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .semibold))
+                    .renderingMode(.template)
                     .symbolRenderingMode(.monochrome)
+                    .font(.system(size: 16, weight: .semibold))
                     .frame(width: 16, height: 16)
                     .accessibilityHidden(true)
                 if let visualLabel {
@@ -135,16 +136,19 @@ struct BuddyIconButton: View {
 /// their native hit regions or mounting duplicate responsive alternatives.
 struct BuddyActionFlow: Layout {
     var spacing: CGFloat = 6
+    var topAligned = false
 
     struct Cache {
         var idealSizes: [CGSize]
+        var fittedIdealSizes: [CGSize?]
         var width: CGFloat?
         var spacing: CGFloat?
         var frames: [CGRect] = []
     }
 
     func makeCache(subviews: Subviews) -> Cache {
-        Cache(idealSizes: subviews.map { $0.sizeThatFits(.unspecified) })
+        Cache(idealSizes: subviews.map { $0.sizeThatFits(.unspecified) },
+              fittedIdealSizes: Array(repeating: nil, count: subviews.count))
     }
 
     private func frames(width: CGFloat, subviews: Subviews, cache: inout Cache) -> [CGRect] {
@@ -152,12 +156,20 @@ struct BuddyActionFlow: Layout {
         var result: [CGRect] = [], x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
         var rowStart = 0
         func alignRow() {
+            guard !topAligned else { return }
             for index in rowStart..<result.count {
                 result[index].origin.y += (rowHeight - result[index].height) / 2
             }
         }
-        for (view, ideal) in zip(subviews, cache.idealSizes) {
-            let size = view.sizeThatFits(ProposedViewSize(width: min(width, ideal.width), height: nil))
+        for index in subviews.indices {
+            let ideal = cache.idealSizes[index]
+            let size: CGSize
+            if ideal.width <= width, let measured = cache.fittedIdealSizes[index] {
+                size = measured
+            } else {
+                size = subviews[index].sizeThatFits(.init(width: min(width, ideal.width), height: nil))
+                if ideal.width <= width { cache.fittedIdealSizes[index] = size }
+            }
             if x > 0 && x + size.width > width {
                 alignRow()
                 rowStart = result.count
@@ -202,10 +214,11 @@ struct BuddyIconButtonStyle: ButtonStyle {
             .foregroundStyle((isActive ? accent : Palette.muted).opacity(enabled ? 1 : 0.38))
             .background {
                 if workspaceStyle == .bubble {
-                    DaBinBubbleSurface(tint: accent, role: showsText ? .control : .orb,
-                                      highlighted: hovered || focused, pressed: configuration.isPressed)
-                        .padding(showsText ? 1 : 4)
-                        .opacity(isActive || hovered || configuration.isPressed ? 1 : 0.55)
+                    if showsText || isActive || hovered || focused || configuration.isPressed {
+                        DaBinBubbleSurface(tint: accent, role: showsText ? .control : .orb,
+                                          highlighted: hovered || focused || isActive, pressed: configuration.isPressed)
+                            .padding(showsText ? 1 : 3)
+                    }
                 } else {
                     RoundedRectangle(cornerRadius: 8).fill(!enabled ? Color.clear : configuration.isPressed ? Palette.line
                                                 : isActive || hovered ? Palette.soft : Color.clear)

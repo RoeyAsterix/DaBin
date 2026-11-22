@@ -231,15 +231,136 @@ import Foundation
                    "Restoring a deleted project's independently archived note keeps that note archived without archiving its restored project")
     }
 
+    private static func pendingProjectNotes(_ root: URL) async throws {
+        let f = try await fixture(root)
+        defer { f.store.cancelArchiveRepair() }
+        let text = "Unpublished changes to the Source project notes"
+        f.workspace.stageScratchpad(text: text, richTextRTFD: nil, project: "Source")
+        try rejects({
+            _ = try f.store.manageCards(captureIDs: [f.task], notes: [f.note], action: .trash, workspace: f.workspace)
+        }, "A mixed delete protects a selected project note with pending edits")
+        try expect(f.store.captures.contains { $0.id == f.task } && f.workspace.scratchpad(project: "Source") == text,
+                   "A rejected delete preserves the whole selection and pending text")
+        for action in [CardManagementAction.archive, .restore, .trash] {
+            _ = try f.store.manageCards(captureIDs: [f.caption], notes: [], action: action, workspace: f.workspace)
+            try expect(f.workspace.scratchpad(project: "Source") == text && f.workspace.hasUnsavedChanges,
+                       "Unrelated card actions retain the original pending note")
+        }
+        try f.workspace.flushPendingScratchpads()
+        let reopened = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { reopened.cancelArchiveRepair() }
+        try expect(reopened.trashedCaptures.contains { $0.id == f.caption }
+            && WorkspaceStore(root: root).scratchpad(project: "Source") == text,
+                   "Reopening recovers the deleted card and the independently saved note")
+    }
+
+    private static func deletedNoteVisibility(_ root: URL) throws {
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { store.cancelArchiveRepair() }
+        let workspace = WorkspaceStore(root: root)
+        let project = "Field guide"
+        let key = WorkspaceSnapshot.projectKey(project)
+        try workspace.setScratchpad(text: "Original field notes", project: project)
+        let original = workspace.scratchpadNote(project: project)
+        _ = try store.manageCards(captureIDs: [], notes: [original], action: .archive, workspace: workspace)
+        _ = try store.manageProject(name: project, action: .delete, workspace: workspace)
+        let receipt = try requireDeletedNote(workspace.deletedScratchpads.first)
+        try expect(!workspace.isNoteArchived(project: project), "The empty project slot is free of the deleted note's archive flag")
+        let reopened = WorkspaceStore(root: root)
+        try reopened.restoreDeletedScratchpad(id: receipt.id)
+        try expect(reopened.scratchpadNote(project: project) == original && reopened.isNoteArchived(project: project),
+                   "Restoring an archived note after a restart restores its text and archive choice")
+        let again = try reopened.trashScratchpad(project: project)
+        try reopened.setScratchpad(text: "New brief under the same name", project: project)
+        try expect(!reopened.isNoteArchived(project: project), "A replacement note is immediately visible")
+        try rejects({ try reopened.restoreDeletedScratchpad(id: again.id) }, "The original cannot overwrite a replacement note")
+        let current = reopened.scratchpadNote(project: project)
+        _ = try store.manageCards(captureIDs: [], notes: [current], action: .archive, workspace: reopened)
+        try reopened.permanentDeleteScratchpad(id: again.id)
+        let final = WorkspaceStore(root: root)
+        try expect(final.scratchpadNote(project: project) == current && final.isNoteArchived(project: project),
+                   "Permanently deleting the old note preserves the new note and its own archive choice")
+        _ = try store.manageProject(name: project, action: .delete, workspace: final)
+        try final.permanentDeleteScratchpad(id: requireDeletedNote(final.deletedScratchpads.first).id)
+        try final.createProject(name: project, colorHex: "AB1234")
+        try final.setScratchpad(text: "Fresh notebook", project: project)
+        let recreated = WorkspaceStore(root: root)
+        try expect(recreated.snapshot.scratchpads[key]?.text == "Fresh notebook" && !recreated.isNoteArchived(project: project),
+                   "Recreating a deleted project by name leaves its newly authored note visible after restart")
+    }
+
+    private static func requireDeletedNote(_ item: WorkspaceDeletedScratchpad?) throws -> WorkspaceDeletedScratchpad {
+        guard let item else { throw NSError(domain: "CardManagementTests", code: -2) }
+        return item
+    }
+
+    private static func transferredNoteVisibility(_ root: URL) throws {
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { store.cancelArchiveRepair() }
+        let workspace = WorkspaceStore(root: root)
+        for (source, destination, text, archivedTarget) in [
+            ("Brief A", "Client A", "Original working brief", false),
+            ("Brief B", "Client B", "", false),
+            ("Brief C", "Client C", "Archived destination brief", true)
+        ] {
+            try workspace.setScratchpad(text: "Material from " + source, project: source)
+            try workspace.setScratchpad(text: text, project: destination)
+            let archived = archivedTarget ? [workspace.scratchpadNote(project: destination)] : [workspace.scratchpadNote(project: source)]
+            _ = try store.manageCards(captureIDs: [], notes: archived, action: .archive, workspace: workspace)
+            _ = try store.manageProject(name: source, action: .moveAll(to: destination), workspace: workspace)
+            let result = WorkspaceStore(root: root)
+            try expect(result.scratchpad(project: destination).contains("Material from " + source) &&
+                       (text.isEmpty || result.scratchpad(project: destination).contains(text)), "Moving notes retains both texts")
+            try expect(result.isNoteArchived(project: destination) == (text.isEmpty || archivedTarget),
+                       "Existing destination notes retain their own visibility; an empty destination inherits the moved note's choice")
+            try expect(!result.isNoteArchived(project: source), "Moving notes frees the source project slot")
+        }
+    }
+
+    private static func legacyDeletedNoteVisibility(_ root: URL) throws {
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { store.cancelArchiveRepair() }
+        let workspace = WorkspaceStore(root: root)
+        let project = "Legacy field guide"
+        try workspace.setScratchpad(text: "Recovered legacy note", project: project)
+        let old = try workspace.trashScratchpad(project: project)
+        let file = root.appendingPathComponent(WorkspaceStore.filename)
+        var json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+        var receipts = json["deletedScratchpads"] as! [[String: Any]]
+        receipts[0].removeValue(forKey: "wasArchived")
+        json["deletedScratchpads"] = receipts
+        json["archivedNoteProjectKeys"] = [WorkspaceSnapshot.projectKey(project), WorkspaceSnapshot.projectKey("Removed without a receipt")]
+        try JSONSerialization.data(withJSONObject: json).write(to: file, options: .atomic)
+        let migrated = WorkspaceStore(root: root)
+        try expect(!migrated.isNoteArchived(project: project) && !migrated.isNoteArchived(project: "Removed without a receipt"),
+                   "Opening a legacy file frees archived slots without a live note")
+        try expect(migrated.deletedScratchpads.first?.wasArchived == true, "A legacy deleted note keeps its old archive choice")
+        let legacyBackup = try JSONDecoder().decode(WorkspaceSnapshot.self, from: Data(contentsOf: file))
+        let imported = try WorkspaceSnapshot.merging(legacyBackup, into: WorkspaceSnapshot())
+        try expect(imported.deletedScratchpads?.first?.wasArchived == true && imported.archivedNoteProjectKeys == nil,
+                   "Importing an older backup restores the receipt's visibility without hiding an empty project slot")
+        var local = imported
+        local.deletedScratchpads?[0].wasArchived = false
+        let merged = try WorkspaceSnapshot.merging(legacyBackup, into: local)
+        try expect(merged == local, "A repeated backup preserves the local visibility of an otherwise identical deleted note")
+        try migrated.restoreDeletedScratchpad(id: old.id)
+        try expect(migrated.scratchpadNote(project: project) == old.note && migrated.isNoteArchived(project: project),
+                   "Restoring a migrated note restores its contents and legacy visibility")
+    }
+
     static func main() async throws {
         let root = files.temporaryDirectory.appendingPathComponent("DaBinCardManagement-" + UUID().uuidString)
         try files.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: root) }
         try await archiveFamilies(root.appendingPathComponent("archive"))
         try await mixedTrashAndRestore(root.appendingPathComponent("trash"))
+        try await pendingProjectNotes(root.appendingPathComponent("drafts"))
         try await validationAndRollback(root.appendingPathComponent("rollback"))
         try await backupArchiveChoices(root.appendingPathComponent("backups"))
         try archivedNoteDeletion(root.appendingPathComponent("deleted-archive"))
+        try deletedNoteVisibility(root.appendingPathComponent("note-ownership"))
+        try transferredNoteVisibility(root.appendingPathComponent("move-note-visibility"))
+        try legacyDeletedNoteVisibility(root.appendingPathComponent("legacy-note-visibility"))
         print("PASS: \(checks) mixed-card archive/trash/restore, family inheritance, note validation, rollback and original preservation checks; synthetic archives only.")
     }
 }

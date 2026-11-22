@@ -47,7 +47,7 @@ import Combine
         let visibility = CardArchiveVisibility(workspace: workspace, records: store.captures)
         let summary = Summary(
             itemCount: ProjectWorkspaceContents.itemCount(in: project,
-                captures: store.captures.filter { !visibility.isArchived($0) },
+                captures: store.captures.filter { $0.showsWorkspaceCard && !visibility.isArchived($0) },
                 scratchpad: workspace.isNoteArchived(project: project) ? "" : workspace.scratchpad(project: project)),
             colorHex: workspace.projectColorHex(for: project) ?? WorkspaceStore.defaultProjectColorHex)
         self.project = project; value = summary; buildCount += 1

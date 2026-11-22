@@ -8,18 +8,30 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "arm64-apple-macosx14.0"
 RESOURCE_TYPES = {
+    "Resources/AIWorkClaude.svg": "image.svg",
+    "Resources/AIWorkFigma.svg": "image.svg",
     "Resources/AppIcon.icns": "image.icns",
     "Resources/DaBinIslandReminder.png": "image.png",
     "Resources/DaBinWalkthroughRobot.png": "image.png",
     "Resources/PrivacyInfo.xcprivacy": "text.xml",
     "Resources/PrivacyPolicy.md": "text",
+    "Resources/export_codex_ai_work.py": "text.script.python",
     "Resources/ReMarkableFormatNotices.txt": "text",
+    "Resources/ZstandardLicense.txt": "text",
     "Resources/robot.svg": "image.svg",
 }
 
 def sources(include_main=True):
     result = sorted(ROOT.glob("Sources/DaBin/*.swift"))
     return result if include_main else [p for p in result if p.name != "DaBinMain.swift"]
+
+def decoder_inputs(root):
+    folder = root / "ThirdParty/Zstandard"
+    return sorted(path for path in folder.rglob("*") if path.suffix in {".c", ".h", ".modulemap"})
+
+def decoder_compile_command(root, output):
+    return ["xcrun", "clang", "-target", TARGET, "-std=c99", "-O2", "-fvisibility=hidden",
+            "-c", root / "ThirdParty/Zstandard/zstddeclib.c", "-o", output]
 
 def resources():
     return [ROOT / name for name in sorted(RESOURCE_TYPES)]
@@ -52,7 +64,7 @@ def fingerprint(values):
     return hashlib.sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 def build_inventory():
-    paths = sources() + resources() + [ROOT / "Resources/Info.plist", ROOT / "Resources/DaBin.entitlements",
+    paths = sources() + resources() + decoder_inputs(ROOT) + [ROOT / "Resources/Info.plist", ROOT / "Resources/DaBin.entitlements",
                                      ROOT / "Resources/DaBinVoiceHelper.entitlements"]
     paths += sorted(ROOT.glob("scripts/*.py")) + sorted(ROOT.glob("scripts/*.sh"))
     paths += sorted(ROOT.glob("UpdateTools/*.swift"))

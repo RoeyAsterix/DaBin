@@ -12,7 +12,7 @@ struct ReminderClockEditor: View {
     @Binding var hours: Int
     @Binding var minutes: Int
 
-    private var controlFont: CGFloat { min(15, max(12, zoom.fontSize(13))) }
+    private var controlFont: CGFloat { zoom.fontSize(13, minimum: 12, maximum: 15) }
     private var summary: String {
         if mode == .date { return date.formatted(date: .abbreviated, time: .shortened) }
         return hours == 0 ? "In \(minutes) minutes" : "In \(hours)h \(minutes)m"
@@ -48,8 +48,7 @@ struct ReminderClockEditor: View {
                         durationField("Minutes", value: $minutes, identifier: "reminder-countdown-minutes")
                     }
                 } else {
-                    // Separate native fields keep both controls readable when
-                    // the pane is narrow; they continue editing one Date value.
+                    // Date and time can wrap independently in a narrow task pane.
                     BuddyActionFlow {
                         DaBinDateField(title: "Reminder date", selection: $date,
                                        id: "reminder-date-time", hidesLabel: true)
@@ -61,7 +60,7 @@ struct ReminderClockEditor: View {
                     }
                 }
                 Text(mode == .countdown ? "Countdown starts when saved." : TimeZone.current.identifier)
-                    .font(.system(size: min(13, max(11, zoom.fontSize(11))))).foregroundStyle(Palette.muted)
+                    .font(.system(size: zoom.fontSize(11, minimum: 11, maximum: 13))).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }.padding(workspaceStyle == .bubble ? 0 : 8).frame(maxWidth: .infinity, alignment: .leading)
@@ -149,7 +148,7 @@ struct ReminderClockEditor: View {
         HStack(spacing: 5) {
             Text(title).font(.system(size: controlFont)).foregroundStyle(Palette.muted)
             TextField(title, value: value, format: .number.grouping(.never))
-                .font(.system(size: min(22, zoom.fontSize(18)), design: .rounded)).monospacedDigit()
+                .font(.system(size: zoom.fontSize(18, maximum: 22), design: .rounded)).monospacedDigit()
                 .textFieldStyle(ReminderNumberFieldStyle(bubble: workspaceStyle == .bubble, accent: accent))
                 .multilineTextAlignment(.center).frame(width: 56, height: 32)
                 .accessibilityLabel("Countdown \(title.lowercased())")

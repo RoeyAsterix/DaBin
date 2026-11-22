@@ -157,6 +157,7 @@ struct HourlyCaptureCard: View {
                     }.disabled(removalUnavailable)
                         .accessibilityIdentifier("capture-delete-action-\(action.id.uuidString)")
                 } label: { moreLabel }
+                    .bubbleFloatingMenuSource("action-" + action.id.uuidString)
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .foregroundStyle(accent)
                     .accessibilityLabel("More actions for \(action.primary.captureOrigin.displayName) at \(captureClock(action.primary))")
@@ -206,6 +207,7 @@ struct HourlyCaptureCard: View {
             }.disabled(removalUnavailable)
                 .accessibilityIdentifier("capture-delete-hour-\(hourIdentity)")
         } label: { moreLabel }
+            .bubbleFloatingMenuSource("hour-" + hourIdentity)
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .foregroundStyle(accent).accessibilityLabel("More actions for \(summaryTitle)")
             .accessibilityIdentifier("capture-more-hour-\(hourIdentity)")

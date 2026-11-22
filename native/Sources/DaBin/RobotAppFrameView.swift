@@ -38,7 +38,8 @@ public final class RobotAppFrameView: NSView {
     var onDragStarted: ((CGPoint) -> Void)?
     var onDragEnded: ((CGPoint) -> Void)?
     private var dragSession: WindowDragSession?
-    private var resizeGesture: (edge: BoardResizeGeometry.Edge, pointer: CGPoint, frame: CGRect, visible: CGRect)?
+    private var resizeGesture: (edge: BoardResizeGeometry.Edge, pointer: CGPoint, lastPointer: CGPoint,
+                                frame: CGRect, visible: CGRect)?
     private var pendingHeadPress: CGPoint?
     var headInteractionBounds: CGRect { headLayer.frame.intersection(bounds) }
     private(set) var taskCelebrationCount = 0
@@ -182,15 +183,15 @@ public final class RobotAppFrameView: NSView {
             contentRevealMask.bounds = contentContainer.bounds
             contentRevealMask.position = CGPoint(x: contentContainer.bounds.midX,
                                                  y: contentContainer.bounds.midY)
-            contentRevealMask.path = BoardWindowChrome.path(in: contentContainer.bounds)
+            contentRevealMask.path = BoardWindowChrome.revealPath(in: contentContainer.bounds, bubble: bubbleChromeEnabled)
 
             // The frame still owns its resize regions in Bubble. Its hidden
             // metal rails need geometry only for transitions or Classic.
             if !bubbleChromeEnabled || phase != .open {
                 layoutTorso()
-                layoutArms()
                 layoutOutlineAndSeam()
             }
+            layoutArms()
             layoutHead()
             layoutLegs()
             updateChromeBackingScale()
@@ -210,20 +211,21 @@ public final class RobotAppFrameView: NSView {
         updateChromeBackingScale()
     }
 
-    /// The robot and its existing drag/resize regions stay mounted. Only the
-    /// metal pieces outlining the hosted workspace are removed in Bubble.
+    /// The robot's hands stay attached to both surfaces. Bubble supplies its
+    /// own rim inside the hosted board, following the same path as the reveal.
     func setBubbleChromeEnabled(_ enabled: Bool) {
         guard enabled != bubbleChromeEnabled else { return }
         bubbleChromeEnabled = enabled
         updateInputBacking()
         withoutActions {
+            contentRevealMask.path = BoardWindowChrome.revealPath(in: contentContainer.bounds, bubble: enabled)
+            updateLimbFinish()
             if !enabled && !bounds.isEmpty {
                 layoutTorso()
-                layoutArms()
                 layoutOutlineAndSeam()
             }
             for chrome in [leftTorsoLayer, rightTorsoLayer, frameOutlineLayer,
-                           centerSeamLayer, transitionSeamLayer, leftArmLayer, rightArmLayer] as [CALayer] {
+                           centerSeamLayer, transitionSeamLayer] as [CALayer] {
                 chrome.isHidden = enabled
             }
         }
@@ -291,8 +293,7 @@ public final class RobotAppFrameView: NSView {
         let localPoint = superview.map { convert(point, from: $0) } ?? point
         let containerPoint = contentContainer.convert(localPoint, from: self)
         if acceptsHeadInteraction(at: localPoint) { return self }
-        if !isTransitioning, onResize != nil,
-           !BoardResizeGeometry.interactionEdge(at: localPoint, in: bounds).isEmpty { return self }
+        if !resizeEdge(at: localPoint).isEmpty { return self }
         if !isTransitioning, onDragStarted != nil,
            BoardResizeGeometry.dragRegion(in: bounds).contains(localPoint) { return self }
         guard contentView.frame.contains(containerPoint) else { return nil }
@@ -351,7 +352,7 @@ public final class RobotAppFrameView: NSView {
     public override func mouseDown(with event: NSEvent) {
         guard event.type == .leftMouseDown, let window, isFrameVisible, !isTransitioning else { return }
         let localPoint = convert(event.locationInWindow, from: nil)
-        let edge = BoardResizeGeometry.interactionEdge(at: localPoint, in: bounds)
+        let edge = resizeEdge(at: localPoint)
         let pointer = WindowDragSession.screenPoint(for: event, in: window)
         if acceptsHeadInteraction(at: localPoint) {
             // A first click must not restore an expanded window or resize it:
@@ -375,6 +376,20 @@ public final class RobotAppFrameView: NSView {
         beginWindowInteraction(edge: edge, at: pointer, in: window)
     }
 
+    /// A resize begins outside the hosted board. Its menus keep their selection
+    /// while the frame changes, just as they do during a keyboard resize.
+    func handlesResizeMouseDown(_ event: NSEvent) -> Bool {
+        guard event.type == .leftMouseDown, let window, event.window === window,
+              isFrameVisible, !isHidden, !contentView.isHidden, !isTransitioning else { return false }
+        let point = convert(event.locationInWindow, from: nil)
+        return !acceptsHeadInteraction(at: point) && !resizeEdge(at: point).isEmpty
+    }
+
+    private func resizeEdge(at point: CGPoint) -> BoardResizeGeometry.Edge {
+        guard onResize != nil else { return [] }
+        return BoardResizeGeometry.interactionEdge(at: point, in: bounds)
+    }
+
     private func acceptsHeadInteraction(at point: CGPoint) -> Bool {
         onCollapse != nil && phase == .open && !headLayer.isHidden
             && headInteractionBounds.contains(point)
@@ -389,7 +404,7 @@ public final class RobotAppFrameView: NSView {
         }
         guard onResize != nil, let screen = window.screen else { return }
         onResizeStarted?()
-        resizeGesture = (edge, pointer, window.frame, screen.visibleFrame)
+        resizeGesture = (edge, pointer, pointer, window.frame, screen.visibleFrame)
     }
 
     public override func mouseDragged(with event: NSEvent) {
@@ -404,7 +419,12 @@ public final class RobotAppFrameView: NSView {
             window.setFrameOrigin(dragSession.origin(at: pointer))
             return
         }
-        guard let gesture = resizeGesture else { return }
+        resize(to: pointer)
+    }
+
+    private func resize(to pointer: CGPoint) {
+        guard let gesture = resizeGesture, pointer != gesture.lastPointer else { return }
+        resizeGesture?.lastPointer = pointer
         onResize?(BoardResizeGeometry.resized(gesture.frame, edge: gesture.edge,
             delta: CGPoint(x: pointer.x - gesture.pointer.x, y: pointer.y - gesture.pointer.y),
             visible: gesture.visible))
@@ -413,6 +433,7 @@ public final class RobotAppFrameView: NSView {
     public override func mouseUp(with event: NSEvent) {
         pendingHeadPress = nil
         if resizeGesture != nil {
+            if let window { resize(to: WindowDragSession.screenPoint(for: event, in: window)) }
             resizeGesture = nil
             onResizeEnded?()
         } else if dragSession != nil {
@@ -587,18 +608,14 @@ public final class RobotAppFrameView: NSView {
         for (arm, highlight, hardware) in [(leftArmLayer, leftArmHighlight, leftArmHardware),
                                            (rightArmLayer, rightArmHighlight, rightArmHardware)] {
             arm.fillColor = nil
-            arm.strokeColor = QuietOrbitVisualStyle.color(0x554760)
             arm.lineWidth = 3.5
             arm.lineCap = .round
             arm.lineJoin = .round
             highlight.fillColor = nil
-            highlight.strokeColor = QuietOrbitVisualStyle.color(QuietOrbitVisualStyle.silver[1])
             highlight.lineWidth = 2
             highlight.lineCap = .round
             highlight.lineJoin = .round
             arm.addSublayer(highlight)
-            hardware.fillColor = QuietOrbitVisualStyle.color(QuietOrbitVisualStyle.silver[1])
-            hardware.strokeColor = QuietOrbitVisualStyle.color(0x766285)
             hardware.lineWidth = 0.6
             arm.addSublayer(hardware)
             arm.zPosition = 23
@@ -606,6 +623,7 @@ public final class RobotAppFrameView: NSView {
         }
 
         configureLegs()
+        updateLimbFinish()
         legsLayer.zPosition = 23
         root.addSublayer(legsLayer)
     }
@@ -643,23 +661,33 @@ public final class RobotAppFrameView: NSView {
         layer?.addSublayer(compactBodyLayer)
     }
 
+    private func updateLimbFinish() {
+        let edge = QuietOrbitVisualStyle.color(bubbleChromeEnabled ? 0x51475C : 0x554760)
+        let highlight = QuietOrbitVisualStyle.color(bubbleChromeEnabled ? 0xE1DCEC : QuietOrbitVisualStyle.silver[1])
+        let joint = QuietOrbitVisualStyle.color(bubbleChromeEnabled ? 0x93849F : 0x766285)
+        for layer in [leftArmLayer, rightArmLayer, leftLegLayer, rightLegLayer] { layer.strokeColor = edge }
+        for layer in [leftArmHighlight, rightArmHighlight, leftLegHighlight, rightLegHighlight] {
+            layer.strokeColor = highlight
+        }
+        for layer in [leftArmHardware, rightArmHardware, leftFootLayer, rightFootLayer] {
+            layer.fillColor = highlight
+            layer.strokeColor = joint
+        }
+    }
+
     private func configureLegs() {
         legsLayer.masksToBounds = false
         for (leg, highlight) in [(leftLegLayer, leftLegHighlight), (rightLegLayer, rightLegHighlight)] {
             leg.fillColor = nil
-            leg.strokeColor = QuietOrbitVisualStyle.color(0x554760)
             leg.lineWidth = 4
             leg.lineCap = .round
             highlight.fillColor = nil
-            highlight.strokeColor = QuietOrbitVisualStyle.color(QuietOrbitVisualStyle.silver[1])
             highlight.lineWidth = 2.3
             highlight.lineCap = .round
             leg.addSublayer(highlight)
             legsLayer.addSublayer(leg)
         }
         for foot in [leftFootLayer, rightFootLayer] {
-            foot.fillColor = QuietOrbitVisualStyle.color(QuietOrbitVisualStyle.silver[1])
-            foot.strokeColor = QuietOrbitVisualStyle.color(0x766285)
             foot.lineWidth = 0.8
             legsLayer.addSublayer(foot)
         }

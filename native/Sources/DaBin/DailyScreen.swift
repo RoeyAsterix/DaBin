@@ -27,24 +27,32 @@ struct DailyGridLayout {
 @MainActor
 struct DailyScreen: View {
     @Environment(\.workspaceZoom) private var zoom
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.daBinAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var state: AppState
     @State private var restingColumnCount: Int?
+    @State private var cardMenus = BubbleCardMenuContinuity()
 
     var body: some View {
-        let receipts = state.projectReceiptCaptures(for: state.selectedDay)
-        let cards = HourlyCaptureFeed.cards(from: receipts, filter: state.filter)
-        CaptionSelectionScope(state: state, captures: cards.flatMap(\.captures),
-                              contextID: "daily-" + CaptureCalendar.dayString(state.selectedDay)) {
+        let day = state.dailyCaptureSnapshot
+        let receipts = day.allCaptures
+        let cards = day.cards
+        CaptionSelectionScope(state: state, captures: day.captures,
+                              contextID: "daily-" + CaptureCalendar.dayString(state.selectedDay),
+                              showsSelectionPrompt: workspaceStyle != .bubble) {
         VStack(spacing: 0) {
             if cards.isEmpty {
                 VStack(spacing: 4) {
                     Spacer(minLength: 0)
                     BoredRobotView(isActive: state.isBoardVisible && !reduceMotion).frame(width: 56, height: 68)
-                    Text(receipts.isEmpty ? "Catch something worth keeping" : "No \(state.filter.title.lowercased()) on this day")
+                    Text(state.timelineAIWorkFilter.isActive ? "No matching AI work on this day" :
+                        (receipts.isEmpty ? "Catch something worth keeping" : "No \(state.captionFilter.title.lowercased()) on this day"))
                         .font(.system(size: 14, weight: .medium))
-                    if receipts.isEmpty {
+                    if state.timelineAIWorkFilter.isActive {
+                        Button("Clear AI filters") { state.timelineAIWorkFilter = AIWorkFilter() }
+                            .buttonStyle(.link).font(.caption)
+                    } else if receipts.isEmpty {
                         Text("Drop a file here, paste from the clipboard, or write a note.")
                             .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                         Button("New note") { state.openNewNote() }
@@ -60,25 +68,43 @@ struct DailyScreen: View {
                 GeometryReader { geometry in
                     let layout = DailyGridLayout(width: geometry.size.width, zoom: zoom,
                         retainedColumns: zoom.isInteracting ? restingColumnCount : nil)
+                    // Pack small neighbours by their actual width on a narrow board.
+                    // On a wide board, a change of media type must not start a new row.
+                    let compactBubbles = workspaceStyle == .bubble && layout.columnCount == 1
+                    let bubbleRows = compactBubbles ? BubbleDayRows(cards: cards, columns: 1) : nil
                     ScrollView {
-                        LazyVGrid(columns: layout.columns, alignment: .leading,
-                                  spacing: max(0, layout.spacing - 12)) {
-                            ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-                                feedCard(card)
-                                    .environment(\.bubbleStackIndex, index)
-                                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                                    .accessibilityElement(children: .contain)
-                                    .accessibilityIdentifier("daily-card-" + (card.captures.first?.id.uuidString ?? ""))
-                                    .id(card.id)
+                        Group {
+                            if let bubbleRows {
+                                LazyVStack(alignment: .leading, spacing: 7) {
+                                    ForEach(bubbleRows.rows) { row in
+                                        BuddyActionFlow(spacing: 7, topAligned: true) {
+                                            ForEach(Array(row.cards.enumerated()), id: \.element.id) { offset, card in
+                                                dailyCard(card, index: row.start + offset)
+                                                    .modifier(BubbleFeedCardWidth(maximum: 400 * sqrt(zoom.factor)))
+                                            }
+                                        }
+                                        .id(row.id)
+                                    }
+                                }.scrollTargetLayout()
+                            } else {
+                                LazyVGrid(columns: layout.columns, alignment: .leading,
+                                          spacing: workspaceStyle == .bubble ? 8 : max(0, layout.spacing - 12)) {
+                                    ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                                        dailyCard(card, index: index)
+                                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                                            .id(card.id)
+                                    }
+                                }.scrollTargetLayout()
                             }
                         }
-                        .scrollTargetLayout()
-                        .padding(.horizontal, layout.horizontalPadding)
+                        .padding(.horizontal, workspaceStyle == .bubble ? 14 : layout.horizontalPadding)
+                        .padding(.top, workspaceStyle == .bubble ? 3 : 0)
                         .padding(.bottom, 8)
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("daily-grid")
                     }
-                    .scrollPosition(id: $state.dailyScrollID, anchor: .top)
+                    .bubbleMenuGrid(cardMenus)
+                    .scrollPosition(id: scrollAnchor(rows: bubbleRows), anchor: .top)
                     // Reflow once when a pinch settles, rather than moving
                     // cards between columns on every magnification event.
                     .onChange(of: layout.columnCount, initial: true) { _, count in
@@ -96,10 +122,34 @@ struct DailyScreen: View {
         }
     }
 
+    private func scrollAnchor(rows: BubbleDayRows?) -> Binding<CaptureFeedCardID?> {
+        guard let rows else { return $state.dailyScrollID }
+        return Binding(get: { rows.anchor(for: state.dailyScrollID) }, set: { row in
+            // Preserve an explicit jump to a particular item within this row.
+            // A transient nil while SwiftUI materializes a destination must
+            // not discard an explicit jump. Manual scrolling saves the first
+            // visible capture, independent of the lazy row's oldest-member ID.
+            if let row, row != rows.anchor(for: state.dailyScrollID) {
+                state.dailyScrollID = rows.firstItem(inRow: row)
+            }
+        })
+    }
+
+    private func dailyCard(_ card: CaptureFeedCard, index: Int?) -> some View {
+        feedCard(card)
+            .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .topLeading)
+            .environment(\.bubbleStackIndex, index)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("daily-card-" + (card.captures.first?.id.uuidString ?? ""))
+    }
+
     @ViewBuilder private func feedCard(_ card: CaptureFeedCard) -> some View {
         switch card {
         case .capture(let captureCard):
-            if captureCard.isImportedBatch {
+            if captureCard.isAIThreadDay {
+                AIWorkDayCard(state: state, group: captureCard)
+                    .workspaceZoomItem("capture:" + captureCard.primary.id.uuidString)
+            } else if captureCard.isImportedBatch {
                 GroupedCaptureCard(state: state, group: captureCard)
                     .workspaceZoomItem("capture:" + captureCard.primary.id.uuidString)
             } else {
@@ -111,4 +161,14 @@ struct DailyScreen: View {
         }
     }
 
+}
+
+private struct BubbleFeedCardWidth: ViewModifier {
+    let maximum: CGFloat
+
+    func body(content: Content) -> some View {
+        CaptureCardWidthLayout(fitsContent: true) {
+            content.frame(maxWidth: maximum, alignment: .leading)
+        }
+    }
 }

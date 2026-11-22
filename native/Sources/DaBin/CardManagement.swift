@@ -80,7 +80,8 @@ struct CardManagementResult: Sendable {
                     from: JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])))
             }
             for (key, note) in zip(noteKeys, notes) {
-                next.deletedScratchpads = (next.deletedScratchpads ?? []) + [WorkspaceDeletedScratchpad(note: note, deletedAt: now)]
+                let receipt = WorkspaceDeletedScratchpad(note: note, deletedAt: now, wasArchived: archivedNotes.remove(key) != nil)
+                next.deletedScratchpads = (next.deletedScratchpads ?? []) + [receipt]
                 next.scratchpads[key] = WorkspaceScratchpad(text: "", projectName: note.projectName, updatedAt: now)
             }
             if let selected = next.selectedCaptureID, familyIDs.contains(selected) { next.selectedCaptureID = nil }

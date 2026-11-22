@@ -67,7 +67,7 @@ struct NewTaskScreen: View {
                     DaBinMenuAction("Manage projects…") { state.presentProjectManagement(project: state.newTaskProject) }
                 } label: {
                     HStack(spacing: 5) {
-                        Label(state.newTaskProject ?? "Captions", systemImage: state.newTaskProject == nil ? "tray" : "folder")
+                        Label(state.newTaskProject ?? "Unfiled", systemImage: state.newTaskProject == nil ? "tray" : "folder")
                             .lineLimit(2)
                         Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
                             .accessibilityHidden(true)
@@ -75,8 +75,8 @@ struct NewTaskScreen: View {
                         .contentShape(Rectangle())
                 }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                     .accessibilityIdentifier("new-task-project-menu")
-                    .accessibilityLabel("Save task to \(state.newTaskProject ?? "Captions")")
-                    .buddyHelp("Save task to \(state.newTaskProject ?? "Captions")")
+                    .accessibilityLabel("Save task to \(state.newTaskProject ?? "Unfiled")")
+                    .buddyHelp("Save task to \(state.newTaskProject ?? "Unfiled")")
                 Spacer(minLength: 0)
                 Button("Cancel") { state.cancelNewTask() }.buttonStyle(.bordered)
                 Button("Add task") { state.saveNewTask() }.buttonStyle(.borderedProminent)

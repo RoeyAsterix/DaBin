@@ -120,7 +120,7 @@ enum HourlyCaptureFeed {
         // Tasks need an individual status control and carryover position even
         // when their original receipt belonged to an automatic hour.
         let individualCaptures = indexed.filter { !$0.capture.captureOrigin.isAutomatic || $0.capture.isTask }.map(\.capture)
-        var seeds = CaptureCardGroup.cards(from: individualCaptures).map { card -> FeedSeed in
+        var seeds = CaptureCardGroup.cards(from: individualCaptures, groupAIThreads: true).map { card -> FeedSeed in
             let position = card.captures.compactMap { positionByID[$0.id] }.min() ?? Int.max
             return .manual(card: card, position: position)
         }
@@ -191,7 +191,7 @@ enum HourlyCaptureFeed {
     }
 
     private static func visibleCards(in captures: [Capture], filter: CaptureFilter) -> [CaptureCardGroup] {
-        CaptureCardGroup.cards(from: captures.filter { filter.includes($0) })
+        CaptureCardGroup.cards(from: captures.filter { filter.includes($0) }, groupAIThreads: true)
     }
 }
 

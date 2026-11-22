@@ -129,6 +129,7 @@ final class RobotView: NSView {
 
     var hoverBounds: NSRect { isIslandStage || cornerCharacterFrame != nil || recordingSignIsVisible ? interactionBounds : bounds.insetBy(dx: 4, dy: 4) }
     var mood: RobotMood { character.mood }
+    var currentReceiptReaction: RobotReceiptReaction? { character.currentReceiptReaction }
     var motionState: RobotMotionState { character.motionState }
     var hasActiveAmbientMotion: Bool { character.hasActiveAmbientMotion }
     var isSaving = false {
@@ -430,6 +431,7 @@ final class RobotView: NSView {
         isOverDrop = active
         if active {
             clearFeedback()
+            recordingSign.cancelSavedReaction()
             companionEntrance = nil; companionProgress = 0; settleOrbitForCapture()
         }
         character.send(.acceptedDrag(active))
@@ -450,6 +452,7 @@ final class RobotView: NSView {
 
     func hideCharacter() {
         clearFeedback()
+        recordingSign.cancelSavedReaction()
         companionEntrance = nil
         companionProgress = 0
         cancelOrbitTransition()
@@ -487,7 +490,10 @@ final class RobotView: NSView {
     }
 
     func refreshMotionPreference() {
-        if reduceMotion() { character.layer?.removeAnimation(forKey: "robot.edge-travel") }
+        if reduceMotion() {
+            character.layer?.removeAnimation(forKey: "robot.edge-travel")
+            recordingSign.cancelSavedReaction()
+        }
         if companionEntrance != nil { applyCompanionPose() }
         else { character.refreshMotionPreference() }
     }
@@ -600,6 +606,7 @@ final class RobotView: NSView {
         companionEntrance = nil
         cancelOrbitTransition()
         clearFeedback()
+        recordingSign.cancelSavedReaction()
         isSaving = false; isOverDrop = false
         isPresented = false
         character.stopMotion()
@@ -607,12 +614,19 @@ final class RobotView: NSView {
         updateIndicator()
     }
 
-    func digest(success: Bool, partial: Bool = false) {
+    func digest(success: Bool, partial: Bool = false, content: RobotReceiptContent = .caption) {
         companionEntrance = nil; companionProgress = 0
         clearFeedback()
         feedback = success ? (partial ? "!" : "✓") : "!"
         updateIndicator()
-        character.send(.result(success ? (partial ? .partialSuccess : .success) : .failure))
+        character.send(.result(success ? (partial ? .partialSuccess : .success) : .failure), receiptContent: content)
+        if success && !partial {
+            if recordingSign.projectName != nil && !recordingSign.isVoiceRecording {
+                recordingSign.playSavedReaction(content: content)
+            }
+        } else {
+            recordingSign.cancelSavedReaction()
+        }
         NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [
             .announcement: success ? (partial ? "Some captures saved; some items failed" : "Capture saved") : "Capture failed",
             .priority: NSAccessibilityPriorityLevel.medium.rawValue

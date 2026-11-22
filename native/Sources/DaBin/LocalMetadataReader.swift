@@ -10,6 +10,18 @@ enum LocalMetadataReader {
     }
 
     static func read(_ url: URL, maximumBytes: Int) throws -> Data {
+        var data = Data()
+        try scan(url, maximumBytes: maximumBytes, prepare: { data.reserveCapacity($0) }) { chunk in
+            data.append(chunk.bindMemory(to: UInt8.self))
+        }
+        return data
+    }
+
+    /// Iterate a stable, bounded file without keeping a second full-size buffer.
+    /// Chunks are valid only until the consumer returns.
+    @discardableResult
+    static func scan(_ url: URL, maximumBytes: Int, prepare: (Int) -> Void = { _ in },
+                     consume: (UnsafeRawBufferPointer) throws -> Void) throws -> Int {
         guard url.isFileURL, maximumBytes > 0, maximumBytes < Int.max else {
             throw ReadError.invalidLocationOrLimit
         }
@@ -24,22 +36,25 @@ enum LocalMetadataReader {
             throw ReadError.notRegularFile
         }
         guard before.st_size <= Int64(maximumBytes) else { throw ReadError.tooLarge }
-        var data = Data()
-        data.reserveCapacity(Int(before.st_size))
+        prepare(Int(before.st_size))
+        var total = 0
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
         while true {
             // Read one extra byte at the boundary to detect a growing file,
             // without ever extending the returned buffer beyond its budget.
             let count = buffer.withUnsafeMutableBytes {
-                Darwin.read(descriptor, $0.baseAddress, min($0.count, maximumBytes - data.count + 1))
+                Darwin.read(descriptor, $0.baseAddress, min($0.count, maximumBytes - total + 1))
             }
             if count < 0 {
                 if errno == EINTR { continue }
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
             if count == 0 { break }
-            guard count <= maximumBytes - data.count else { throw ReadError.grewBeyondLimit }
-            data.append(contentsOf: buffer.prefix(count))
+            guard count <= maximumBytes - total else { throw ReadError.grewBeyondLimit }
+            try buffer.withUnsafeBytes { bytes in
+                try consume(UnsafeRawBufferPointer(rebasing: bytes[..<count]))
+            }
+            total += count
         }
         var after = stat()
         var current = stat()
@@ -47,13 +62,13 @@ enum LocalMetadataReader {
               url.path.withCString({ Darwin.lstat($0, &current) }) == 0,
               current.st_dev == before.st_dev, current.st_ino == before.st_ino,
               current.st_mode & S_IFMT == S_IFREG,
-              after.st_size == before.st_size, after.st_size == Int64(data.count),
+              after.st_size == before.st_size, after.st_size == Int64(total),
               after.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec,
               after.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec,
               after.st_ctimespec.tv_sec == before.st_ctimespec.tv_sec,
               after.st_ctimespec.tv_nsec == before.st_ctimespec.tv_nsec else {
             throw ReadError.changed
         }
-        return data
+        return total
     }
 }

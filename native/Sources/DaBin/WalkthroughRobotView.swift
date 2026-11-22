@@ -22,6 +22,7 @@ struct WalkthroughRobotCue: Equatable {
         case .createProject: return beat == .before ? .greet : .point
         case .capture, .dragOut, .projects: return .carry
         case .captureActions, .today: return .remind
+        case .followUp: return beat == .result ? .celebrate : .remind
         case .voice: return .listen
         case .remarkable: return .notebook
         case .finish: return .celebrate

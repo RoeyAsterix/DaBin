@@ -35,7 +35,7 @@ struct ExplorerProjectDay: Hashable, Sendable {
         return captures.filter { capture in
             let parent = capture.parentTaskID.flatMap { parents[$0] }
             let projectName = parent == nil ? capture.projectName : parent?.projectName
-            guard capture.deletedAt == nil, !visibility.isArchived(capture), project == nil || projectName == project,
+            guard capture.showsWorkspaceCard, capture.deletedAt == nil, !visibility.isArchived(capture), project == nil || projectName == project,
                   !(workspace.explorerUnfiledOnly && project == nil) || projectName == nil,
                   filter.includes(capture), !pinnedOnly || capture.isPinned,
                   workspace.sourceApplication == nil || WorkspaceQuery.sourceName(capture) == workspace.sourceApplication,

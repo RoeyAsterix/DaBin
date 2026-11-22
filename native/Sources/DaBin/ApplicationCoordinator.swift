@@ -40,7 +40,15 @@ final class ApplicationCoordinator {
     private(set) var isStopped = false
 
     convenience init() throws {
+        let archiveRoot = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+            appropriateFor: nil, create: false).appendingPathComponent("DaBin", isDirectory: true)
+        let newArchive = !FileManager.default.fileExists(atPath: archiveRoot.appendingPathComponent("metadata.store").path)
         try self.init(store: CaptureStore(repairArchiveOnOpen: false))
+        state.consumeFirstJobIntro = { [weak state] in
+            guard let state else { return false }
+            return WalkthroughFirstRun.consume(defaults: .standard,
+                newEmptyArchive: newArchive && state.store.captures.isEmpty && state.store.trashedCaptures.isEmpty)
+        }
     }
 
     init(store: CaptureStore, defaults: UserDefaults = .standard,
@@ -63,12 +71,6 @@ final class ApplicationCoordinator {
         let autoCapture = AutoCaptureService(settings: autoCaptureSettings, input: autoInput)
         let theme = ThemeSettings(defaults: defaults)
         let quickAccess = QuickAccessSettings(defaults: defaults)
-        let autoCaptureRobot = AutoCaptureRobotPresenter(
-            reduceMotion: { [weak quickAccess] in
-                quickAccess?.quietMode == true || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            },
-            accent: { [weak theme] in ThemeSettings.accentNSColor(for: theme?.selectedHex ?? ThemeSettings.defaultHex) },
-            appearance: { [weak theme] in NSAppearance(named: theme?.darkModeEnabled == true ? .darkAqua : .aqua) })
         let robotPlacement = RobotPlacementSettings(defaults: defaults)
         let taskTimerRobot = TaskTimerRobotPresenter(primaryScreen: taskTimerPrimaryScreen ?? { [weak robotPlacement] in
             AutoCaptureRobotGeometry.livePrimaryScreen(preferCameraIsland: robotPlacement?.home == .cameraIsland)
@@ -80,7 +82,8 @@ final class ApplicationCoordinator {
                              updates: updates, robotPlacement: robotPlacement,
                              autoCapture: autoCapture, quickAccessSettings: quickAccess,
                              workspaceZoom: WorkspaceZoomSettings(defaults: defaults),
-                             reMarkableSync: ReMarkableSyncController(store: store, defaults: defaults))
+                             reMarkableSync: ReMarkableSyncController(store: store, defaults: defaults),
+                             aiWorkSync: AIWorkSyncController(store: store, defaults: defaults))
         state.reMarkableSync.onWillUpdate = { [weak previews, weak contentIndex] capture in
             await previews?.cancel(for: capture.id)
             await contentIndex?.cancel(for: capture.id)
@@ -89,10 +92,21 @@ final class ApplicationCoordinator {
             previews?.process(captures)
             contentIndex?.process(captures)
         }
+        state.aiWorkSync.onImport = state.reMarkableSync.onDidUpdate
         autoCapture.projectProvider = { [weak state] in
             state?.libraryProject
         }
         let corners = CornerController(state: state, input: input, placementDefaults: defaults, theme: theme)
+        let autoCaptureRobot = AutoCaptureRobotPresenter(
+            primaryScreen: { [weak corners] in
+                guard let screen = corners?.recordingCompanionScreen() else { return nil }
+                return AutoCaptureRobotGeometry.screenValue(screen)
+            },
+            reduceMotion: { [weak quickAccess] in
+                quickAccess?.quietMode == true || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            },
+            accent: { [weak theme] in ThemeSettings.accentNSColor(for: theme?.selectedHex ?? ThemeSettings.defaultHex) },
+            appearance: { [weak theme] in NSAppearance(named: theme?.darkModeEnabled == true ? .darkAqua : .aqua) })
         let reminderAlerts = ReminderAlertCoordinator(store: store)
         let extendedView = CaptureExtendedWindowController(state: state, theme: theme)
         self.reminderAlerts = reminderAlerts
@@ -302,7 +316,7 @@ final class ApplicationCoordinator {
     /// to make a normal first launch discoverable; subsequent launches retain
     /// DaBin's quiet, corner-only behavior after the board is dismissed.
     func start(showDaily: Bool = false, installMenu: Bool = true, installStatusItem: Bool = true,
-               pointerPosition: @escaping () -> NSPoint = { NSEvent.mouseLocation }) {
+               pointerPosition: @escaping @MainActor @Sendable () -> NSPoint = { NSEvent.mouseLocation }) {
         guard !isStarted, !isStopped else { return }
         isStarted = true
         if installMenu { commands.install(); shortcuts.start() }
@@ -317,6 +331,7 @@ final class ApplicationCoordinator {
         prepareStartupDerivatives()
         store.startArchiveRepair()
         state.reMarkableSync.start()
+        state.aiWorkSync.start()
     }
 
     private func refreshRecordingPresentation() {
@@ -369,6 +384,7 @@ final class ApplicationCoordinator {
         pendingStartupDerivativeCount = 0
         state.clipboardRetention.shutdown()
         state.reMarkableSync.stop()
+        state.aiWorkSync.stop()
         store.cancelArchiveRepair()
         lifecycle.stop()
         reminderAlerts.stop()

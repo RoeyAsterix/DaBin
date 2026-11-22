@@ -3,12 +3,17 @@ import SwiftUI
 /// Hover and press feedback for rows inside a DaBin popover. The button keeps
 /// its native keyboard, focus and accessibility behavior.
 struct DaBinMenuRowButtonStyle: ButtonStyle {
+    var highlighted = false
+    var grouped = false
+
     func makeBody(configuration: Configuration) -> some View {
-        Row(configuration: configuration)
+        Row(configuration: configuration, highlighted: highlighted, grouped: grouped)
     }
 
     private struct Row: View {
         let configuration: ButtonStyle.Configuration
+        let highlighted: Bool
+        let grouped: Bool
         @Environment(\.daBinAccent) private var accent
         @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,11 +25,13 @@ struct DaBinMenuRowButtonStyle: ButtonStyle {
                 .contentShape(Rectangle())
                 .background {
                     if workspaceStyle == .bubble {
-                        // Keep content on the workspace behind this floating row
-                        // from showing through its label. Only the light changes.
-                        DaBinBubbleSurface(tint: accent, role: .control,
-                                          highlighted: isHovered, pressed: configuration.isPressed)
-                            .brightness(enabled && (isHovered || configuration.isPressed) ? 0.065 : 0)
+                        let active = enabled && (highlighted || isHovered || configuration.isPressed)
+                        if grouped {
+                            BubbleMenuRowFill(tint: accent, highlighted: active, pressed: configuration.isPressed)
+                        } else {
+                            DaBinBubbleSurface(tint: accent, role: .command,
+                                               highlighted: active, pressed: configuration.isPressed)
+                        }
                     } else {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(accent.opacity(enabled ? highlightOpacity : 0))
@@ -40,5 +47,29 @@ struct DaBinMenuRowButtonStyle: ButtonStyle {
             if configuration.isPressed { return 0.19 }
             return isHovered ? 0.11 : 0
         }
+    }
+}
+
+
+/// The menu supplies the opaque Bubble surface; only the row under the pointer
+/// or keyboard selection adds a second contour.
+struct BubbleMenuRowFill: View {
+    let tint: Color
+    let highlighted: Bool
+    var pressed = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        shape.fill(tint.opacity(highlighted ? (pressed ? 0.24 : scheme == .dark ? 0.20 : 0.12) : 0))
+            .overlay {
+                if highlighted {
+                    shape.strokeBorder(contrast == .increased ? Color.primary : tint.opacity(0.36),
+                                       lineWidth: contrast == .increased ? 1.5 : 0.75)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

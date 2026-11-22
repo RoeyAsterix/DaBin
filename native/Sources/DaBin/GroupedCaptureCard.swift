@@ -96,7 +96,8 @@ struct GroupedCaptureCard: View {
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold))
                 .frame(width: 32, height: 32).contentShape(Rectangle())
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        }.bubbleFloatingMenuSource("batch-" + primary.id.uuidString)
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .foregroundStyle(accent).accessibilityLabel("More batch actions").buddyHelp("More batch actions")
             .accessibilityIdentifier("capture-more-batch-\(primary.id.uuidString)")
     }

@@ -7,6 +7,10 @@ enum ProjectManagementAction: Equatable, Sendable {
     case moveAll(to: String)
     case remove
     case delete
+
+    var allowsOpenDrafts: Bool {
+        self == .archive || self == .restore || self == .delete
+    }
 }
 
 struct ProjectManagementResult: Sendable {
@@ -68,6 +72,7 @@ enum ProjectManagementError: LocalizedError {
                                                       captures: captures, workspace: original, now: now)
             var workspace = deleted.workspace
             let key = WorkspaceSnapshot.projectKey(name)
+            workspace.recordProjectDeletion(name, at: now)
             workspace.scratchpads.removeValue(forKey: key)
             workspace.projectShortcuts?.removeValue(forKey: name)
             workspace.projectColors?.removeValue(forKey: name)
@@ -246,7 +251,9 @@ enum ProjectManagementError: LocalizedError {
                 value.projectOrder?.removeAll { $0 == name }
                 archived.remove(name)
             }
-            value = value.rehomingProjectReferences(from: name, to: destination, keepSource: keepSource)
+            let destinationHadNote = scratchpads[destinationKey]?.text.isEmpty == false
+            value = value.rehomingProjectReferences(from: name, to: destination, keepSource: keepSource,
+                                                     destinationHadNote: destinationHadNote)
             if destination == nil {
                 // Project content deliberately kept by Remove must never turn
                 // into an unattended automatic copy eligible for retention.
@@ -260,12 +267,13 @@ enum ProjectManagementError: LocalizedError {
         return try value.validated()
     }
 
-    private func rehomingProjectReferences(from source: String, to destination: String?, keepSource: Bool) -> WorkspaceSnapshot {
+    private func rehomingProjectReferences(from source: String, to destination: String?, keepSource: Bool,
+                                            destinationHadNote: Bool = false) -> WorkspaceSnapshot {
         var value = self
         let sourceKey = Self.projectKey(source), destinationKey = Self.projectKey(destination)
         if value.archivedNoteProjectKeys?.contains(sourceKey) == true {
             value.archivedNoteProjectKeys?.removeAll { $0 == sourceKey }
-            if value.archivedNoteProjectKeys?.contains(destinationKey) != true {
+            if !destinationHadNote, value.archivedNoteProjectKeys?.contains(destinationKey) != true {
                 value.archivedNoteProjectKeys = (value.archivedNoteProjectKeys ?? []) + [destinationKey]
             }
         }
@@ -275,7 +283,7 @@ enum ProjectManagementError: LocalizedError {
                 return WorkspaceDeletedScratchpad(id: receipt.id,
                     note: WorkspaceScratchpad(text: receipt.note.text, projectName: destination,
                         updatedAt: receipt.note.updatedAt, richTextRTFD: receipt.note.richTextRTFD),
-                    deletedAt: receipt.deletedAt)
+                    deletedAt: receipt.deletedAt, wasArchived: receipt.wasArchived == true)
             }
         }
         if value.selectedProject == source {

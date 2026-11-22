@@ -121,7 +121,7 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
 
     private var acceptsCapture: Bool {
         guard let state, !state.isTutorialPresented, !state.isArchiveOperationRunning,
-              !state.showingProjectManagement else { return false }
+              !state.showingProjectManagement, !threadCoversBoard else { return false }
         // Day and Tasks accept independent batches while earlier files arrive.
         // Other destinations use consumers that reject a second active import;
         // do not acknowledge a native drop or shortcut they cannot save.
@@ -133,6 +133,9 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
         default: return false
         }
     }
+    private var threadCoversBoard: Bool {
+        state?.aiWorkThreadCaptureID != nil && bounds.width < AIWorkBoardLayout.splitWidth
+    }
     private var isEditingText: Bool {
         if let text = window?.firstResponder as? NSTextView { return text.isEditable }
         if let field = window?.firstResponder as? NSTextField { return field.isEditable }
@@ -140,7 +143,7 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
     }
     var canPasteCapture: Bool { acceptsCapture && !isEditingText && onPaste != nil }
     var canPasteSearch: Bool {
-        state?.route == .search && state?.showingProjectManagement == false
+        state?.route == .search && state?.showingProjectManagement == false && !threadCoversBoard
             && !isEditingText && window?.attachedSheet == nil
             && searchTextField != nil
     }
@@ -272,7 +275,7 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
                       self.navigationFocusRequestRevision == requestRevision,
                       self.state?.navigationTransitionRevision == transitionRevision else { return }
                 self.layoutSubtreeIfNeeded()
-                func find(_ view: NSView) -> NSView? {
+                @MainActor func find(_ view: NSView) -> NSView? {
                     if view.identifier?.rawValue == focus.identifier { return view }
                     for child in view.subviews { if let found = find(child) { return found } }
                     return nil
@@ -349,6 +352,8 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
     private func acceptsDrop(_ sender: NSDraggingInfo) -> Bool {
         guard acceptsCapture, onDrop != nil, window?.attachedSheet == nil,
               sender.draggingSourceOperationMask.contains(.copy) else { return false }
+        if state?.aiWorkThreadCaptureID != nil,
+           convert(sender.draggingLocation, from: nil).x >= AIWorkBoardLayout.sidebarWidth { return false }
         if state?.route == .detail {
             // A focused title/comment must not disable the entire task. Only
             // the editor under this drop keeps normal text-editing ownership.

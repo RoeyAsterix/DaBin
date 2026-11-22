@@ -3,7 +3,8 @@ import Foundation
 /// Both directions travel the same route. Progress is zero at the perch and
 /// one at the open workspace. The clock also works before the first CA commit.
 struct IslandWorkspaceTransition {
-    static let openDuration: TimeInterval = 0.48
+    // The workspace starts accepting input when this handoff finishes.
+    static let openDuration: TimeInterval = 0.32
     static let closeDuration: TimeInterval = 0.38
     static let expansionStart = 0.16
 

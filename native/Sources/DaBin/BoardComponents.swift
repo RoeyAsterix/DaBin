@@ -185,7 +185,12 @@ extension EnvironmentValues {
 
 enum Palette {
     static let background = adaptive(light: 0xFDFCFE, dark: 0x1D1C21)
-    static let bubbleBackdrop = adaptive(light: 0xEEF5F4, dark: 0x12262F)
+    static let bubbleBackdrop = adaptive(light: 0xF1EFF5, dark: 0x211F2A)
+    static let bubbleBackdropHighlight = adaptive(light: 0xFCFAFE, dark: 0x302C3B)
+    static let bubbleField = adaptive(light: 0xFFFEFF, dark: 0x302D3A)
+    static let bubbleEdge = adaptive(light: 0xD6D1DF, dark: 0x4C4658)
+    static let bubbleTab = adaptive(light: 0x453858, dark: 0xE0D7F0)
+    static let bubbleTabLabel = adaptive(light: 0xFFFFFF, dark: 0x292132)
     static let surface = adaptive(light: 0xFFFFFF, dark: 0x252328)
     static let foreground = adaptive(light: 0x2B2731, dark: 0xEBEAED)
     static let muted = adaptive(light: 0x615A69, dark: 0xA9A6AE)
@@ -201,6 +206,13 @@ enum Palette {
                            green: Double((value >> 8) & 255) / 255,
                            blue: Double(value & 255) / 255, alpha: 1)
         })
+    }
+}
+
+extension Image {
+    /// Use the symbol's alpha and paint the requested ink directly on compact controls.
+    func daBinSymbolInk(_ ink: Color) -> some View {
+        hidden().overlay { ink.mask { self.symbolRenderingMode(.monochrome) } }
     }
 }
 
@@ -363,6 +375,7 @@ struct SmallIcon: View {
     @Environment(\.daBinAccent) private var accent
     @Environment(\.timelineTooltipController) private var tooltipController
     @State private var helpID = UUID().uuidString
+    @State private var hovered = false
     let symbol: String
     let label: String
     var tint: Color = Palette.muted
@@ -379,13 +392,14 @@ struct SmallIcon: View {
                               weight: .medium))
                 .frame(width: size, height: 30)
                 .background {
-                    if workspaceStyle == .bubble {
-                        DaBinBubbleSurface(tint: accent, role: .orb).frame(width: 23, height: 23).opacity(0.55)
+                    if workspaceStyle == .bubble && hovered {
+                        Circle().fill(accent.opacity(0.12)).frame(width: 25, height: 25)
                     }
                 }
                 .contentShape(Rectangle())
         }
             .buttonStyle(.plain).foregroundStyle(tint).buddyHelp(label, id: helpID).accessibilityLabel(label)
+            .onHover { hovered = $0 }
     }
 }
 

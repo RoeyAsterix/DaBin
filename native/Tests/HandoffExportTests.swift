@@ -1,0 +1,129 @@
+import Foundation
+
+@main @MainActor
+struct HandoffExportTests {
+    private static var checks = 0
+    private static func expect(_ result: @autoclosure () throws -> Bool, _ message: String) throws {
+        checks += 1
+        guard try result() else { throw NSError(domain: "HandoffExportTests", code: 1,
+            userInfo: [NSLocalizedDescriptionKey: message]) }
+    }
+
+    private static func unpack(_ zip: URL) throws -> URL {
+        let target = zip.deletingPathExtension()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        process.arguments = ["-x", "-k", zip.path, target.path]
+        try process.run()
+        process.waitUntilExit()
+        try expect(process.terminationStatus == 0, "ZIP opens using the system reader")
+        return target.appendingPathComponent("DaBin collection")
+    }
+
+    static func main() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBin-HandoffTests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try CaptureStore(root: root.appendingPathComponent("Archive"))
+        let workspace = WorkspaceStore(root: store.root)
+        let monday = Data("Approved Monday proposal, budget 1200".utf8)
+        let tuesday = Data("Tuesday replacement, budget 1600".utf8)
+        let thread = UUID().uuidString.lowercased()
+        let receipt = AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: root.path,
+            threadID: thread, threadTitle: "Proposal", parentThreadID: nil, turnID: "monday",
+            occurredAt: Date(), prompt: "Keep the budget at 1200 and use the short proposal.",
+            outputs: [.init(id: "proposal", path: "proposal.txt", operation: "created", content: monday)])
+        let approved = try await store.importAIWork(receipt, projectName: "Client A")[0]
+        try store.setAIApproval(AIWorkApproval(reason: "Client signed off"), for: approved, replacing: nil)
+        let source = root.appendingPathComponent("proposal.txt")
+        try tuesday.write(to: source)
+        let reviewed = try HandoffExportPlan.prepare([HandoffExportCandidate(capture: approved, store: store)])
+        try expect(reviewed.items.count == 1 && reviewed.defaultSelection == [approved.id], "Only the chosen version is selected")
+        try expect(reviewed.items[0].candidate.approval != nil && reviewed.items[0].problem == nil,
+                   "Approval and verified saved-copy availability are independent review facts")
+        try expect(!reviewed.summary(selected: reviewed.defaultSelection, includeApproval: false).contains("Approved "),
+                   "Turning off approval removes its date from the copied review summary")
+        try expect(reviewed.entries(selected: reviewed.defaultSelection, brief: "Brief", includeApproval: false)
+                   .first?.text?.contains("Approved ") == false, "Export honors the approval privacy toggle")
+        let savedURL = try require(store.managedURL(for: approved))
+        try tuesday.write(to: savedURL)
+        let zip = root.appendingPathComponent("Approved.zip")
+        try ShelfExport.write(reviewed.entries(selected: reviewed.defaultSelection, brief: "Use the approved proposal."), to: zip)
+        let out = try unpack(zip)
+        try expect(try Data(contentsOf: out.appendingPathComponent("proposal.txt")) == monday,
+                   "Review exports Monday's exact bytes even after workspace and archive paths change")
+        try expect(try String(contentsOf: out.appendingPathComponent("Handoff.txt"), encoding: .utf8).contains("Saved copy SHA-256:"),
+                   "The handoff identifies the saved bytes included with its approval")
+        let corrupt = try HandoffExportPlan.prepare([HandoffExportCandidate(capture: approved, store: store)])
+        try expect(corrupt.items[0].problem != nil && corrupt.defaultSelection.isEmpty,
+                   "A corrupt saved copy is shown as unavailable and never replaced with current source bytes")
+        try FileManager.default.removeItem(at: savedURL)
+        let missing = try HandoffExportPlan.prepare([HandoffExportCandidate(capture: approved, store: store)])
+        try expect(missing.items[0].problem != nil && missing.items[0].candidate.approval != nil,
+                   "Missing original retains approval but cannot be selected for file export")
+
+        let referenceReceipt = AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: root.path,
+            threadID: thread, threadTitle: "Proposal", parentThreadID: nil, turnID: "reference",
+            occurredAt: Date(), prompt: "Use the old proposal.",
+            outputs: [.init(id: "ref", path: "proposal.txt", operation: "referenced", content: nil)])
+        let reference = try await store.importAIWork(referenceReceipt, projectName: "Client A")[0]
+        try store.setAIApproval(AIWorkApproval(), for: reference, replacing: nil)
+        let referencePlan = try HandoffExportPlan.prepare([HandoffExportCandidate(capture: reference, store: store)])
+        try expect(referencePlan.items[0].entry == nil && referencePlan.items[0].problem?.contains("not retained") == true,
+                   "Approval of a reference cannot silently imply an exact retained copy")
+
+        let visible = try store.capture(text: "Visible Client A", receipt: .automatic(.automaticClipboard,
+            sourceApplicationName: "Mail", sourceApplicationBundleIdentifier: "com.apple.mail"))[0]
+        let hidden = try store.capture(text: "Confidential Client B", receipt: .automatic(.automaticClipboard,
+            sourceApplicationName: "Safari", sourceApplicationBundleIdentifier: "com.apple.Safari"))[0]
+        try store.setOrganization(visible, pinned: false, projectName: "Client A")
+        try store.setOrganization(hidden, pinned: false, projectName: "Client B")
+        try workspace.setOnShelf([visible.id, hidden.id], included: true)
+        workspace.mode = .shelf
+        workspace.sourceApplication = "Mail"
+        let shown = WorkspaceQuery.items(store.captures, workspace: workspace, project: nil, filter: .all, query: "")
+        try expect(shown.map(\.id) == [visible.id], "Source filter shows only Client A while both clients remain on the Shelf")
+        let shelf = try HandoffExportPlan.prepare(shown.map { HandoffExportCandidate(capture: $0, store: store) })
+        workspace.sourceApplication = nil
+        let late = try store.capture(text: "Late arrival") [0]
+        try workspace.setOnShelf([late.id], included: true)
+        let shelfZIP = root.appendingPathComponent("Filtered.zip")
+        try ShelfExport.write(shelf.entries(selected: shelf.defaultSelection, brief: "Shown Shelf items"), to: shelfZIP)
+        let shelfOut = try unpack(shelfZIP)
+        let names = try FileManager.default.contentsOfDirectory(atPath: shelfOut.path)
+        try expect(names.count == 2, "ZIP contains one shown item plus the reviewed handoff")
+        let combined = try names.map { try String(contentsOf: shelfOut.appendingPathComponent($0), encoding: .utf8) }.joined()
+        try expect(combined.contains("Visible Client A") && !combined.contains("Confidential Client B") && !combined.contains("Late arrival"),
+                   "Hidden client material and arrivals after review never enter the ZIP or brief")
+        workspace.sourceApplication = "No matches"
+        let empty = WorkspaceQuery.items(store.captures, workspace: workspace, project: nil, filter: .all, query: "")
+        try expect(empty.isEmpty, "Zero visible Shelf items cannot fall back to all shelf items")
+
+        let input = HandoffExportCandidate(capture: hidden, store: store, selected: false)
+        let selection = try HandoffExportPlan.prepare([HandoffExportCandidate(capture: visible, store: store), input,
+                                                       HandoffExportCandidate(missingID: UUID())])
+        try expect(selection.defaultSelection == [visible.id], "Linked inputs require explicit file selection")
+        try expect(selection.items.last?.entry == nil && selection.items.last?.problem != nil, "Missing linked input appears before export")
+        try expect(selection.entries(selected: [visible.id], brief: "Brief").count == 2, "Unchecked inputs are absent from export payload")
+        try expect(!selection.summary(selected: [visible.id]).contains("Confidential Client B"),
+                   "Unchecked linked client names stay out of the exported brief and manifest")
+        let duplicate = try HandoffExportPlan.prepare([HandoffExportCandidate(capture: visible, store: store),
+                                                       HandoffExportCandidate(capture: visible, store: store)])
+        try expect(Set(duplicate.items.compactMap { $0.entry?.name }).count == 2, "Collision naming preserves both reviewed payloads")
+        if let snapshot = reviewed.items[0].snapshot {
+            try tuesday.write(to: snapshot.url)
+            let destination = root.appendingPathComponent("Changed.zip")
+            do {
+                try ShelfExport.write(reviewed.entries(selected: reviewed.defaultSelection, brief: "Brief"), to: destination)
+                try expect(false, "Tampered review snapshot must fail")
+            } catch ShelfExportError.changedOriginal { }
+            try expect(!FileManager.default.fileExists(atPath: destination.path), "Failed verification publishes no ZIP")
+        }
+        print("PASS HandoffExportTests \(checks) checks")
+    }
+
+    private static func require(_ url: URL?) throws -> URL {
+        guard let url else { throw CaptureStoreError.invalidManagedPath }
+        return url
+    }
+}

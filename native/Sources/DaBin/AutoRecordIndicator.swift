@@ -47,16 +47,14 @@ struct AutoRecordIndicator: NSViewRepresentable {
     static func dismantleNSView(_ view: AutoRecordIndicatorView, coordinator: ()) { view.stopAnimation() }
 }
 
-/// The outer stroke breathes while recording. The mode symbol stays still and legible.
+/// A quiet record dot becomes a red disc with the active mode inside it.
 /// The SwiftUI button owns all input and accessibility for this decorative view.
 @MainActor
 final class AutoRecordIndicatorView: NSView {
     private static let pulseKey = "recording-halo"
-    private let tile = CALayer()
+    private let face = CALayer()
     private let halo = CALayer()
     private let glyph = NSImageView()
-    private let pauseBadge = CAShapeLayer()
-    private let pauseBars = CAShapeLayer()
     private var accent: NSColor = ThemeSettings.accentNSColor(for: ThemeSettings.defaultHex)
     private(set) var mode: RecordingIndicatorMode = .autoCapture
     private(set) var presentation = AutoRecordPresentation(
@@ -64,29 +62,21 @@ final class AutoRecordIndicatorView: NSView {
 
     var hasActiveAnimations: Bool { halo.animation(forKey: Self.pulseKey) != nil }
     var haloPresentationOpacity: Float { halo.presentation()?.opacity ?? halo.opacity }
-    var hasPauseBadge: Bool { !pauseBadge.isHidden }
-    var hasModeGlyph: Bool { glyph.image != nil }
+    private(set) var visibleSymbol: String?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
         setAccessibilityElement(false)
-        tile.cornerRadius = 7
-        tile.cornerCurve = .continuous
-        tile.borderWidth = 1
-        halo.cornerRadius = 9
-        halo.cornerCurve = .continuous
+        face.name = "record-face"
         halo.borderWidth = 1
         layer?.addSublayer(halo)
-        layer?.addSublayer(tile)
+        layer?.addSublayer(face)
 
         glyph.wantsLayer = true
         glyph.imageScaling = .scaleProportionallyUpOrDown
         glyph.setAccessibilityElement(false)
         addSubview(glyph)
-        pauseBadge.addSublayer(pauseBars)
-        pauseBadge.zPosition = 1
-        layer?.addSublayer(pauseBadge)
         updateGlyph()
         updateAppearance()
     }
@@ -97,36 +87,38 @@ final class AutoRecordIndicatorView: NSView {
 
     func configure(mode: RecordingIndicatorMode, presentation: AutoRecordPresentation, accent: NSColor) {
         guard self.mode != mode || self.presentation != presentation || self.accent != accent else { return }
-        let modeChanged = self.mode != mode
+        let symbolChanged = self.mode != mode || self.presentation.state != presentation.state
         self.mode = mode
         self.presentation = presentation
         self.accent = accent
-        if modeChanged { updateGlyph() }
+        if symbolChanged { updateGlyph() }
         updateAppearance()
         updateAnimation()
     }
 
     private func updateGlyph() {
-        glyph.image = NSImage(systemSymbolName: mode.symbol, accessibilityDescription: nil)
+        let symbol: String
+        switch presentation.state {
+        case .idle: symbol = "circle.fill"
+        case .paused: symbol = "pause.fill"
+        case .recording: symbol = mode.symbol
+        }
+        glyph.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        visibleSymbol = glyph.image == nil ? nil : symbol
         glyph.symbolConfiguration = .init(pointSize: 15, weight: .semibold)
+        needsLayout = true
     }
 
     override func layout() {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        tile.frame = bounds.insetBy(dx: 2.5, dy: 2.5)
+        face.frame = bounds.insetBy(dx: 3, dy: 3)
+        face.cornerRadius = min(face.bounds.width, face.bounds.height) / 2
         halo.frame = bounds.insetBy(dx: 0.5, dy: 0.5)
-        glyph.frame = bounds.insetBy(dx: 5.5, dy: 5.5)
-        let badgeSize: CGFloat = 10
-        pauseBadge.frame = CGRect(x: bounds.maxX - badgeSize, y: bounds.minY, width: badgeSize, height: badgeSize)
-        pauseBadge.path = CGPath(ellipseIn: pauseBadge.bounds.insetBy(dx: 0.5, dy: 0.5), transform: nil)
-        pauseBars.frame = pauseBadge.bounds
-        let bars = CGMutablePath()
-        for x in [CGFloat(3), CGFloat(6)] {
-            bars.addRoundedRect(in: CGRect(x: x, y: 3, width: 1.4, height: 4), cornerWidth: 0.5, cornerHeight: 0.5)
-        }
-        pauseBars.path = bars
+        halo.cornerRadius = min(halo.bounds.width, halo.bounds.height) / 2
+        let glyphInset: CGFloat = presentation.isRecording ? 6.5 : 9
+        glyph.frame = bounds.insetBy(dx: glyphInset, dy: glyphInset)
         CATransaction.commit()
     }
 
@@ -134,18 +126,6 @@ final class AutoRecordIndicatorView: NSView {
         super.viewDidMoveToWindow()
         updateAppearance()
         updateAnimation()
-        updateScale()
-    }
-
-    override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
-        updateScale()
-    }
-
-    private func updateScale() {
-        let scale = window?.backingScaleFactor ?? 2
-        pauseBadge.contentsScale = scale
-        pauseBars.contentsScale = scale
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -155,18 +135,16 @@ final class AutoRecordIndicatorView: NSView {
 
     private func updateAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            let ink = presentation.isRecording ? NSColor(Palette.task) : accent
+            let live = presentation.isRecording
+            let red = NSColor.systemRed
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            tile.backgroundColor = (presentation.isRecording ? ink : ink.withAlphaComponent(0.09)).cgColor
-            tile.borderColor = ink.withAlphaComponent(presentation.isRecording ? 1 : 0.29).cgColor
-            glyph.contentTintColor = presentation.isRecording ? NSColor(Palette.surface) : ink
-            halo.borderColor = ink.cgColor
-            halo.opacity = presentation.isRecording ? 0.35 : 0
-            pauseBadge.fillColor = NSColor(Palette.surface).cgColor
-            pauseBadge.strokeColor = ink.withAlphaComponent(0.55).cgColor
-            pauseBars.fillColor = ink.cgColor
-            pauseBadge.isHidden = presentation.state != .paused
+            face.backgroundColor = (live ? red : accent.withAlphaComponent(0.08)).cgColor
+            face.borderColor = (live ? red : NSColor(Palette.muted)).cgColor
+            face.borderWidth = live ? 0 : 1.5
+            glyph.contentTintColor = live ? .white : NSColor(Palette.foreground)
+            halo.borderColor = red.cgColor
+            halo.opacity = live ? 0.35 : 0
             CATransaction.commit()
         }
     }

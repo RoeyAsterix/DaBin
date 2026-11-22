@@ -16,6 +16,57 @@ enum ProjectWorkspaceItem: Identifiable {
         switch self { case .capture(let capture): return capture.capturedAt; case .note(let note): return note.updatedAt }
     }
     var capture: Capture? { if case .capture(let capture) = self { return capture }; return nil }
+    /// Keep full project membership for ZIPs. The browser shows the latest
+    /// in-scope revision and any cards the user has organized individually.
+    static func showingLatestDeliverables(_ items: [Self]) -> [Self] {
+        struct Revision {
+            let date: Date
+            let isChange: Bool
+
+            func supersedes(_ other: Self) -> Bool {
+                isChange == other.isChange ? date > other.date : isChange
+            }
+        }
+        var latest: [CodexDeliverableKey: Revision] = [:]
+        for item in items {
+            guard let capture = item.capture, let key = CodexDeliverableKey(capture) else { continue }
+            let revision = Revision(date: capture.capturedAt, isChange: capture.aiWork?.operation != "referenced")
+            if latest[key].map({ revision.supersedes($0) }) ?? true { latest[key] = revision }
+        }
+        guard !latest.isEmpty else { return items }
+        return items.filter { item in
+            guard let capture = item.capture, !capture.hasUserCardActivity, let key = CodexDeliverableKey(capture),
+                  let revision = latest[key] else { return true }
+            return capture.capturedAt == revision.date && (capture.aiWork?.operation != "referenced") == revision.isChange
+        }
+    }
+
+    /// A separately organized card or a tied latest revision has no implied
+    /// ownership of other records when the user archives or deletes it.
+    static func collapsedRecords(in items: [Self], showing visible: [Self]) -> [UUID: [Capture]] {
+        let visibleIDs = Set(visible.compactMap { $0.capture?.id })
+        var byDeliverable: [CodexDeliverableKey: [Capture]] = [:]
+        for item in visible {
+            guard let capture = item.capture, let key = CodexDeliverableKey(capture) else { continue }
+            byDeliverable[key, default: []].append(capture)
+        }
+        let owners = byDeliverable.compactMapValues { rows -> UUID? in
+            let changes = rows.filter { $0.aiWork?.operation != "referenced" }
+            let candidates = changes.isEmpty ? rows : changes
+            guard let newest = candidates.map(\.capturedAt).max() else { return nil }
+            let latest = candidates.filter { $0.capturedAt == newest }
+            guard latest.count == 1, let owner = latest.first, !owner.hasUserCardActivity else { return nil }
+            return owner.id
+        }
+        var records: [UUID: [Capture]] = [:]
+        for item in items {
+            guard let capture = item.capture, !visibleIDs.contains(capture.id),
+                  let key = CodexDeliverableKey(capture), let id = owners[key] else { continue }
+            records[id, default: []].append(capture)
+        }
+        return records
+    }
+
     var title: String {
         switch self {
         case .capture(let capture): return capture.title.isEmpty ? "Untitled capture" : capture.title
@@ -24,19 +75,33 @@ enum ProjectWorkspaceItem: Identifiable {
     }
 }
 
-private enum ProjectWorkspaceFilter: String, CaseIterable, Identifiable {
-    case all = "All", files = "Files", captures = "Captures & notes", links = "Links", tasks = "Tasks"
+@MainActor extension AppState {
+    func requestProjectCardManagement(_ items: [ProjectWorkspaceItem], collapsed: [UUID: [Capture]], action: CardManagementAction) {
+        let captures = items.compactMap(\.capture)
+        let notes = items.compactMap { item -> WorkspaceScratchpad? in
+            if case .note(let note) = item { return note }
+            return nil
+        }
+        requestCardManagement(captures: captures, notes: notes, action: action,
+                              related: captures.flatMap { collapsed[$0.id] ?? [] })
+    }
+}
+
+enum ProjectWorkspaceFilter: String, CaseIterable, Identifiable {
+    case all = "All", files = "Files", captures = "Captures & notes", links = "Links", tasks = "Tasks", approved = "Approved versions"
     var id: String { rawValue }
     static var selectableTypes: [Self] { allCases.filter { $0 != .all } }
     @MainActor func includes(_ item: ProjectWorkspaceItem) -> Bool {
         guard self != .all else { return true }
         guard let capture = item.capture else { return self == .captures }
+        let codexFile = capture.aiWork?.source == "Codex" && capture.aiWork?.path != nil
         switch self {
         case .all: return true
-        case .files: return ![CaptureKind.text, .task, .link].contains(capture.kind)
-        case .captures: return capture.kind == .text
+        case .files: return codexFile || ![CaptureKind.text, .task, .link].contains(capture.kind)
+        case .captures: return capture.kind == .text && !codexFile
         case .links: return capture.kind == .link
         case .tasks: return capture.isTask
+        case .approved: return capture.aiApproval != nil
         }
     }
 }
@@ -124,6 +189,7 @@ private struct ProjectWorkspaceRowLayout: Layout {
     private var subscriptions: [AnyCancellable] = []
     private var key: String?
     private var value: [ProjectWorkspaceItem] = []
+    private(set) var approvedRevisions: [CodexDeliverableKey: Capture] = [:]
     private var visibleKey: String?
     private var visibleValue: [ProjectWorkspaceItem] = []
     private(set) var visibleIDs: [String] = []
@@ -131,14 +197,29 @@ private struct ProjectWorkspaceRowLayout: Layout {
     private var visibleLookup: [String: ProjectWorkspaceItem] = [:]
     private var selectedIDs: Set<String>?
     private var selectedItems: [ProjectWorkspaceItem] = []
-    private var layouts: [Int: ProjectWorkspaceRows] = [:]
+    private struct LayoutKey: Hashable {
+        let columns: Int
+        let packsSmallCards: Bool
+    }
+    private var layouts: [LayoutKey: ProjectWorkspaceRows] = [:]
     init(store: CaptureStore, workspace: WorkspaceStore) {
         subscriptions = [store.objectWillChange.sink { [weak self] _ in self?.invalidate() },
                          workspace.objectWillChange.sink { [weak self] _ in self?.invalidate() }]
     }
     private func invalidate() { key = nil; visibleKey = nil }
     func items(key: String, build: () -> [ProjectWorkspaceItem]) -> [ProjectWorkspaceItem] {
-        if self.key != key { value = build(); self.key = key; visibleKey = nil }
+        if self.key != key {
+            value = build()
+            approvedRevisions.removeAll(keepingCapacity: true)
+            for item in value {
+                guard let capture = item.capture, let approval = capture.aiApproval,
+                      let family = CodexDeliverableKey(capture) else { continue }
+                if let previous = approvedRevisions[family]?.aiApproval, previous.approvedAt >= approval.approvedAt { continue }
+                approvedRevisions[family] = capture
+            }
+            self.key = key
+            visibleKey = nil
+        }
         return value
     }
     func visible(key: String, build: () -> [ProjectWorkspaceItem]) -> [ProjectWorkspaceItem] {
@@ -164,14 +245,22 @@ private struct ProjectWorkspaceRowLayout: Layout {
         }
         return selectedItems
     }
-    func layout(columns: Int) -> ProjectWorkspaceRows {
-        // Workspace column policy permits only these three variants. Bound
-        // the cache even if a malformed future caller passes another number.
-        let key = min(3, max(1, columns))
+    func layout(columns: Int, bubble: Bool) -> ProjectWorkspaceRows {
+        let key = LayoutKey(columns: min(3, max(1, columns)), packsSmallCards: bubble && columns == 1)
         if let cached = layouts[key] { return cached }
-        let groups = ProjectWorkspaceOrdering.rows(ids: visibleIDs, columns: key, newestFirst: true)
+        let groups: [[String]]
+        if key.packsSmallCards {
+            let runs = BubbleCardPacking.ranges(count: visibleValue.count, columns: 1) { i in
+                guard let capture = self.visibleValue[i].capture, !capture.isTask else { return false }
+                return capture.kind == .text || capture.kind == .link
+            }
+            groups = runs.map { Array(visibleIDs[$0]) }
+        } else {
+            groups = ProjectWorkspaceOrdering.rows(ids: visibleIDs, columns: key.columns, newestFirst: true)
+        }
         let rows = groups.map { group in
-            ProjectWorkspaceRow(id: group[0], items: group.compactMap { visibleLookup[$0] })
+            let anchor = key.packsSmallCards ? group[group.count - 1] : group[0]
+            return ProjectWorkspaceRow(id: anchor, items: group.compactMap { visibleLookup[$0] })
         }
         let result = ProjectWorkspaceRows(rows: rows, rowIDs: rows.map(\.id), groups: groups)
         layouts[key] = result
@@ -189,6 +278,7 @@ private struct ProjectWorkspaceRowLayout: Layout {
         let project: String
         let visible: [ProjectWorkspaceItem]
         let visibleIDs: [String]
+        let approvedRevisions: [CodexDeliverableKey: Capture]
         let focus: FocusState<String?>.Binding
         let notePresented: Binding<Bool>
         let undoReceipt: Binding<ProjectTaskConversionReceipt?>
@@ -206,10 +296,15 @@ private struct ProjectWorkspaceRowLayout: Layout {
     }
 
     func update(state: AppState, project: String, visible: [ProjectWorkspaceItem], visibleIDs: [String],
-                focus: FocusState<String?>.Binding, notePresented: Binding<Bool>,
+                approvedRevisions: [CodexDeliverableKey: Capture], focus: FocusState<String?>.Binding, notePresented: Binding<Bool>,
                 undoReceipt: Binding<ProjectTaskConversionReceipt?>) {
         context = Context(state: state, project: project, visible: visible, visibleIDs: visibleIDs,
-                          focus: focus, notePresented: notePresented, undoReceipt: undoReceipt)
+                          approvedRevisions: approvedRevisions, focus: focus, notePresented: notePresented, undoReceipt: undoReceipt)
+    }
+
+    func relatedApproval(for item: ProjectWorkspaceItem) -> Capture? {
+        guard let capture = item.capture, let key = CodexDeliverableKey(capture) else { return nil }
+        return current.approvedRevisions[key]
     }
 
     /// Event modifiers belong to the activation being delivered. Keyboard
@@ -240,7 +335,8 @@ private struct ProjectWorkspaceRowLayout: Layout {
         let modifiers = activationModifiers
         if modifiers.contains(.command) || modifiers.contains(.shift) { select(item); return }
         let context = current
-        if CaptureCardInteraction.previewsInInspector(showsInspector) {
+        let opensConversation = item.capture.map { $0.aiWork != nil && !$0.isTask } ?? false
+        if !opensConversation && CaptureCardInteraction.previewsInInspector(showsInspector) {
             if context.presentation.previewedItemID != item.id { context.presentation.previewedItemID = item.id }
             return
         }
@@ -255,8 +351,9 @@ private struct ProjectWorkspaceRowLayout: Layout {
 
     func details(_ item: ProjectWorkspaceItem) {
         let context = current
-        if let capture = item.capture { context.state.openCapture(capture.id) }
-        else { context.notePresented.wrappedValue = true }
+        if let capture = item.capture {
+            context.state.openCaptureDetails(capture.id)
+        } else { context.notePresented.wrappedValue = true }
     }
 
     func makeTasks(_ items: [ProjectWorkspaceItem]) {
@@ -333,6 +430,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     let filter: String
     let dateFilter: String
     let columns: Int
+    let packsSmallCards: Bool
     let compact: Bool
     let showsInspector: Bool
     let previewedItemID: String?
@@ -344,6 +442,32 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     let emptyProject: Bool
     let busy: Bool
     let navigationBlocked: Bool
+}
+
+@MainActor private struct EmptyProjectMessage: View {
+    let project: String
+    @ObservedObject var sync: AIWorkSyncController
+
+    var body: some View {
+        if let connection = sync.connection, connection.usesHistory,
+           connection.projects?.contains(where: { $0.destination == project }) == true {
+            if connection.paused {
+                EmptyMessage(symbol: "pause.circle", title: "Codex sync is off",
+                    message: "Turn on Codex sync in Settings → Capture to import this project’s files.")
+            } else if sync.syncing {
+                EmptyMessage(symbol: "arrow.triangle.2.circlepath", title: "Checking Codex history…",
+                    message: "Files appear here as DaBin finds deliverables in your selected chats.")
+            } else if let error = sync.error {
+                EmptyMessage(symbol: "exclamationmark.circle", title: "Codex import needs attention", message: error)
+            } else {
+                EmptyMessage(symbol: "folder", title: "No matching Codex files yet",
+                    message: "DaBin is watching for deliverables. You can change the selected chats or file types in Settings.")
+            }
+        } else {
+            EmptyMessage(symbol: "folder", title: "Make room for your next idea",
+                message: "Drop a file or paste something into this project. Your notes, links and tasks will live here too.")
+        }
+    }
 }
 
 /// Font/preview scaling remains inside ProjectWorkspaceCard. The equality
@@ -364,7 +488,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     var body: some View {
         ProjectWorkspaceCard(state: state, item: item, selected: inputs.selection.contains(itemID),
             compact: inputs.compact, color: inputs.color, focus: focus,
-            previewed: inputs.showsInspector && inputs.previewedItemID == itemID,
+            previewed: inputs.showsInspector && inputs.previewedItemID == itemID, relatedApproval: actions.relatedApproval(for: item),
             open: { actions.open(item, showsInspector: inputs.showsInspector) }, select: { actions.select(item) }, details: { actions.details(item) },
             makeTask: { actions.makeTasks([item]) }, drag: { try actions.drag(item) })
     }
@@ -379,13 +503,21 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     @Environment(\.workspaceZoom) private var zoom
 
     var body: some View {
-        ProjectWorkspaceRowLayout(spacing: zoom.value(12)) {
+        // A packed singleton has no gutter. Keep its row layout unchanged
+        // when only the child's live zoom metrics change.
+        let columnSpacing: CGFloat = inputs.packsSmallCards ? 0 : zoom.value(12)
+        let rowLayout = inputs.packsSmallCards && row.items.count > 1
+            ? AnyLayout(BuddyActionFlow(spacing: 4, topAligned: true))
+            : AnyLayout(ProjectWorkspaceRowLayout(spacing: columnSpacing))
+        return rowLayout {
             ForEach(row.items) { item in
                 ProjectWorkspaceBrowserCard(item: item, itemID: item.id, inputs: inputs,
                     state: state, actions: actions, focus: focus).equatable()
             }
-            ForEach(0..<max(0, inputs.columns - row.items.count), id: \.self) { _ in
-                Color.clear.frame(maxWidth: .infinity)
+            if !inputs.packsSmallCards {
+                ForEach(0..<max(0, inputs.columns - row.items.count), id: \.self) { _ in
+                    Color.clear.frame(maxWidth: .infinity)
+                }
             }
         }
         // Each native row host precedes the List's table in the responder
@@ -401,6 +533,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
 /// and viewport bridge observe live zoom themselves, so automatic card height,
 /// resize anchoring and the native focus/key loop continue to update normally.
 @MainActor private struct ProjectWorkspaceBrowser: View, Equatable {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let layout: ProjectWorkspaceRows
     let inputs: ProjectWorkspaceBrowserInputs
     let state: AppState
@@ -420,8 +553,11 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         List {
             if layout.rows.isEmpty {
                 VStack(spacing: 8) {
-                    EmptyMessage(symbol: "folder", title: inputs.emptyProject ? "Make room for your next idea" : "No matching items",
-                        message: inputs.emptyProject ? "Drop a file or paste something into this project. Your notes, links and tasks will live here too." : "Try another filter or show the complete project.")
+                    if inputs.emptyProject {
+                        EmptyProjectMessage(project: inputs.project, sync: state.aiWorkSync)
+                    } else {
+                        EmptyMessage(symbol: "folder", title: "No matching items", message: "Try another filter or show the complete project.")
+                    }
                     if !inputs.emptyProject {
                         Button("Show all items") { actions.resetFilters() }
                             .frame(minHeight: 32).accessibilityIdentifier("project-reset-filters")
@@ -430,14 +566,16 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             }
             ForEach(layout.rows) { row in
                 ProjectWorkspaceBrowserRow(row: row, inputs: inputs, state: state, actions: actions, focus: focus)
-                    .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 7, trailing: 16))
+                    .listRowInsets(inputs.packsSmallCards ? EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10)
+                                                      : EdgeInsets(top: 5, leading: 16, bottom: 7, trailing: 16))
                     .listRowSeparator(.hidden).listRowBackground(Color.clear)
             }
         }.listStyle(.plain).scrollContentBackground(.hidden)
             .transaction { $0.animation = nil; $0.disablesAnimations = true }
             .background {
                 ExplorerViewport(store: store, rowIDs: layout.rowIDs,
-                    context: viewportContext(grouping: "project-\(inputs.columns)-\(inputs.compact)-newest"), handlesZoom: false)
+                    context: viewportContext(grouping: "project-\(inputs.columns)-\(inputs.compact)-newest"),
+                    handlesZoom: false, reservesLegacyScroller: workspaceStyle == .classic)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
             .background {
@@ -452,28 +590,48 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     }
 }
 
-/// Keep zoom and width observations inside the grid. Toolbar actions, sheet
-/// content and project bookkeeping do not change with a typography tick.
+/// Only a change in column count regroups the native list. The cards still
+/// receive every width proposal for text wrapping and preview sizing.
+@MainActor struct ProjectGridColumns<Content: View>: View {
+    let compact: Bool
+    @ViewBuilder let content: (Int) -> Content
+    @State private var columns = 1
+
+    var body: some View {
+        content(compact ? 1 : columns)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(ProjectColumnMeasurement(compact: compact, columns: $columns))
+    }
+}
+
+private struct ProjectColumnMeasurement: ViewModifier {
+    let compact: Bool
+    @Binding var columns: Int
+    @Environment(\.workspaceZoom) private var zoom
+
+    func body(content: Content) -> some View {
+        let zoom = zoom
+        return content.onGeometryChange(for: Int?.self) { geometry in
+            guard !zoom.isInteracting else { return nil }
+            return zoom.columns(for: geometry.size.width, compact: compact)
+        } action: { value in
+            if let value, columns != value { columns = value }
+        }
+    }
+}
+
 @MainActor private struct ProjectWorkspaceGrid<Content: View>: View {
     let contentCache: ProjectWorkspaceContentCache
     let compact: Bool
     let content: (ProjectWorkspaceRows, Int) -> Content
-    @Environment(\.workspaceZoom) private var zoom
-    @State private var gestureColumns: Int?
-    @State private var settledColumns = 1
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @State private var cardMenus = BubbleCardMenuContinuity()
 
     var body: some View {
-        GeometryReader { geometry in
-            let proposedColumns = WorkspaceZoomLayout(factor: zoom.factor).columns(for: geometry.size.width, compact: compact)
-            let columns = compact ? 1 : zoom.isInteracting ? (gestureColumns ?? settledColumns) : proposedColumns
-            let layout = contentCache.layout(columns: columns)
+        ProjectGridColumns(compact: compact) { columns in
+            let layout = contentCache.layout(columns: columns, bubble: workspaceStyle == .bubble && !compact)
             content(layout, columns)
-                .onAppear { settledColumns = proposedColumns }
-                .onChange(of: proposedColumns) { _, value in if !zoom.isInteracting { settledColumns = value } }
-                .onChange(of: zoom.isInteracting) { _, active in
-                    gestureColumns = active ? settledColumns : nil
-                    if !active { settledColumns = proposedColumns }
-                }
+                .bubbleMenuGrid(cardMenus)
         }
     }
 }
@@ -488,6 +646,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     let showsSearchEntry: Bool
     private let chooseExportDestination: @MainActor (ProjectWorkspaceExportDocument) -> URL?
     private let pasteboard: NSPasteboard
+    private let reviewDocument: ProjectExportReview.ReviewDocument
     private var presentation: ProjectNavigationPresentation {
         get { state.projectPresentation[project] ?? ProjectNavigationPresentation() }
         nonmutating set { state.projectPresentation[project] = newValue }
@@ -513,6 +672,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
     @State private var browserActions = ProjectWorkspaceBrowserActions()
     @State private var targeted = false
     @State private var exporting = false
+    @State private var exportTask: Task<Void, Never>?
     @State private var notePresented = false
     @State private var datePickerPresented = false
     @State private var undoReceipt: ProjectTaskConversionReceipt?
@@ -528,10 +688,11 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
              let count = document.itemCount
              panel.message = "\(document.scope.title) · \(count) \(count == 1 ? "item" : "items") from \(document.project ?? "DaBin").\nIncludes original files, text, links, notes and task details."
              return panel.runModal() == .OK ? panel.url : nil
-         }) {
+         }, reviewDocument: @escaping ProjectExportReview.ReviewDocument = ProjectExportReview.present) {
         self.state = state; self.project = project; self.showsSearchEntry = showsSearchEntry
         _contentCache = State(initialValue: ProjectWorkspaceContentCache(store: state.store, workspace: state.workspace))
         self.chooseExportDestination = chooseExportDestination
+        self.reviewDocument = reviewDocument
         self.pasteboard = pasteboard
         _workspace = ObservedObject(wrappedValue: state.workspace)
         _store = ObservedObject(wrappedValue: state.store)
@@ -554,19 +715,22 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         items.sort { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
         return items
     }
-    private func visibleItems(_ all: [ProjectWorkspaceItem]) -> [ProjectWorkspaceItem] {
+    private func matchingItems(_ all: [ProjectWorkspaceItem]) -> [ProjectWorkspaceItem] {
         let type = filter
         let dates = dateFilter
         let selectedRange = presentation.selectedDateRange
-        return contentCache.visible(key: "\(type.rawValue)-\(dateFilterKey)") {
-            if selectedRange == nil && dates == .anytime {
-                return type == .all ? all : all.filter { type.includes($0) }
-            }
-            return all.filter { item in
-                guard type.includes(item) else { return false }
-                let day = item.capture?.captureDay ?? CaptureCalendar.dayString(item.date)
-                return selectedRange?.includes(day: day) ?? dates.includes(day)
-            }
+        if selectedRange == nil && dates == .anytime { return type == .all ? all : all.filter { type.includes($0) } }
+        return all.filter { item in
+            guard type.includes(item) else { return false }
+            let day = item.capture?.captureDay ?? CaptureCalendar.dayString(item.date)
+            return selectedRange?.includes(day: day) ?? dates.includes(day)
+        }
+    }
+
+    private func visibleItems(_ all: [ProjectWorkspaceItem]) -> [ProjectWorkspaceItem] {
+        contentCache.visible(key: "\(filter.rawValue)-\(dateFilterKey)") {
+            let matching = matchingItems(all)
+            return filter == .approved ? matching : ProjectWorkspaceItem.showingLatestDeliverables(matching)
         }
     }
 
@@ -576,7 +740,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         let selected = contentCache.selected(selection)
         let visibleIDs = contentCache.visibleIDs
         browserActions.update(state: state, project: project, visible: visible, visibleIDs: visibleIDs,
-                              focus: $focusedItem, notePresented: $notePresented, undoReceipt: $undoReceipt)
+                              approvedRevisions: contentCache.approvedRevisions, focus: $focusedItem, notePresented: $notePresented, undoReceipt: $undoReceipt)
         return VStack(spacing: 0) {
             header(all: all, selected: selected)
             if !selected.isEmpty { selectionActions(selected) }
@@ -608,7 +772,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                     Button("Undo tasks") { undoTasks() }.frame(minHeight: 32).disabled(busy)
                         .accessibilityLabel("Undo task conversion").accessibilityIdentifier("project-undo-tasks")
                 }
-            }.font(.system(size: 11)).foregroundStyle(Palette.muted).padding(.horizontal, 18).padding(.vertical, 8)
+            }.daBinFont(11).foregroundStyle(Palette.muted).padding(.horizontal, 18).padding(.vertical, 8)
         }
         .background(workspaceStyle == .bubble ? Color.clear : Palette.background)
         .overlay { if targeted { RoundedRectangle(cornerRadius: 12).strokeBorder(color, lineWidth: 2).allowsHitTesting(false) } }
@@ -625,6 +789,8 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             if next != previous { presentation = next }
         }
         .onAppear { focusedItem = presentation.focusedID }
+        .onDisappear { exportTask?.cancel() }
+        .onChange(of: project) { _, _ in exportTask?.cancel() }
         .onChange(of: focusedItem) { _, value in presentation.focusedID = value }
         .onChange(of: presentation.focusedID) { _, value in if focusedItem != value { focusedItem = value } }
         .onCopyCommand {
@@ -641,7 +807,8 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                 ScratchpadView(state: state, workspace: workspace,
                     noteContext: workspace.scratchpadNote(project: project))
             }.frame(minWidth: 400, idealWidth: 680, minHeight: 450, idealHeight: 680)
-                .environment(\.workspaceZoom, WorkspaceZoomLayout())
+                .daBinBubbleMenuHost()
+                .transformEnvironment(\.workspaceZoom) { $0 = WorkspaceZoomLayout(textSize: $0.textSize) }
         }
         .accessibilityElement(children: .contain).accessibilityLabel("Project workspace")
         .accessibilityIdentifier("project-workspace")
@@ -651,7 +818,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         HStack(spacing: 4) {
             headerActions(selected: selected)
             projectActions(all: all, selected: selected)
-        }.font(.system(size: 12)).controlSize(.regular)
+        }.daBinFont(12).controlSize(.regular)
             .padding(.horizontal, 10).padding(.vertical, 8)
             .accessibilityElement(children: .contain).accessibilityIdentifier("project-toolbar")
     }
@@ -670,11 +837,17 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                 .disabled(items.isEmpty)
             DaBinMenuAction(summaryTitle, systemImage: "text.alignleft") { copy(items, summary: true, scope: scope) }
                 .disabled(items.isEmpty)
+            DaBinMenuAction("Export project as ZIP…", systemImage: "arrow.down.to.line") { export(all, scope: .project) }
+                .disabled(all.isEmpty)
+                .accessibilityIdentifier("project-menu-export-project")
             Divider()
             DaBinMenuAction("Clipboard view") { state.navigateWorkspaceMode(.clipboard) }.disabled(state.isNavigationBlocked)
             DaBinMenuAction("Shelf view") { state.navigateWorkspaceMode(.shelf) }.disabled(state.isNavigationBlocked)
-        } label: { Image(systemName: "ellipsis").frame(width: 32, height: 32).contentShape(Rectangle()) }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Project actions")
+        } label: {
+            Image(systemName: "ellipsis").daBinSymbolInk(Palette.foreground)
+                .frame(width: 32, height: 32).contentShape(Rectangle())
+        }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("Project actions")
             .accessibilityIdentifier("project-actions")
             .disabled(busy)
     }
@@ -692,15 +865,15 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             viewOptions
             ProjectFolderButton(state: state, project: project)
             Spacer(minLength: 0)
-            Button { exportSelected(selected) } label: {
+            Button { export(selected, scope: .selection) } label: {
                 ViewThatFits(in: .horizontal) {
                     Label(exporting ? "Exporting…" : "Export Selected", systemImage: "arrow.down.to.line")
                         .fixedSize()
                     Label("Export", systemImage: "arrow.down.to.line").fixedSize()
                     Image(systemName: "arrow.down.to.line").frame(width: 20)
                 }
-                    .font(.system(size: 11, weight: .medium))
-                    .padding(.horizontal, 6).frame(height: 28)
+                    .daBinFont(11, weight: .medium)
+                    .padding(.horizontal, 6).frame(minHeight: 28)
                     .foregroundStyle(canExport ? color : Palette.muted)
                     .background(color.opacity(canExport ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: 7))
                     .overlay(RoundedRectangle(cornerRadius: 7).stroke(color.opacity(canExport ? 0.24 : 0.1), lineWidth: 1))
@@ -725,10 +898,11 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                     .accessibilityIdentifier("project-filter-clear")
             }
         } label: {
-            Image(systemName: "line.3.horizontal.decrease").frame(width: 32, height: 32)
+            Image(systemName: "line.3.horizontal.decrease").daBinSymbolInk(filter == .all ? Palette.muted : color)
+                .frame(width: 32, height: 32)
                 .background(filter == .all ? Color.clear : color.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .foregroundStyle(filter == .all ? Palette.muted : color)
             .accessibilityLabel("Project item type: \(filter.rawValue)")
             .accessibilityIdentifier("project-filter-menu").buddyHelp("Filter items: \(filter.rawValue)")
@@ -759,7 +933,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                 }.buttonStyle(.plain).accessibilityLabel(usesCompactList ? "Show preview grid" : "Show compact list")
                     .accessibilityIdentifier("project-view-toggle").buddyHelp(usesCompactList ? "Show preview grid" : "Show compact list")
             }
-        }.font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize()
+        }.daBinFont(12).foregroundStyle(Palette.muted).fixedSize()
     }
 
     private func selectDate(_ range: ProjectDateSelection) {
@@ -800,21 +974,21 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                 .frame(minHeight: 32).disabled(busy || state.removingCaptureID != nil || state.isNavigationBlocked)
                 .accessibilityHint("Moves selected items and task attachments to Recently Deleted.")
                 .accessibilityIdentifier("project-delete-selected")
-        }.font(.system(size: 12)).padding(.horizontal, 14).padding(.bottom, 6)
+        }.daBinFont(12).padding(.horizontal, 14).padding(.bottom, 6)
     }
 
     private func requestManagement(_ items: [ProjectWorkspaceItem], action: CardManagementAction) {
         guard !busy, state.removingCaptureID == nil, !state.isNavigationBlocked else { return }
-        let notes = items.compactMap { item -> WorkspaceScratchpad? in
-            if case .note(let note) = item { return note }; return nil
-        }
-        state.requestCardManagement(captures: items.compactMap(\.capture), notes: notes, action: action)
+        let all = allItems
+        let collapsed = ProjectWorkspaceItem.collapsedRecords(in: matchingItems(all), showing: visibleItems(all))
+        state.requestProjectCardManagement(items, collapsed: collapsed, action: action)
     }
 
     private func browser(layout: ProjectWorkspaceRows, columns: Int, emptyProject: Bool, showsInspector: Bool) -> some View {
         let inputs = ProjectWorkspaceBrowserInputs(actionsID: ObjectIdentifier(browserActions),
             stateID: ObjectIdentifier(state), storeID: ObjectIdentifier(store), revision: contentCache.visibleRevision,
-            project: project, filter: filter.rawValue, dateFilter: dateFilterKey, columns: columns, compact: usesCompactList,
+            project: project, filter: filter.rawValue, dateFilter: dateFilterKey, columns: columns,
+            packsSmallCards: workspaceStyle == .bubble && !usesCompactList && columns == 1, compact: usesCompactList,
             showsInspector: showsInspector, previewedItemID: presentation.previewedItemID, selection: selection, selectionAnchor: selectionAnchor, focusedItem: focusedItem,
             historyAnchor: presentation.viewport, color: color, emptyProject: emptyProject,
             busy: busy, navigationBlocked: state.isNavigationBlocked)
@@ -849,7 +1023,8 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         do {
             if summary {
                 let document = try ProjectWorkspaceExport.document(project: project, captures: items.compactMap(\.capture), store: store,
-                    notes: notes(in: items), scope: scope, orderedItemIDs: items.map(\.id), richNotes: richNote(in: items))
+                    notes: notes(in: items), scope: scope, orderedItemIDs: items.map(\.id), richNotes: richNote(in: items),
+                    workspace: workspace)
                 try WorkspaceClipboard.write(document.summary, to: pasteboard)
             } else {
                 try ProjectWorkspaceExport.copyItems(captures: items.compactMap(\.capture), store: store, notes: notes(in: items),
@@ -858,21 +1033,28 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             state.status = AppStatusMessage(text: "\(items.count) items copied\(summary ? " as a summary" : "").", severity: .success)
         } catch { state.reportFailure(error.localizedDescription) }
     }
-    private func exportSelected(_ items: [ProjectWorkspaceItem]) {
+    private func export(_ items: [ProjectWorkspaceItem], scope: ProjectWorkspaceExportScope) {
         guard !items.isEmpty && !busy else { return }
         do {
             let document = try ProjectWorkspaceExport.document(project: project, captures: items.compactMap(\.capture), store: store,
-                notes: notes(in: items), scope: .selection, orderedItemIDs: items.map(\.id), richNotes: richNote(in: items))
-            guard let url = chooseExportDestination(document) else { return }
+                notes: notes(in: items), scope: scope, orderedItemIDs: items.map(\.id), richNotes: richNote(in: items),
+                workspace: workspace)
             exporting = true
-            Task { @MainActor in
-                defer { exporting = false }
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
+            exportTask = Task { @MainActor in
+                defer { exporting = false; exportTask = nil }
                 do {
-                    try await ProjectWorkspaceExport.export(document, to: url)
-                    state.status = AppStatusMessage(text: "\(document.itemCount) selected \(document.itemCount == 1 ? "item" : "items") saved as ZIP.", severity: .success)
-                } catch { state.reportFailure(error.localizedDescription) }
+                    guard let reviewed = try await reviewDocument(document) else { return }
+                    try Task.checkCancellation()
+                    guard let url = chooseExportDestination(reviewed) else { return }
+                    try Task.checkCancellation()
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    try await ProjectWorkspaceExport.export(reviewed, to: url)
+                    let message = scope == .project ? "Project saved as ZIP." :
+                        "\(document.itemCount) selected \(document.itemCount == 1 ? "item" : "items") saved as ZIP."
+                    state.status = AppStatusMessage(text: message, severity: .success)
+                } catch is CancellationError { }
+                catch { state.reportFailure(error.localizedDescription) }
             }
         } catch { state.reportFailure(error.localizedDescription) }
     }

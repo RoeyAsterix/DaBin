@@ -3,18 +3,12 @@ import SwiftUI
 @MainActor
 struct InboxScreen: View {
     @Environment(\.workspaceZoom) private var zoom
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
     var example: WalkthroughExample? = nil
     var tourStep: DaBinTutorialStep? = nil
     var tourBeat: WalkthroughBeat = .before
     @Environment(\.daBinAccent) private var accent
-    private var items: [Capture] {
-        state.capturesInSelectedProject(state.activeCaptures).filter {
-            $0.parentTaskID == nil && !$0.isCompleted
-            && !state.workspace.processedInboxIDs.contains($0.id)
-            && (!$0.isTask || $0.taskPlanning?.plannedDay == nil) && state.filter.includes($0)
-        }.sorted { $0.capturedAt > $1.capturedAt }
-    }
     var body: some View {
         if let example {
             ScrollView {
@@ -26,7 +20,8 @@ struct InboxScreen: View {
                             .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(accent, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
                             .daBinTutorialAnchor(.sampleDropZone)
                     }
-                    ForEach(tourStep == .capture ? Array(example.captures.reversed()) : [example.proof]) { capture in
+                    let receipts = tourStep == .capture ? Array(example.captures.reversed()) : [example.proof]
+                    ForEach(receipts.filter { !$0.isTask }) { capture in
                         WalkthroughReceiptRow(capture: capture) {
                             if tourStep == .captureActions {
                                 CaptureControls(state: state, capture: capture, includesRemoval: true)
@@ -36,6 +31,10 @@ struct InboxScreen: View {
                         .accessibilityIdentifier("walkthrough-inbox-" + capture.id.uuidString)
                         .daBinTutorialAnchor(.sampleDragSource, when: tourStep == .dragOut)
                         .daBinTutorialAnchor(.demonstrationDestination, when: tourStep != .dragOut && capture.id == example.proof.id)
+                    }
+                    if tourStep == .captureActions && example.proof.isTask {
+                        Label("Find the proof in Tasks", systemImage: "checkmark.circle")
+                            .font(.callout).foregroundStyle(accent)
                     }
                     if tourStep == .dragOut {
                         HStack {
@@ -60,13 +59,15 @@ struct InboxScreen: View {
     }
 
     private var inbox: some View {
-        CaptionSelectionScope(state: state, captures: items, contextID: "inbox") {
+        let visibleCaptures = state.inboxCaptions
+        return CaptionSelectionScope(state: state, captures: visibleCaptures, contextID: "inbox",
+                              showsSelectionPrompt: workspaceStyle != .bubble) {
             Group {
-                if items.isEmpty {
+                if visibleCaptures.isEmpty {
                     GeometryReader { viewport in
                         ScrollView {
-                            EmptyMessage(symbol: "tray", title: state.filter == .all ? "Room for your next idea" : "No matching items",
-                                         message: "Drop text, links or files here. Use + to create a task, or browse your captions by Day and Week.")
+                            EmptyMessage(symbol: "tray", title: state.captionFilter == .all && !state.timelineAIWorkFilter.isActive ? "Room for your next idea" : "No matching items",
+                                         message: state.timelineAIWorkFilter.isActive ? "Change the AI filters to see other captures." : "Drop text, links or files here. Use + to create a task, or browse your captions by Day and Week.")
                                 .frame(minHeight: viewport.size.height)
                         }
                     }
@@ -74,7 +75,7 @@ struct InboxScreen: View {
                     ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: zoom.value(9)) {
-                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                            ForEach(Array(visibleCaptures.enumerated()), id: \.element.id) { index, item in
                                 CaptureRow(state: state, capture: item, featured: false)
                                     .environment(\.bubbleStackIndex, index)
                                     .id("capture:" + item.id.uuidString)

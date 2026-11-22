@@ -29,9 +29,9 @@ import Combine
     }
     private static var pending: [ObjectIdentifier: PendingFrame] = [:]
 
-    static func apply(frame: NSRect, to window: NSWindow,
+    static func apply(frame: NSRect, to window: NSWindow, coalescing: Bool = false,
                       willApply: @escaping () -> Void = {}, didApply: @escaping () -> Void = {}) {
-        guard WorkspaceZoomViewport.isZooming(in: window) else {
+        guard coalescing || WorkspaceZoomViewport.isZooming(in: window) else {
             cancel(for: window)
             guard window.frame != frame else { return }
             willApply(); window.setFrame(frame, display: false); didApply()

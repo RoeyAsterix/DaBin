@@ -37,13 +37,15 @@ struct BoardView: View {
 
     private var accent: Color { theme.accent }
     private var bubble: Bool { theme.workspaceStyle == .bubble }
+    private var windowContour: BoardWindowContour { BoardWindowContour(bubble: bubble) }
+    private var solidFrame: Bool { reduceTransparency || colorSchemeContrast == .increased }
     private var isTimeline: Bool { state.route == .daily || state.route == .weekly }
     private var isPrimary: Bool { isTimeline || state.route == .inbox || state.route == .library || state.route == .reminders }
 
     private var walkthroughExample: WalkthroughExample? {
         guard tutorial.isPresented else { return nil }
         switch tutorial.step {
-        case .capture, .dragOut, .captureActions, .search, .filter:
+        case .findApproved, .capture, .dragOut, .captureActions, .search, .filter:
             return WalkthroughExample(step: tutorial.step, beat: tutorial.displayBeat)
         default:
             return nil
@@ -53,13 +55,15 @@ struct BoardView: View {
     var body: some View {
         let example = walkthroughExample
         VStack(spacing: 0) {
-            header(searchExample: [.search, .filter].contains(tutorial.step) ? example : nil)
+            header(searchExample: [.findApproved, .search, .filter].contains(tutorial.step) ? example : nil)
+                .daBinHeaderMenuHost()
             workspaceContent(example: example)
             BoardCaptureStatus(state: state, service: state.autoCapture, settings: state.autoCapture.settings,
                                exampleDestination: walkthroughProjectTitle == "All projects" ? "Unfiled" : walkthroughProjectTitle) {
-                tutorial.start(in: state)
+                tutorial.start(in: state, style: theme.workspaceStyle)
             }
         }
+        .modifier(AIWorkConversationPresentation(state: state))
         .foregroundStyle(Palette.foreground).tint(accent).environment(\.daBinAccent, accent)
         .environment(\.daBinTooltipsEnabled, theme.showTooltips)
         .environment(\.timelineTooltipController, tooltipController)
@@ -69,16 +73,19 @@ struct BoardView: View {
         .background { boardBackdrop }
         .daBinMenuAppearance(theme)
         .preferredColorScheme(theme.darkModeEnabled ? .dark : .light)
-        .clipShape(BoardWindowChrome.shape)
-        .overlay { if !bubble { BoardWindowChrome.shape.strokeBorder(Palette.line, lineWidth: 1) } }
+        .clipShape(windowContour)
+        .overlay {
+            if bubble { BubbleWindowRim(accent: accent, solid: solidFrame) }
+            else { BoardWindowChrome.shape.strokeBorder(Palette.line, lineWidth: 1).allowsHitTesting(false) }
+        }
         .overlayPreferenceValue(HoverTooltipAnchorKey.self) { anchors in
             HoverTooltipOverlay(controller: tooltipController, anchors: anchors, isEnabled: theme.showTooltips)
         }
         .overlay {
             if state.isDailyDropTargeted && (state.route == .daily || state.route == .inbox || state.route == .reminders
                 || (state.route == .detail && state.selectedCapture?.isTask == true)) {
-                BoardWindowChrome.shape.fill(accent.opacity(0.06))
-                    .overlay(BoardWindowChrome.shape.strokeBorder(accent, lineWidth: 2))
+                windowContour.fill(accent.opacity(0.06))
+                    .overlay(windowContour.strokeBorder(accent, lineWidth: 2))
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
@@ -97,7 +104,9 @@ struct BoardView: View {
         }
         .alert(state.pendingCardManagement?.title ?? "Manage selected items?", isPresented: Binding(
             get: { state.pendingCardManagement != nil },
-            set: { if !$0 { state.pendingCardManagement = nil } }
+            // The chosen action consumes the frozen request. Dismissal writes
+            // can occur before SwiftUI dispatches that button's action.
+            set: { _ in }
         ), presenting: state.pendingCardManagement) { request in
             Button("Cancel", role: .cancel) { state.pendingCardManagement = nil }
             Button(request.confirmTitle, role: request.action == .trash ? .destructive : nil) {
@@ -112,8 +121,12 @@ struct BoardView: View {
                 state.pendingRemoval = nil
                 Task { await state.removeCapture(capture) }
             }
-        } message: { _ in
-            Text("You can restore it from Recently Deleted. Files at their original locations are kept.")
+        } message: { capture in
+            if state.removalDiscardsEdits(capture) {
+                Text("Unsaved edits on this card or its attachments will be discarded. You can restore the saved content from Recently Deleted. Files at their original locations are kept.")
+            } else {
+                Text("You can restore it from Recently Deleted. Files at their original locations are kept.")
+            }
         }
         .alert("Delete these notes?", isPresented: Binding(
             get: { state.pendingScratchpadRemoval != nil },
@@ -127,8 +140,12 @@ struct BoardView: View {
         .onExitCommand {
             if tutorial.isPresented { tutorial.finish(in: state) }
             else if state.handleProjectManagementBack() { return }
+            else if state.handleAIWorkThreadBack() { return }
             else if searchFocused { searchFocused = false }
             else { state.onDismiss?() }
+        }
+        .onChange(of: state.aiWorkThreadCaptureID) { _, id in
+            if id != nil { searchFocused = false; tooltipController.dismiss() }
         }
         .onChange(of: state.route) { _, route in
             tooltipController.dismiss()
@@ -157,10 +174,16 @@ struct BoardView: View {
                 tutorial.finish(in: state)
                 return true
             }
+            if let state, let tutorial, state.isBoardVisible, state.consumeFirstJobIntro?() == true {
+                tutorial.start(in: state, style: theme.workspaceStyle)
+            }
         }
         .onChange(of: state.isBoardVisible) { _, visible in
             tooltipController.setPresentationActive(visible)
             if !visible && tutorial.isPresented { tutorial.finish(in: state) }
+            if visible && state.consumeFirstJobIntro?() == true {
+                tutorial.start(in: state, style: theme.workspaceStyle)
+            }
         }
         .onDisappear {
             tooltipController.setPresentationActive(false)
@@ -189,24 +212,18 @@ struct BoardView: View {
             }.frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
         .daBinBubbleMenuHost()
+        .coordinateSpace(.named(BubbleMenuCoordinateSpace.board))
         .environment(\.daBinWorkspaceStyle, theme.workspaceStyle)
+        .daBinTextSize(theme.textSize)
     }
 
     @ViewBuilder private var boardBackdrop: some View {
-        let solid = reduceTransparency || colorSchemeContrast == .increased
-        let opacity = ThemeSettings.effectiveBoardOpacity(preferred: theme.boardOpacity, reduceTransparency: solid)
-        if bubble && !solid {
-            // A soft oval behind the content keeps text legible while letting
-            // the actual desktop show around the cards at the compact size.
-            GeometryReader { geometry in
-                let edge = min(36.0, min(geometry.size.width, geometry.size.height) * 0.085)
-                RoundedRectangle(cornerRadius: edge * 2.6, style: .continuous)
-                    .fill(Palette.bubbleBackdrop)
-                    .padding(edge * 0.18)
-                    .blur(radius: edge * 0.86)
-                    .opacity(opacity * 0.82)
-            }
-            .allowsHitTesting(false)
+        let opacity = ThemeSettings.effectiveBoardOpacity(preferred: theme.boardOpacity, reduceTransparency: solidFrame)
+        if bubble && !solidFrame {
+            LinearGradient(colors: [Palette.bubbleBackdropHighlight, Palette.bubbleBackdrop],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                .opacity(opacity)
+                .allowsHitTesting(false)
         } else {
             (bubble ? Palette.bubbleBackdrop : Palette.background).opacity(opacity)
         }
@@ -216,18 +233,27 @@ struct BoardView: View {
     /// area. Closing it restores the same draft, scroll views and route history.
     private func workspaceContent(example: WalkthroughExample?) -> some View {
         let managerVisible = state.showingProjectManagement && !tutorial.isPresented
+        let detail = state.route == .detail
+        let animateDetail = bubble && !reduceMotion
         return ZStack(alignment: .top) {
             VStack(spacing: 0) {
                 routeControls
                 if let message = state.notificationMessage { statusBanner(message) }
                 if state.canUndoRemoval { undoBanner }
                 if let error = state.draftPersistenceError {
-                    Text(error).font(.system(size: 11)).foregroundStyle(Palette.task).padding(8)
+                    Text(error).daBinFont(11).foregroundStyle(Palette.task).padding(8)
                 }
-                routeContent(example: example)
-                    .workspaceZoomEnvironment(state.workspaceZoom, enabled: state.route != .settings)
-                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
-                    .daBinTutorialAnchor(.routeBody)
+                ZStack {
+                    routeContent(example: example)
+                        .workspaceZoomEnvironment(state.workspaceZoom, enabled: state.route != .settings)
+                        .id(detail)
+                        .transition(animateDetail
+                            ? .asymmetric(insertion: AnyTransition(CardDetailEntrance()), removal: .identity)
+                            : .identity)
+                }
+                .animation(animateDetail ? .easeOut(duration: 0.14) : nil, value: detail)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
+                .daBinTutorialAnchor(.routeBody)
             }
             .opacity(managerVisible ? 0 : 1)
             .disabled(managerVisible)
@@ -246,6 +272,8 @@ struct BoardView: View {
 
     @ViewBuilder private func routeContent(example: WalkthroughExample?) -> some View {
         switch state.route {
+        case _ where tutorial.isPresented && tutorial.step.isFirstJob:
+            WalkthroughApprovedJobView(step: tutorial.step, beat: tutorial.displayBeat)
         case .inbox: InboxScreen(state: state, example: example, tourStep: tutorial.isPresented ? tutorial.step : nil, tourBeat: tutorial.displayBeat)
         case .daily where tutorial.isPresented && tutorial.step == .day,
              .weekly where tutorial.isPresented && tutorial.step == .week,
@@ -267,7 +295,7 @@ struct BoardView: View {
             }
         case .reminders: TodayPlanningScreen(state: state)
         case .settings:
-            SettingsScreen(state: state, theme: theme, runTutorial: { tutorial.start(in: state) },
+            SettingsScreen(state: state, theme: theme, runTutorial: { tutorial.start(in: state, style: theme.workspaceStyle) },
                 dayExportController: dayExportController, exportDay: Self.exportDay(for: state),
                 exportContextIsWeekly: state.settingsReturnRoute == .weekly,
                 exportContextAllowsTimelineActions: state.settingsReturnRoute != .library,
@@ -285,17 +313,21 @@ struct BoardView: View {
             HStack(spacing: 6) {
                 historyControls
                 searchField(exampleQuery: searchExample?.query)
-                windowDragHandle(showsGrip: true)
-                    .frame(minWidth: 28, maxWidth: bubble ? .infinity : 28, alignment: .trailing)
-                    .frame(height: 28).layoutPriority(-1)
+                settingsButton
             }
-            HStack(spacing: 4) {
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: bubble ? 2 : 4) {
                 navigationButton("Projects", symbol: "folder", selected: state.primaryBoardRoute == .library,
                                  identifier: "primary-workspace") { state.openLibrary() }
                 navigationButton("Tasks", symbol: "sun.max", selected: state.primaryBoardRoute == .reminders,
                                  identifier: "primary-today") { state.showReminders() }
                 navigationButton("Captions", symbol: "tray", selected: state.primaryBoardRoute == .inbox,
                                  identifier: "primary-inbox") { state.openInbox() }
+            }
+            .padding(bubble ? 3 : 0)
+            .frame(maxWidth: .infinity)
+            .background {
+                if bubble { Capsule().fill(Palette.bubbleEdge.opacity(0.42)) }
             }
             .animation(bubble && !reduceMotion ? DaBinBubbleMotion.settle : nil, value: state.primaryBoardRoute)
             .accessibilityElement(children: .contain).accessibilityLabel("Main views")
@@ -314,12 +346,12 @@ struct BoardView: View {
             timelineControls.padding(.horizontal, 12).padding(.vertical, 6)
         } else if state.route == .search {
             HStack {
-                Text("Search").font(.system(size: 12, weight: .semibold))
+                Text("Search").daBinFont(12, weight: .semibold)
                 Spacer(minLength: 0)
                 SearchFiltersControl(state: state).daBinTutorialAnchor(.searchFilters)
             }.padding(.horizontal, 12).padding(.vertical, 6)
         } else if !isPrimary && state.route != .settings {
-            Text(routeTitle).font(.system(size: 14, weight: .semibold))
+            Text(routeTitle).daBinFont(14, weight: .semibold)
                 .accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).padding(.vertical, 6)
@@ -336,29 +368,35 @@ struct BoardView: View {
             ExplorerProjectPicker(state: state, workspace: state.workspace, compact: true,
                                   usesSearchScope: state.usesSearchProjectContext,
                                   presentationTitle: walkthroughProjectTitle)
-                .frame(minWidth: bubble ? 80 : 72, idealWidth: bubble ? 110 : 160, maxWidth: bubble ? 142 : 240, alignment: .leading)
+                .frame(minWidth: 80, idealWidth: 180, maxWidth: 300, alignment: .leading)
                 .layoutPriority(1)
-            windowDragHandle(showsGrip: false)
-                .frame(minWidth: 4, maxWidth: .infinity).frame(height: 28).layoutPriority(-1)
+            windowDragHandle()
+                .frame(minWidth: 12, maxWidth: .infinity).frame(height: 28).layoutPriority(-1)
             newTaskButton.daBinTutorialAnchor(.createMenu)
-            BuddyIconButton(symbol: "gearshape", title: "Settings", tooltipID: "board-settings-tooltip") { state.showSettings() }
-                .background(!bubble && state.route == .settings ? accent.opacity(0.10) : .clear,
-                            in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityAddTraits(state.route == .settings ? [.isSelected] : [])
-                .accessibilityIdentifier("board-settings").disabled(state.isNavigationBlocked)
-                .fixedSize()
             exportManagementMenu
             BuddyIconButton(symbol: "arrow.up.left.and.arrow.down.right", title: "Expand or restore window",
                             tooltipID: "window-expand-tooltip") {
                 state.onToggleExpandedWindow?()
             }.accessibilityIdentifier("window-expand").fixedSize()
+                .background { if bubble { BubbleMenuResizeButton().accessibilityHidden(true) } }
+                .daBinTutorialAnchor(.expandWindow)
             SmallIcon(symbol: "xmark", label: "Hide DaBin", size: 28) { state.onDismiss?() }
                 .accessibilityIdentifier("window-close").fixedSize()
         }.frame(height: 36)
     }
 
-    private func windowDragHandle(showsGrip: Bool, onClick: (() -> Void)? = nil) -> some View {
-        WindowDragHandle(showsGrip: showsGrip, onClick: onClick, onDragStarted: { state.onBoardDragStarted?($0) },
+    private var settingsButton: some View {
+        BuddyIconButton(symbol: "gearshape", title: "Settings", tooltipID: "board-settings-tooltip") { state.showSettings() }
+            .background(!bubble && state.route == .settings ? accent.opacity(0.10) : .clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityAddTraits(state.route == .settings ? [.isSelected] : [])
+            .accessibilityIdentifier("board-settings").disabled(state.isNavigationBlocked)
+            .fixedSize()
+            .daBinTutorialAnchor(.settingsButton)
+    }
+
+    private func windowDragHandle(onClick: (() -> Void)? = nil) -> some View {
+        WindowDragHandle(onClick: onClick, onDragStarted: { state.onBoardDragStarted?($0) },
                          onDragEnded: { state.onBoardDragEnded?($0) })
             .accessibilityHidden(true)
     }
@@ -375,16 +413,14 @@ struct BoardView: View {
                 .frame(width: 68, height: 32, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(state.isNavigationBlocked)
             .overlay {
-                if bubble {
-                    // The button retains keyboard and accessibility activation.
-                    // Its pointer surface distinguishes a title click from a drag.
-                    windowDragHandle(showsGrip: false) {
-                        if !state.isNavigationBlocked { state.openInbox() }
-                    }
+                // The button retains keyboard and accessibility activation.
+                // Its pointer surface distinguishes a title click from a drag.
+                windowDragHandle {
+                    if !state.isNavigationBlocked { state.openInbox() }
                 }
             }
             .accessibilityLabel("Go to Captions").accessibilityIdentifier("board-logo")
-            .buddyHelp(bubble ? "Click for Captions or drag to move DaBin" : "Go to Captions", id: "board-logo-tooltip")
+            .buddyHelp("Click for Captions or drag to move DaBin", id: "board-logo-tooltip")
     }
 
     private var historyControls: some View {
@@ -392,7 +428,6 @@ struct BoardView: View {
             Button { state.back() } label: {
                 Image(systemName: "arrow.uturn.backward").font(.system(size: 12, weight: .semibold))
                     .frame(width: 26, height: 28)
-                    .background { if bubble { DaBinBubbleSurface(tint: accent, role: .orb).padding(3).opacity(0.55) } }
                     .contentShape(Rectangle())
             }.disabled(state.showingProjectManagement ? !state.canReturnFromProjectManagement
                        : !state.canGoBack || state.isNavigationBlocked)
@@ -401,7 +436,6 @@ struct BoardView: View {
             Button { state.forward() } label: {
                 Image(systemName: "arrow.uturn.forward").font(.system(size: 12, weight: .semibold))
                     .frame(width: 26, height: 28)
-                    .background { if bubble { DaBinBubbleSurface(tint: accent, role: .orb).padding(3).opacity(0.55) } }
                     .contentShape(Rectangle())
             }.disabled(!state.canGoForward || state.isNavigationBlocked)
                 .buddyHelp("Forward (⌘])").accessibilityLabel("Forward")
@@ -417,7 +451,7 @@ struct BoardView: View {
                 TextField(Self.searchPlaceholder, text: Binding(
                     get: { exampleQuery ?? (state.route == .search ? state.query : "") },
                     set: { if !tutorial.isPresented { state.updateGlobalSearch($0) } }))
-                    .textFieldStyle(.plain).font(.system(size: bubble ? 12 : 13)).focused($searchFocused)
+                    .textFieldStyle(.plain).daBinFont(13).focused($searchFocused)
                     .accessibilityLabel("Search everything saved in DaBin, \(state.route == .search ? state.searchScopeTitle : "All dates")")
                     .accessibilityIdentifier("global-search")
                     .onSubmit {
@@ -435,16 +469,17 @@ struct BoardView: View {
                     .opacity(value.isEmpty ? 0 : 1)
                     .disabled(value.isEmpty)
                     .accessibilityHidden(value.isEmpty)
-            }.padding(7)
+            }.padding(.horizontal, bubble ? 11 : 7).padding(.vertical, 7)
                 .background {
                     if bubble {
-                        DaBinBubbleSurface(tint: accent, role: .control)
-                            .opacity(searchFocused ? 0.9 : 0.43)
+                        Capsule().fill(Palette.bubbleField)
+                            .overlay { Capsule().strokeBorder(searchFocused ? accent : Palette.bubbleEdge,
+                                                              lineWidth: searchFocused ? 1.5 : 1) }
                     } else {
                         RoundedRectangle(cornerRadius: 10).fill(Palette.surface)
                     }
                 }
-                .frame(maxWidth: bubble ? 222 : .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .disabled(state.showingProjectManagement)
                 .overlay { if !bubble { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line) } }
                 .daBinTutorialAnchor(.searchField)
@@ -452,21 +487,26 @@ struct BoardView: View {
 
     private func navigationButton(_ title: String, symbol: String, selected: Bool,
                                   identifier: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol).font(.system(size: 12, weight: selected ? .semibold : .medium))
+        let ink = selected ? (bubble ? Palette.bubbleTabLabel : Palette.foreground) : Palette.muted
+        return Button(action: action) {
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: symbol).daBinSymbolInk(ink)
+            }
+                .daBinFont(12, weight: selected ? .semibold : .medium)
                 .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, bubble ? 8 : 0)
-                .padding(.vertical, bubble ? 3 : 0)
+                .frame(maxWidth: .infinity).frame(minHeight: bubble ? 28 : 32)
+                .foregroundStyle(ink)
                 .background {
                     if bubble && selected {
-                        DaBinBubbleSurface(tint: accent, role: .control)
+                        Capsule().fill(Palette.bubbleTab)
                             .matchedGeometryEffect(id: "selectedPrimaryTab", in: primaryTabBubble)
                     }
                 }
-                .frame(maxWidth: .infinity).frame(minHeight: 32)
                 .overlay(alignment: .bottom) { if selected && !bubble { Capsule().fill(accent).frame(height: 2).padding(.horizontal, 5) } }
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(selected ? Palette.foreground : Palette.muted)
+        }.buttonStyle(.plain)
             .disabled(state.isNavigationBlocked)
             .accessibilityAddTraits(selected ? [.isSelected] : [])
             .accessibilityIdentifier(identifier ?? "primary-\(title.lowercased())")
@@ -546,12 +586,28 @@ struct BoardView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
                 if isTimeline { timelineDateControls.fixedSize(horizontal: true, vertical: false) }
-                timelineTypeControls
-                Spacer(minLength: 0)
+                if bubble {
+                    if isTimeline { Spacer(minLength: 0) }
+                    timelineModeToggle
+                    Spacer(minLength: 0)
+                    timelineFilters
+                } else {
+                    timelineTypeControls
+                    Spacer(minLength: 0)
+                }
             }
             VStack(alignment: .leading, spacing: 4) {
-                if isTimeline { timelineDateControls }
-                HStack(spacing: 6) { timelineTypeControls; Spacer(minLength: 0) }
+                if bubble && isTimeline {
+                    HStack {
+                        timelineDateControls
+                        Spacer(minLength: 4)
+                        timelineModeToggle
+                    }
+                    timelineFilters
+                } else {
+                    if isTimeline { timelineDateControls }
+                    HStack(spacing: 6) { timelineTypeControls; Spacer(minLength: 0) }
+                }
             }
         }.accessibilityElement(children: .contain)
             .accessibilityLabel("Captions date, view and type filters")
@@ -561,8 +617,20 @@ struct BoardView: View {
     private var timelineTypeControls: some View {
         HStack(spacing: 6) {
             timelineModeToggle
-            CaptureFilterStrip(selection: tutorial.isPresented ? .constant(tutorial.step == .week && tutorial.displayBeat == .result ? .tasks : .all) : $state.filter, spacing: 2)
+            timelineFilters
         }.fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var timelineFilters: some View {
+        let selection = tutorial.isPresented
+            ? Binding.constant(tutorial.step == .week && tutorial.displayBeat == .result ? CaptureFilter.media : .all)
+            : Binding(get: { state.captionFilter }, set: { state.filter = $0 })
+        return HStack(spacing: 4) {
+            CaptureFilterStrip(selection: selection, spacing: 2, showsTasks: false)
+            if !tutorial.isPresented {
+                TimelineAIWorkFilterButton(state: state, accent: accent, darkModeEnabled: theme.darkModeEnabled)
+            }
+        }
     }
 
     private var timelineDateControls: some View {
@@ -575,11 +643,10 @@ struct BoardView: View {
                     Image(systemName: "calendar").foregroundStyle(accent)
                     Text(timelineDateLabel).lineLimit(1).fixedSize(horizontal: true, vertical: false)
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Palette.muted)
-                }.font(.system(size: 12, weight: .medium)).padding(.horizontal, 8)
+                }.daBinFont(12, weight: .medium).padding(.horizontal, 8)
                     .frame(minHeight: 32)
                     .background {
-                        if bubble { DaBinBubbleSurface(tint: accent, role: .control).padding(.vertical, 3) }
-                        else { RoundedRectangle(cornerRadius: 7).fill(accent.opacity(0.07)) }
+                        if !bubble { RoundedRectangle(cornerRadius: 7).fill(accent.opacity(0.07)) }
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 7))
             }.buttonStyle(.plain).accessibilityLabel("Choose date, \(timelineDateLabel)")
@@ -610,15 +677,14 @@ struct BoardView: View {
                 let selected = isTimeline && (tutorial.isPresented ? (state.route == .weekly ? .weekly : .daily) : state.timelineMode) == mode
                 Button { state.selectTimelineMode(mode) } label: {
                     Text(mode == .daily ? "Day" : "Week")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 38, height: 32)
+                        .daBinFont(12, weight: .semibold).fixedSize()
+                        .frame(minWidth: 38, minHeight: 32)
                         .contentShape(RoundedRectangle(cornerRadius: 7))
                 }.buttonStyle(.plain)
                     .foregroundStyle(selected ? accent : Palette.muted)
                     .background {
                         if bubble {
-                            DaBinBubbleSurface(tint: accent, role: .control)
-                                .opacity(selected ? 1 : 0.4).padding(.vertical, 3)
+                            if selected { Capsule().fill(Palette.bubbleField).padding(.vertical, 3) }
                         } else {
                             RoundedRectangle(cornerRadius: 7).fill(selected ? accent.opacity(0.15) : Color.clear)
                         }
@@ -627,10 +693,13 @@ struct BoardView: View {
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier(mode == .daily ? "timeline-mode-daily" : "timeline-mode-weekly")
                     .disabled(state.isNavigationBlocked)
-                    .buddyHelp(mode == .daily ? "Captures for the selected day" : "Choose up to seven days with activity",
+                    .buddyHelp(mode == .daily ? "Captures for the selected day" : "Browse captures across up to seven dates",
                                id: "timeline-mode-tooltip-\(mode == .daily ? "daily" : "weekly")")
             }
-        }.padding(2).background(bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 9))
+        }.padding(2).background {
+            if bubble { Capsule().fill(Palette.bubbleEdge.opacity(0.42)).padding(.vertical, 2) }
+            else { RoundedRectangle(cornerRadius: 9).fill(Palette.soft) }
+        }
             .accessibilityElement(children: .contain).accessibilityLabel("Captions calendar view")
             .daBinTutorialAnchor(.timelineModes)
     }
@@ -666,7 +735,7 @@ struct BoardView: View {
     }
     private var undoBanner: some View {
         HStack {
-            Text("Moved to Recently Deleted").font(.system(size: 12))
+            Text("Moved to Recently Deleted").daBinFont(12)
             Spacer(minLength: 4)
             Button("Undo") { Task { await state.undoLastRemoval() } }.buttonStyle(.plain).foregroundStyle(accent)
                 .accessibilityIdentifier("card-delete-undo")
@@ -678,8 +747,13 @@ struct BoardView: View {
     private func statusBanner(_ message: AppStatusMessage) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: message.symbol).foregroundStyle(message.severity == .error ? Palette.task : accent)
-            Text(message.text).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+            Text(message.text).daBinFont(12).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            if state.isInboxRoute, let id = message.taskConversionCaptureID,
+               id == state.lastConvertedCaptureID, state.canUndoTaskConversion {
+                Button("Undo") { state.undoTaskConversion() }.buttonStyle(.plain).foregroundStyle(accent)
+                    .accessibilityIdentifier("caption-conversion-undo")
+            }
             Button { state.dismissNotification() } label: { Image(systemName: "xmark").font(.system(size: 10)) }
                 .buttonStyle(.plain).buddyHelp("Dismiss message").accessibilityLabel("Dismiss message")
         }.padding(10).background {
@@ -692,7 +766,87 @@ struct BoardView: View {
     }
 }
 
+/// Keep the board mounted so closing the reader restores the calendar or search
+/// results at their original scroll position, including the user's card selection.
+@MainActor struct AIWorkConversationPresentation: ViewModifier {
+    @ObservedObject var state: AppState
+    @State private var wide = false
+
+    func body(content: Content) -> some View {
+        let anchor = state.aiWorkThreadCaptureID.flatMap { state.store.currentCapture(id: $0) }
+        let coveringBoard = anchor != nil && !wide
+        return ZStack(alignment: .leading) {
+            AIWorkBoardLayout(presentation: anchor == nil ? .board : (wide ? .sidebar : .covered)) {
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .disabled(coveringBoard)
+                    .allowsHitTesting(!coveringBoard)
+                    .accessibilityHidden(coveringBoard)
+            }
+            // Keep the board expandable when NSHostingView asks for its maximum size.
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .leading)
+            AIWorkReaderLayer(isPresented: anchor != nil) {
+                if let anchor {
+                    HStack(spacing: 0) {
+                        if wide {
+                            Color.clear.frame(width: AIWorkBoardLayout.sidebarWidth)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                            Divider()
+                        }
+                        AIWorkConversationView(state: state, anchor: anchor, onClose: state.closeAIWorkThread)
+                            .id(anchor.id)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Palette.background)
+                    }
+                }
+            }
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= AIWorkBoardLayout.splitWidth } action: { wide = $0 }
+        .onChange(of: anchor == nil && state.aiWorkThreadCaptureID != nil) { _, missing in
+            if missing { state.closeAIWorkThread() }
+        }
+    }
+}
+
+struct AIWorkBoardLayout: Layout {
+    static let sidebarWidth: CGFloat = 400
+    static let splitWidth: CGFloat = 780
+
+    enum Presentation { case board, sidebar, covered }
+    let presentation: Presentation
+
+    // Only placement records an actual width. SwiftUI also makes speculative
+    // size proposals as the window and its native controls negotiate sizing.
+    func makeCache(subviews: Subviews) -> CGFloat? { nil }
+    func updateCache(_ cache: inout CGFloat?, subviews: Subviews) {}
+
+    private func boardWidth(in container: CGFloat?, previous: CGFloat?) -> CGFloat? {
+        switch presentation {
+        case .board: return container
+        case .sidebar: return Self.sidebarWidth
+        case .covered: return previous ?? container
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout CGFloat?) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        let height = proposal.height.flatMap { $0.isFinite ? $0 : nil }
+        if let width, let height { return CGSize(width: width, height: height) }
+        let childSize = subviews.first?.sizeThatFits(ProposedViewSize(width: boardWidth(in: width, previous: cache),
+                                                                      height: height)) ?? .zero
+        return CGSize(width: width ?? childSize.width, height: height ?? childSize.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout CGFloat?) {
+        guard let board = subviews.first else { return }
+        let width = boardWidth(in: bounds.width, previous: cache) ?? bounds.width
+        if width > 0 { cache = width }
+        board.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: width, height: bounds.height))
+    }
+}
+
 enum DaBinTutorialTarget: Hashable {
+    case settingsButton, expandWindow
     case sampleDropZone, sampleDragSource, sampleReminder, recordControl
     case searchFilters, appearance, sampleProjectChip, demonstrationDestination
     case routeBody
@@ -729,7 +883,7 @@ extension EnvironmentValues {
 }
 
 private struct DaBinTutorialAnchorKey: PreferenceKey {
-    static var defaultValue: [DaBinTutorialTarget: [Anchor<CGRect>]] = [:]
+    static var defaultValue: [DaBinTutorialTarget: [Anchor<CGRect>]] { [:] }
 
     static func reduce(value: inout [DaBinTutorialTarget: [Anchor<CGRect>]],
                        nextValue: () -> [DaBinTutorialTarget: [Anchor<CGRect>]]) {
@@ -775,7 +929,7 @@ struct CaptureFilterMenu: View {
                 DaBinMenuAction("Clear type filter", systemImage: "xmark.circle") { selection = .all }
             }
         } label: {
-            Label(selection == .all ? "Type" : selection.title, systemImage: "line.3.horizontal.decrease").font(.system(size: 12))
+            Label(selection == .all ? "Type" : selection.title, systemImage: "line.3.horizontal.decrease").daBinFont(12)
         }.menuStyle(.borderlessButton).fixedSize()
             .accessibilityLabel("Filters, \(selection == .all ? "all capture types" : selection.title)")
     }
@@ -806,7 +960,7 @@ private struct BoardCaptureStatus: View {
             } else {
                 Image(systemName: "circle.fill")
                     .font(.system(size: 8)).foregroundStyle(accent).accessibilityHidden(true)
-                Text(service.overallStatusText).font(.system(size: 11)).foregroundStyle(Palette.muted)
+                Text(service.overallStatusText).daBinFont(11).foregroundStyle(Palette.muted)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Auto Capture: \(service.overallStatusText)")
@@ -815,22 +969,74 @@ private struct BoardCaptureStatus: View {
             Spacer(minLength: 0)
             if let project = exampleDestination ?? state.libraryProject {
                 Label("Destination: \(project)", systemImage: "folder.fill")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(accent).lineLimit(1)
+                    .daBinFont(11, weight: .medium).foregroundStyle(accent).lineLimit(1)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Auto Capture destination: \(project)")
                     .accessibilityIdentifier("auto-capture-destination")
             } else {
                 Label("Destination: Unfiled", systemImage: "tray")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted).lineLimit(1)
+                    .daBinFont(11, weight: .medium).foregroundStyle(Palette.muted).lineLimit(1)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Auto Capture destination: Unfiled")
                     .accessibilityIdentifier("auto-capture-destination")
             }
         }.padding(.horizontal, 16).padding(.vertical, 2).frame(minHeight: 32)
-            .background(workspaceStyle == .bubble ? Color.clear : Palette.background)
+            .background(workspaceStyle == .bubble ? Palette.bubbleBackdrop.opacity(0.88) : Palette.background)
             .overlay(alignment: .top) {
-                if workspaceStyle == .classic { Rectangle().fill(Palette.line).frame(height: 1) }
+                Rectangle().fill(workspaceStyle == .bubble ? Palette.bubbleEdge.opacity(0.7) : Palette.line)
+                    .frame(height: workspaceStyle == .bubble ? 0.5 : 1)
             }
             .daBinTutorialAnchor(.captureDestination)
+    }
+}
+
+
+/// Each responsive toolbar layout owns the popover anchored to its own button.
+@MainActor
+private struct TimelineAIWorkFilterButton: View {
+    @ObservedObject var state: AppState
+    let accent: Color
+    let darkModeEnabled: Bool
+    @State private var isPresented = false
+
+    var body: some View {
+        let filter = state.timelineAIWorkFilter
+        let names = [filter.onlyAIWork ? "AI work only" : nil, filter.tool, filter.mcpServer,
+                     filter.approvedOnly ? "Approved versions" : nil].compactMap { $0 }.joined(separator: " · ")
+        return Button { isPresented.toggle() } label: {
+            Label("AI", systemImage: filter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                .daBinFont(12, weight: .semibold).fixedSize()
+                .padding(.horizontal, 5).frame(minHeight: 28)
+                .foregroundStyle(filter.isActive ? accent : Palette.muted)
+                .background(Capsule().fill(filter.isActive ? accent.opacity(0.12) : .clear))
+        }
+        .buttonStyle(.plain).buddyHelp(filter.isActive ? names : "Show AI work or filter by tool or MCP server")
+        .accessibilityLabel("AI filters").accessibilityValue(filter.isActive ? names : "All saved items")
+        .accessibilityIdentifier("timeline-ai-filters").disabled(state.isNavigationBlocked)
+        .daBinPopover(isPresented: $isPresented, arrowEdge: .bottom, floatingChoices: true) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("AI filters").font(.headline)
+                AIWorkFilterControls(filter: $state.timelineAIWorkFilter,
+                                     servers: AIWorkFilter.availableServers(in: state.capturesInSelectedProject(state.activeCaptions),
+                                                                            tool: filter.tool),
+                                     idPrefix: "timeline")
+                if filter.isActive {
+                    Button("Clear AI filters") { state.timelineAIWorkFilter = AIWorkFilter() }
+                        .buttonStyle(.link)
+                }
+            }
+            .padding(12).frame(width: 240, alignment: .leading)
+            .environment(\.daBinAccent, accent)
+            .preferredColorScheme(darkModeEnabled ? .dark : .light)
+            .hoverTooltips()
+        }
+    }
+}
+
+/// Keep the destination readable from its first frame and leave native editor
+/// frames, focus and hit regions in their final positions throughout navigation.
+private struct CardDetailEntrance: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.opacity(phase.isIdentity ? 1 : 0.82)
     }
 }

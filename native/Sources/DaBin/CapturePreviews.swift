@@ -56,22 +56,54 @@ final class DecodedCapturePreview: @unchecked Sendable {
     var cost: Int { image.bytesPerRow * image.height }
 }
 
+/// Each renderer owns a small working set. Visible images can outlive eviction.
+struct CapturePreviewFrameCache<Value> {
+    private let byteLimit: Int
+    private let countLimit: Int
+    private var entries: [String: (value: Value, cost: Int)] = [:]
+    private var recency: [String] = []
+    private(set) var retainedBytes = 0
+
+    init(byteLimit: Int, countLimit: Int) {
+        self.byteLimit = max(0, byteLimit)
+        self.countLimit = max(0, countLimit)
+    }
+
+    mutating func value(for key: String) -> Value? {
+        guard let entry = entries[key] else { return nil }
+        recency.removeAll { $0 == key }
+        recency.append(key)
+        return entry.value
+    }
+
+    mutating func insert(_ value: Value, cost: Int, for key: String) {
+        if let previous = entries.removeValue(forKey: key) {
+            retainedBytes -= previous.cost
+            recency.removeAll { $0 == key }
+        }
+        guard cost >= 0, cost <= byteLimit, countLimit > 0 else { return }
+        while entries.count >= countLimit || retainedBytes > byteLimit - cost {
+            let oldest = recency.removeFirst()
+            if let removed = entries.removeValue(forKey: oldest) { retainedBytes -= removed.cost }
+        }
+        entries[key] = (value, cost)
+        retainedBytes += cost
+        recency.append(key)
+    }
+}
+
 /// Serial background decoding avoids both repeated main-thread reads during
 /// scrolling and a burst of full-size image allocations when a grid appears.
 actor CapturePreviewImageCache {
     typealias Decoder = @Sendable (URL, Int) -> DecodedCapturePreview?
     static let shared = CapturePreviewImageCache()
-    private var images: [String: DecodedCapturePreview] = [:]
-    private var recency: [String] = []
-    private let byteLimit: Int
-    private let countLimit: Int
-    private(set) var retainedBytes = 0
+    private var images: CapturePreviewFrameCache<DecodedCapturePreview>
+    var retainedBytes: Int { images.retainedBytes }
     private let decoder: Decoder
     private var archives: [URL: DailyArchive] = [:]
 
     init(byteLimit: Int = 32 * 1_024 * 1_024, countLimit: Int = 128, decoder: Decoder? = nil) {
-        self.byteLimit = max(0, byteLimit)
-        self.countLimit = max(0, countLimit)
+        images = CapturePreviewFrameCache(byteLimit: byteLimit, countLimit: countLimit)
         self.decoder = decoder ?? { url, size in Self.decode(url, maximumPixelSize: size) }
     }
 
@@ -118,21 +150,10 @@ actor CapturePreviewImageCache {
               let stamp = Self.fileStamp(url),
               request.expectedFileStamp == nil || request.expectedFileStamp == stamp else { return nil }
         let key = "\(url.path)|\(request.maximumPixelSize)|\(stamp)"
-        if let cached = images[key] {
-            recency.removeAll { $0 == key }; recency.append(key)
-            return cached
-        }
+        if let cached = images.value(for: key) { return cached }
         let decoded = autoreleasepool { decoder(url, request.maximumPixelSize) }
         guard !Task.isCancelled, let decoded, Self.fileStamp(url) == stamp else { return nil }
-        // NSCache cost limits are advisory. Enforce a real retained-byte budget,
-        // and return large visible previews without retaining an extra owner.
-        if decoded.cost <= byteLimit, countLimit > 0 {
-            while !recency.isEmpty && (retainedBytes > byteLimit - decoded.cost || images.count >= countLimit) {
-                let oldest = recency.removeFirst()
-                if let removed = images.removeValue(forKey: oldest) { retainedBytes -= removed.cost }
-            }
-            images[key] = decoded; recency.append(key); retainedBytes += decoded.cost
-        }
+        images.insert(decoded, cost: decoded.cost, for: key)
         return decoded
     }
 

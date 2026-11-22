@@ -205,6 +205,13 @@ final class CaptureDraft: ObservableObject {
                 planning.plannedTime = committed.plannedTime
             }
             if baseline.effortMinutes != committed.effortMinutes { planning.effortMinutes = committed.effortMinutes }
+            let previousSteps = Dictionary(baseline.checklist.map { ($0.id, $0.isCompleted) },
+                                           uniquingKeysWith: { previous, _ in previous })
+            for item in committed.checklist {
+                if let wasCompleted = previousSteps[item.id], wasCompleted != item.isCompleted {
+                    adoptImmediateChecklistCompletion(itemID: item.id, completed: item.isCompleted)
+                }
+            }
         }
         planning.focusSession = committed.focusSession
         planning.order = committed.order
@@ -230,6 +237,17 @@ final class CaptureDraft: ObservableObject {
         if duration {
             planning.effortMinutes = committed.effortMinutes
             savedPlanning.effortMinutes = committed.effortMinutes
+        }
+    }
+
+    func adoptImmediateChecklistCompletion(itemID: UUID, completed: Bool) {
+        // A card can complete a saved step while the editor has a pending rename
+        // or removal. Only the step's completion bit belongs to that action.
+        if let index = planning.checklist.firstIndex(where: { $0.id == itemID }) {
+            planning.checklist[index].isCompleted = completed
+        }
+        if let index = savedPlanning.checklist.firstIndex(where: { $0.id == itemID }) {
+            savedPlanning.checklist[index].isCompleted = completed
         }
     }
 

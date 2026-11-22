@@ -4,6 +4,7 @@ struct ShelfExportEntry: Sendable {
     let name: String
     let source: URL?
     let text: String?
+    var expected: OriginalVerification? = nil
 }
 
 enum ShelfExportError: LocalizedError {
@@ -38,7 +39,12 @@ enum ShelfExport {
                 name = stem + " (\(suffix))" + (ext.isEmpty ? "" : "." + ext)
                 suffix += 1
             }
-            return ShelfExportEntry(name: name, source: source, text: source == nil ? plain : nil)
+            let retention = AIWorkFileRetention(capture: capture)
+            if retention.isFileOutput, !retention.hasSavedCopy {
+                throw CaptureClipboardError.missingSavedOriginal(capture.originalFilename ?? capture.title)
+            }
+            return ShelfExportEntry(name: name, source: source, text: source == nil ? plain : nil,
+                                    expected: retention.expectedVerification)
         }
     }
 
@@ -54,12 +60,16 @@ enum ShelfExport {
         defer { try? files.removeItem(at: directory) }
         let contents = directory.appendingPathComponent("DaBin collection", isDirectory: true)
         try files.createDirectory(at: contents, withIntermediateDirectories: false)
+        var names = Set<String>()
         for entry in entries {
             guard entry.name == (entry.name as NSString).lastPathComponent, !entry.name.isEmpty,
-                  entry.name != ".", entry.name != ".." else { throw ShelfExportError.failed("An item has an invalid name.") }
+                  entry.name != ".", entry.name != "..", names.insert(entry.name.lowercased()).inserted else {
+                throw ShelfExportError.failed("An item has an invalid or duplicate name.")
+            }
             let target = contents.appendingPathComponent(entry.name)
             if let source = entry.source {
                 let before = try OriginalFileStorage.verify(source)
+                guard entry.expected == nil || before == entry.expected else { throw ShelfExportError.changedOriginal }
                 try files.copyItem(at: source, to: target)
                 let copied = try OriginalFileStorage.verify(target)
                 let after = try OriginalFileStorage.verify(source)

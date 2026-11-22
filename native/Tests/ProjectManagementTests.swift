@@ -331,9 +331,9 @@ import Foundation
             try expect(try Data(contentsOf: root.appendingPathComponent(WorkspaceStore.filename)) == workspaceBytes,
                        "Invalid or failed note autosaves leave the committed workspace file exact")
             if action == .archive {
-                for guarded in [ProjectManagementAction.rename("Renamed pending"), .moveAll(to: "Destination"), .remove, .delete] {
+                for guarded in [ProjectManagementAction.rename("Renamed pending"), .moveAll(to: "Destination"), .remove] {
                     try await rejects({ _ = try f.store.manageProject(name: "Source", action: guarded, workspace: f.workspace) },
-                                      "Content-changing project actions still reject pending notes")
+                                      "Project actions that refile content still reject pending notes")
                     try expect(try f.workspace.pendingScratchpads == pending && f.workspace.snapshot == committed
                                && snapshots(f.store) == before
                                && Data(contentsOf: root.appendingPathComponent(WorkspaceStore.filename)) == workspaceBytes,
@@ -611,6 +611,89 @@ import Foundation
                    "Restored family retains exact saved original bytes")
     }
 
+    private static func deleteWithPendingNotes(_ root: URL) async throws {
+        let f = try await fixture(root); defer { f.store.cancelArchiveRepair() }
+        let source = "Source", sourceKey = WorkspaceSnapshot.projectKey(source)
+        let workspaceURL = root.appendingPathComponent(WorkspaceStore.filename)
+        let committed = f.workspace.snapshot
+        let committedBytes = try Data(contentsOf: workspaceURL)
+        let records = try snapshots(f.store)
+        let oversized = "Unfinished source notes\n" + String(repeating: "🦉", count: 250_001) + "\n"
+        let pending = try await stageFailedScratchpads(f.workspace, drafts: [
+            (source, oversized),
+            ("Destination", "Unfinished destination notes\n日本語\n"),
+            (nil, "Unfiled draft stays in Unfiled\nעברית\n")
+        ])
+        let pendingNotes = f.workspace.pendingScratchpadNotes
+        let otherDrafts = pending.filter { $0.key != sourceKey }
+        let otherNotes = pendingNotes.filter { $0.key != sourceKey }
+        let pendingError = f.workspace.error
+        guard let savedSourceNote = committed.scratchpads[sourceKey], let sourceDraft = pendingNotes[sourceKey] else {
+            throw NSError(domain: "ProjectManagementTests", code: checks,
+                          userInfo: [NSLocalizedDescriptionKey: "Missing saved and pending source note fixtures"])
+        }
+        try expect(sourceDraft.text.utf8.count > 1_000_000
+                   && f.workspace.canRecoverScratchpadDraft(project: source, editedAt: sourceDraft.updatedAt),
+                   "An oversized source draft is recoverable before the project is deleted")
+
+        // An interrupted app can reopen with this sidecar even though the workspace
+        // and capture records have already committed the eventual deletion.
+        var staleSidecar = DraftArchiveSnapshot()
+        staleSidecar.pendingScratchpads = pending
+        staleSidecar.pendingScratchpadNotes = pendingNotes
+        try DraftArchive(root: root).save(staleSidecar)
+
+        var publicationAttempts = 0
+        f.workspace.failureInjector = {
+            if try ManagementTransaction.hasPending(in: root) { publicationAttempts += 1 }
+            throw WorkspaceError.unavailable("Injected project deletion publication failure")
+        }
+        defer { f.workspace.failureInjector = nil }
+        try await rejects({ _ = try f.store.manageProject(name: source, action: .delete, workspace: f.workspace) },
+                          "A genuine delete publication failure is surfaced while project drafts are open")
+        f.workspace.failureInjector = nil
+        try expect(publicationAttempts == 1 && f.workspace.snapshot == committed
+                   && f.workspace.pendingScratchpads == pending && f.workspace.pendingScratchpadNotes == pendingNotes
+                   && f.workspace.error == pendingError, "Failed deletion preserves every draft and its existing error")
+        try expect(try snapshots(f.store) == records && Data(contentsOf: workspaceURL) == committedBytes
+                   && !f.store.hasPendingManagementRecovery,
+                   "Failed deletion rolls back the workspace and capture records before draft retirement")
+
+        let result = try f.store.manageProject(name: source, action: .delete, workspace: f.workspace)
+        try expect(result.warning == nil && result.movedNote && Set(result.affectedCaptureIDs) == [f.task, f.child],
+                   "Project deletion succeeds with oversized pending notes and moves its task family to Recently Deleted")
+        try expect(!f.workspace.allProjectNames.contains(source) && f.workspace.scratchpad(project: source).isEmpty
+                   && f.workspace.pendingScratchpads == otherDrafts && f.workspace.pendingScratchpadNotes == otherNotes,
+                   "Committed deletion retires only the selected project’s scratchpad draft")
+        try expect(f.workspace.deletedScratchpads.contains(f.deletedNote)
+                   && f.workspace.deletedScratchpads.contains { $0.note == savedSourceNote },
+                   "Recently Deleted contains the committed source note and keeps its older recovery receipt")
+        try expect(try encoded(CaptureSnapshot(record(f.unrelated, in: f.store))) == records[f.unrelated]
+                   && f.workspace.snapshot.scratchpads[WorkspaceSnapshot.projectKey("Destination")]
+                    == committed.scratchpads[WorkspaceSnapshot.projectKey("Destination")],
+                   "Unrelated committed captures and notes are unchanged")
+        try expect(try f.store.managedURL(for: record(f.child, in: f.store)).map { try Data(contentsOf: $0) } == f.original,
+                   "An open note draft does not change preservation of the deleted task’s attachment")
+
+        let suite = "DaBin.ProjectDeleteDraft." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let reopened = try orderingState(root, defaults: defaults)
+        defer { stopOrderingState(reopened) }
+        try expect(!reopened.workspace.canRecoverScratchpadDraft(project: source, editedAt: sourceDraft.updatedAt)
+                   && !reopened.workspace.canRecoverScratchpadDraft(project: source, editedAt: nil),
+                   "The durable deletion prevents stale rich and legacy plain-text draft recovery")
+        try expect(!reopened.allProjectNames.contains(source)
+                   && reopened.workspace.pendingScratchpads == otherDrafts
+                   && reopened.workspace.pendingScratchpadNotes == otherNotes,
+                   "Reopening with an older sidecar recovers unrelated drafts without resurrecting the deleted project")
+        try reopened.workspace.flushPendingScratchpads()
+        try expect(!reopened.allProjectNames.contains(source)
+                   && reopened.workspace.scratchpad(project: "Destination") == otherDrafts[WorkspaceSnapshot.projectKey("Destination")]
+                   && reopened.workspace.scratchpad(project: nil) == otherDrafts[WorkspaceSnapshot.projectKey(nil)],
+                   "Autosave after reopening saves the surviving drafts in their original destinations")
+    }
+
     private static func validationAndRollback(_ root: URL) async throws {
         let f = try await fixture(root); defer { f.store.cancelArchiveRepair() }
         for action in [ProjectManagementAction.rename(""), .rename(" \n"), .rename(String(repeating: "x", count: 181)),
@@ -685,6 +768,7 @@ import Foundation
         try await pendingScratchpadWorkspaceOwnership(root.appendingPathComponent("pending-ownership"))
         try await pendingScratchpadRecoveryAdmission(root.appendingPathComponent("pending-recovery"))
         try await deleteAndRecover(root.appendingPathComponent("delete"))
+        try await deleteWithPendingNotes(root.appendingPathComponent("delete-pending"))
         try await validationAndRollback(root.appendingPathComponent("validation"))
         try await failedRollbackAndPostcommit(root.appendingPathComponent("recovery"))
         try await notesLimitAndRetention(root.appendingPathComponent("retention"))

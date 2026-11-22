@@ -107,7 +107,7 @@ struct CalendarDayLabel: View {
     }
 }
 
-/// Keep the native keyboard-editable date/time segments and offer the same calendar as the project browser.
+/// The date opens the workspace calendar. Optional time entry edits the same local instant.
 struct DaBinDateField: View {
     let title: String
     @Binding var selection: Date
@@ -119,26 +119,38 @@ struct DaBinDateField: View {
     @Environment(\.daBinAccent) private var accent
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             if !hidesLabel { Text(title).foregroundStyle(Palette.muted) }
-            DatePicker(title, selection: $selection, displayedComponents: includesTime ? [.date, .hourAndMinute] : .date)
-                .datePickerStyle(.field).controlSize(.small).labelsHidden()
-                .accessibilityLabel(title).accessibilityIdentifier(id)
             Button { presented.toggle() } label: {
-                Image(systemName: "calendar").font(.system(size: 13, weight: .medium))
-                    .frame(width: 28, height: 30).contentShape(Rectangle())
+                Label {
+                    Text(selection, format: .dateTime.year().month(.abbreviated).day())
+                        .lineLimit(1)
+                } icon: {
+                    Image(systemName: "calendar")
+                }
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 8)
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(accent)
             .background {
-                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb).padding(2) }
+                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
                 else { RoundedRectangle(cornerRadius: 7).fill(accent.opacity(0.09)) }
             }
-            .accessibilityLabel("Choose date for \(title)").accessibilityIdentifier(id + "-calendar")
+            .accessibilityLabel("Choose date for \(title)")
+            .accessibilityValue(Text(selection, format: .dateTime.year().month(.wide).day()))
+            .accessibilityIdentifier(id)
             .daBinPopover(isPresented: $presented, arrowEdge: .bottom, floatingChoices: true) {
-                WorkspaceCalendarPicker(date: selection, fieldTitle: title) { day in
+                WorkspaceCalendarPicker(date: selection, fieldTitle: title, isPresented: { presented }) { day in
                     selection = Self.replacingDay(in: selection, with: day)
                 } dismiss: { presented = false }
                 .environment(\.daBinAccent, accent)
+            }
+            if includesTime {
+                DatePicker("Time", selection: $selection, displayedComponents: .hourAndMinute)
+                    .datePickerStyle(.field).controlSize(.small).labelsHidden()
+                    .accessibilityLabel("\(title) time").accessibilityIdentifier(id + "-time")
             }
         }
         .fixedSize(horizontal: true, vertical: false)

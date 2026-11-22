@@ -31,7 +31,7 @@ enum WorkspaceQuery {
         let isShelf = workspace.mode == .shelf
         let visibility = CardArchiveVisibility(workspace: workspace, records: captures)
         let candidates = isShelf ? shelfItems(captures, workspace: workspace, project: project) : captures.filter {
-            $0.deletedAt == nil && $0.parentTaskID == nil && !visibility.isArchived($0)
+            $0.showsWorkspaceCard && $0.deletedAt == nil && $0.parentTaskID == nil && !visibility.isArchived($0)
                 && (project == nil || $0.projectName == project)
                 && (!workspace.explorerUnfiledOnly || project != nil || $0.projectName == nil)
         }

@@ -244,7 +244,7 @@ import SwiftUI
         }
     }
     @discardableResult func insertFiles(_ urls: [URL],
-        attachmentLoader: (URL, Int) throws -> NSAttributedString = {
+        attachmentLoader: @MainActor (URL, Int) throws -> NSAttributedString = { @MainActor in
             try RichNoteDocument.attachment(url: $0, maximumRegularFileBytes: $1)
         }) -> Bool {
         guard let editor = textView, editor.isEditable else { return false }

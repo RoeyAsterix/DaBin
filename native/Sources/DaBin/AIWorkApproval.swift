@@ -1,0 +1,193 @@
+import SwiftUI
+
+/// A user's decision about one immutable capture. It is never supplied by an imported receipt.
+struct AIWorkApproval: Codable, Hashable, Sendable {
+    let approvedAt: Date
+    let reason: String?
+
+    init(at date: Date = Date(), reason: String = "") {
+        approvedAt = date
+        let text = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.reason = text.isEmpty ? nil : text
+    }
+
+    var isValid: Bool { approvedAt.timeIntervalSinceReferenceDate.isFinite && (reason?.count ?? 0) <= 2_000 }
+}
+
+extension AIWorkMetadata {
+    var canApproveVersion: Bool {
+        operation != "deleted" && (source == "Codex" ? isCodexDeliverable : path != nil || sourceDeliverableURL != nil)
+    }
+}
+
+/// Approval belongs to the user's decision. Retention belongs to the recorded
+/// bytes, and is deliberately derived without consulting a mutable source file.
+enum AIWorkFileRetention: Equatable, Sendable {
+    case notAFile, referenceOnly, savedCopy(OriginalVerification), unavailable
+
+    @MainActor init(capture: Capture) {
+        guard let work = capture.aiWork else { self = .notAFile; return }
+        // A Figma editor URL is navigation context even on a saved link or
+        // prompt-only exchange. Only output/attachment evidence denotes a file.
+        guard work.path != nil || work.outputID != nil || work.snapshotSHA256 != nil
+                || capture.attachmentRelativePath != nil else { self = .notAFile; return }
+        guard work.isValid else { self = .unavailable; return }
+        guard let digest = work.snapshotSHA256 else { self = .referenceOnly; return }
+        guard capture.attachmentRelativePath != nil,
+              let size = capture.byteCount, size >= 0, size <= Int64(AIWorkReceipt.maximumBytes),
+              capture.originalFilename?.isEmpty == false else { self = .unavailable; return }
+        self = .savedCopy(OriginalVerification(byteCount: size, sha256: digest))
+    }
+
+    var expectedVerification: OriginalVerification? {
+        if case .savedCopy(let expected) = self { return expected }
+        return nil
+    }
+
+    var hasSavedCopy: Bool { expectedVerification != nil }
+    var isFileOutput: Bool { self != .notAFile }
+
+    var label: String {
+        switch self {
+        case .notAFile: return "Saved conversation"
+        case .referenceOnly: return "Reference only"
+        case .savedCopy: return "Saved copy"
+        case .unavailable: return "Saved copy unavailable"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .notAFile: return "The recorded conversation is saved in DaBin."
+        case .referenceOnly: return "The exact file from this exchange was not retained. Its prompt and file reference are saved."
+        case .savedCopy: return "DaBin retains this exchange's file and checks its contents before opening or exporting it."
+        case .unavailable: return "The saved file is missing or could not be verified. Its prompt, history and approval remain available."
+        }
+    }
+
+    func afterVerification(_ available: Bool?) -> Self {
+        hasSavedCopy && available == false ? .unavailable : self
+    }
+}
+
+/// Reuses the preview's read result. Rendering a card never adds another file hash.
+@MainActor struct AIWorkRetentionLabel: View {
+    @ObservedObject var capture: Capture
+    var verified: Bool?
+    var showsExplanation = false
+
+    var body: some View {
+        let retention = AIWorkFileRetention(capture: capture).afterVerification(verified)
+        let checking = retention.hasSavedCopy && verified == nil
+        if retention != .notAFile {
+            VStack(alignment: .leading, spacing: 3) {
+                Label(checking ? "Checking saved copy…" : retention.label,
+                      systemImage: retention.hasSavedCopy ? "doc.badge.checkmark" : "doc.badge.ellipsis")
+                    .font(.caption.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                if showsExplanation {
+                    Text(checking ? "Verifying the retained file for this exchange." : retention.detail)
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .foregroundStyle(Palette.muted)
+            .accessibilityIdentifier("ai-file-retention-" + capture.id.uuidString)
+            .help(retention.detail)
+        }
+    }
+}
+
+@MainActor struct AIWorkApprovalControl: View {
+    let state: AppState
+    @ObservedObject var capture: Capture
+    var showsButtonBorder = false
+    @State private var editing = false
+    @State private var original: AIWorkApproval?
+    @State private var reason = ""
+    @State private var error: String?
+    @State private var retentionVerified: Bool?
+
+    var body: some View {
+        if capture.aiWork?.canApproveVersion == true {
+            styledDecision
+                .accessibilityIdentifier("ai-version-approval-" + capture.id.uuidString)
+                .popover(isPresented: $editing) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(original == nil ? "Approve this version" : "Version approval").font(.headline)
+                    AIWorkRetentionLabel(capture: capture, verified: retentionVerified, showsExplanation: true)
+                    if let original {
+                        Text(original.approvedAt.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    TextField("Reason (optional)", text: $reason, axis: .vertical)
+                        .lineLimit(1...4).textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("ai-approval-reason")
+                    if let error { Text(error).font(.caption).foregroundStyle(Palette.task) }
+                    HStack {
+                        if original != nil {
+                            Button("Remove approval", role: .destructive) { commit(nil) }
+                                .accessibilityIdentifier("ai-approval-remove")
+                        }
+                        Spacer()
+                        Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
+                        Button(original == nil ? "Approve" : "Save") {
+                            commit(AIWorkApproval(at: original?.approvedAt ?? Date(), reason: reason))
+                        }.keyboardShortcut(.defaultAction).accessibilityIdentifier("ai-approval-save")
+                    }
+                }.padding(14).frame(width: 320)
+                    .task {
+                        guard let file = AIWorkConversationFile(store: state.store, item: capture) else {
+                            retentionVerified = false
+                            return
+                        }
+                        let available = await AIWorkConversationRenderer.shared.verifiedBytes(for: file) != nil
+                        guard !Task.isCancelled else { return }
+                        retentionVerified = available
+                    }
+            }
+        }
+    }
+
+    @ViewBuilder private var styledDecision: some View {
+        if showsButtonBorder { decisionButton.buttonStyle(.bordered) }
+        else { decisionButton.buttonStyle(.link).font(.caption) }
+    }
+
+    private var decisionButton: some View {
+        Button {
+            original = capture.aiApproval
+            reason = original?.reason ?? ""
+            error = nil
+            retentionVerified = nil
+            editing = true
+        } label: {
+            Label(capture.aiApproval == nil ? "Approve" : "Approved",
+                  systemImage: capture.aiApproval == nil ? "checkmark.seal" : "checkmark.seal.fill")
+        }
+    }
+
+    private func commit(_ approval: AIWorkApproval?) {
+        do {
+            try state.store.setAIApproval(approval, for: capture, replacing: original)
+            editing = false
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+@MainActor struct AIWorkApprovalBadge: View {
+    let state: AppState
+    let displayed: Capture
+    let approved: Capture
+
+    var body: some View {
+        Button {
+            state.openAIWorkThread(approved.id)
+        } label: {
+            Label(displayed.id == approved.id ? "Approved" : "Approved revision", systemImage: "checkmark.seal.fill")
+                .lineLimit(1)
+        }
+        .buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(Palette.completed)
+        .accessibilityHint("Open the approved revision")
+        .accessibilityIdentifier("ai-approved-version-" + approved.id.uuidString)
+    }
+}

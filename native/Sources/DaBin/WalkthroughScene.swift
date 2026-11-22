@@ -50,10 +50,12 @@ struct WalkthroughScene: View {
     private var project: String { WalkthroughExample.projectName }
     private var result: Bool { beat == .result }
     private var acting: Bool { beat == .action }
-    private var proofTime: String { example.proof.capturedAt.formatted(date: .omitted, time: .shortened) }
 
     private var context: String {
         switch step {
+        case .findApproved: return "Search · Approved versions"
+        case .openApproved: return "Monday · Saved proposal.pdf"
+        case .followUp: return "Task · Monday’s saved copy"
         case .createProject: return "Projects · Project picker"
         case .capture: return "Finder → DaBin"
         case .automation: return "Settings · Auto Capture"
@@ -66,7 +68,7 @@ struct WalkthroughScene: View {
         case .search: return "Search"
         case .filter: return "Search · Filters"
         case .day: return beat == .before ? "Day · Mon 11 May" : "Day · Tue 12 May"
-        case .week: return result ? "Week · Tasks" : "Week · 11–17 May"
+        case .week: return result ? "Week · Media" : "Week · 11–17 May"
         case .appearance: return "Settings · Appearance"
         case .finish: return "Settings · Buddy"
         }
@@ -74,9 +76,18 @@ struct WalkthroughScene: View {
 
     @ViewBuilder private var scene: some View {
         switch step {
+        case .findApproved:
+            entry(symbol: "magnifyingglass", title: beat == .before ? "Remember a prompt" : WalkthroughApprovedJob.prompt,
+                  detail: result ? "Approved · Saved copy · Monday" : "Find last week’s proposal")
+        case .openApproved:
+            entry(symbol: "doc.checkmark", title: "proposal.pdf · Monday", detail: "Approved · Saved copy · £1,200")
+        case .followUp:
+            entry(symbol: result ? "checklist" : "plus.circle", title: result ? "Send the agreed proposal" : "Make task",
+                  detail: "Monday’s copy stays attached")
         case .createProject:
             if result {
-                entry(symbol: "folder.fill", title: project, detail: "New project")
+                HeaderProjectChipLabel(title: project, colorHex: WorkspaceStore.defaultProjectColorHex,
+                                       unfiled: false, highlighted: false)
             } else if acting {
                 entry(symbol: "pencil", title: project, detail: "Create project")
             } else {
@@ -86,22 +97,21 @@ struct WalkthroughScene: View {
             if result { proofRow(title: proofTitle, detail: "Saved to " + project) }
             else { transferScene(destination: "Island or corner", symbol: "tray.and.arrow.down") }
         case .automation:
-            if result {
-                entry(symbol: "square.stack", title: "Two new captures",
-                      detail: example.copiedFile.title + " · " + example.screenshot.title)
-            } else if acting {
-                HStack(spacing: 5) {
-                    pill("Clipboard", symbol: "doc.on.clipboard", selected: true)
-                    pill("Screenshots", symbol: "folder", selected: true)
+            HStack(spacing: 8) {
+                recordingIndicator
+                switch beat {
+                case .before: textStack("Auto Capture is off", detail: "Choose Record to set it up")
+                case .action: textStack("Auto Capture is on", detail: "Clipboard and screenshot folder")
+                case .result:
+                    textStack("Paused · Two captures saved",
+                              detail: example.copiedFile.title + " · " + example.screenshot.title)
                 }
-            } else {
-                entry(symbol: "eye", title: "Auto Capture", detail: "Paused")
             }
         case .dragOut:
             if result { proofRow(title: proofTitle, detail: "Attached to the Mail draft") }
             else { transferScene(destination: "Mail draft", symbol: "envelope") }
         case .captureActions:
-            if acting { pill("Turn into task", symbol: "checklist", selected: true) }
+            if acting { pill(workspaceStyle == .bubble ? "Make task" : "Turn into task", symbol: "checklist", selected: true) }
             else { proofRow(title: proofTitle, detail: result ? "Task · Original preview" : "Caption · More") }
         case .today:
             if beat == .before { pill("Add reminder", symbol: "bell.badge") }
@@ -110,7 +120,11 @@ struct WalkthroughScene: View {
         case .voice:
             switch beat {
             case .before: pill("Voice recording", symbol: "plus.circle")
-            case .action: entry(symbol: "waveform", title: "Mac audio + microphone", detail: "Stop & save")
+            case .action:
+                HStack(spacing: 8) {
+                    recordingIndicator
+                    textStack("Recording Mac audio and mic", detail: "Stop & save")
+                }
             case .result: entry(symbol: "text.bubble", title: example.voice.title,
                                 detail: "“" + (example.voice.voiceMetadata?.transcript ?? "") + "”")
             }
@@ -132,17 +146,18 @@ struct WalkthroughScene: View {
             } else if acting {
                 pill("Tuesday, 12 May", symbol: "calendar", selected: true)
             } else {
-                proofRow(title: proofTitle, detail: proofTime + " · " + project)
+                entry(symbol: "photo", title: example.screenshot.title, detail: captureReceiptText(example.screenshot))
             }
         case .week:
             weekScene
         case .appearance:
             if beat == .before {
-                entry(symbol: "paintpalette", title: "Appearance", detail: "Colors and workspace size")
+                entry(symbol: "gearshape", title: "Settings beside Search", detail: "Open Appearance")
             } else if acting {
-                pill("Use current size as default", symbol: "arrow.up.left.and.arrow.down.right", selected: true)
+                entry(symbol: "arrow.up.left.and.arrow.down.right", title: "Expand the workspace",
+                      detail: workspaceStyle == .bubble ? "More room for tabs and submenus" : "More room for projects and Search")
             } else {
-                entry(symbol: "macwindow", title: "Window size saved", detail: "Used the next time DaBin opens")
+                entry(symbol: "macwindow", title: "Use current size as default", detail: "Reopen at this size")
             }
         case .finish:
             if result {
@@ -151,6 +166,18 @@ struct WalkthroughScene: View {
                 entry(symbol: "display", title: acting ? "Either on approach" : "Robot location",
                       detail: acting ? "Preferred external corner" : "Camera island or screen corner")
             }
+        }
+    }
+
+    /// Paint the same indicator as the toolbar inside the example, leaving any
+    /// real recording and its status in the toolbar untouched.
+    @ViewBuilder var recordingIndicator: some View {
+        if step == .automation || step == .voice {
+            AutoRecordIndicator(mode: step == .voice ? .audio : .autoCapture,
+                presentation: AutoRecordPresentation(runtimeIsRunning: acting, isEnabled: beat != .before,
+                    isPaused: step == .automation && result, isVisible: true, reduceMotion: reduceMotion))
+                .frame(width: 28, height: 28)
+                .accessibilityHidden(true)
         }
     }
 
@@ -260,20 +287,23 @@ struct WalkthroughScene: View {
 
     var accessibilityDescription: String {
         switch step {
-        case .createProject: return phrase("Open the project picker.", "Name the new project Print studio.", "Print studio is selected.")
+        case .findApproved: return phrase("A client needs last week’s approved proposal.", "Search for keep the proposal to two pages and filter to approved versions.", "Monday’s approved proposal has a saved copy.")
+        case .openApproved: return phrase("The source file changed on Tuesday.", "Open Monday’s saved copy.", "The retained proposal still says 1,200 pounds. Tuesday’s changed file is separate.")
+        case .followUp: return phrase("Start from Monday’s approved card.", "Make a task and add a reminder.", "Send the agreed proposal keeps Monday’s exact copy and prompt attached.")
+        case .createProject: return phrase("Click the whole project button.", "Name the project Print studio and choose a color.", "The purple project button now says Print studio.")
         case .capture: return phrase("A print proof is ready in Finder.", "Drop the proof on DaBin at its island or corner.", "The proof is saved in Print studio.")
-        case .automation: return phrase("Auto Capture starts paused.", "Choose Clipboard and a screenshot folder.", "A copied PDF and a new screenshot appear.")
+        case .automation: return phrase("The idle Record button shows a dot.", "The red eye is catching copies and screenshots.", "Paused. The copied PDF and screenshot stay in the project.")
         case .dragOut: return phrase("The proof is ready to drag.", "Drag the card into a Mail draft.", "The draft has a copy of the proof.")
-        case .captureActions: return phrase("The image is still a caption.", "Choose Turn into task from More.", "The task keeps its image preview.")
+        case .captureActions: return phrase("The image is still a caption.", "Make a task from the card’s More menu.", "The task keeps its image preview.")
         case .today: return phrase("Open the task’s reminder.", "Pick Wednesday, 13 May, at 10 AM.", "DaBin will remind you at 10 AM.")
-        case .voice: return phrase("Choose Voice recording from +.", "Record Mac audio and your microphone, then stop and save.", "English transcript: “" + WalkthroughExample.voiceQuote + "”")
+        case .voice: return phrase("Choose Voice recording from +.", "The red ear shows that Mac audio and the microphone are recording.", "English transcript: “" + WalkthroughExample.voiceQuote + "”")
         case .projects: return phrase("Paper sizes is unfiled.", "Choose Print studio on the card.", "Paper sizes is filed in Print studio.")
         case .remarkable: return phrase("Choose where new notebook copies go.", "Choose a companion library or PDF export folder.", "View notes finds the saved sketchbook. Disconnecting keeps the copy.")
         case .search: return phrase("Search is available on every tab.", "Type “blue ink”.", "The proof and voice memo both match.")
         case .filter: return phrase("Two items match “blue ink”.", "Choose the Tasks filter.", "Only the proof task remains.")
-        case .day: return phrase("Monday shows the paper reference.", "Choose Tuesday in the date picker.", "Tuesday shows the proof, copied PDF and screenshot.")
-        case .week: return phrase("The week starts on Monday, 11 May.", "Choose the Tasks filter in Week.", "The proof appears once, on Tuesday.")
-        case .appearance: return phrase("Open Appearance in Settings.", "Resize DaBin and select Use current size as default.", "Your preferred window size is saved.")
+        case .day: return phrase("Monday shows the paper reference.", "Choose Tuesday in the date picker.", "Tuesday shows the copied PDF and screenshot.")
+        case .week: return phrase("The week starts on Monday, 11 May.", "Choose the Media filter in Week.", "The screenshot appears on Tuesday.")
+        case .appearance: return phrase("The Settings gear is beside Search.", "The expand arrows give the workspace more room.", "Use current size as default remembers your dimensions.")
         case .finish: return phrase("Choose where DaBin appears.", "Choose either location on approach and an external corner.", "Double-click my head to tuck me away. Click me to reopen.")
         }
     }

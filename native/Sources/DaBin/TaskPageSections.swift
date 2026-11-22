@@ -11,53 +11,101 @@ struct TaskPageSections {
         var reorderable = false
     }
 
-    let today: [Section]
-    let upcoming: [Section]
-    let completed: [Section]
+    private enum Group { case planned, undated, unfinished, reminder, upcomingTask, completed }
+    private let captures: [Capture]
+    private let project: String?
+    private let unfiledOnly: Bool
+    private let todayKey: String
+    private let now: Date
+    private let tomorrow: Date
+    private let isVisible: (Capture) -> Bool
 
     init(captures: [Capture], project: String?, todayKey: String,
-         now: Date = Date(), calendar: Calendar = .current) {
-        let active = captures.filter {
-            $0.deletedAt == nil && $0.parentTaskID == nil && (project == nil || $0.projectName == project)
+         now: Date = Date(), calendar: Calendar = .current, unfiledOnly: Bool = false,
+         isVisible: @escaping (Capture) -> Bool = { _ in true }) {
+        self.captures = captures
+        self.project = project
+        self.unfiledOnly = unfiledOnly
+        self.todayKey = todayKey
+        self.now = now
+        self.tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        self.isVisible = isVisible
+    }
+
+    var today: [Section] { sections(for: "today") }
+    var upcoming: [Section] { sections(for: "later") }
+    var completed: [Section] { sections(for: "done") }
+
+    // Every top-level card has at most one destination within a given scope.
+    // Both window sizing and rendering use this rule, including deadline equality.
+    private func group(for capture: Capture, scope: String) -> Group? {
+        guard capture.deletedAt == nil, capture.parentTaskID == nil,
+              capture.isTask || capture.reminderAt != nil else { return nil }
+        if project != nil || unfiledOnly {
+            guard capture.projectName == project else { return nil }
         }
-        let planned = TaskPlanningPolicy.sorted(active.filter { TaskPlanningPolicy.isPlanned($0, for: todayKey) })
-        let unfinished = TaskPlanningPolicy.sorted(active.filter {
-            $0.isTask && !$0.isCompleted && $0.taskPlanning?.plannedDay != todayKey
-                && (($0.taskPlanning?.plannedDay.map { $0 < todayKey } ?? false)
-                    || TaskPlanningPolicy.isOverdue($0, at: now))
-        })
-        let inbox = TaskPlanningPolicy.inbox(active)
-        let unfinishedIDs = Set(unfinished.map(\.id))
-        let taskIDs = Set((planned + unfinished + inbox).map(\.id))
-        let nextDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
-        let reminders = active.filter {
-            !$0.isCompleted && ($0.reminderAt.map { $0 < nextDay } ?? false) && !taskIDs.contains($0.id)
+        guard isVisible(capture) else { return nil }
+        if scope != "today" && scope != "later" {
+            return capture.isTask && capture.isCompleted ? .completed : nil
         }
-        today = Self.unique([
-            Section(id: "planned", title: "Today", items: planned + inbox.filter { !unfinishedIDs.contains($0.id) }, reorderable: true),
-            Section(id: "unfinished", title: "Needs another look", items: unfinished),
-            Section(id: "reminders", title: "Reminders", items: reminders)
-        ])
-        let later = TaskPlanningPolicy.sorted(active.filter {
-            $0.isTask && !$0.isCompleted && (($0.taskPlanning?.plannedDay ?? "") > todayKey
-                || ($0.taskPlanning?.deadline ?? .distantPast) > now || ($0.reminderAt ?? .distantPast) > now)
-        })
-        upcoming = Self.unique([
-            Section(id: "upcoming", title: "Coming up", items: later),
-            Section(id: "reminders", title: "Upcoming reminders", items: active.filter {
-                !$0.isCompleted && !$0.isTask && ($0.reminderAt ?? .distantPast) > now
-            })
-        ])
-        completed = Self.unique([Section(id: "completed", title: "Completed", items: active.filter {
-            $0.isTask && $0.isCompleted
-        }.sorted { ($0.taskPlanning?.completedAt ?? $0.updatedAt) > ($1.taskPlanning?.completedAt ?? $1.updatedAt) })])
+        guard !capture.isCompleted else { return nil }
+        let workDay = capture.taskPlanning?.plannedDay
+        if scope == "later" {
+            if capture.isTask {
+                let upcoming = (workDay ?? "") > todayKey
+                    || (capture.taskPlanning?.deadline ?? .distantPast) > now
+                    || (capture.reminderAt ?? .distantPast) > now
+                return upcoming ? .upcomingTask : nil
+            }
+            return (capture.reminderAt ?? .distantPast) > now ? .reminder : nil
+        }
+        if capture.isTask {
+            if workDay == todayKey { return .planned }
+            if workDay.map({ $0 < todayKey }) == true || TaskPlanningPolicy.isOverdue(capture, at: now) {
+                return .unfinished
+            }
+            if workDay == nil { return .undated }
+        }
+        return capture.reminderAt.map { $0 < tomorrow } == true ? .reminder : nil
     }
 
     func sections(for scope: String) -> [Section] {
-        scope == "today" ? today : scope == "later" ? upcoming : completed
+        var groups: [Group: [Capture]] = [:]
+        for capture in captures {
+            if let group = group(for: capture, scope: scope) { groups[group, default: []].append(capture) }
+        }
+        func items(_ group: Group) -> [Capture] { groups[group] ?? [] }
+        switch scope {
+        case "today":
+            return Self.unique([
+                Section(id: "planned", title: "Today",
+                        items: TaskPlanningPolicy.sorted(items(.planned)) + TaskPlanningPolicy.sorted(items(.undated)),
+                        reorderable: true),
+                Section(id: "unfinished", title: "Needs another look", items: TaskPlanningPolicy.sorted(items(.unfinished))),
+                Section(id: "reminders", title: "Reminders", items: items(.reminder))
+            ])
+        case "later":
+            return Self.unique([
+                Section(id: "upcoming", title: "Coming up", items: TaskPlanningPolicy.sorted(items(.upcomingTask))),
+                Section(id: "reminders", title: "Upcoming reminders", items: items(.reminder))
+            ])
+        default:
+            let completed = items(.completed).sorted {
+                ($0.taskPlanning?.completedAt ?? $0.updatedAt) > ($1.taskPlanning?.completedAt ?? $1.updatedAt)
+            }
+            return Self.unique([Section(id: "completed", title: "Completed", items: completed)])
+        }
     }
 
-    func count(for scope: String) -> Int { sections(for: scope).reduce(0) { $0 + $1.items.count } }
+    func count(for scope: String, upTo limit: Int = .max) -> Int {
+        guard limit > 0 else { return 0 }
+        var seen = Set<UUID>()
+        for capture in captures where group(for: capture, scope: scope) != nil {
+            seen.insert(capture.id)
+            if seen.count >= limit { break }
+        }
+        return seen.count
+    }
 
     private static func unique(_ sections: [Section]) -> [Section] {
         var seen: Set<UUID> = []
@@ -65,6 +113,18 @@ struct TaskPageSections {
             let items = section.items.filter { seen.insert($0.id).inserted }
             return items.isEmpty ? nil : Section(id: section.id, title: section.title,
                                                  items: items, reorderable: section.reorderable)
+        }
+    }
+}
+
+@MainActor extension AppState {
+    var taskPageSections: TaskPageSections {
+        let records = store.captures
+        return TaskPageSections(captures: records, project: libraryProject, todayKey: currentDayKey,
+                                unfiledOnly: workspace.explorerUnfiledOnly) { [workspace] capture in
+            // The section builder already excludes attachments. Checking a top-level
+            // record only consults the workspace's archived ID and project sets.
+            !workspace.isCaptureArchived(capture, in: records)
         }
     }
 }

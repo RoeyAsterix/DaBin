@@ -34,7 +34,9 @@ struct TaskFocusControls: View {
     }
 
     var body: some View {
-        if !compact && !emphasizesCountdown {
+        if workspaceStyle == .bubble && taskCardStyle && !compact && !showsSchedule {
+            taskCardFocusControl
+        } else if !compact && !emphasizesCountdown {
             BuddyActionFlow(spacing: 6) {
                 Label("Focus", systemImage: "timer")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted).frame(minHeight: 32)
@@ -137,7 +139,7 @@ struct TaskFocusControls: View {
                 HStack(spacing: 5) {
                     Image(systemName: "timer").font(.system(size: zoom.fontSize(12)))
                     if capture.taskPlanning?.effortMinutes == nil {
-                        Text("Set focus time").lineLimit(1)
+                        Text(workspaceStyle == .bubble ? "Focus" : "Set focus time").lineLimit(1)
                     } else {
                         countdown(large: false)
                     }
@@ -159,7 +161,16 @@ struct TaskFocusControls: View {
                     if capture.taskPlanning?.effortMinutes == nil { openDuration() }
                     else { _ = state.toggleTaskFocus(capture) }
                 } label: {
-                    Label(taskCardActionTitle, systemImage: running ? "pause.fill" : "play.fill")
+                    ZStack {
+                        if workspaceStyle == .bubble {
+                            // Finishing a running task pauses its timer. Keep its neighbour
+                            // under the pointer when the focus action changes to Resume.
+                            Label("Start", systemImage: "play.fill").hidden()
+                            Label("Pause", systemImage: "pause.fill").hidden()
+                            Label("Resume", systemImage: "play.fill").hidden()
+                        }
+                        Label(taskCardActionTitle, systemImage: running ? "pause.fill" : "play.fill")
+                    }
                         .font(.system(size: zoom.fontSize(12), weight: .semibold))
                         .padding(.horizontal, 10).frame(minHeight: 32)
                         .contentShape(RoundedRectangle(cornerRadius: 8))

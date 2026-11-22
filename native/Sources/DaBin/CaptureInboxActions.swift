@@ -2,12 +2,11 @@ import SwiftUI
 
 @MainActor
 extension AppState {
-    /// Returning a kept capture must make it eligible for the actual Inbox,
-    /// without changing its project, task schedule or original receipt.
+    /// Restore an eligible capture to the Inbox without changing its receipt.
     func canReturnCaptureToInbox(_ capture: Capture) -> Bool {
-        store.captures.contains { $0 === capture }
+        store.currentCapture(id: capture.id) === capture
             && capture.projectName == nil && capture.parentTaskID == nil
-            && !capture.isCompleted && (!capture.isTask || capture.taskPlanning?.plannedDay == nil)
+            && !capture.isTask && !capture.isCompleted
             && workspace.processedInboxIDs.contains(capture.id)
     }
 

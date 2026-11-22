@@ -728,6 +728,73 @@ import Foundation
             "An archived task attachment opens its receipt date, explains its absence, and never anchors an invisible card")
     }
 
+    @MainActor private static func aiFilterCases(_ state: AppState) async throws {
+        let day = date("2026-11-17")
+        let text = "Fictional map refinement"
+        func insert(_ source: String, _ turn: String, _ servers: [String]?, project: String = "Trail",
+                    deliversFile: Bool = false) async throws -> Capture {
+            var receipt = AIWorkReceipt(schemaVersion: 1, source: source, workspace: "/" + source,
+                threadID: "demo", threadTitle: "Map", parentThreadID: nil, turnID: turn,
+                occurredAt: day, prompt: text, outputs: deliversFile
+                    ? [.init(id: "map", path: "Exports/" + turn + ".pdf", operation: "referenced", content: nil)] : [])
+            receipt.mcpServers = servers
+            let inserted = try await state.store.importAIWork(receipt, projectName: project)
+            return inserted[0]
+        }
+        let codex = try await insert("Codex", "with-tools", ["figma", "linear"], deliversFile: true)
+        let old = try await insert("Codex", "older", nil, deliversFile: true)
+        let other = try await insert("Codex", "other-project", ["linear"], project: "Other", deliversFile: true)
+        let oldChat = try await insert("Codex", "chat-only", ["linear"])
+        let claude = try await insert("Claude", "chat", nil)
+        let figma = try await insert("Figma Make", "design", nil)
+        let copied = try state.store.capture(text: text + " figma linear", at: day, receipt:
+            CaptureReceiptContext.automatic(.automaticClipboard, sourceApplicationName: "Codex",
+                                             sourceApplicationBundleIdentifier: "test.editor"), projectName: "Trail")[0]
+        try state.workspace.setScratchpad(text: text, project: "Trail")
+        state.searchEverything()
+        state.query = text
+        state.searchAIWorkFilter.onlyAIWork = true
+        try expect(matches(state) == [codex.id, old.id, other.id, claude.id, figma.id] && state.searchScratchpads.isEmpty,
+                   "AI work only finds every saved provider together and excludes clipboard captures and notes")
+        state.searchAIWorkFilter.tool = "Codex"
+        try expect(matches(state) == [codex.id, old.id, other.id] && state.searchScratchpads.isEmpty
+                   && state.store.currentCapture(id: oldChat.id) != nil,
+                   "The AI tool filter shows deliverables with or without server metadata and keeps old chat-only captures out of results")
+        state.searchAIWorkFilter.mcpServer = "linear"
+        state.searchAIWorkFilter.onlyAIWork = false
+        state.searchSource = "Codex"
+        state.selectSearchProject("Trail")
+        state.setSearchDay(day)
+        state.showSearchContext = true
+        try expect(entries(state) == [codex.id], "Tool and MCP filters intersect with project, source, date, and nearby context")
+        state.searchSelectedResultID = "capture:" + codex.id.uuidString
+        state.openCapture(codex.id)
+        try expect(state.aiWorkThreadCaptureID == codex.id, "Opening a matching deliverable opens its conversation")
+        state.closeAIWorkThread()
+        try expect(state.route == .search && state.searchAIWorkFilter == AIWorkFilter(tool: "Codex", mcpServer: "linear")
+                   && state.searchSelectedResultID == "capture:" + codex.id.uuidString,
+                   "Back restores both refinements and the matching selected result")
+        state.searchAIWorkFilter.tool = "Claude"
+        try expect(entries(state).isEmpty && state.searchSelectedResultID == nil,
+                   "Changing a tool invalidates cached matches and the previous preview")
+        state.clearSearchFilters()
+        state.searchAIWorkFilter.mcpServer = "linear"
+        try expect(matches(state) == [codex.id, other.id] && state.searchScratchpads.isEmpty,
+                   "Server-only search excludes copied filenames, prompts and project notes")
+        try expect(AIWorkFilter.availableServers(in: state.store.captures) == ["figma", "linear"],
+                   "The server picker includes each observed server once")
+        try expect(AIWorkFilter.availableServers(in: state.store.captures, tool: "Codex") == ["figma", "linear"]
+                   && AIWorkFilter.availableServers(in: state.store.captures, tool: "Claude").isEmpty,
+                   "MCP choices are scoped to the selected tool")
+        state.searchAIWorkFilter = AIWorkFilter(tool: "Figma Make")
+        try expect(matches(state) == [figma.id], "Manually saved Figma work can be filtered by tool alone")
+        state.searchAIWorkFilter.tool = "Claude"
+        try expect(matches(state) == [claude.id], "Imported Claude chats can be filtered by tool alone")
+        state.clearSearchFilters()
+        try expect(matches(state).contains(copied.id) && !state.searchScratchpads.isEmpty && !state.searchAIWorkFilter.isActive,
+                   "Clear filters restores ordinary cards and project notes without changing the search words")
+    }
+
     @MainActor static func main() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinSearchScopeQA-\(UUID())")
         let preferencesName = "DaBinSearchScopeQA.\(UUID())"
@@ -770,6 +837,7 @@ import Foundation
         try composerDestinationCases(state)
         try captureDayJumpCases(state)
         try workspaceSearchChanges(state)
+        try await aiFilterCases(state)
         print("PASS: \(checks) scoped-search checks; project/type/source intersection, live attachment inheritance, capture-day ranges, scratchpads, DST and Back restoration")
     }
 }

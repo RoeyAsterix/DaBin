@@ -15,8 +15,8 @@ struct DetailLayout {
     // Responsive typography follows the physical viewport, so zooming a fixed
     // window cannot shrink its font by reducing the logical layout width.
     // Keep the existing reading sizes as upper bounds even in expanded views.
-    var titleSize: CGFloat { min(28, zoom.fontSize(min(28, max(21, 21 + (viewport.width - 380) / 110)))) }
-    var bodySize: CGFloat { min(17, zoom.fontSize(min(17, max(15, 15 + (viewport.width - 380) / 360)))) }
+    var titleSize: CGFloat { zoom.fontSize(min(28, max(21, 21 + (viewport.width - 380) / 110)), maximum: 28) }
+    var bodySize: CGFloat { zoom.fontSize(min(17, max(15, 15 + (viewport.width - 380) / 360)), maximum: 17) }
     var usesTaskColumns: Bool { contentWidth / zoom.factor >= 860 }
     var sectionSpacing: CGFloat { zoom.value(usesTaskColumns ? 20 : 14) }
     private var taskColumnWidth: CGFloat { usesTaskColumns ? (contentWidth - sectionSpacing) / 2 : contentWidth }
@@ -226,15 +226,12 @@ struct DetailScreen: View {
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     @ObservedObject var draft: CaptureDraft
-    // Only the canvas and its controls render preview zoom values. They observe
-    // this shared owner themselves; the inspector and action bars need not
-    // rebuild for every scale, pan or viewport update.
-    private let captureZoom: CaptureZoomState
+    private let inTaskPane: Bool
 
-    init(state: AppState, capture: Capture, draft: CaptureDraft) {
+    init(state: AppState, capture: Capture, draft: CaptureDraft, inTaskPane: Bool = false) {
         self.state = state; self.capture = capture; self.draft = draft
-        captureZoom = state.captureZoomState(for: capture)
-        let initialSection = CapturePageSection.from(focus: state.detailFocus) ?? .preview
+        self.inTaskPane = inTaskPane
+        let initialSection = inTaskPane ? .preview : CapturePageSection.from(focus: state.detailFocus) ?? .preview
         _pageSection = State(initialValue: initialSection == .task && !capture.isTask ? .preview : initialSection)
     }
 
@@ -244,14 +241,23 @@ struct DetailScreen: View {
     @State private var sectionActivation: UInt = 0
     @State private var pageSection: CapturePageSection = .preview
     @State private var taskValidationRevealRevision: UInt = 0
+    @State private var paneFocus: String?
+
+    private var currentFocus: String? {
+        get { inTaskPane ? paneFocus : state.detailFocus }
+        nonmutating set {
+            if inTaskPane { paneFocus = newValue }
+            else { state.detailFocus = newValue }
+        }
+    }
 
     private var sections: [CapturePageSection] {
         CapturePageSection.allCases.filter {
             ($0 != .task || capture.isTask) && ($0 != .text || ContentIndexService.isEligible(capture.kind))
         }
     }
-    private var controlFont: CGFloat { min(16, zoom.fontSize(13)) }
-    private var usesTaskPresentation: Bool { capture.isTask || state.primaryBoardRoute == .reminders }
+    private var controlFont: CGFloat { zoom.fontSize(13, maximum: 16) }
+    private var usesTaskPresentation: Bool { inTaskPane || capture.isTask || state.primaryBoardRoute == .reminders }
     private var hasOriginal: Bool { capture.attachmentRelativePath != nil || capture.kind == .link }
 
     private var inspectorSection: CapturePageSection {
@@ -277,7 +283,8 @@ struct DetailScreen: View {
                 if usesTaskPresentation {
                     TaskDetailContent(state: state, capture: capture, draft: draft,
                                       validationRevision: taskValidationRevealRevision,
-                                      previewReloadRevision: previewReloadRevision)
+                                      previewReloadRevision: previewReloadRevision,
+                                      paneFocus: inTaskPane ? $paneFocus : nil)
                 } else {
                     GeometryReader { paneGeometry in
                         let paneLayout = DetailLayout(viewport: paneGeometry.size, factor: zoom.factor)
@@ -295,6 +302,12 @@ struct DetailScreen: View {
                                             originalContent(layout: paneLayout)
                                                 .frame(height: max(132, paneLayout.readingHeight * 0.74))
                                                 .id("capture-preview")
+                                        }
+                                        if let work = capture.aiWork, work.path != nil {
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text("Prompt").font(.caption.weight(.medium)).foregroundStyle(Palette.muted)
+                                                Text(work.prompt).textSelection(.enabled)
+                                            }
                                         }
                                         if workspaceStyle == .classic { Divider() }
                                         CaptureDetailPanels(state: state, capture: capture, draft: draft,
@@ -351,7 +364,7 @@ struct DetailScreen: View {
             .captureProjectAccent(workspace: state.workspace, projectName: ExplorerQuery.project(of: capture, in: state.store.captures))
                 .accessibilityElement(children: .contain).accessibilityIdentifier("detail-content")
                 .onAppear { restoreSection() }
-                .onChange(of: state.detailFocus) { _, _ in restoreSection() }
+                .onChange(of: currentFocus) { _, _ in restoreSection() }
                 .onChange(of: capture.isTask) { _, _ in restoreSection() }
         }
     }
@@ -393,7 +406,7 @@ struct DetailScreen: View {
                 CaptureTrailView(state: state, capture: capture, compact: false)
                 if let error = capture.previewError, !error.isEmpty {
                     Label(error, systemImage: "info.circle")
-                        .font(.system(size: min(14, zoom.fontSize(12)))).foregroundStyle(Palette.muted)
+                        .font(.system(size: zoom.fontSize(12, maximum: 14))).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if capture.kind != .task { original }
@@ -405,17 +418,17 @@ struct DetailScreen: View {
     }
 
     private func restoreSection() {
-        if let section = CapturePageSection.from(focus: state.detailFocus), sections.contains(section) {
+        if let section = CapturePageSection.from(focus: currentFocus), sections.contains(section) {
             pageSection = section
         } else { pageSection = .preview }
     }
 
     private func selectSection(_ section: CapturePageSection) {
         guard sections.contains(section) else { return }
-        if pageSection != section { state.workspaceViewport = nil }
-        if state.detailFocus == section.focus { sectionActivation &+= 1 }
+        if !inTaskPane && pageSection != section { state.workspaceViewport = nil }
+        if currentFocus == section.focus { sectionActivation &+= 1 }
         pageSection = section
-        state.detailFocus = section.focus
+        currentFocus = section.focus
     }
 
     private func header(layout: DetailLayout) -> some View {
@@ -424,6 +437,15 @@ struct DetailScreen: View {
             // popover and its unsaved duration attached to the same button.
             BuddyActionFlow(spacing: workspaceStyle == .bubble ? 4 : 8) {
                 CaptureProjectPickerButton(state: state, capture: capture)
+                if capture.aiWork != nil {
+                    AIWorkThreadLink(state: state, capture: capture) {
+                        compactActionLabel("View thread", symbol: "text.bubble")
+                    }
+                    if capture.aiWork?.path != nil && capture.attachmentRelativePath == nil {
+                        Text(capture.aiWork?.operation == "referenced" ? "File mentioned in the reply" : "Version unavailable")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    }
+                }
                 actionRail
             }
             if !usesTaskPresentation {
@@ -439,7 +461,7 @@ struct DetailScreen: View {
         Button { state.showCaptureDay(capture) } label: {
             Label(captureReceiptText(capture, includeWeekday: true), systemImage: "calendar")
                 .monospacedDigit().lineLimit(1).fixedSize(horizontal: true, vertical: false)
-        }.font(.system(size: min(13, zoom.fontSize(11)), weight: .medium)).buttonStyle(.plain)
+        }.font(.system(size: zoom.fontSize(11, maximum: 13), weight: .medium)).buttonStyle(.plain)
             .foregroundStyle(Palette.muted)
             .accessibilityLabel("Captured \(prettyDay(capture.captureDay)) at \(captureClock(capture))")
             .accessibilityIdentifier("detail-captured-at").buddyHelp("Show original capture day")
@@ -507,17 +529,17 @@ struct DetailScreen: View {
                 } else {
                     Text(draft.hasChanges ? "Draft kept locally · Save to apply" : usesTaskPresentation ? "Saved on this Mac" : "Captured day stays the same").foregroundStyle(Palette.muted)
                 }
-                if draft.hasUnresolvedValidation {
+                if !inTaskPane && draft.hasUnresolvedValidation {
                     Button { state.keepDetailDraftAndGoBack() } label: {
                         Text("Keep draft and go back")
-                            .font(.system(size: min(15, max(12, zoom.fontSize(12))), weight: .medium))
+                            .font(.system(size: zoom.fontSize(12, minimum: 12, maximum: 15), weight: .medium))
                             .frame(minHeight: 32, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).foregroundStyle(accent)
                         .disabled(!state.canKeepDetailDraftAndGoBack)
                         .accessibilityIdentifier("detail-keep-draft-back")
                         .accessibilityHint("Keep the unfinished edits locally and return to the previous page")
                 }
-            }.font(.system(size: min(13, zoom.fontSize(11)))).fixedSize(horizontal: false, vertical: true)
+            }.font(.system(size: zoom.fontSize(11, maximum: 13))).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Group {
                 if workspaceStyle == .bubble {
@@ -542,7 +564,7 @@ struct DetailScreen: View {
         switch draft.validationIssue {
         case .title:
             selectSection(capture.isTask ? .task : .preview)
-            state.detailFocus = capture.isTask ? "title" : "caption-title"
+            currentFocus = capture.isTask ? "title" : "caption-title"
         case .planning: selectSection(.task)
         case .reminder: selectSection(.reminder)
         case nil: break
@@ -552,18 +574,26 @@ struct DetailScreen: View {
 
     private func originalContent(layout: DetailLayout) -> some View {
         let primary = primaryCapture
+        let captureZoom = state.captureZoomState(for: capture)
         return VStack(alignment: .leading, spacing: 8) {
-            BuddyActionFlow(spacing: 8) {
+            if primary.aiWork?.path != nil {
+                AIWorkApprovalControl(state: state, capture: primary)
+                AIWorkFilePreview(state: state, item: primary,
+                    version: primary.aiWork.flatMap { state.store.aiWorkThreadHistory(for: $0).version(for: primary) },
+                    expanded: true, openPreview: {})
+            } else {
+            if primary.kind.supportsPreviewZoom {
                 CaptureZoomControls(zoom: captureZoom, contentKind: primary.kind)
             }
             ExtendedCaptureCanvas(store: state.store, capture: primary, zoom: captureZoom,
                 onOpenOriginal: { state.openOriginal(primary) })
                 .id(primary.id.uuidString + "-" + String(previewReloadRevision))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 if primary.kind != .task {
                     Text(primary.originalFilename ?? CaptureCardPreviewPolicy.title(primary))
-                        .font(.system(size: min(12, zoom.fontSize(11)))).foregroundStyle(Palette.muted)
+                        .font(.system(size: zoom.fontSize(11, maximum: 12))).foregroundStyle(Palette.muted)
                         .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                         .accessibilityIdentifier("detail-content-label")
                         .captureDragSource(state: state, capture: primary)
@@ -579,7 +609,7 @@ struct DetailScreen: View {
 
     private var contentType: some View {
         Text(capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : captureTypeLabel(capture.kind))
-            .font(.system(size: min(12, zoom.fontSize(10)))).foregroundStyle(Palette.muted)
+            .font(.system(size: zoom.fontSize(10, maximum: 12))).foregroundStyle(Palette.muted)
             .lineLimit(1).accessibilityIdentifier("detail-task-caption")
             .captureDragSource(state: state, capture: capture)
     }

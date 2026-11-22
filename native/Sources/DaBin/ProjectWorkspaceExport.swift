@@ -40,6 +40,52 @@ struct ProjectWorkspaceExportItem: Codable, Sendable {
     let reminderAt: Date?
     let reminderTimeZoneID: String?
     let contentPath: String
+    let aiWork: AIWork?
+
+    /// Only the chosen capture's exchange goes into a portable ZIP. In
+    /// particular, the local workspace's absolute path is not an export field.
+    struct AIWork: Codable, Sendable {
+        let source: String
+        let threadID: String
+        let threadTitle: String
+        let sourceConversationURL: URL?
+        let sourceDeliverableURL: URL?
+        let turnID: String
+        let prompt: String
+        let previousPrompt: String?
+        let followingPrompt: String?
+        let assistantReply: String?
+        let mcpServers: [String]?
+        let outputID: String?
+        let path: String?
+        let operation: String?
+        let snapshotSHA256: String?
+        let confirmedInputIDs: [UUID]?
+        let recordedInputNames: [String]?
+        let approval: AIWorkApproval?
+
+        init(_ work: AIWorkMetadata, approval: AIWorkApproval? = nil, exportedIDs: Set<UUID> = []) {
+            self.approval = approval
+            source = work.source
+            let included = (work.confirmedInputIDs ?? []).filter(exportedIDs.contains)
+            confirmedInputIDs = included.isEmpty ? nil : included
+            recordedInputNames = work.recordedInputNames
+            threadID = work.threadID
+            threadTitle = work.threadTitle
+            sourceConversationURL = work.sourceConversationURL
+            sourceDeliverableURL = work.sourceDeliverableURL
+            turnID = work.turnID
+            prompt = work.prompt
+            previousPrompt = work.precedingPrompts?.last
+            followingPrompt = work.followingPrompt
+            assistantReply = work.assistantReply
+            mcpServers = work.mcpServers
+            outputID = work.outputID
+            path = work.path
+            operation = work.operation
+            snapshotSHA256 = work.snapshotSHA256
+        }
+    }
 }
 
 struct ProjectWorkspaceExportDocument: Sendable {
@@ -53,6 +99,9 @@ struct ProjectWorkspaceExportDocument: Sendable {
     fileprivate let notesItemID: String?
     fileprivate let sourceArchive: DailyArchive
     fileprivate let originalPaths: [UUID: String]
+    fileprivate var expectedOriginals: [UUID: OriginalVerification] = [:]
+    fileprivate var reviewedOriginals: [UUID: OutgoingFileSnapshot] = [:]
+    fileprivate var reviewedVerifications: [UUID: OriginalVerification] = [:]
 
     var itemCount: Int { items.count + (notes == nil ? 0 : 1) }
     var suggestedFilename: String {
@@ -91,7 +140,42 @@ struct ProjectWorkspaceExportDocument: Sendable {
             if let reminder = item.reminderAt { lines.append("Reminder: \(formatter.string(from: reminder))") }
             // Paths are generated locally, never based on a source application's path.
             lines += ["Saved content: \(item.contentPath)", ""]
-            if let text = item.originalText { lines += [text, ""] }
+            if let work = item.aiWork {
+                lines += ["Conversation: \(work.threadTitle) (\(work.source))"]
+                if work.path != nil {
+                    lines.append(originalPaths[item.id] == nil
+                        ? "Reference only — the historical file is not included."
+                        : "Saved copy — the retained file is included.")
+                }
+                if let approval = work.approval {
+                    lines.append("Approved " + approval.approvedAt.formatted(.iso8601))
+                    if let reason = approval.reason { lines.append("Approval reason: " + reason) }
+                }
+                if let conversation = work.sourceConversationURL {
+                    lines.append("[Open conversation in \(work.source)](<\(conversation.absoluteString)>)")
+                }
+                if let file = work.sourceDeliverableURL {
+                    lines.append("[Open file in \(work.source)](<\(file.absoluteString)>)")
+                }
+                if let servers = work.mcpServers, !servers.isEmpty {
+                    lines.append("MCP servers: " + servers.joined(separator: ", "))
+                }
+                if let path = work.path {
+                    lines.append("\(work.operation?.capitalized ?? "File"): \(path)")
+                    if work.snapshotSHA256 == nil { lines.append("Historical file version unavailable.") }
+                }
+                if let names = work.recordedInputNames { lines.append("Attached to the prompt: " + names.joined(separator: ", ")) }
+                if let ids = work.confirmedInputIDs {
+                    lines.append("Linked input cards in this ZIP: " + ids.map(\.uuidString).joined(separator: ", "))
+                }
+                if let previous = work.previousPrompt { lines += ["", "Previous prompt:", previous] }
+                let linkOnly = work.source == "Figma Make" && FigmaMakeImport.editorURL(for: work.threadID)?.absoluteString == work.prompt
+                if !linkOnly { lines += ["", "Prompt:", work.prompt, ""] }
+                if let reply = work.assistantReply { lines += ["\(work.source) reply:", reply, ""] }
+                if let following = work.followingPrompt { lines += ["Following prompt:", following, ""] }
+            } else if let text = item.originalText {
+                lines += [text, ""]
+            }
             if let url = item.originalURL, url != item.originalText { lines += [url, ""] }
             if !item.comment.isEmpty { lines += ["Comment:", item.comment, ""] }
         }
@@ -122,7 +206,8 @@ enum ProjectWorkspaceExport {
     @MainActor static func document(project: String?, captures: [Capture], store: CaptureStore,
                                     notes: String? = nil, scope: ProjectWorkspaceExportScope = .project,
                                     orderedItemIDs: [String]? = nil,
-                                    richNotes: WorkspaceScratchpad? = nil) throws -> ProjectWorkspaceExportDocument {
+                                    richNotes: WorkspaceScratchpad? = nil,
+                                    workspace: WorkspaceStore? = nil) throws -> ProjectWorkspaceExportDocument {
         let current = Dictionary(uniqueKeysWithValues: store.captures.map { ($0.id, $0) })
         // A parent with no project must not fall back to an attachment's former project.
         func projectOf(_ capture: Capture) -> String? {
@@ -134,8 +219,15 @@ enum ProjectWorkspaceExport {
             current[$0.id] === $0 && $0.deletedAt == nil && (project == nil || projectOf($0) == project)
         }) else { throw ProjectWorkspaceExportError.invalidSelection }
         if scope == .project {
-            let projectIDs = Set(store.captures.filter { $0.deletedAt == nil && (project == nil || projectOf($0) == project) }.map(\.id))
-            guard ids == projectIDs else { throw ProjectWorkspaceExportError.incompleteProject }
+            let visibility = workspace.map { CardArchiveVisibility(workspace: $0, records: store.captures) }
+            let projectMembers = store.captures.filter {
+                $0.deletedAt == nil && visibility?.isArchived($0) != true && (project == nil || projectOf($0) == project)
+            }
+            let visible = Set(projectMembers.filter(\.showsWorkspaceCard).map(\.id))
+            // Older callers may explicitly include retained context records in a complete export.
+            guard visible.isSubset(of: ids), ids.isSubset(of: Set(projectMembers.map(\.id))) else {
+                throw ProjectWorkspaceExportError.incompleteProject
+            }
         }
         let includedNotes = (richNotes?.text ?? notes).flatMap { $0.isEmpty ? nil : $0 }
         guard (richNotes?.richTextRTFD?.count ?? 0) <= WorkspaceScratchpad.maximumRichTextBytes,
@@ -150,14 +242,27 @@ enum ProjectWorkspaceExport {
         }
         let positions = Dictionary(uniqueKeysWithValues: orderedIDs.enumerated().map { ($0.element, $0.offset + 1) })
         var originalPaths: [UUID: String] = [:]
+        var expectedOriginals: [UUID: OriginalVerification] = [:]
         let items = try orderedCaptures.map { capture in
             let position = positions["capture:" + capture.id.uuidString]!
             let isFile = [.image, .video, .pdf, .document, .ai, .file].contains(capture.kind)
-            if isFile || capture.attachmentRelativePath != nil {
+            let retention = AIWorkFileRetention(capture: capture)
+            if retention == .unavailable {
+                throw CaptureClipboardError.missingSavedOriginal(capture.originalFilename ?? capture.title)
+            }
+            let reference = capture.aiWork.flatMap { metadata -> String? in
+                guard retention == .referenceOnly else { return nil }
+                var lines = [metadata.path ?? capture.title, "Historical file version unavailable."]
+                if let url = metadata.sourceConversationURL { lines.append("Conversation: " + url.absoluteString) }
+                if let url = metadata.sourceDeliverableURL { lines.append("Source file: " + url.absoluteString) }
+                return (lines + ["", metadata.prompt]).joined(separator: "\n")
+            }
+            if reference == nil && (isFile || capture.attachmentRelativePath != nil) {
                 guard let relative = capture.attachmentRelativePath, store.managedURL(for: capture) != nil else {
                     throw CaptureClipboardError.missingSavedOriginal(capture.originalFilename ?? capture.title)
                 }
                 originalPaths[capture.id] = relative
+                expectedOriginals[capture.id] = retention.expectedVerification
             }
             let fileName = originalPaths[capture.id] == nil
                 ? safeName(capture.title, byteLimit: 160) + ".txt"
@@ -167,17 +272,20 @@ enum ProjectWorkspaceExport {
                 kind: capture.kind, capturedAt: capture.capturedAt, captureDay: capture.captureDay,
                 captureTimeZoneID: capture.captureTimeZoneID, captureUTCOffsetSeconds: capture.captureUTCOffsetSeconds,
                 projectName: projectOf(capture), originalFilename: capture.originalFilename,
-                originalText: capture.originalText, originalURL: capture.originalURL, comment: capture.comment,
+                originalText: reference ?? capture.originalText, originalURL: capture.originalURL, comment: capture.comment,
                 isTask: capture.isTask, isCompleted: capture.isCompleted, parentTaskID: capture.parentTaskID,
                 planning: capture.taskPlanning, reminderAt: capture.reminderAt,
-                reminderTimeZoneID: capture.reminderTimeZoneID, contentPath: path)
+                reminderTimeZoneID: capture.reminderTimeZoneID, contentPath: path,
+                aiWork: capture.aiWork.map { ProjectWorkspaceExportItem.AIWork($0, approval: capture.aiApproval, exportedIDs: ids) })
         }
-        return ProjectWorkspaceExportDocument(project: project, scope: scope, createdAt: Date(), items: items,
+        var document = ProjectWorkspaceExportDocument(project: project, scope: scope, createdAt: Date(), items: items,
             notes: includedNotes, richNotesRTFD: includedNotes == nil ? nil : richNotes?.richTextRTFD,
             orderedItemIDs: orderedIDs, notesItemID: noteID,
             // Managed relative paths are based at the store root. archiveRoot
             // is only the dated receipt subtree, not the original-file base.
             sourceArchive: DailyArchive(root: store.root), originalPaths: originalPaths)
+        document.expectedOriginals = expectedOriginals
+        return document
     }
 
     private static func validateNoteTransfer(text: String, richTextRTFD: Data?) throws {
@@ -216,17 +324,20 @@ enum ProjectWorkspaceExport {
         return provider
     }
 
+    @MainActor static func validateLiveSelection(_ captures: [Capture], in store: CaptureStore) throws {
+        guard Set(captures.map(\.id)).count == captures.count,
+              captures.allSatisfy({ store.currentCapture(id: $0.id) === $0 && $0.deletedAt == nil }) else {
+            throw ProjectWorkspaceExportError.invalidSelection
+        }
+    }
+
     /// The native Copy action retains file URLs, web URLs, and text, with project
     /// notes in their workspace position. Preparation succeeds before clearing the
     /// pasteboard. Tests supply their own private pasteboard, never .general.
     @MainActor static func copyItems(captures: [Capture], store: CaptureStore, notes: String? = nil,
                                      orderedItemIDs: [String]? = nil, pasteboard: NSPasteboard = .general,
                                      richNotes: WorkspaceScratchpad? = nil) throws {
-        let live = Dictionary(uniqueKeysWithValues: store.captures.map { ($0.id, $0) })
-        guard Set(captures.map(\.id)).count == captures.count,
-              captures.allSatisfy({ live[$0.id] === $0 && $0.deletedAt == nil }) else {
-            throw ProjectWorkspaceExportError.invalidSelection
-        }
+        try validateLiveSelection(captures, in: store)
         var objects: [String: NSPasteboardWriting] = [:]
         let captureIDs = captures.map { "capture:" + $0.id.uuidString }
         let includedNotes = (richNotes?.text ?? notes).flatMap { $0.isEmpty ? nil : $0 }
@@ -262,11 +373,67 @@ enum ProjectWorkspaceExport {
         try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
     }
 
+    /// Freeze the originals before the user reads the export manifest. A
+    /// notebook sync or file replacement cannot change an already reviewed ZIP.
+    static func prepareForReview(_ document: ProjectWorkspaceExportDocument) async throws -> ProjectExportPreparation {
+        try Task.checkCancellation()
+        let worker = Task.detached(priority: .utility) {
+            var reviewed = document
+            var rows: [ExportReviewRow] = []
+            for item in document.items {
+                try Task.checkCancellation()
+                let filename = URL(fileURLWithPath: item.contentPath).lastPathComponent
+                let approval = item.aiWork?.approval.map {
+                    "Approved " + $0.approvedAt.formatted(date: .abbreviated, time: .shortened)
+                }
+                var detail = "Saved text"
+                var problem: String?
+                if let path = document.originalPaths[item.id] {
+                    do {
+                        try Task.checkCancellation()
+                        let source = try document.sourceArchive.safeURL(path)
+                        let expected = try OriginalFileStorage.verify(source)
+                        try Task.checkCancellation()
+                        if let recorded = document.expectedOriginals[item.id], expected != recorded {
+                            throw CaptureStoreError.importVerificationFailed
+                        }
+                        if let digest = item.aiWork?.snapshotSHA256, expected.sha256 != digest {
+                            throw CaptureStoreError.importVerificationFailed
+                        }
+                        let snapshot = try OutgoingFileSnapshot.prepare(source: source,
+                            filename: item.originalFilename ?? filename, expected: expected)
+                        reviewed.reviewedOriginals[item.id] = snapshot
+                        reviewed.reviewedVerifications[item.id] = expected
+                        detail = "Saved copy · " + ByteCountFormatter.string(fromByteCount: expected.byteCount, countStyle: .file)
+                    } catch is CancellationError { throw CancellationError() }
+                    catch { problem = "Saved copy unavailable. " + error.localizedDescription }
+                } else if item.aiWork?.path != nil {
+                    detail = "Reference details only · Historical file was not retained"
+                }
+                rows.append(ExportReviewRow(id: item.id.uuidString, title: item.title, filename: filename,
+                    detail: detail, approval: approval, problem: problem))
+            }
+            if document.notes != nil {
+                rows.append(ExportReviewRow(id: "project-notes", title: "Project notes", filename: "Notes.md",
+                    detail: document.richNotesRTFD == nil ? "Saved note text" : "Saved note text and editable Notes.rtfd",
+                    approval: nil, problem: nil))
+            }
+            try Task.checkCancellation()
+            return ProjectExportPreparation(document: reviewed, rows: rows)
+        }
+        return try await withTaskCancellationHandler(operation: {
+            let result = try await worker.value
+            try Task.checkCancellation()
+            return result
+        }, onCancel: { worker.cancel() })
+    }
+
     /// All byte copies, streamed hashing, and ZIP creation occur in the utility
     /// worker. An unavailable or changed original aborts the entire export: a
     /// partial project is never presented as a successful complete download.
     static func write(_ document: ProjectWorkspaceExportDocument, to destination: URL,
                       checkpoint: ((Checkpoint) throws -> Void)? = nil) throws {
+        try Task.checkCancellation()
         guard document.itemCount > 0 else { throw WorkspaceError.emptyCollection }
         guard destination.isFileURL else { throw ShelfExportError.failed("Choose a local ZIP destination.") }
         let files = FileManager.default
@@ -285,12 +452,23 @@ enum ProjectWorkspaceExport {
             try Task.checkCancellation()
             let target = try safeOutputURL(item.contentPath, root: contents)
             if let path = document.originalPaths[item.id] {
-                let source = try sourceArchive.safeURL(path)
+                let reviewed = document.reviewedOriginals[item.id]
+                let source = try reviewed?.url ?? sourceArchive.safeURL(path)
                 let before = try OriginalFileStorage.verify(source)
-                // Re-resolve the managed path immediately before and after IO.
-                try files.copyItem(at: sourceArchive.safeURL(path), to: target)
+                if let expected = document.expectedOriginals[item.id], before != expected {
+                    throw CaptureStoreError.importVerificationFailed
+                }
+                if let expected = item.aiWork?.snapshotSHA256, before.sha256 != expected {
+                    throw CaptureStoreError.importVerificationFailed
+                }
+                if let expected = document.reviewedVerifications[item.id], before != expected {
+                    throw CaptureStoreError.importVerificationFailed
+                }
+                // A review owns its staged bytes. Older programmatic callers
+                // still re-resolve the managed path immediately before and after IO.
+                try files.copyItem(at: reviewed?.url ?? sourceArchive.safeURL(path), to: target)
                 let copied = try OriginalFileStorage.verify(target)
-                let after = try OriginalFileStorage.verify(sourceArchive.safeURL(path))
+                let after = try OriginalFileStorage.verify(reviewed?.url ?? sourceArchive.safeURL(path))
                 guard before.sha256 == copied.sha256, before.sha256 == after.sha256,
                       before.byteCount == copied.byteCount, before.byteCount == after.byteCount else { throw ShelfExportError.changedOriginal }
             } else {
@@ -343,6 +521,7 @@ enum ProjectWorkspaceExport {
         try files.copyItem(at: zip, to: pending)
         let copied = try OriginalFileStorage.verify(pending)
         guard expected.sha256 == copied.sha256, expected.byteCount == copied.byteCount else { throw ShelfExportError.changedOriginal }
+        try Task.checkCancellation()
         try checkpoint?(.beforePublish)
         try Task.checkCancellation()
         try files.moveItem(at: pending, to: destination)

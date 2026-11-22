@@ -1,15 +1,34 @@
 import AVFoundation
 import SwiftUI
 
+/// Claimed only by the production coordinator when its first workspace appears.
+/// Fixture states have no entry hook and never use the user's preferences.
+enum WalkthroughFirstRun {
+    static let defaultsKey = "DaBin.firstJobIntroduction.v1"
+
+    static func consume(defaults: UserDefaults, newEmptyArchive: Bool) -> Bool {
+        guard !defaults.bool(forKey: defaultsKey) else { return false }
+        defaults.set(true, forKey: defaultsKey)
+        return newEmptyArchive
+    }
+}
+
 enum DaBinTutorialStep: String, CaseIterable, Identifiable {
+    case findApproved, openApproved, followUp
     case createProject, capture, automation, dragOut, captureActions, today, voice
     case projects, remarkable, search, filter, day, week, appearance, finish
 
-    static let ordered = allCases
+    static let firstJob: [Self] = [.findApproved, .openApproved, .followUp]
+    static let features = allCases.filter { !firstJob.contains($0) }
+    static let ordered = firstJob + features
+    var isFirstJob: Bool { Self.firstJob.contains(self) }
     var id: String { rawValue }
 
     var destination: BoardRoute {
         switch self {
+        case .findApproved: return .search
+        case .openApproved: return .detail
+        case .followUp: return .reminders
         case .createProject, .projects: return .library
         case .capture, .dragOut, .captureActions: return .inbox
         case .automation, .remarkable, .appearance, .finish: return .settings
@@ -22,40 +41,49 @@ enum DaBinTutorialStep: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .findApproved: return "Find last week’s approved proposal"
+        case .openApproved: return "Open the copy you approved"
+        case .followUp: return "Give that version a next step"
         case .createProject: return "Give this job a home"
         case .capture: return "Drop the proof on me"
-        case .automation: return "Let me catch the next copy"
+        case .automation: return "Catch the next copy"
         case .dragOut: return "Send the proof to Mail"
         case .captureActions: return "Make the proof a task"
         case .today: return "Set an approval reminder"
-        case .voice: return "Keep the client’s exact words"
+        case .voice: return "Keep a voice memo"
         case .projects: return "File the loose reference"
         case .remarkable: return "Bring the sketchbook off the tablet"
         case .search: return "What was that ink called?"
         case .filter: return "Find just the task"
         case .day: return "Revisit Tuesday’s captures"
-        case .week: return "See the week’s task history"
+        case .week: return "Browse a week of captions"
         case .appearance: return "Make the workspace fit"
         case .finish: return "Choose where to find me"
         }
     }
 
-    var message: String {
+    func message(for style: WorkspaceStyle) -> String {
         switch self {
+        case .findApproved:
+            return "Search with the words from your prompt. Type “keep the proposal to two pages”, then choose Approved versions only. Here’s last Monday’s proposal."
+        case .openApproved:
+            return "Approved records your decision. Saved copy means DaBin kept the file. Open Monday’s £1,200 proposal, even though the source changed on Tuesday. A reference without a saved copy says so."
+        case .followUp:
+            return "Choose Make task on Monday’s card. Add “Send the agreed proposal” and a reminder. The task keeps that exact copy, its prompt and your approval together."
         case .createProject:
-            return "Let’s get a sample print proof approved. Open the project picker, choose New project, enter Print studio, then choose Create project."
+            return "Click the project name beside Record. Choose New project, name it Print studio, and pick a color. The whole button takes your project’s color."
         case .capture:
             return "Drag a file, image, link or text to my camera island or screen corner. When I appear, drop it on me. Here’s the print proof in Captions."
         case .automation:
-            return "The eye starts Auto Capture. Clipboard saves text, links, images and files you copy in other apps. Enable Screenshots and pick a folder to catch new shots there."
+            return "Click the round Record button. Choose Clipboard for new copies, Screenshots for new images in a folder, or both. A red eye means Auto Capture is on. Click it to pause."
         case .dragOut:
             return "Drag the proof card into a Mail draft to attach the image. Drag text, links or files into other Mac apps that accept them. Your original stays in DaBin."
         case .captureActions:
-            return "Open the proof to read comments below its preview. Back on the card, choose More → Turn into task. Its image stays with the task."
+            return "Open the proof to read comments below its preview. Back on the card, use the More menu to make it a task. The image stays with it."
         case .today:
             return "Choose Add reminder on the task and pick Wednesday at 10. When I bring out the clock, click me or the clock to open the task."
         case .voice:
-            return "Choose + → Voice recording for Mac audio and optional mic. Stop & save, then choose Transcribe in English. Download the model once to transcribe on your Mac."
+            return "Choose Voice recording under + to record Mac audio and an optional mic. A red ear means audio is recording. Stop & save, then choose Transcribe in English. The model runs on your Mac after its first download."
         case .projects:
             return "File the reference in Print studio. Pin the card to keep it on your Shelf. For repeated saves, give the project a shortcut in Manage projects."
         case .remarkable:
@@ -67,9 +95,12 @@ enum DaBinTutorialStep: String, CaseIterable, Identifiable {
         case .day:
             return "Open Captions and choose Day. Pick Tuesday on the calendar to see what you dropped or copied, with each item’s original time."
         case .week:
-            return "Choose Week to see your saved items by day. Filter to Tasks and the proof appears on Tuesday, the day you captured it. Its reminder is still Wednesday."
+            return "Choose Week to see your captions by day. Filter to Media to find Tuesday’s screenshot."
         case .appearance:
-            return "In Settings, open Appearance to choose colors and a window size. Resize DaBin to fit your desk, then use the current dimensions as your default."
+            if style == .bubble {
+                return "Open the gear beside Search and choose Appearance. Expand DaBin and Bubble’s submenus can open side by side. Choose Use current size as default to keep this width and height."
+            }
+            return "Open the gear beside Search and choose Appearance. Pick your colors or resize DaBin, then choose Use current size as default."
         case .finish:
             return "In Settings → Buddy, pick the island, a corner, or either on approach. Choose a corner for external displays. Double-click my head to tuck me away. Click me to reopen."
         }
@@ -77,6 +108,9 @@ enum DaBinTutorialStep: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .findApproved: return "magnifyingglass"
+        case .openApproved: return "doc.checkmark"
+        case .followUp: return "checklist"
         case .createProject: return "folder.badge.plus"
         case .capture: return "tray.and.arrow.down"
         case .automation: return "eye"
@@ -97,6 +131,8 @@ enum DaBinTutorialStep: String, CaseIterable, Identifiable {
 
     var targetCandidates: [DaBinTutorialTarget] {
         switch self {
+        case .findApproved: return [.searchField, .demonstrationDestination, .routeBody]
+        case .openApproved, .followUp: return [.demonstrationDestination, .routeBody]
         case .createProject: return [.projectPicker, .routeBody]
         case .projects: return [.sampleProjectChip, .projectPicker, .routeBody]
         case .capture: return [.sampleDropZone, .captureFeed, .routeBody]
@@ -110,7 +146,7 @@ enum DaBinTutorialStep: String, CaseIterable, Identifiable {
         case .filter: return [.searchFilters, .searchField, .routeBody]
         case .day: return [.timelineModes, .calendarPicker, .routeBody]
         case .week: return [.calendarPicker, .captureFilters, .timelineModes, .routeBody]
-        case .appearance: return [.appearance, .routeBody]
+        case .appearance: return [.appearance, .settingsButton, .expandWindow, .routeBody]
         case .finish: return [.robotHome, .routeBody]
         }
     }
@@ -127,19 +163,24 @@ final class DaBinTutorialController: ObservableObject {
     private var returnSearchDateAnchor: String?
     private var returnDropTargeted = false
     private var returnWeeklySearchActionsPresented = false
+    private var workspaceStyle: WorkspaceStyle = .classic
 
     var step: DaBinTutorialStep { DaBinTutorialStep.ordered[stepIndex] }
-    var stepCount: Int { DaBinTutorialStep.ordered.count }
+    var message: String { step.message(for: workspaceStyle) }
+    var stepCount: Int { step.isFirstJob ? DaBinTutorialStep.firstJob.count : DaBinTutorialStep.features.count }
+    var chapterIndex: Int { step.isFirstJob ? stepIndex : stepIndex - DaBinTutorialStep.firstJob.count }
+    var completesFirstJob: Bool { step == .followUp }
     var canGoBack: Bool { stepIndex > 0 }
-    var isLastStep: Bool { stepIndex == stepCount - 1 }
+    var isLastStep: Bool { completesFirstJob || stepIndex == DaBinTutorialStep.ordered.count - 1 }
 
-    func start(in state: AppState) {
+    func start(in state: AppState, style: WorkspaceStyle = .classic) {
         if !isPresented {
             returnRoute = state.route
             returnSearchDateAnchor = state.searchDateAnchor
             returnDropTargeted = state.isDailyDropTargeted
             returnWeeklySearchActionsPresented = state.weeklySearchActionsPresented
         }
+        workspaceStyle = style
         stepIndex = 0
         isPresented = true
         state.setTutorialPresented(true)
@@ -156,6 +197,12 @@ final class DaBinTutorialController: ObservableObject {
         guard isPresented else { return }
         guard !isLastStep else { finish(in: state); return }
         stepIndex += 1
+        presentCurrentStep(in: state)
+    }
+
+    func exploreFeatures(in state: AppState) {
+        guard isPresented else { return }
+        stepIndex = DaBinTutorialStep.firstJob.count
         presentCurrentStep(in: state)
     }
 
@@ -189,7 +236,7 @@ final class DaBinTutorialController: ObservableObject {
         displayBeat = .before
         applyCurrentStep(in: state)
         if narrationEnabled { speakCurrentStep() }
-        else { AccessibilityAnnouncement.post("\(step.title). \(step.message)") }
+        else { AccessibilityAnnouncement.post("\(step.title). \(message)") }
     }
 
     func toggleNarration() {
@@ -204,7 +251,7 @@ final class DaBinTutorialController: ObservableObject {
         let synthesizer = speaker ?? AVSpeechSynthesizer()
         speaker = synthesizer
         synthesizer.stopSpeaking(at: .immediate)
-        let explanation = AVSpeechUtterance(string: "\(step.title). \(step.message)")
+        let explanation = AVSpeechUtterance(string: "\(step.title). \(message)")
         explanation.voice = AVSpeechSynthesisVoice(language: "en-US")
         synthesizer.speak(explanation)
     }

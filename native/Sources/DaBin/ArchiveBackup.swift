@@ -379,7 +379,11 @@ enum ArchiveBackupError: LocalizedError {
                 day: snapshot.captureDay, kind: CaptureKind(rawValue: snapshot.kindRaw) ?? .file, filename: filename)
             else { throw ArchiveBackupError.invalid("An attachment path is not owned by its capture.") }
         } else if !["text", "link", "task"].contains(snapshot.kindRaw) {
-            throw ArchiveBackupError.invalid("A file capture has no saved original.")
+            let metadata = snapshot.aiWork
+            guard snapshot.kindRaw == CaptureKind.file.rawValue, metadata?.path != nil,
+                  metadata?.isValid == true, metadata?.snapshotSHA256 == nil else {
+                throw ArchiveBackupError.invalid("A file capture has no saved original.")
+            }
         }
         if let thumbnail = snapshot.thumbnailRelativePath,
            thumbnail != "Previews/\(snapshot.id.uuidString)/thumbnail.png" {

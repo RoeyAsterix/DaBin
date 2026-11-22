@@ -44,6 +44,7 @@ struct ImportJournal: Codable, Sendable {
     /// turn a meeting recording into an unnamed generic file.
     var voiceMetadata: VoiceCaptionMetadata? = nil
     var voiceTitle: String? = nil
+    var aiWork: AIWorkMetadata? = nil
     var captureOriginRaw: String? = nil
     var automaticActionID: UUID? = nil
     var sourceApplicationName: String? = nil
@@ -57,9 +58,13 @@ struct ImportJournal: Codable, Sendable {
     var sha256: String?
 }
 
-struct OriginalVerification: Sendable {
+struct OriginalVerification: Equatable, Sendable {
     let byteCount: Int64
     let sha256: String
+
+    static func forBytes(_ data: Data) -> Self {
+        Self(byteCount: Int64(data.count), sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+    }
 }
 
 /// File integrity and import receipt types, independent of metadata persistence.

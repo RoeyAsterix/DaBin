@@ -11,9 +11,19 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
 
 @MainActor final class CaptureStore: ObservableObject {
     @Published private(set) var captures: [Capture] = [] {
-        didSet { currentCaptureLookup = nil }
+        didSet {
+            currentCaptureLookup = nil
+            captureListRevision &+= 1
+        }
     }
+    // @Published notifies before replacing the array. A query made inside that
+    // notification must not be reused after the new membership takes effect.
+    private(set) var captureListRevision: UInt = 0 {
+        didSet { cachedAIThread = nil }
+    }
+    private var cachedAIThread: (source: String, workspace: String, threadID: String, history: AIWorkThreadHistory)?
     private var currentCaptureLookup: [UUID: Capture]?
+    private var importingAITurns = Set<UUID>()
     @Published private(set) var trashedCaptures: [Capture] = []
     @Published var error: String?
     let root: URL
@@ -67,9 +77,15 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         }
         try refresh()
         try recoverPendingRemovals()
-        try recoverInterruptedImports()
+        let recoveredNewImports = try recoverInterruptedImports()
         try recoverReMarkableReplacements()
-        try refresh()
+        // Only recovered imports append new models to the already ordered feed.
+        // A clean launch can keep its validated records without decoding them again.
+        if recoveredNewImports {
+            try refresh()
+        } else {
+            try requireManagementReady()
+        }
         recoverInterruptedVoiceTranscriptions()
         if repairArchiveOnOpen {
             synchronizeArchive(captures + trashedCaptures)
@@ -105,6 +121,18 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             currentCaptureLookup = Dictionary(uniqueKeysWithValues: captures.map { ($0.id, $0) })
         }
         return currentCaptureLookup?[id]
+    }
+
+    /// Keep one reader snapshot across card changes. Imports, removals and edits
+    /// to AI context invalidate both its turn index and its related threads.
+    func aiWorkThreadHistory(for work: AIWorkMetadata) -> AIWorkThreadHistory {
+        if let cachedAIThread, cachedAIThread.source == work.source,
+           cachedAIThread.workspace == work.workspace, cachedAIThread.threadID == work.threadID {
+            return cachedAIThread.history
+        }
+        let history = AIWorkThreadHistory(anchor: work, captures: captures)
+        cachedAIThread = (work.source, work.workspace, work.threadID, history)
+        return history
     }
 
     /// Reuse a batch lookup when available. Ordinary one-item arrivals retain
@@ -850,14 +878,19 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     func manageProject(name: String, action: ProjectManagementAction,
                        workspace: WorkspaceStore) throws -> ProjectManagementResult {
         defer { refreshManagementRecoverySignal() }
-        let preservesDrafts = action == .archive || action == .restore
-        let current = try managementInputs(workspace, preservingDrafts: preservesDrafts)
+        let current = try managementInputs(workspace, preservingDrafts: action.allowsOpenDrafts)
         let plan = try ProjectManagementPlan.make(name: name, action: action,
                                                   captures: current.records, workspace: current.workspace)
         var result = plan.result
         result.warning = try commitManagement(before: plan.before, after: plan.after,
             oldWorkspace: current.workspace, newWorkspace: plan.workspace, workspace: workspace,
-            records: current.records, preservingDrafts: preservesDrafts)
+            records: current.records, preservingDrafts: action.allowsOpenDrafts)
+        if action == .delete {
+            workspace.discardDraftForDeletedProject(name)
+            if let loadedWorkspace, loadedWorkspace !== workspace {
+                loadedWorkspace.discardDraftForDeletedProject(name)
+            }
+        }
         return result
     }
 
@@ -865,13 +898,18 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     func manageCards(captureIDs: Set<UUID>, notes: [WorkspaceScratchpad], action: CardManagementAction,
                      workspace: WorkspaceStore) throws -> CardManagementResult {
         defer { refreshManagementRecoverySignal() }
-        let current = try managementInputs(workspace)
+        if action == .trash, let note = notes.first(where: {
+            workspace.pendingScratchpadNotes[WorkspaceSnapshot.projectKey($0.projectName)] != nil
+        }) {
+            throw ProjectManagementError.invalid("Save the edits to the \(note.projectName ?? "Unfiled") project notes before deleting them.")
+        }
+        let current = try managementInputs(workspace, preservingDrafts: true)
         let plan = try CardManagementPlan.make(captureIDs: captureIDs, notes: notes, action: action,
                                                captures: current.records, workspace: current.workspace)
         var result = plan.result
         result.warning = try commitManagement(before: plan.before, after: plan.after,
             oldWorkspace: current.workspace, newWorkspace: plan.workspace, workspace: workspace,
-            records: current.records)
+            records: current.records, preservingDrafts: true)
         return result
     }
 
@@ -1148,11 +1186,27 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         return try removeOwnedCapture(capture)
     }
 
+    private static let removedAIOutputDirectory = "AIWorkImported/Removed"
+
+    func wasRemovedAIOutput(_ id: UUID) throws -> Bool {
+        let marker = try safeURL(Self.removedAIOutputDirectory + "/" + id.uuidString)
+        return FileManager.default.fileExists(atPath: marker.path)
+    }
+
     private func removeOwnedCapture(_ capture: Capture) throws -> CaptureRemovalResult {
         let family = captureFamily(for: capture, includingTrashed: true)
         for member in family {
             if FileManager.default.fileExists(atPath: try safeURL("ExplorerMoves/\(member.id.uuidString).json").path) {
                 throw CaptureStoreError.invalidOriginal("A project file move needs recovery before this item can be removed. Retry Explorer synchronization first.")
+            }
+        }
+        // A filtered turn may still be retrying when the user removes a committed
+        // sibling. Retain only its stable ID so a wider selection cannot recreate it.
+        let codexOutputs = family.filter { $0.aiWork?.source == "Codex" && $0.aiWork?.outputID != nil }
+        if !codexOutputs.isEmpty {
+            try OriginalFileStorage.ensurePrivateDirectory(try safeURL(Self.removedAIOutputDirectory))
+            for item in codexOutputs {
+                try Data().write(to: safeURL(Self.removedAIOutputDirectory + "/" + item.id.uuidString), options: .atomic)
             }
         }
         let journals = family.map { CaptureRemovalJournal($0, projectName: explorerProject(for: $0)) }
@@ -1223,6 +1277,256 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         }
     }
 
+    /// Explicitly importing a project files its matching, previously unfiled work.
+    /// User-filed cards, archived items and attachments keep their existing owner.
+    func prepareCodexProject(_ name: String, for selection: AIWorkSyncController.ProjectSelection,
+                             nittyGrittyEnabled: Bool = false) throws {
+        try requireManagementReady()
+        let workspace = self.workspace
+        let visibility = CardArchiveVisibility(workspace: workspace, records: captures)
+        let ids = Set(captures.compactMap { item -> UUID? in
+            guard item.projectName == nil, item.parentTaskID == nil, !visibility.isArchived(item),
+                  let work = item.aiWork, work.source == "Codex", work.workspace == selection.workspace,
+                  selection.includes(threadID: work.threadID, date: work.occurredAt),
+                  !nittyGrittyEnabled || selection.fileTypes == nil ||
+                    work.path.map({ selection.includesFile(path: $0, nittyGrittyEnabled: true) }) == true else { return nil }
+            return item.id
+        })
+        let key = WorkspaceSnapshot.projectKey(name)
+        if ids.isEmpty {
+            if workspace.snapshot.scratchpads[key] == nil {
+                try workspace.createProject(name: name, colorHex: workspace.projectColorHex(for: name) ?? WorkspaceStore.defaultProjectColorHex)
+            }
+            return
+        }
+        let current = try managementInputs(workspace, preservingDrafts: true)
+        var next = current.workspace
+        let now = Date()
+        if next.scratchpads[key] == nil {
+            next.scratchpads[key] = WorkspaceScratchpad(text: "", projectName: name, updatedAt: now)
+        }
+        let before = current.records.filter { ids.contains($0.id) }
+        let after = try before.map { try ProjectManagementPlan.reassigned($0, project: name, updatedAt: now) }
+        if let warning = try commitManagement(before: before, after: after, oldWorkspace: current.workspace,
+                                              newWorkspace: next, workspace: workspace, records: current.records,
+                                              preservingDrafts: true) { error = warning }
+    }
+
+    /// Enrich only retained captures. Replaying a completed import must never recreate
+    /// a deleted output, or replace a saved revision, project assignment or task.
+    @discardableResult
+    func enrichRecordedAIWork(_ receipt: AIWorkReceipt, only ids: Set<UUID>? = nil) throws -> [String]? {
+        let incoming = receipt.mcpServers ?? []
+        let discoveredTitle = receipt.source == "Codex" && receipt.threadTitle != "Codex conversation"
+        let recoveredReply = receipt.source == "Codex" ? receipt.assistantReply : nil
+        guard discoveredTitle || recoveredReply != nil || receipt.recordedInputNames != nil || receipt.figmaEditorLocation != nil || !incoming.isEmpty || receipt.deliveredOutputIDs != nil ||
+                receipt.precedingPrompts != nil || (receipt.source == "Claude" && !receipt.outputs.isEmpty) else { return nil }
+        let anchor = receipt.provenance(for: nil)
+        let matching: [Capture]
+        if receipt.source == "Figma Make" {
+            // A manual Make replay can have a different save time. Its content-derived IDs are stable.
+            let ids = receipt.outputs.isEmpty ? [anchor.captureID] : receipt.outputs.map { receipt.provenance(for: $0).captureID }
+            matching = ids.compactMap { currentCapture(id: $0) }.filter { $0.aiWork?.matchesTurn(anchor) == true }
+        } else {
+            // The feed is newest first. Inspect only this timestamp even in a long account export.
+            var lower = captures.startIndex
+            var upper = captures.endIndex
+            while lower < upper {
+                let middle = lower + (upper - lower) / 2
+                if captures[middle].capturedAt > receipt.occurredAt { lower = middle + 1 } else { upper = middle }
+            }
+            matching = captures[lower...].prefix(while: { $0.capturedAt == receipt.occurredAt })
+                .filter { $0.aiWork?.matchesTurn(anchor) == true }
+        }
+        let eligible = ids.map { ids in matching.filter { ids.contains($0.id) } } ?? matching
+        let combined = Set(incoming).union(eligible.flatMap { $0.aiWork?.mcpServers ?? [] })
+        guard combined.count <= AIWorkMetadata.maximumMCPServers else {
+            throw CaptureStoreError.invalidOriginal("This exchange already has the maximum number of recorded MCP servers.")
+        }
+        let names = combined.isEmpty ? nil : combined.sorted()
+        var updates: [(Capture, AIWorkMetadata)] = []
+        for item in eligible {
+            guard var work = item.aiWork else { continue }
+            if discoveredTitle && work.threadTitle == "Codex conversation" { work.threadTitle = receipt.threadTitle }
+            if work.assistantReply == nil { work.assistantReply = recoveredReply }
+            if let names = receipt.recordedInputNames {
+                work.recordedInputNames = AIWorkMetadata.inputNames((work.recordedInputNames ?? []) + names)
+            }
+            if work.figmaEditorLocation == nil { work.figmaEditorLocation = receipt.figmaEditorLocation }
+            if let names { work.mcpServers = names }
+            if let outputID = work.outputID, let delivered = receipt.deliveredOutputIDs {
+                work.codexDelivery = delivered.contains(outputID)
+            }
+            if work.isCodexDeliverable, let preceding = receipt.precedingPrompts {
+                let saved = work.precedingPrompts ?? []
+                let isPartialReplay = receipt.precedingContextIsDateLimited && saved.count > preceding.count
+                    && saved.suffix(preceding.count).elementsEqual(preceding)
+                if !isPartialReplay { work.precedingPrompts = preceding }
+            }
+            if work != item.aiWork { updates.append((item, work)) }
+        }
+        try saveAIWorkContext(updates)
+        return names
+    }
+
+    func addFollowingPrompt(_ prompt: String, to deliveries: [UUID]) throws {
+        guard AIWorkMetadata.validReply(prompt) else { return }
+        let updates: [(Capture, AIWorkMetadata)] = deliveries.compactMap { id in
+            guard let item = currentCapture(id: id), var work = item.aiWork, work.isCodexDeliverable,
+                  work.followingPrompt != prompt else { return nil }
+            work.followingPrompt = prompt
+            return (item, work)
+        }
+        try saveAIWorkContext(updates)
+    }
+
+    func linkAIInput(_ input: Capture, to output: Capture) throws {
+        try requireCurrent(input)
+        try requireCurrent(output)
+        guard var work = output.aiWork else { throw CaptureStoreError.invalidOriginal("Choose an AI work card.") }
+        var ids = work.confirmedInputIDs ?? []
+        guard !ids.contains(input.id) else { return }
+        // A linked revision can have its own inputs. Do not let a chain point back to itself.
+        var pending = [input.id]
+        var visited = Set<UUID>()
+        while let id = pending.popLast() {
+            guard id != output.id else { throw CaptureStoreError.invalidOriginal("That link would make this card its own input.") }
+            if visited.insert(id).inserted {
+                let item = currentCapture(id: id) ?? trashedCaptures.first { $0.id == id }
+                pending.append(contentsOf: item?.aiWork?.confirmedInputIDs ?? [])
+            }
+        }
+        ids.append(input.id)
+        work.confirmedInputIDs = ids
+        try saveAIWorkContext([(output, work)])
+    }
+
+    func unlinkAIInput(_ id: UUID, from output: Capture) throws {
+        try requireCurrent(output)
+        guard var work = output.aiWork, var ids = work.confirmedInputIDs, ids.contains(id) else { return }
+        ids.removeAll { $0 == id }
+        work.confirmedInputIDs = ids.isEmpty ? nil : ids
+        try saveAIWorkContext([(output, work)])
+    }
+
+    private func saveAIWorkContext(_ updates: [(Capture, AIWorkMetadata)]) throws {
+        guard !updates.isEmpty else { return }
+        try requireManagementReady()
+        let snapshots = try updates.map { item, metadata in
+            try requireCurrent(item)
+            var snapshot = CaptureSnapshot(item)
+            snapshot.setEnrichedAIWork(metadata)
+            return snapshot
+        }
+        try repository.saveSnapshots(snapshots)
+        for (item, metadata) in updates { item.setEnrichedAIWork(metadata) }
+        captureListRevision &+= 1
+        objectWillChange.send()
+        synchronizeArchive(updates.map { $0.0 })
+    }
+
+    func setAIApproval(_ approval: AIWorkApproval?, for capture: Capture, replacing previous: AIWorkApproval?) throws {
+        try requireCurrent(capture)
+        guard capture.aiWork?.canApproveVersion == true, approval?.isValid != false else {
+            throw CaptureStoreError.invalidOriginal("Choose a file revision and enter a reason of up to 2,000 characters.")
+        }
+        guard capture.aiApproval != approval else { return }
+        guard capture.aiApproval == previous else {
+            throw CaptureStoreError.invalidOriginal("The approval changed. Reopen this version to review it.")
+        }
+        let updatedAt = capture.updatedAt
+        capture.setAIApproval(approval)
+        capture.updatedAt = Date()
+        do {
+            try failureInjector?(.beforeMetadataSave)
+            try persist(capture)
+        } catch {
+            capture.setAIApproval(previous)
+            capture.updatedAt = updatedAt
+            throw error
+        }
+        captureListRevision &+= 1
+        objectWillChange.send()
+    }
+
+    /// Keep the original content-derived ID for the first Make location (including legacy cards).
+    /// A second explicit location for otherwise identical content gets its own stable exchange.
+    private func resolvingFigmaLocation(_ receipt: AIWorkReceipt) throws -> AIWorkReceipt {
+        guard receipt.source == "Figma Make", let location = receipt.figmaEditorLocation else { return receipt }
+        // Figma uses both forms of a node coordinate, e.g. 4-7 and 4:7.
+        func target(_ location: String) -> String {
+            (URLComponents(string: location)?.query ?? location).replacingOccurrences(of: ":", with: "-")
+        }
+        let coordinate = target(location)
+        var located = receipt
+        let identity = try JSONEncoder().encode([receipt.turnID, coordinate])
+        located.turnID = "located-" + OriginalVerification.forBytes(identity).sha256
+        let outputs: [AIWorkReceipt.Output?] = receipt.outputs.isEmpty ? [nil] : receipt.outputs.map { $0 }
+        let baseIDs = outputs.map { receipt.provenance(for: $0).captureID }
+        let locatedIDs = outputs.map { located.provenance(for: $0).captureID }
+        let saved = try repository.load(ids: baseIDs + locatedIDs)
+        // Check the location-specific ID even when the original card was permanently removed.
+        if locatedIDs.contains(where: { saved[$0] != nil }) { return located }
+        let previousTargets = baseIDs.compactMap { saved[$0]?.aiWork?.figmaEditorLocation }.map(target)
+        return previousTargets.contains(where: { $0 != coordinate }) ? located : receipt
+    }
+
+    func importAIWork(_ incoming: AIWorkReceipt, projectName: String?, enrichOnly ids: Set<UUID>? = nil, didImport: (Capture) -> Void = { _ in },
+                      commitGuard: @escaping () -> Bool = { true }) async throws -> [Capture] {
+        try incoming.validate()
+        try requireManagementReady()
+        let turnID = incoming.provenance(for: nil).captureID
+        guard importingAITurns.insert(turnID).inserted else {
+            throw CaptureStoreError.invalidOriginal("This AI turn is already being imported. Retry after it finishes.")
+        }
+        defer { importingAITurns.remove(turnID) }
+        let receipt = try resolvingFigmaLocation(incoming)
+        let origin = CaptureReceiptContext(origin: .aiWork, automaticActionID: nil,
+                                          sourceApplicationName: receipt.source, sourceApplicationBundleIdentifier: nil)
+        let outputs: [AIWorkReceipt.Output?] = receipt.outputs.isEmpty ? [nil] : receipt.outputs.map { $0 }
+        let pending = outputs.map { (output: $0, metadata: receipt.provenance(for: $0)) }
+        let existing = try repository.load(ids: pending.map { $0.metadata.captureID })
+        for (_, metadata) in pending {
+            if let saved = existing[metadata.captureID], saved.aiWork?.matchesReceipt(metadata) != true {
+                throw CaptureStoreError.invalidOriginal("This AI receipt conflicts with a previously saved turn.")
+            }
+        }
+        guard commitGuard() else { throw CaptureStoreError.captureCancelled }
+        let serverNames = try enrichRecordedAIWork(receipt, only: ids)
+        var inserted: [Capture] = []
+        for (output, receivedMetadata) in pending {
+            guard commitGuard() else { throw CaptureStoreError.captureCancelled }
+            var metadata = receivedMetadata
+            metadata.mcpServers = serverNames
+            let id = metadata.captureID
+            if existing[id] != nil { continue }
+            let capture: Capture
+            if let output, let data = output.contentBase64 {
+                let filename = (output.path as NSString).lastPathComponent
+                capture = try await importOriginal(filename: filename,
+                    contentType: UTType(filenameExtension: (filename as NSString).pathExtension),
+                    at: receipt.occurredAt, timeZone: .current, source: .unknown, receipt: origin,
+                    projectName: projectName, parentTask: nil, aiWork: metadata,
+                    expectedBytes: output.verification, commitGuard: commitGuard) { target in
+                        try data.write(to: target, options: .atomic)
+                    }
+            } else {
+                let filename = metadata.path.map { ($0 as NSString).lastPathComponent }
+                capture = Capture(id: id, capturedAt: receipt.occurredAt, kind: filename == nil ? .text : .file,
+                                      originalText: filename == nil ? receipt.prompt : nil, originalFilename: filename,
+                                      title: filename ?? String(receipt.prompt.prefix(100)), receipt: origin, aiWork: metadata)
+                capture.projectName = normalizedProjectName(projectName)
+                capture.previewState = "ready"
+                try failureInjector?(.beforeMetadataSave)
+                try persist(capture)
+                insertCommittedCaptures([capture])
+            }
+            inserted.append(capture)
+            didImport(capture)
+        }
+        return inserted
+    }
+
     func importData(_ data: Data, filename: String, at: Date = Date(), timeZone: TimeZone = .current,
                     source: CaptureSource = .unknown,
                     receipt: CaptureReceiptContext = .manual, projectName: String? = nil,
@@ -1241,20 +1545,21 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                                 source: CaptureSource, receipt: CaptureReceiptContext, projectName: String?,
                                 parentTask: Capture?,
                                 voiceMetadata: VoiceCaptionMetadata? = nil, voiceTitle: String? = nil,
+                                aiWork: AIWorkMetadata? = nil, expectedBytes: OriginalVerification? = nil,
                                 commitGuard: @escaping () -> Bool,
                                 copy: @escaping @Sendable (URL) throws -> Void) async throws -> Capture {
         try validateAttachmentDestination(parentTask)
         let effectiveProject: String?
         if let parentTask { effectiveProject = normalizedProjectName(parentTask.projectName) }
         else { effectiveProject = normalizedProjectName(projectName) }
-        let id = UUID()
+        let id = aiWork?.captureID ?? UUID()
         let safeName = CaptureClassifier.storageFilename(filename)
         var journal = ImportJournal(id: id, capturedAt: at, captureDay: CaptureCalendar.dayString(at, timeZone: timeZone),
                                     timeZoneID: timeZone.identifier, utcOffset: timeZone.secondsFromGMT(for: at),
                                     originalFilename: filename, sourceFilePath: source.filePath, sourceURL: source.url,
                                     parentTaskID: parentTask?.id,
                                     projectName: effectiveProject,
-                                    voiceMetadata: voiceMetadata, voiceTitle: voiceTitle,
+                                    voiceMetadata: voiceMetadata, voiceTitle: voiceTitle, aiWork: aiWork,
                                     captureOriginRaw: receipt.origin.rawValue,
                                     automaticActionID: receipt.origin.isAutomatic ? receipt.automaticActionID : nil,
                                     sourceApplicationName: receipt.sourceApplicationName,
@@ -1264,20 +1569,47 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                                         kind: CaptureClassifier.fileKind(filename: filename, contentType: contentType), filename: filename),
                                     stagingRelativePath: "Staging/\(id.uuidString)/\(safeName)",
                                     kind: CaptureClassifier.fileKind(filename: filename, contentType: contentType),
-                                    contentType: contentType?.identifier, phase: "receiving")
+                                    contentType: contentType?.identifier, phase: "receiving",
+                                    byteCount: expectedBytes?.byteCount, sha256: expectedBytes?.sha256)
         let staging = try safeURL(journal.stagingRelativePath)
         let original = try safeURL(journal.relativePath)
         let journalURL = root.appendingPathComponent("Imports/\(id.uuidString).json")
+        let stageDirectory = staging.deletingLastPathComponent()
+        if let aiWork {
+            // The source identity is stable across retries. Only reuse a pre-commit stage when
+            // the new receipt can supply the same bytes. Never compensate another import's files.
+            guard !FileManager.default.fileExists(atPath: original.path) else {
+                throw CaptureStoreError.invalidOriginal("A saved AI version awaits recovery when DaBin opens.")
+            }
+            let hasJournal = FileManager.default.fileExists(atPath: journalURL.path)
+            if hasJournal {
+                try OriginalFileStorage.validateRegularFile(journalURL)
+                let pending = try JSONDecoder().decode(ImportJournal.self, from: Data(contentsOf: journalURL))
+                guard pending.phase == "receiving", pending.id == id, pending.aiWork?.matchesReceipt(aiWork) == true,
+                      pending.stagingRelativePath == journal.stagingRelativePath,
+                      pending.sha256 == journal.sha256, pending.byteCount == journal.byteCount else {
+                    throw CaptureStoreError.invalidOriginal("An interrupted AI version awaits recovery when DaBin opens.")
+                }
+            }
+            if FileManager.default.fileExists(atPath: stageDirectory.path) {
+                let children = try FileManager.default.contentsOfDirectory(atPath: stageDirectory.path)
+                guard children.isEmpty || (hasJournal && children == [safeName]) else {
+                    throw CaptureStoreError.invalidOriginal("An interrupted AI staging folder needs recovery.")
+                }
+            }
+        }
         var inserted: Capture?
         var committed = false
         do {
-            try FileManager.default.createDirectory(at: staging.deletingLastPathComponent(), withIntermediateDirectories: false)
+            if aiWork != nil { try archive.ensureDirectory("Staging/\(id.uuidString)") }
+            else { try FileManager.default.createDirectory(at: stageDirectory, withIntermediateDirectories: false) }
             try writeJournal(journal, at: journalURL)
             try failureInjector?(.beforeCopy)
             let verification = try await Task.detached(priority: .utility) {
                 try copy(staging)
                 return try OriginalFileStorage.verify(staging)
             }.value
+            guard expectedBytes == nil || expectedBytes == verification else { throw CaptureStoreError.importVerificationFailed }
             journal.byteCount = verification.byteCount
             journal.sha256 = verification.sha256
             journal.phase = "copied"
@@ -1890,7 +2222,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                                 automaticActionID: journal.automaticActionID,
                                 sourceApplicationName: journal.sourceApplicationName,
                                 sourceApplicationBundleIdentifier: journal.sourceApplicationBundleIdentifier),
-                              parentTaskID: journal.parentTaskID)
+                              parentTaskID: journal.parentTaskID, aiWork: journal.aiWork)
         capture.projectName = normalizedProjectName(journal.projectName)
         if let voice = journal.voiceMetadata {
             capture.setVoiceMetadata(voice)
@@ -1921,11 +2253,12 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         else { self.error = "An interrupted import was preserved for recovery. Your existing captures are unchanged." }
     }
 
-    private func recoverInterruptedImports() throws {
+    private func recoverInterruptedImports() throws -> Bool {
         let manager = FileManager.default
         let journalFiles = try manager.contentsOfDirectory(at: root.appendingPathComponent("Imports"),
                                                             includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
         var warnings: [String] = []
+        var recoveredNewImports = false
         for journalURL in journalFiles {
             do {
                 if let id = UUID(uuidString: journalURL.deletingPathExtension().lastPathComponent), pendingRemovalIDs.contains(id) {
@@ -1959,6 +2292,19 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                     cleanupCompleted(journal, journalURL: journalURL)
                     continue
                 }
+                if let aiWork = journal.aiWork, aiWork.isValid, aiWork.captureID == journal.id,
+                   journal.phase == "receiving", !manager.fileExists(atPath: original.path),
+                   !manager.fileExists(atPath: staging.path) {
+                    let directory = staging.deletingLastPathComponent()
+                    if manager.fileExists(atPath: directory.path) {
+                        guard try manager.contentsOfDirectory(atPath: directory.path).isEmpty else {
+                            throw CaptureStoreError.importVerificationFailed
+                        }
+                        try manager.removeItem(at: directory)
+                    }
+                    try manager.removeItem(at: journalURL)
+                    continue
+                }
                 guard let expectedSize = journal.byteCount, let expectedHash = journal.sha256 else {
                     warnings.append("An incomplete import remains in Staging; its bytes have been preserved.")
                     continue
@@ -1975,6 +2321,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                 let capture = model(for: journal)
                 try persist(capture)
                 captures.append(capture)
+                recoveredNewImports = true
                 cleanupCompleted(journal, journalURL: journalURL)
             } catch {
                 warnings.append("An interrupted import could not be recovered automatically. Its files were preserved. \(error.localizedDescription)")
@@ -1982,16 +2329,18 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         }
         // Unknown files are never deleted. They may be the only surviving copy after an interrupted import.
         let remainingJournalIDs = Set((try manager.contentsOfDirectory(at: root.appendingPathComponent("Imports"), includingPropertiesForKeys: nil)).map { $0.deletingPathExtension().lastPathComponent })
-        let savedIDs = Set((captures + trashedCaptures).map { $0.id.uuidString })
         for directory in ["Staging", "Originals"] {
             let children = try manager.contentsOfDirectory(at: root.appendingPathComponent(directory), includingPropertiesForKeys: nil)
-            let unknown = children.filter {
-                !remainingJournalIDs.contains($0.lastPathComponent) && (directory == "Staging" || !savedIDs.contains($0.lastPathComponent))
+            guard !children.isEmpty else { continue }
+            let savedIDs = directory == "Originals" ? Set((captures + trashedCaptures).map { $0.id.uuidString }) : []
+            let hasUnclaimedFile = children.contains {
+                !remainingJournalIDs.contains($0.lastPathComponent) && !savedIDs.contains($0.lastPathComponent)
             }
-            if !unknown.isEmpty {
+            if hasUnclaimedFile {
                 warnings.append("Unclaimed files in \(directory) were preserved for manual recovery.")
             }
         }
         if !warnings.isEmpty { error = [error, warnings.joined(separator: "\n")].compactMap { $0 }.joined(separator: "\n") }
+        return recoveredNewImports
     }
 }

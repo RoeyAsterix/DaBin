@@ -76,6 +76,10 @@ struct DaBinTutorialOverlay: View {
     }
 
     private var currentTargets: [DaBinTutorialTarget] {
+        if step == .appearance {
+            if beat == .before { return [.settingsButton] + step.targetCandidates }
+            if beat == .action { return [.expandWindow] + step.targetCandidates }
+        }
         guard beat == .action else { return step.targetCandidates }
         switch step {
         case .week: return [.captureFilters] + step.targetCandidates
@@ -119,12 +123,12 @@ struct DaBinTutorialOverlay: View {
         let replayLabel = reduceMotion && beat != .result ? "Next example step" : "Replay example"
         return VStack(alignment: .leading, spacing: compact ? 8 : 10) {
             HStack(spacing: 8) {
-                Text("Walkthrough")
+                Text(step.isFirstJob ? "One job · Fictional example" : "Explore DaBin")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Palette.muted)
-                Text("\(tutorial.stepIndex + 1) / \(tutorial.stepCount)")
+                Text("\(tutorial.chapterIndex + 1) / \(tutorial.stepCount)")
                     .font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.muted)
-                    .accessibilityLabel("Step \(tutorial.stepIndex + 1) of \(tutorial.stepCount)")
+                    .accessibilityLabel("Step \(tutorial.chapterIndex + 1) of \(tutorial.stepCount)")
                 Spacer(minLength: 4)
                 Button(action: replay) {
                     Image(systemName: reduceMotion && beat != .result ? "forward.frame" : "arrow.counterclockwise")
@@ -146,13 +150,18 @@ struct DaBinTutorialOverlay: View {
                 Text(step.title)
                     .font(.system(size: 17, weight: .semibold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
-                Text(step.message)
+                Text(tutorial.message)
                     .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
             }
             if compact {
                 // The same example is visible in the spotlight; retain its complete VoiceOver description.
-                Text(demo.accessibilityDescription)
-                    .font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(2)
+                HStack(spacing: 6) {
+                    demo.recordingIndicator
+                    Text(demo.accessibilityDescription)
+                        .font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(2)
+                }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isStaticText)
                     .accessibilityLabel("Walkthrough example")
                     .accessibilityValue(demo.accessibilityDescription)
                     .accessibilityIdentifier("tutorial-demo")
@@ -160,6 +169,11 @@ struct DaBinTutorialOverlay: View {
                 demo.id(step)
             }
             Divider()
+            if tutorial.completesFirstJob {
+                Button("Explore all features") { tutorial.exploreFeatures(in: state) }
+                    .buttonStyle(.link)
+                    .accessibilityIdentifier("tutorial-explore-features")
+            }
             HStack(spacing: 8) {
                 Button("Exit") { tutorial.finish(in: state) }
                     .buttonStyle(.plain).foregroundStyle(Palette.muted)

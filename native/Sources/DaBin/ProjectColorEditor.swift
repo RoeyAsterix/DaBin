@@ -33,7 +33,6 @@ struct ProjectColorPresets: View {
 @MainActor
 struct ProjectColorEditor: View {
     @State private var draft: ProjectColorDraft
-    @Environment(\.daBinAccent) private var accent
     let onApply: (String) -> Void
     let onCancel: () -> Void
 
@@ -54,7 +53,7 @@ struct ProjectColorEditor: View {
                     .frame(width: 28, height: 22).accessibilityHidden(true)
                 Text("Hex").font(.caption).foregroundStyle(Palette.muted)
                 TextField("RRGGBB", text: Binding(get: { draft.text }, set: { draft.setHex($0) }))
-                    .textFieldStyle(.roundedBorder).font(.body.monospaced())
+                    .modifier(ProjectEditorFieldStyle()).font(.body.monospaced())
                     .onSubmit(apply)
                     .accessibilityLabel("Hex color")
                     .accessibilityIdentifier("project-color-hex")
@@ -66,11 +65,11 @@ struct ProjectColorEditor: View {
             }
             ProjectColorPresets(selectedHex: draft.normalizedHex ?? "", onSelect: { draft.setHex($0) })
             HStack {
-                Button("Cancel", action: onCancel)
+                ProjectEditorButton("Cancel", action: onCancel)
                     .accessibilityIdentifier("project-color-cancel")
                 Spacer()
-                Button("Apply", action: apply)
-                    .buttonStyle(.borderedProminent).tint(accent).disabled(draft.normalizedHex == nil)
+                ProjectEditorButton("Apply", primary: true, action: apply)
+                    .disabled(draft.normalizedHex == nil)
                     .accessibilityIdentifier("project-color-apply")
             }
         }
@@ -188,5 +187,48 @@ private struct ProjectColorDraft {
 private extension Binding {
     func onChange(_ action: @escaping () -> Void) -> Binding<Value> {
         Binding(get: { wrappedValue }, set: { wrappedValue = $0; action() })
+    }
+}
+
+
+/// Keep native field editing and button actions in both workspace appearances.
+struct ProjectEditorFieldStyle: ViewModifier {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.daBinAccent) private var accent
+
+    func body(content: Content) -> some View {
+        if workspaceStyle == .bubble {
+            content.textFieldStyle(.plain)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background { DaBinBubbleSurface(tint: accent, role: .command) }
+        } else {
+            content.textFieldStyle(.roundedBorder)
+        }
+    }
+}
+
+struct ProjectEditorButton: View {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.daBinAccent) private var accent
+    let title: LocalizedStringKey
+    let primary: Bool
+    let action: () -> Void
+
+    init(_ title: LocalizedStringKey, primary: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.primary = primary
+        self.action = action
+    }
+
+    var body: some View {
+        if workspaceStyle == .bubble {
+            Button(action: action) {
+                Text(title).padding(.horizontal, 13).padding(.vertical, 7)
+            }.buttonStyle(DaBinMenuRowButtonStyle(highlighted: primary))
+        } else if primary {
+            Button(title, action: action).buttonStyle(.borderedProminent).tint(accent)
+        } else {
+            Button(title, action: action)
+        }
     }
 }

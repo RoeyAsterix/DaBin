@@ -11,6 +11,34 @@ struct TaskPlanningTests {
         ISO8601DateFormatter().date(from: text)!
     }
 
+    @MainActor private static func verifyChecklistDraftRecovery(in store: CaptureStore) throws {
+        let changed = TaskChecklistItem(text: "Mark up the route")
+        let removed = TaskChecklistItem(text: "Replace the placeholder")
+        let baseline = TaskPlanning(checklist: [changed, removed])
+        let task = try store.createTask(text: "Review the route map", planning: baseline)
+        let draft = CaptureDraft(capture: task)
+        draft.planning.checklist[0].text = "Mark up the final route"
+        draft.planning.checklist.removeLast()
+        draft.pendingChecklistText = "Share the revised map"
+        let pendingBeforeSave = draft.planning
+
+        var committed = baseline
+        committed.checklist[0].isCompleted = true
+        committed.checklist[1].isCompleted = true
+        try store.setTaskPlanning(task, planning: committed)
+        draft.adoptImmediateChecklistCompletion(itemID: changed.id, completed: true)
+        draft.adoptImmediateChecklistCompletion(itemID: removed.id, completed: true)
+        try expect(draft.planning.checklist.count == 1 && draft.planning.checklist.first?.isCompleted == true
+                   && draft.planning.checklist.first?.text == "Mark up the final route"
+                   && draft.pendingChecklistText == "Share the revised map" && draft.hasChanges,
+                   "A card check-off preserves a pending rename, removal, and new step")
+
+        let recovered = CaptureDraft(capture: task)
+        recovered.restorePlanning(pendingBeforeSave, baseline: baseline, from: task)
+        try expect(recovered.planning == draft.planning,
+                   "A recovered draft keeps newer saved check-offs without reviving a removed step")
+    }
+
     @MainActor private static func archivedAttachmentDestinations(_ root: URL) async throws {
         let store = try CaptureStore(root: root)
         let workspace = store.workspace
@@ -56,6 +84,7 @@ struct TaskPlanningTests {
         let root = workspace.appendingPathComponent("Live")
         defer { try? FileManager.default.removeItem(at: workspace) }
         try await archivedAttachmentDestinations(workspace.appendingPathComponent("ArchiveChecks"))
+        try verifyChecklistDraftRecovery(in: CaptureStore(root: workspace.appendingPathComponent("ChecklistDrafts")))
         let store = try CaptureStore(root: root)
         let now = date("2026-09-30T12:00:00Z")
         let zone = TimeZone(secondsFromGMT: 0)!

@@ -8,8 +8,13 @@ struct WorkspaceZoomLayout: Equatable {
     let factor: CGFloat
     let gestureLogicalWidth: CGFloat?
     let isInteracting: Bool
+    let alignsLiveTypography: Bool
+    var textSize: DaBinTextSize
 
-    init(factor: CGFloat = 1, gestureLogicalWidth: CGFloat? = nil, isInteracting: Bool = false) {
+    init(factor: CGFloat = 1, gestureLogicalWidth: CGFloat? = nil, isInteracting: Bool = false,
+         alignsLiveTypography: Bool = false, textSize: DaBinTextSize = .standard) {
+        self.textSize = textSize
+        self.alignsLiveTypography = alignsLiveTypography
         self.isInteracting = isInteracting || gestureLogicalWidth != nil
         self.factor = factor.isFinite ? min(2, max(0.75, factor)) : 1
         self.gestureLogicalWidth = gestureLogicalWidth.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
@@ -18,9 +23,18 @@ struct WorkspaceZoomLayout: Equatable {
     func value(_ points: CGFloat) -> CGFloat { points * factor }
     // 75–200% workspace zoom maps to 95–120% typography. Large cards should
     // reveal more content without turning ordinary captions into headlines.
-    private var typographyFactor: CGFloat { 1 + (factor - 1) * 0.2 }
-    func fontSize(_ points: CGFloat) -> CGFloat { points * typographyFactor }
-    func lineSpacing(_ points: CGFloat) -> CGFloat { points * typographyFactor }
+    private var typographyFactor: CGFloat {
+        let exact = 1 + (factor - 1) * 0.2
+        guard isInteracting, alignsLiveTypography else { return exact }
+        // Small text and labels reflow together as the standard 13-point body
+        // crosses a point boundary. The final zoom uses its exact native size.
+        return min(1.2, max(0.95, (13 * exact).rounded() / 13))
+    }
+    func fontSize(_ points: CGFloat) -> CGFloat { textSize.points(points * typographyFactor) }
+    func fontSize(_ points: CGFloat, minimum: CGFloat = 0, maximum: CGFloat) -> CGFloat {
+        textSize.points(min(maximum, max(minimum, points * typographyFactor)))
+    }
+    func lineSpacing(_ points: CGFloat) -> CGFloat { textSize.points(points * typographyFactor) }
     func hitTarget(_ points: CGFloat) -> CGFloat { max(points, value(points)) }
     func logicalWidth(_ width: CGFloat) -> CGFloat {
         gestureLogicalWidth ?? max(0, width.isFinite ? width / factor : 0)
@@ -58,12 +72,14 @@ extension EnvironmentValues {
 /// Consumers still receive every scale and interaction update synchronously.
 private struct WorkspaceZoomEnvironment: ViewModifier {
     @ObservedObject var settings: WorkspaceZoomSettings
+    @Environment(\.daBinWorkspaceStyle) private var style
+    @Environment(\.daBinTextSize) private var textSize
     let enabled: Bool
 
     func body(content: Content) -> some View {
         content.environment(\.workspaceZoom, enabled
-            ? WorkspaceZoomLayout(factor: settings.factor, isInteracting: settings.isInteracting)
-            : WorkspaceZoomLayout())
+            ? WorkspaceZoomLayout(factor: settings.factor, isInteracting: settings.isInteracting, alignsLiveTypography: style == .bubble, textSize: textSize)
+            : WorkspaceZoomLayout(textSize: textSize))
             .environment(\.workspaceGestureActive, enabled && settings.isInteracting)
     }
 }

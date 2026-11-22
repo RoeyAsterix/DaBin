@@ -7,16 +7,16 @@ enum CornerGeometry {
     /// receipt feed. Longer lists scroll inside the screen's available space.
     @MainActor static func dailyPanelHeight(for state: AppState) -> CGFloat {
         let extra: CGFloat = state.notificationMessage != nil ? 45 : 0
-        let captures = state.todayTimelineCaptures
-        guard !captures.isEmpty else { return 380 + extra }
-        let feed = HourlyCaptureFeed.cards(from: state.receiptCaptures(for: state.selectedDay), filter: state.filter)
-        let featuredID = feed.compactMap { item -> CaptureCardGroup? in
+        let feed = state.dailyCaptureSnapshot.cards
+        guard !feed.isEmpty else { return 380 + extra }
+        let featuredID = feed.lazy.compactMap { item -> CaptureCardGroup? in
             if case .capture(let card) = item { return card }
             return nil
-        }.first { !$0.isImportedBatch && !$0.primary.isMinimized
+        }.first { !$0.isImportedBatch && !$0.isAIThreadDay && !$0.primary.isMinimized
             && $0.primary.thumbnailRelativePath != nil }?.primary.id
 
         func cardHeight(_ card: CaptureCardGroup, includesSingleFrameSpacing: Bool = true) -> CGFloat {
+            if card.isAIThreadDay { return card.captures.contains { $0.aiWork?.path != nil } ? 230 : 114 }
             if card.isImportedBatch {
                 if card.isMinimized { return CollectionPreviewLayout.previewHeight(compact: false) + 170 }
                 var height = CGFloat(92 + card.captures.count * 58)
@@ -63,23 +63,31 @@ enum CornerGeometry {
             return height
         }
 
-        let rows = feed.reduce(CGFloat.zero) { total, item in
+        let maximum: CGFloat = 560
+        var height: CGFloat = 235 + (featuredID == nil ? 0 : 125) + extra
+        // Rows beyond the window's height cap scroll; measuring their text
+        // cannot change the frame. Expanded clipboard hours can hold many rows.
+        for item in feed {
             switch item {
             case .capture(let card):
-                return total + cardHeight(card)
+                height += cardHeight(card)
             case .automaticHour(let group):
-                guard state.isHourlyGroupExpanded(group.id) else {
-                    return total + CollectionPreviewLayout.previewHeight(compact: false) + 134
+                if state.isHourlyGroupExpanded(group.id) {
+                    height += 58
+                    for action in group.actions {
+                        height += 34
+                        for card in action.cards {
+                            height += cardHeight(card, includesSingleFrameSpacing: false)
+                            if height >= maximum { return maximum }
+                        }
+                    }
+                } else {
+                    height += CollectionPreviewLayout.previewHeight(compact: false) + 134
                 }
-                let actions = group.actions.reduce(CGFloat.zero) { partial, action in
-                    partial + action.cards.reduce(CGFloat.zero) {
-                        $0 + cardHeight($1, includesSingleFrameSpacing: false)
-                    } + 34
-                }
-                return total + 58 + actions
             }
+            if height >= maximum { return maximum }
         }
-        return min(560, max(380, 235 + rows + (featuredID == nil ? 0 : 125) + extra))
+        return max(380, height)
     }
 
     private static func measuredTextHeight(_ text: String, font: NSFont, width: CGFloat, maximumLines: Int) -> CGFloat {
@@ -362,6 +370,9 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     var hasPersistentVoiceRecording: Bool { robot.recordingShowsVoiceRecorder }
     private var emittedCapturePause: Bool?
     private var isCapturePaused: Bool { emittedCapturePause ?? state.autoCapture.settings.isPaused }
+    private var autoCaptureIsRunning: Bool {
+        state.autoCapture.settings.isEnabled && state.autoCapture.isRunning && !isCapturePaused
+    }
     private let appearanceSettings: ThemeSettings
     private let placementDefaults: UserDefaults?
     private var boardTopLeft: NSPoint?
@@ -369,7 +380,9 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     private var boardDragDisplayFrames: [CGRect] = []
     private var boardDragTimer: Timer?
     var isBoardReleaseWatchdogActive: Bool { boardDragTimer?.isValid == true }
-    private var boardIsResizing = false
+    private enum BoardResizePhase { case idle, started, tracking }
+    private var boardResizePhase: BoardResizePhase = .idle
+    private var boardIsResizing: Bool { boardResizePhase != .idle }
     private var userBoardSize: CGSize?
     private(set) var defaultWorkspaceSize: CGSize?
     private var workspaceZoomGeometry: WorkspaceZoomGeometry?
@@ -544,7 +557,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             self?.updateHoverFocus(at: NSEvent.mouseLocation, pressedMouseButtons: NSEvent.pressedMouseButtons)
         }
         robot.onFocus = { [weak self] in
-            self?.beginProjectRecordingInteraction()
+            self?.beginRobotInputInteraction()
             self?.keyboardHold = true; self?.focusPoint = NSEvent.mouseLocation; self?.lastInteraction = Date()
         }
         input.onBusy = { [weak self] busy in
@@ -597,6 +610,12 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
                     _ = self.state.handleProjectManagementBack()
                     return nil
                 }
+                if let self, event.window === self.board, self.state.aiWorkThreadCaptureID != nil {
+                    guard self.board.attachedSheet == nil, NSApp.modalWindow == nil,
+                          (self.board.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
+                    self.state.handleAIWorkThreadBack()
+                    return nil
+                }
                 self?.dismiss(); return nil
             }
             return event
@@ -625,7 +644,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         panel.becomesKeyOnlyIfNeeded = false
     }
 
-    func start(pointerPosition: @escaping () -> NSPoint = { NSEvent.mouseLocation }) {
+    func start(pointerPosition: @escaping @MainActor @Sendable () -> NSPoint = { NSEvent.mouseLocation }) {
         guard timer == nil, !isShutDown else { return }
         refreshProjectRecording()
         // Native movement updates the small input region before the next click;
@@ -675,6 +694,8 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     func shutdown() {
         guard !isShutDown else { return }
         state.workspaceZoom.finishInteraction()
+        WorkspaceZoomWindowRendering.cancel(for: board)
+        boardResizePhase = .idle
         isShutDown = true
         timer?.invalidate(); timer = nil
         boardDragTimer?.invalidate(); boardDragTimer = nil
@@ -735,6 +756,12 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         if state.quickAccessSettings.quietMode { cancelIdlePeek() }
         guard !isShutDown else { return }
         defer { updatePointerTimerPause() }
+        // Release a completed drop or paste even if the pointer stays on the sign.
+        if recordingInteractionActive, !saving, !dragActive, !keyboardHold,
+           pressedMouseButtons == 0, now > feedbackUntil {
+            recordingInteractionActive = false
+            onRobotInteractionEnded?()
+        }
         applyPendingRobotHomeChange(at: now)
         ensureProjectRecordingRobot(at: now)
         let point = simulatedPoint ?? NSEvent.mouseLocation
@@ -756,16 +783,19 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             return (screen, target)
         }.first
         if target == nil && companionApproachTarget(at: point) == nil { suppressUntilExit = false }
-        if isCaptureRobotVisible(), target == nil {
+        // A pointer parked on the home must leave the receipt in charge of
+        // its own animation and click target. A drag still needs the drop view.
+        let draggingTowardCorner = pressedMouseButtons & 1 != 0 && boardDragStartFrame == nil
+        if isCaptureRobotVisible(), target == nil || !draggingTowardCorner {
             cancelIdlePeek()
             return
         }
         // A file or text drag can reach the robot while the board stays open.
         // Moving DaBin's own header must not reveal a second surface.
-        let draggingTowardCorner = pressedMouseButtons & 1 != 0 && boardDragStartFrame == nil
         if let (screen, target) = target, !suppressUntilExit,
            (!board.isVisible || draggingTowardCorner), !saving, !dragActive {
             keyboardHold = false
+            if draggingTowardCorner { beginRobotInputInteraction() }
             reveal(on: screen, target: target, pointer: point)
             updateOrbitPerch(at: point, now: now)
             updateHoverFocus(at: point, pressedMouseButtons: pressedMouseButtons)
@@ -865,7 +895,6 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     func refreshProjectRecording() {
         guard !isShutDown else { return }
         defer { updatePointerTimerPause() }
-        let settings = state.autoCapture.settings
         let voice = state.voiceRecording
         let voiceVisible = voice.showsRecorder
         let paused = voiceVisible ? voice.isPaused : isCapturePaused
@@ -876,8 +905,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             .precomposedStringWithCanonicalMapping
         let project = normalized.flatMap { $0.isEmpty ? (voiceVisible ? "Unfiled" : nil) : String($0.prefix(180)) }
         let colorHex = project.flatMap { state.workspace.projectColorHex(for: $0) }
-        let isRecording = settings.isEnabled && !isCapturePaused
-            && state.autoCapture.isRunning && settings.status == .monitoring
+        let isRecording = autoCaptureIsRunning && state.autoCapture.settings.status == .monitoring
         let showsStatus = voiceVisible || isRecording
         let status: String? = voiceVisible ? (paused ? "Audio recording paused for" : "Recording audio for")
             : (isRecording ? "Capturing to" : nil)
@@ -888,6 +916,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             ensureProjectRecordingRobot()
             return
         }
+        let wasRecording = recordingSignState?.enabled == true && recordingSignState?.voice == false
         recordingSignState = next
         let color = colorHex.map { ProjectColorChoice.nsColor(for: $0) }
         let wasEnabled = hasPersistentProjectRecording
@@ -896,6 +925,15 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         appFrame.setProjectRecording(projectName: project, color: color, isEnabled: showsStatus,
                                      isPaused: paused, statusText: status, isVoiceRecording: voiceVisible)
         onProjectRecordingChanged?(showsStatus ? project : nil, paused)
+        // A manual hover may already own the robot when Record is turned on,
+        // including when the destination is Unfiled and there is no project sign.
+        if isRecording, !wasRecording, bin.isVisible {
+            if saving || dragActive || keyboardHold || Date() < feedbackUntil {
+                beginRobotInputInteraction()
+            } else {
+                onRobotInteractionEnded?()
+            }
+        }
         if !hasPersistentProjectRecording {
             // A paused companion follows its normal hover/drag retreat; a
             // preference refresh must not remove a manual input target.
@@ -903,6 +941,21 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             return
         }
         ensureProjectRecordingRobot()
+    }
+
+    /// The held project sign and its save reaction share one physical home.
+    func recordingCompanionScreen() -> NSScreen? {
+        let screens = NSScreen.screens
+        let displayKey = NSDeviceDescriptionKey("NSScreenNumber")
+        if let activeID = activeScreen?.deviceDescription[displayKey] as? NSNumber,
+           let connected = screens.first(where: { $0.deviceDescription[displayKey] as? NSNumber == activeID }) {
+            return connected
+        }
+        if state.robotPlacement.home == .cameraIsland,
+           let notebook = screens.first(where: { CornerGeometry.cameraIslandRect(on: $0) != nil }) {
+            return notebook
+        }
+        return screens.first
     }
 
     private func ensureProjectRecordingRobot(at now: Date = Date()) {
@@ -914,13 +967,8 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             return
         }
         cancelIdlePeek()
-        guard let screen = activeScreen.flatMap({ old in NSScreen.screens.first { $0 == old } })
-                ?? AutoCaptureRobotGeometry.livePrimaryScreen().flatMap({ primary in
-                    NSScreen.screens.first {
-                        ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == primary.displayID
-                    }
-                }) ?? NSScreen.main else { return }
-        let target = state.robotPlacement.target(on: screen, preferred: bin.isVisible ? activeTarget : nil)
+        guard let screen = recordingCompanionScreen() else { return }
+        let target = state.robotPlacement.target(on: screen, preferred: activeScreen == screen ? activeTarget : nil)
         let changed = activeScreen != screen || activeTarget != target
         activeScreen = screen
         activeTarget = target
@@ -980,7 +1028,6 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             && robot.hoverBounds.contains(localPoint) && robot.containsInteraction(localPoint)
         if hovering {
             guard !hoverFocus else { return }
-            beginProjectRecordingInteraction()
             hoverFocus = true
             // A nonactivating panel accepts keys without activating DaBin or
             // observing other applications' keyboard events.
@@ -1020,8 +1067,8 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         bin.orderFrontRegardless()
     }
 
-    private func beginProjectRecordingInteraction() {
-        guard hasPersistentProjectRecording, !recordingInteractionActive else { return }
+    private func beginRobotInputInteraction() {
+        guard !recordingInteractionActive else { return }
         recordingInteractionActive = true
         onRobotInteractionBegan?()
     }
@@ -1030,8 +1077,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         // The workspace has its own board owner. A save started there must not
         // acquire a robot interaction that no visible companion can release.
         guard bin.isVisible else { return }
-        if hasPersistentProjectRecording { beginProjectRecordingInteraction() }
-        else { onRobotInteractionBegan?() }
+        beginRobotInputInteraction()
     }
 
     func reveal(on screen: NSScreen, corner: ScreenCorner, focus: Bool = false) {
@@ -1046,8 +1092,11 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         if !companion { companionEncounter.reset(); companionEncounterActive = false }
         let initializingCompanion = companion && !companionEncounterActive
         cancelIdlePeek()
-        if hasPersistentProjectRecording { beginProjectRecordingInteraction() }
-        else { onRobotInteractionBegan?() }
+        if focus {
+            beginRobotInputInteraction()
+        } else if !hasPersistentProjectRecording && !autoCaptureIsRunning {
+            onRobotInteractionBegan?()
+        }
         let frame = hasPersistentProjectRecording ? projectRecordingFrame(target: target, on: screen)
             : CornerGeometry.robotFrame(target: target, on: screen)
         let changed = activeScreen != screen || activeTarget != target
@@ -1122,8 +1171,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     func focusRobot() {
         guard !isShutDown else { return }
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
-        if hasPersistentProjectRecording { beginProjectRecordingInteraction() }
-        else { onRobotInteractionBegan?() }
+        beginRobotInputInteraction()
         settleRobotTransition(open: false)
         let target = state.robotPlacement.target(on: screen,
             preferred: activeScreen == screen && bin.isVisible ? activeTarget : nil)
@@ -1131,9 +1179,9 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         lastInteraction = Date()
     }
 
-    // Opening the buddy resumes the current work; the Activity command is the
-    // explicit way to reset to today's receipt timeline.
-    func openDaily() { showBoard() }
+    // Finder, menu and keyboard commands resume the current work immediately.
+    // Only a click on the visible island robot needs the animated handoff.
+    func openDaily() { showBoard(immediate: true) }
     func openSearch() { state.performSearchCommand(); showBoard(immediate: true) }
 
     func celebrateTaskCompletion() {
@@ -1209,7 +1257,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         state.workspaceZoom.finishInteraction()
         if robotTransitionTarget != nil { settleRobotTransition(open: true) }
         stopBoardAnimation()
-        boardIsResizing = true
+        boardResizePhase = .started
         updateNavigationInteractionState()
         frameBeforeExpansion = nil
         expansionBelongsToWeek = false
@@ -1232,7 +1280,11 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             userBoardSize = fitted.size
             boardTopLeft = NSPoint(x: fitted.minX, y: fitted.maxY)
         }
-        setBoardFrame(fitted)
+        // Respond to the first movement immediately. Subsequent events in the
+        // same turn share one layout of the cards at the newest pointer size.
+        let coalescing = boardResizePhase == .tracking
+        if boardResizePhase == .started && fitted != board.frame { boardResizePhase = .tracking }
+        setBoardFrame(fitted, displayImmediately: !boardIsResizing, coalescing: coalescing)
     }
 
     var currentWorkspaceSize: CGSize { board.frame.size }
@@ -1266,7 +1318,8 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     func finishBoardResize() {
         boardDragTimer?.invalidate()
         boardDragTimer = nil
-        boardIsResizing = false
+        if boardIsResizing { WorkspaceZoomWindowRendering.flush(for: board) }
+        boardResizePhase = .idle
         updateNavigationInteractionState()
         rebaseWorkspaceZoom()
         persistBoardSize()
@@ -1661,7 +1714,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         case .newTask: return (state.newTaskDraft.reminderEnabled ? 500 : 440) + extra
         case .settings: return 620
         case .reminders:
-            let count = state.currentTodayCaptures.count + state.followUpCaptures.count
+            let count = state.taskPageSections.count(for: state.todayPlanningScope, upTo: 2)
             return count == 0 ? 380 + extra : min(560, max(450, 220 + CGFloat(count) * 170 + extra))
         }
     }
@@ -1836,11 +1889,13 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         applyBoardFrame(frame, animation: animation)
     }
 
-    private func setBoardFrame(_ frame: NSRect, displayImmediately: Bool = true) {
-        lastAppliedBoardFrame = frame
+    private func setBoardFrame(_ frame: NSRect, displayImmediately: Bool = true, coalescing: Bool = false) {
         if !displayImmediately {
-            WorkspaceZoomWindowRendering.apply(frame: frame, to: board,
-                willApply: { [weak self] in self?.applyingBoardFrame = true },
+            WorkspaceZoomWindowRendering.apply(frame: frame, to: board, coalescing: coalescing,
+                willApply: { [weak self] in
+                    self?.lastAppliedBoardFrame = frame
+                    self?.applyingBoardFrame = true
+                },
                 didApply: { [weak self] in
                     self?.applyingBoardFrame = false
                     self?.boardFrameApplicationCount += 1
@@ -1849,6 +1904,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         }
         // Navigation/drag/close geometry supersedes a queued zoom frame.
         WorkspaceZoomWindowRendering.cancel(for: board)
+        lastAppliedBoardFrame = frame
         guard board.frame != frame else { return }
         applyingBoardFrame = true
         board.setFrame(frame, display: true)
@@ -2031,6 +2087,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
 
     func dismiss() {
         guard !isShutDown else { return }
+        state.closeAIWorkThread()
         state.endSearchSession()
         cancelBoardInteraction()
         stopBoardAnimation()
@@ -2084,7 +2141,8 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         orbitDwell.reset(to: robot.orbitPerch)
         keyboardHold = false
         feedbackUntil = Date().addingTimeInterval(errors.isEmpty ? 1.3 : 4)
-        robot.digest(success: !captures.isEmpty, partial: !errors.isEmpty)
+        let containsFile = captures.contains { $0.attachmentRelativePath != nil }
+        robot.digest(success: !captures.isEmpty, partial: !errors.isEmpty, content: containsFile ? .file : .caption)
         state.reportCaptureResult(captures, errors: errors)
         if !errors.isEmpty {
             if let summary = state.notificationMessage?.text { showMessage(summary) }
@@ -2116,7 +2174,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             }
             self.state.openDaily()
             self.state.selectedDay = first.capturedAt
-            self.state.dailyScrollID = self.state.feedID(for: first, on: self.state.selectedDay)
+            self.state.setDailyScrollTarget(first)
         }
     }
 

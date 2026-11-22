@@ -2,7 +2,7 @@ import AppKit
 import ImageIO
 
 /// Cropped Blender renders, packed at more than 3× the island’s on-screen resolution.
-enum IslandReminderSprite: CaseIterable {
+enum IslandReminderSprite: CaseIterable, Sendable {
     case clockBody
     case headBare
     case torso
@@ -58,7 +58,7 @@ enum IslandReminderSprite: CaseIterable {
 }
 
 /// The atlas is decoded once and shared across reminder windows.
-final class IslandReminderAtlas {
+final class IslandReminderAtlas: Sendable {
     static let bundled = IslandReminderAtlas(url: Bundle.main.url(forResource: "DaBinIslandReminder", withExtension: "png"))
     private let parts: [IslandReminderSprite: CGImage]
 

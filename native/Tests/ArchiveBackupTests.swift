@@ -234,10 +234,98 @@ struct ArchiveBackupTests {
                    "Refusing a changed prepublication workspace leaves no active organization receipt")
     }
 
+    @MainActor private static func blankRichBackupNote(_ root: URL) throws {
+        let source = try CaptureStore(root: root.appendingPathComponent("source"), repairArchiveOnOpen: false)
+        let target = try CaptureStore(root: root.appendingPathComponent("target"), repairArchiveOnOpen: false)
+        defer { source.cancelArchiveRepair(); target.cancelArchiveRepair() }
+        let backupWorkspace = WorkspaceStore(root: source.root)
+        let local = WorkspaceStore(root: target.root)
+        let empty = try RichNoteDocument.encode(NSAttributedString(string: ""))
+        let richText = "Fictional café meeting notes"
+        let decomposedText = richText.decomposedStringWithCanonicalMapping
+        let rich = try RichNoteDocument.encode(NSAttributedString(string: richText))
+        try backupWorkspace.setScratchpad(text: "", richTextRTFD: empty, project: "Active")
+        try backupWorkspace.setScratchpad(text: "", richTextRTFD: empty, project: "Archived")
+        try backupWorkspace.setScratchpad(text: richText, richTextRTFD: rich, project: "Same text")
+        try local.setScratchpad(text: "Original active brief", project: "Active")
+        try local.setScratchpad(text: "Original archived brief", project: "Archived")
+        try local.setScratchpad(text: richText, project: "Same text")
+        try backupWorkspace.setScratchpad(text: richText, richTextRTFD: rich, project: "Normalized")
+        try local.setScratchpad(text: decomposedText, project: "Normalized")
+        let active = local.scratchpadNote(project: "Active"), archived = local.scratchpadNote(project: "Archived")
+        _ = try target.manageCards(captureIDs: [], notes: [archived], action: .archive, workspace: local)
+        let backup = root.appendingPathComponent("Rich notes.dabinbackup")
+        try source.exportBackup(to: backup)
+        _ = try target.restoreBackup(from: backup)
+        let restored = WorkspaceStore(root: target.root)
+        try expect(restored.scratchpadNote(project: "Active") == active && !restored.isNoteArchived(project: "Active"),
+                   "Cleared RTFD from a backup cannot replace or hide an active plain-text note")
+        try expect(restored.scratchpadNote(project: "Archived") == archived && restored.isNoteArchived(project: "Archived"),
+                   "Cleared RTFD from a backup cannot replace or unarchive an existing archived note")
+        try expect(restored.scratchpadNote(project: "Same text").richTextRTFD == rich,
+                   "Matching authored text can still gain its backed-up formatting")
+        let normalized = restored.scratchpadNote(project: "Normalized")
+        try expect(!richText.utf8.elementsEqual(decomposedText.utf8) &&
+                   normalized.text.utf8.elementsEqual(decomposedText.utf8) && normalized.richTextRTFD == nil,
+                   "A canonically equivalent rich backup preserves the local authored bytes without applying mismatched formatting")
+    }
+
+    @MainActor private static func backupBeforeProjectRename(_ root: URL) throws {
+        let store = try CaptureStore(root: root.appendingPathComponent("live"), repairArchiveOnOpen: false)
+        defer { store.cancelArchiveRepair() }
+        let workspace = WorkspaceStore(root: store.root)
+        let oldName = "Café projects"
+        let newName = "Studio projects"
+        let text = "Discuss café samples"
+        let rich = try RichNoteDocument.encode(NSAttributedString(string: text))
+        try workspace.setScratchpad(text: text, richTextRTFD: rich, project: oldName)
+        let note = workspace.scratchpadNote(project: oldName)
+        _ = try store.manageCards(captureIDs: [], notes: [note], action: .archive, workspace: workspace)
+        let receipt = try workspace.trashScratchpad(project: oldName)
+        let previous = workspace.snapshot
+        let backup = root.appendingPathComponent("Before rename.dabinbackup")
+        try store.exportBackup(to: backup)
+        _ = try store.manageProject(name: oldName, action: .rename(newName), workspace: workspace)
+        try workspace.setScratchpad(text: "Current project brief", project: newName)
+        _ = try store.restoreBackup(from: backup)
+        let reopened = WorkspaceStore(root: store.root)
+        let current = reopened.scratchpadNote(project: newName)
+        guard let recovered = reopened.deletedScratchpads.first(where: { $0.id == receipt.id }) else {
+            throw WorkspaceError.deletedScratchpadUnavailable
+        }
+        try expect(recovered.note.projectName == newName && recovered.wasArchived == true &&
+                   recovered.note.text == text && recovered.note.richTextRTFD == rich,
+                   "Restoring a pre-rename backup preserves the local placement and archive state of an identical receipt")
+        try expect(current.text == "Current project brief" && !reopened.canRestoreDeletedScratchpad(id: receipt.id),
+                   "The newer live note survives and cannot be overwritten by the reimported receipt")
+        _ = try store.restoreBackup(from: backup)
+        try expect(WorkspaceStore(root: store.root).snapshot == reopened.snapshot, "A second pre-rename backup import is idempotent")
+
+        let sameRenderedText = text.decomposedStringWithCanonicalMapping
+        let differentRich = try RichNoteDocument.encode(NSAttributedString(string: text, attributes: [.init("NSUnderline"): 1]))
+        try expect(sameRenderedText == text && !sameRenderedText.utf8.elementsEqual(text.utf8) && differentRich != rich,
+                   "The conflict fixtures distinguish changed Unicode bytes and formatting from a project rename")
+        for (body, formatting, updatedAt, deletedAt) in [
+            (sameRenderedText, rich, note.updatedAt, receipt.deletedAt),
+            (text, differentRich, note.updatedAt, receipt.deletedAt),
+            (text, rich, note.updatedAt.addingTimeInterval(1), receipt.deletedAt),
+            (text, rich, note.updatedAt, receipt.deletedAt.addingTimeInterval(1))
+        ] {
+            var backupWithConflict = previous
+            let alteredNote = WorkspaceScratchpad(text: body, projectName: oldName, updatedAt: updatedAt, richTextRTFD: formatting)
+            backupWithConflict.deletedScratchpads = [WorkspaceDeletedScratchpad(id: receipt.id, note: alteredNote,
+                                                                                 deletedAt: deletedAt, wasArchived: true)]
+            try rejected({ _ = try WorkspaceSnapshot.merging(backupWithConflict, into: reopened.snapshot) },
+                         "The same UUID cannot admit changed text bytes, formatted content or recovery timestamps")
+        }
+    }
+
     @MainActor static func main() throws {
         let root = files.temporaryDirectory.appendingPathComponent("DaBinWorkspaceBackup-\(UUID())")
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: root) }
+        try blankRichBackupNote(root.appendingPathComponent("Blank rich note"))
+        try backupBeforeProjectRename(root.appendingPathComponent("Renamed receipt"))
         let source = try CaptureStore(root: root.appendingPathComponent("Source"))
         let capture = try source.capture(text: "Reusable fictional client reply")[0]
         let workspace = WorkspaceStore(root: source.root)

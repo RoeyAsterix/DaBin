@@ -29,6 +29,28 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     }
 }
 
+@MainActor private struct CodexFileStorageSettings: View {
+    @ObservedObject var sync: AIWorkSyncController
+    let chooseTypes: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Nitty Gritty mode", isOn: Binding(get: { sync.nittyGrittyEnabled },
+                                                     set: { sync.setNittyGrittyEnabled($0) }))
+                .toggleStyle(.switch)
+                .accessibilityIdentifier("settings-nitty-gritty-mode")
+            Text("Choose which file types DaBin imports from each Codex project. Turn this off to import all eligible types again. DaBin remembers your choices.")
+                .daBinFont(12).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if sync.nittyGrittyEnabled {
+                Button("Choose project file types…", action: chooseTypes)
+                    .buttonStyle(.link)
+                    .accessibilityIdentifier("settings-codex-file-types")
+            }
+        }
+    }
+}
+
 @MainActor
 struct SettingsScreen: View {
     @Environment(\.daBinAccent) private var accent
@@ -150,6 +172,7 @@ struct SettingsScreen: View {
                 .environment(\.daBinWorkspaceStyle, theme.workspaceStyle)
                 .hoverTooltips()
         }
+        .daBinTextSize(theme.textSize)
         .onAppear { beginRequestedAutoCaptureSetup() }
         .onChange(of: state.autoCaptureSetupRequested) { _, requested in
             if requested { beginRequestedAutoCaptureSetup() }
@@ -158,13 +181,13 @@ struct SettingsScreen: View {
 
     private var settingsHeader: some View {
         HStack(alignment: .center, spacing: 12) {
-            Text("Settings").font(.system(size: 25, weight: .semibold, design: .rounded))
+            Text("Settings").daBinFont(25, weight: .semibold, design: .rounded)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("settings-title")
             Spacer(minLength: 0)
             Button { state.back() } label: {
                 Label("Back", systemImage: "arrow.left")
-                    .font(.system(size: 14, weight: .medium))
+                    .daBinFont(14, weight: .medium)
                     .frame(minHeight: 32).contentShape(Rectangle())
             }.readerButtonStyle(.plain).foregroundStyle(Palette.foreground)
                 .disabled(!state.canGoBack || state.isNavigationBlocked)
@@ -175,7 +198,7 @@ struct SettingsScreen: View {
 
     private var categoryTabs: some View {
         ViewThatFits(in: .horizontal) {
-            categoryGrid(columnCount: 3).frame(minWidth: 320)
+            categoryGrid(columnCount: 3).frame(minWidth: max(320, theme.textSize.points(320)))
             categoryGrid(columnCount: 2)
         }
         .accessibilityElement(children: .contain)
@@ -195,7 +218,7 @@ struct SettingsScreen: View {
                         Image(systemName: category.symbol).font(.system(size: 15))
                             .frame(width: 18)
                             .accessibilityHidden(true)
-                        Text(category.title).font(.system(size: 13)).lineLimit(1)
+                        Text(category.title).daBinFont(13).lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundStyle(selected ? Palette.foreground : Palette.muted)
@@ -232,19 +255,38 @@ struct SettingsScreen: View {
             switch selectedCategory {
             case .capture:
                 settingsCard { automaticCaptureSection }.id("settings-capture-content")
+                settingsCard {
+                    AIWorkSettingsSection(sync: state.aiWorkSync, projects: state.projectNames, openProject: { name in
+                        state.beginNavigation()
+                        defer { state.endNavigation() }
+                        if state.navigateProject(name) {
+                            state.navigateWorkspaceMode(.collection)
+                            state.openLibrary()
+                            if state.aiWorkSync.syncing {
+                                state.status = AppStatusMessage(text: "Importing Codex files into \(name)…", severity: .success)
+                            } else if state.aiWorkSync.connection?.paused == true {
+                                state.status = AppStatusMessage(text: "Project saved. Automatic Codex imports are paused.", severity: .success)
+                            }
+                        }
+                    }) { source in
+                        state.searchEverything()
+                        state.query = ""
+                        state.searchAIWorkFilter.tool = source
+                    }
+                }
                 settingsCard { ClipboardRetentionSettings(service: state.clipboardRetention, store: state.store) }
             case .buddy:
                 settingsCard { robotHomeSection.daBinTutorialAnchor(.robotHome) }.id("settings-robot-home")
                 settingsCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Quiet mode").font(.system(size: 22, weight: .semibold, design: .rounded))
+                        Text("Quiet mode").daBinFont(22, weight: .semibold, design: .rounded)
                         Toggle("Quiet mode", isOn: Binding(
                             get: { state.quickAccessSettings.quietMode },
                             set: { state.quickAccessSettings.setQuietMode($0) }
                         ))
-                        .toggleStyle(.switch).controlSize(.small).font(.system(size: 14))
+                        .toggleStyle(.switch).controlSize(.small).daBinFont(14)
                         Text("Open quickly and keep robot confirmations still.")
-                            .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                            .daBinFont(12).foregroundStyle(Palette.muted)
                     }
                 }
             case .appearance:
@@ -261,6 +303,12 @@ struct SettingsScreen: View {
                 SettingsTutorialSection(runTutorial: runTutorial).id("settings-tutorial-content")
                 settingsCard { SettingsQuitSection(quitApplication: quitApplication) }
             case .storage:
+                settingsCard {
+                    CodexFileStorageSettings(sync: state.aiWorkSync) {
+                        state.aiWorkSync.projectPickerRequested = true
+                        selectedCategory = .capture
+                    }
+                }.disabled(state.isNavigationBlocked)
                 settingsCard { storageActions }
                 settingsCard { localArchiveSection }
                 settingsCard {
@@ -302,7 +350,7 @@ struct SettingsScreen: View {
     private func informationBanner(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "shield.lefthalf.filled").font(.system(size: 17)).accessibilityHidden(true)
-            Text(text).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+            Text(text).daBinFont(14).fixedSize(horizontal: false, vertical: true)
         }.foregroundStyle(Palette.muted).frame(maxWidth: .infinity, alignment: .leading)
             .padding(theme.workspaceStyle == .bubble ? 9 : 14)
             .background {
@@ -335,7 +383,7 @@ struct SettingsScreen: View {
         let hasWeek = WeekExportDocument.hasCaptures(captures: state.store.captures, selectedDays: state.weeklyDays)
         let archiveBusy = state.isArchiveOperationRunning || state.isImporting || state.removingCaptureID != nil
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Saved items & exports").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("Saved items & exports").daBinFont(22, weight: .semibold, design: .rounded)
             if exportContextIsWeekly {
                 settingsAction("Search selected day", symbol: "calendar", id: "settings-search-day") { state.openSearch(day: state.weeklyActionDay) }
                 settingsAction("Search selected week", symbol: "rectangle.stack", id: "settings-search-week") { state.openSearch(week: state.weeklyDays) }
@@ -348,7 +396,7 @@ struct SettingsScreen: View {
                 settingsAction("Export selected week…", symbol: "square.and.arrow.up", id: "settings-export-week", disabled: !hasWeek) { reportExport(dayExportController.save(weekDocument)) }
                 if let feedback = dayExportController.visibleFeedback {
                     Label(feedback.message, systemImage: feedback.symbol)
-                        .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                        .daBinFont(13).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("settings-export-feedback")
                 }
@@ -374,7 +422,7 @@ struct SettingsScreen: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: symbol).font(.system(size: 15)).frame(width: 20).accessibilityHidden(true)
-                Text(title).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                Text(title).daBinFont(14).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Palette.muted).accessibilityHidden(true)
             }.frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).contentShape(Rectangle())
@@ -385,15 +433,15 @@ struct SettingsScreen: View {
     private var navigationSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Navigation and zoom", systemImage: "arrow.left.arrow.right")
-                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                .daBinFont(22, weight: .semibold, design: .rounded)
             Toggle(isOn: $workspaceZoom.isZoomEnabled) {
                 Text("Enable zoom").frame(maxWidth: .infinity, alignment: .leading)
             }
                 .toggleStyle(.switch).controlSize(.small)
                 .accessibilityLabel("Enable zoom")
                 .accessibilityIdentifier("settings-enable-zoom")
-            Text("Turn off to lock workspace and preview magnification. Fit, scrolling and page navigation remain available.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+            Text("Zoom into image and PDF previews. You can still scroll and turn PDF pages with zoom off.")
+                .daBinFont(12).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Divider()
             Toggle(isOn: $workspaceZoom.isEnabled) {
@@ -404,7 +452,7 @@ struct SettingsScreen: View {
                 .disabled(!workspaceZoom.isZoomEnabled)
                 .accessibilityIdentifier("settings-workspace-zoom")
             Text("Also allow the workspace cards and text to zoom.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .daBinFont(12).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Toggle(isOn: $workspaceZoom.resizeWindowWithZoom) {
                 Text("Resize window with zoom").frame(maxWidth: .infinity, alignment: .leading)
@@ -414,10 +462,10 @@ struct SettingsScreen: View {
                 .disabled(!workspaceZoom.isZoomEnabled)
                 .accessibilityIdentifier("settings-workspace-resize")
             Text("Make room for workspace and preview zoom. Expanded windows keep their size.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .daBinFont(12).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Pinch or use ⌘+ and ⌘− in the workspace. Reset with ⌘0.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .daBinFont(12).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Divider()
             Toggle(isOn: $workspaceZoom.trackpadNavigationEnabled) {
@@ -427,15 +475,15 @@ struct SettingsScreen: View {
                 .accessibilityLabel("Trackpad Back and Forward")
                 .accessibilityIdentifier("settings-trackpad-navigation")
             Text("Use your Mac's page-swipe gesture to revisit views.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .daBinFont(12).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
-        }.font(.system(size: 14))
+        }.daBinFont(14)
     }
 
     private var automaticCaptureSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Auto capture", systemImage: "tray")
-                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                .daBinFont(22, weight: .semibold, design: .rounded)
                 .accessibilityAddTraits(.isHeader)
             if tutorialTarget == .recordControl, tutorialBeat == .result {
                 let example = WalkthroughExample(step: .automation, beat: .result)
@@ -455,9 +503,9 @@ struct SettingsScreen: View {
                 set: { if tutorialTarget == nil { requestCapture(.clipboard, enabled: $0) } }
             )) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Clipboard").font(.system(size: 14, weight: .semibold))
+                    Text("Clipboard").daBinFont(14, weight: .semibold)
                     Text("Save future copied text, links, images and files.")
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                        .daBinFont(12).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -472,9 +520,9 @@ struct SettingsScreen: View {
                 set: { if tutorialTarget == nil { requestCapture(.screenshots, enabled: $0) } }
             )) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Screenshots").font(.system(size: 14, weight: .semibold))
+                    Text("Screenshots").daBinFont(14, weight: .semibold)
                     Text("Save new images from the screenshot folder you choose.")
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                        .daBinFont(12).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -487,7 +535,7 @@ struct SettingsScreen: View {
                 HStack(spacing: 7) {
                     Circle().fill(autoCaptureStatusColor).frame(width: 7, height: 7)
                         .accessibilityHidden(true)
-                    Text(autoCaptureStatusText).font(.system(size: 12, weight: .medium))
+                    Text(autoCaptureStatusText).daBinFont(12, weight: .medium)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
@@ -495,7 +543,7 @@ struct SettingsScreen: View {
                     HStack(spacing: 8) {
                         if let folder = autoCaptureSettings.screenshotFolderDisplayName {
                             Label(folder, systemImage: "folder")
-                                .font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
+                                .daBinFont(12).foregroundStyle(Palette.muted).lineLimit(1)
                         }
                         Button {
                             chooseScreenshotFolder(enableAfterSelection: false)
@@ -503,7 +551,7 @@ struct SettingsScreen: View {
                             Text(needsScreenshotPermission ? "Choose screenshot folder…" : "Change folder…")
                                 .frame(minHeight: 32).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
+                        .buttonStyle(.plain).daBinFont(14).foregroundStyle(accent)
                     }
                 }
                 if autoCaptureSettings.isEnabled {
@@ -513,15 +561,15 @@ struct SettingsScreen: View {
                         Text(autoCaptureSettings.isPaused ? "Resume capture" : "Pause capture")
                             .frame(minHeight: 32).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(accent)
+                    .buttonStyle(.plain).daBinFont(13, weight: .medium).foregroundStyle(accent)
                     .buddyHelp("Pause or resume your selected capture sources together")
                 }
                 Button { showExcludedApplications = true } label: {
                     Text("Excluded applications…").frame(minHeight: 32).contentShape(Rectangle())
                 }
-                    .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
+                    .buttonStyle(.plain).daBinFont(14).foregroundStyle(accent)
                 Text("Existing clipboard contents and screenshots are never imported when capture starts. DaBin and common password managers are excluded by default. Captures stay in your local archive. Both are off until you turn them on.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    .daBinFont(12).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -529,42 +577,50 @@ struct SettingsScreen: View {
 
     private var appearanceSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Appearance").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("Appearance").daBinFont(22, weight: .semibold, design: .rounded)
                 .daBinTutorialAnchor(.appearance)
             if theme.offersBubbleStyle {
-                Picker("Workspace style", selection: Binding(
-                    get: { theme.workspaceStyle }, set: { theme.setWorkspaceStyle($0) }
-                )) {
-                    ForEach(WorkspaceStyle.allCases) { style in Text(style.title).tag(style) }
-                }
-                .pickerStyle(.segmented)
-                .font(.system(size: 14))
-                .accessibilityIdentifier("settings-workspace-style")
+                SettingsControlRowLayout {
+                    Text("Workspace style").daBinFont(14).accessibilityHidden(true)
+                    Picker("Workspace style", selection: Binding(get: { theme.workspaceStyle }, set: { theme.setWorkspaceStyle($0) })) {
+                        ForEach(WorkspaceStyle.allCases) { style in Text(style.title).tag(style) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
+                    .accessibilityLabel("Workspace style")
+                    .accessibilityIdentifier("settings-workspace-style")
+                }.frame(minHeight: 28)
             }
-            Toggle("Dark mode", isOn: Binding(
-                get: { theme.darkModeEnabled },
-                set: { theme.setDarkMode($0) }
-            ))
-            .toggleStyle(.switch).controlSize(.small)
-            .font(.system(size: 14))
+            SettingsControlRowLayout {
+                Text("Font size").daBinFont(14).accessibilityHidden(true)
+                Picker("Font size", selection: Binding(get: { theme.textSize }, set: { theme.setTextSize($0) })) {
+                    ForEach(DaBinTextSize.allCases) { size in Text("\(size.rawValue)%").tag(size) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .accessibilityLabel("Font size")
+                .accessibilityIdentifier("settings-font-size")
+            }.frame(minHeight: 28)
+            Toggle(isOn: Binding(get: { theme.darkModeEnabled }, set: { theme.setDarkMode($0) })) {
+                Text("Dark mode").daBinFont(14).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch).controlSize(.small).frame(minHeight: 28)
+            .accessibilityLabel("Dark mode")
             .accessibilityHint("Switches DaBin between dark and light appearance")
-            Toggle("Show tooltips", isOn: Binding(
-                get: { theme.showTooltips },
-                set: { theme.setShowTooltips($0) }
-            ))
-            .toggleStyle(.switch).controlSize(.small)
-            .font(.system(size: 14))
+            Toggle(isOn: Binding(get: { theme.showTooltips }, set: { theme.setShowTooltips($0) })) {
+                Text("Show tooltips").daBinFont(14).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch).controlSize(.small).frame(minHeight: 28)
+            .accessibilityLabel("Show tooltips")
             .accessibilityIdentifier("settings-show-tooltips")
             .accessibilityHint("Shows names when hovering over icons; accessibility labels are always available")
             Text("Show helpful labels when hovering over controls. Turn off to hide them; accessibility labels stay available.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .daBinFont(12).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Text("Transparency").font(.system(size: 14))
+                    Text("Transparency").daBinFont(14)
                     Spacer()
                     Text("\(Int((theme.boardOpacity * 100).rounded()))% opacity")
-                        .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.muted)
+                        .daBinFont(12).monospacedDigit().foregroundStyle(Palette.muted)
                 }
                 Slider(value: Binding(
                     get: { theme.boardOpacity },
@@ -580,19 +636,19 @@ struct SettingsScreen: View {
                 .accessibilityValue("\(Int((theme.boardOpacity * 100).rounded())) percent opaque")
                 if reduceTransparency || colorSchemeContrast == .increased {
                     Text("macOS accessibility contrast or transparency settings are using a solid background. Your opacity preference is kept.")
-                        .font(.system(size: 12))
+                        .daBinFont(12)
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text("Lower opacity lets the desktop show through and can make text harder to read. Cards and navigation stay solid.")
-                    .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                    .daBinFont(14).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 if theme.boardOpacity < 1 {
                     Button { theme.setBoardOpacity(1) } label: {
                         Label("Use solid background", systemImage: "circle.fill")
                             .frame(minHeight: 32).contentShape(Rectangle())
                     }
-                        .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
+                        .buttonStyle(.plain).daBinFont(14).foregroundStyle(accent)
                         .accessibilityIdentifier("settings-solid-background")
                 }
             }
@@ -602,9 +658,9 @@ struct SettingsScreen: View {
     private var themeColorSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Theme color").font(.system(size: 22, weight: .semibold, design: .rounded))
+                Text("Theme color").daBinFont(22, weight: .semibold, design: .rounded)
                 Spacer()
-                Text(selectedName).font(.system(size: 14)).foregroundStyle(Palette.muted)
+                Text(selectedName).daBinFont(14).foregroundStyle(Palette.muted)
             }
             HStack(spacing: 8) {
                 ForEach(ThemePreset.allCases) { preset in
@@ -629,12 +685,12 @@ struct SettingsScreen: View {
             }
             HStack(spacing: 8) {
                 ColorPicker("Custom color", selection: Binding(get: { theme.selection }, set: { theme.setColor($0) }), supportsOpacity: false)
-                    .font(.system(size: 14)).controlSize(.small)
+                    .daBinFont(14).controlSize(.small)
                     .accessibilityLabel("Custom theme color")
                 Button { theme.select(.purple) } label: {
                     Text("Reset").frame(minHeight: 32).contentShape(Rectangle())
                 }
-                    .font(.system(size: 14)).buttonStyle(.plain).foregroundStyle(accent)
+                    .daBinFont(14).buttonStyle(.plain).foregroundStyle(accent)
                     .disabled(theme.selectedHex == ThemeSettings.defaultHex)
                     .buddyHelp("Reset theme color to Purple")
             }
@@ -643,14 +699,14 @@ struct SettingsScreen: View {
 
     private var localArchiveSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Local archive").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("Local archive").daBinFont(22, weight: .semibold, design: .rounded)
             Text("Saved on this Mac, organized by year, month and day. Images, PDFs and supported text documents are made searchable on this Mac; recognized text is never sent to a service.")
-                .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .daBinFont(14).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { localArchiveActions }
                 VStack(alignment: .leading, spacing: 8) { localArchiveActions }
             }
-            .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
+            .buttonStyle(.plain).daBinFont(14).foregroundStyle(accent)
             if let index = state.contentIndex, index.isBusy {
                 HStack(spacing: 7) {
                     ProgressView().controlSize(.small)
@@ -658,7 +714,7 @@ struct SettingsScreen: View {
                          ? "Making 1 capture searchable…"
                          : "Making \(index.pendingCount) captures searchable…")
                 }
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .daBinFont(12).foregroundStyle(Palette.muted)
                 .accessibilityElement(children: .combine)
             }
         }
@@ -667,48 +723,48 @@ struct SettingsScreen: View {
     private var linkPreviewSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Fetch link previews", isOn: Binding(get: { state.previews.enabled }, set: { state.setLinkPreviews($0) }))
-                .toggleStyle(.switch).controlSize(.small).font(.system(size: 22, weight: .semibold, design: .rounded))
+                .toggleStyle(.switch).controlSize(.small).daBinFont(22, weight: .semibold, design: .rounded)
             Text("Off by default. Turning this on contacts websites for earlier manually saved links that need previews and for new manual links. Websites receive the requested URL and your IP address. Automatically captured links never fetch previews. Links still save without previews. Turn it off to stop further preview requests.")
-                .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .daBinFont(14).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var privacySection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Privacy & your data").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("Privacy & your data").daBinFont(22, weight: .semibold, design: .rounded)
             Text("DaBin has no account or developer analytics. Your captures stay in your local archive until you remove them.")
-                .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .daBinFont(14).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Button { showPrivacyPolicy = true } label: {
                 Label("Privacy policy & data controls", systemImage: "hand.raised")
                     .frame(minHeight: 32).contentShape(Rectangle())
-            }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
+            }.buttonStyle(.plain).daBinFont(14).foregroundStyle(accent)
             if let url = PrivacyInformation.configuredURL(for: PrivacyInformation.supportURLKey) {
                 Link(destination: url) {
                     Text("Contact & support").frame(minHeight: 32).contentShape(Rectangle())
                 }
-                    .font(.system(size: 14)).foregroundStyle(accent)
+                    .daBinFont(14).foregroundStyle(accent)
             }
         }
     }
 
     private var notificationSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Notifications").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("Notifications").daBinFont(22, weight: .semibold, design: .rounded)
             Text(state.reminders.visibleStatus ?? "Permission is requested when you first save a reminder. Alerts keep capture contents private.")
-                .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .daBinFont(14).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings-reminder-feedback")
             Button {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { NSWorkspace.shared.open(url) }
             } label: {
                 Text("Open notification settings").frame(minHeight: 32).contentShape(Rectangle())
-            }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(accent)
+            }.buttonStyle(.plain).daBinFont(14).foregroundStyle(accent)
         }
     }
 
     private var robotHomeSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Where DaBin appears").font(.system(size: 22, weight: .semibold, design: .rounded))
-            Text("Robot home").font(.system(size: 14))
+            Text("Where DaBin appears").daBinFont(22, weight: .semibold, design: .rounded)
+            Text("Robot home").daBinFont(14)
             ViewThatFits(in: .horizontal) {
                 robotHomePicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
                 DaBinChoiceMenu("Robot home", heading: .robot, selection: robotHomeSelection,
@@ -719,9 +775,9 @@ struct SettingsScreen: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(robotHomeDescription)
-                .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .daBinFont(14).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Divider().padding(.vertical, 4)
-            Text("External display corner").font(.system(size: 14))
+            Text("External display corner").daBinFont(14)
             DaBinChoiceMenu("External display corner", heading: .corner, selection: Binding(
                 get: { robotPlacement.externalCorner },
                 set: { robotPlacement.setExternalCorner($0) }
@@ -732,9 +788,9 @@ struct SettingsScreen: View {
             .accessibilityLabel("External display corner")
             .accessibilityIdentifier("settings-external-robot-corner")
             Text("Used on external displays for the robot, capture feedback and reminders. It is also the fallback when Camera island is selected on a Mac without one.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .daBinFont(12).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             Text("Drop onto the robot, or hover over it and press ⌃V or ⌘V. Click opens DaBin.")
-                .font(.system(size: 14)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .daBinFont(14).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -854,27 +910,27 @@ struct SettingsScreen: View {
 
     private var quickAccessSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Quick access").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("Quick access").daBinFont(22, weight: .semibold, design: .rounded)
             Toggle("Global shortcuts", isOn: Binding(
                 get: { state.quickAccessSettings.isEnabled },
                 set: { state.quickAccessSettings.setEnabled($0) }
             ))
-            .toggleStyle(.switch).controlSize(.small).font(.system(size: 14))
-            Text("Search and clipboard keys").font(.system(size: 14))
+            .toggleStyle(.switch).controlSize(.small).daBinFont(14)
+            Text("Search and clipboard keys").daBinFont(14)
             DaBinChoiceMenu("Search and clipboard keys", heading: .shortcut, selection: Binding(
                 get: { state.quickAccessSettings.shortcutStyle },
                 set: { state.quickAccessSettings.setShortcutStyle($0) }
             ), values: GlobalShortcutStyle.allCases, showsTitle: false, name: \.title)
-            .font(.system(size: 14)).controlSize(.small)
+            .daBinFont(14).controlSize(.small)
             .labelsHidden()
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel("Search and clipboard keys")
             Text("Search: \(state.quickAccessSettings.shortcutStyle.searchLabel) · Save clipboard: \(state.quickAccessSettings.shortcutStyle.captureLabel)")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .daBinFont(12).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(ConfigurableShortcutAction.allCases) { action in
-                SettingsShortcutRowLayout {
-                    Text(action.title).font(.system(size: 13))
+                SettingsControlRowLayout {
+                    Text(action.title).daBinFont(13)
                         .fixedSize(horizontal: true, vertical: false)
                     HStack(spacing: 8) {
                         ShortcutRecorderControl(
@@ -903,20 +959,20 @@ struct SettingsScreen: View {
                 }
             }
             Text("Click a shortcut and press your new keys. Esc cancels. Full screen expands or restores the window. Recording uses your selected capture sources.")
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .daBinFont(12).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Button { state.quickAccessSettings.resetActionShortcuts() } label: {
                 Text("Reset these shortcuts").frame(minHeight: 32).contentShape(Rectangle())
             }
-                .font(.system(size: 12)).buttonStyle(.plain).foregroundStyle(accent)
+                .daBinFont(12).buttonStyle(.plain).foregroundStyle(accent)
                 .accessibilityIdentifier("settings-shortcut-reset-actions")
             if let error = state.quickAccessSettings.shortcutEditError {
-                Text(error).font(.system(size: 12)).foregroundStyle(Palette.task)
+                Text(error).daBinFont(12).foregroundStyle(Palette.task)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-shortcut-edit-error")
             }
             if let error = state.quickAccessSettings.registrationError {
-                Text(error).font(.system(size: 12)).foregroundStyle(Palette.task)
+                Text(error).daBinFont(12).foregroundStyle(Palette.task)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -938,9 +994,9 @@ struct SettingsScreen: View {
     }
 }
 
-/// Reflow one pair of shortcut controls without replacing the native recorder
-/// or interrupting its first-responder and key-release lifecycle.
-private struct SettingsShortcutRowLayout: Layout {
+/// Align the trailing edges of native settings controls and move a control below
+/// its label when the pair no longer fits, retaining the same focused control.
+private struct SettingsControlRowLayout: Layout {
     private let horizontalSpacing: CGFloat = 8
     private let verticalSpacing: CGFloat = 6
 
@@ -989,9 +1045,9 @@ private struct SettingsTutorialSection: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Run tutorial")
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .daBinFont(15, weight: .semibold, design: .rounded)
                     Text("Follow DaBin on a print job. See a proof become a task and find the client’s words in a voice caption.")
-                        .font(.system(size: 12))
+                        .daBinFont(12)
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1040,11 +1096,11 @@ struct SettingsSoftwareUpdateSection: View {
                     .foregroundStyle(accent)
                     .accessibilityHidden(true)
                 Text(Self.title)
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .daBinFont(16, weight: .semibold, design: .rounded)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 Text(updates.versionLabel)
-                    .font(.system(size: 12))
+                    .daBinFont(12)
                     .foregroundStyle(Palette.muted)
                     .lineLimit(1)
                     .accessibilityLabel("Installed version, \(updates.versionLabel)")
@@ -1056,7 +1112,7 @@ struct SettingsSoftwareUpdateSection: View {
                     .frame(width: 7, height: 7)
                     .accessibilityHidden(true)
                 Text(updates.message)
-                    .font(.system(size: 14))
+                    .daBinFont(14)
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Update status: \(updates.message)")
@@ -1072,7 +1128,7 @@ struct SettingsSoftwareUpdateSection: View {
                         Label("Latest release on GitHub", systemImage: "arrow.up.right.square")
                             .frame(minHeight: 32).contentShape(Rectangle())
                     }
-                    .font(.system(size: 12, weight: .medium))
+                    .daBinFont(12, weight: .medium)
                     .foregroundStyle(accent)
                     .accessibilityLabel(Self.releaseAccessibilityLabel)
                     .buddyHelp("Open the latest DaBin release on GitHub")
@@ -1145,9 +1201,9 @@ struct SettingsQuitSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Application").font(.system(size: 16, weight: .semibold, design: .rounded))
+            Text("Application").daBinFont(16, weight: .semibold, design: .rounded)
             Text("Quit DaBin to stop Auto Capture and remove the robot from every screen. Your local archive and saved reminders remain available when you open DaBin again.")
-                .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                .daBinFont(14).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Button(role: .destructive, action: quitApplication) {
                 Label(Self.buttonTitle, systemImage: "power")
@@ -1180,18 +1236,18 @@ private struct AutoCaptureExplanationSheet: View {
             Image(systemName: "tray.and.arrow.down.fill")
                 .font(.system(size: 28)).foregroundStyle(accent).accessibilityHidden(true)
             Text(channel == .clipboard ? "Turn on clipboard capture?" : "Turn on screenshot capture?")
-                .font(.system(size: 21, weight: .semibold, design: .rounded))
+                .daBinFont(21, weight: .semibold, design: .rounded)
             Text(channel == .clipboard
                  ? "DaBin will save future copied text, links, images and files. It will not import what is already on your clipboard. Screenshot capture stays as you set it."
                  : "DaBin will save new images from a folder you choose. Existing files will not be imported. Clipboard capture stays as you set it.")
-                .font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                .daBinFont(14).fixedSize(horizontal: false, vertical: true)
             Label("Everything is stored only in DaBin’s local archive on this Mac.", systemImage: "lock.fill")
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.muted)
+                .daBinFont(13, weight: .medium).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Text(channel == .clipboard
                  ? "DaBin and common password managers are excluded by default. You can add exclusions or pause capture at any time. No folder access is needed."
                  : "Choose the folder set in macOS Screenshot Options. DaBin treats new images there as screenshots, so use a dedicated folder. You can pause capture at any time.")
-                .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                .daBinFont(14).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Not now", action: cancel).readerButtonStyle(.automatic).keyboardShortcut(.cancelAction)
@@ -1216,12 +1272,12 @@ private struct ExcludedApplicationsSheet: View {
         VStack(alignment: .leading, spacing: 13) {
             HStack {
                 Text("Excluded applications")
-                    .font(.system(size: 20, weight: .semibold, design: .rounded))
+                    .daBinFont(20, weight: .semibold, design: .rounded)
                 Spacer()
                 Button("Done") { dismiss() }.readerButtonStyle(.automatic).keyboardShortcut(.defaultAction)
             }
             Text("DaBin consumes clipboard changes from these apps without reading their contents.")
-                .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                .daBinFont(14).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -1230,13 +1286,13 @@ private struct ExcludedApplicationsSheet: View {
                             Image(systemName: identifier == ownBundleIdentifier ? "shippingbox.fill" : "lock.app.dashed")
                                 .foregroundStyle(accent).frame(width: 18)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(applicationName(for: identifier)).font(.system(size: 13, weight: .medium))
-                                Text(identifier).font(.system(size: 11)).foregroundStyle(Palette.muted)
+                                Text(applicationName(for: identifier)).daBinFont(13, weight: .medium)
+                                Text(identifier).daBinFont(11).foregroundStyle(Palette.muted)
                                     .textSelection(.enabled)
                             }
                             Spacer(minLength: 6)
                             if identifier == ownBundleIdentifier {
-                                Text("Always").font(.system(size: 11)).foregroundStyle(Palette.muted)
+                                Text("Always").daBinFont(11).foregroundStyle(Palette.muted)
                             } else {
                                 Button {
                                     settings.setApplication(bundleIdentifier: identifier, excluded: false)
@@ -1261,7 +1317,7 @@ private struct ExcludedApplicationsSheet: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(accent)
             }
-            .font(.system(size: 13, weight: .medium))
+            .daBinFont(13, weight: .medium)
         }
         .padding(18).frame(width: 430, height: 420)
     }

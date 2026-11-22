@@ -16,7 +16,7 @@ import stat
 import subprocess
 import tempfile
 import time
-from project_inventory import ROOT, TARGET, sources, resources, hashes, fingerprint
+from project_inventory import ROOT, TARGET, sources, resources, hashes, fingerprint, decoder_inputs, decoder_compile_command
 
 NONFOCUS = ["ProjectFileArchiveTests", "ExplorerTransferTests", "ExplorerQueryTests", "CaptureProvenanceTests", "TaskFocusTests", "ProjectPickerTests", "QuickAccessTests", "ProductFoundationTests", "ConnectedWorkflowTests", "WorkInboxTests", "WorkspaceTests", "ManualCaptureLifecycleTests", "ArchiveRecoveryTests", "ArchiveBackupTests", "ThemeSettingsTests", "PrivacyInformationTests", "DomainTests", "ArchiveLayoutTests",
             "ArchiveStoreTests", "DeferredArchiveRepairTests", "RepositoryBatchTests", "CaptureRemovalTests", "ServiceTests", "QAStorageScopedSaveTests",
@@ -25,6 +25,10 @@ NONFOCUS = ["ProjectFileArchiveTests", "ExplorerTransferTests", "ExplorerQueryTe
             "LocalContentSearchTests", "LocalDOCXTextExtractorTests", "SearchScopeStateTests",
             "HourlyGroupingTests", "DayExportTests", "DayExportUITests", "WeeklyStateTests", "InputTests", "AutoCaptureServiceTests", "AutoCaptureRobotPresenterTests", "AutoCaptureRobotCelebrationTests",
             "SoftwareUpdateTests", "UpdateConfigurationTests", "RobotMotionTests", "IslandRobotChoreographyTests", "RobotLifecycleTests", "RobotAppFrameTests", "QuietOrbitRenderTests", "WalkthroughRobotPlaybackTests"]
+NONFOCUS += ["AIWorkStoreTests", "AIWorkSyncTests", "AIWorkPresentationTests",
+             "CodexRolloutReaderTests", "CodexZstdInputTests", "CodexSessionMembershipTests", "CodexSessionFolderTests", "CodexAutomaticCaptureTests",
+             "AIWorkWorkflowTests", "AIWorkConversationUITests", "ClaudeChatImportTests", "FigmaMakeImportTests"]
+NONFOCUS.append("HandoffExportTests")
 WINDOW = ["RedesignInteractionTests", "WindowResizeInteractionTests", "WindowTests", "WeeklyWindowTests", "FilterResizeTests", "RobotDropTests", "DailyCaptureTests", "HeaderInteractionTests", "WorkspaceWindowTests", "RobotWindowTransitionTests"]
 WINDOW.append("DetailPreviewInteractionTests")
 WINDOW.append("TaskExternalAccessibilityTests")
@@ -110,6 +114,7 @@ WINDOW.append("RobotPlacementTests")
 # These native event loops can return before an async test finishes. A zero
 # exit status is accepted only with their post-fixture, post-cleanup marker.
 NATIVE_COMPLETION_MARKERS = {
+    "AIWorkConversationUITests": "COMPLETE: AIWorkConversationUITests finished every fixture and cleanup",
     "VoiceRecordingRobotTests": "COMPLETE: VoiceRecordingRobotTests finished every fixture and cleanup",
     "VoiceUIInteractionTests": "COMPLETE: VoiceUIInteractionTests finished every fixture and cleanup",
     "TaskCommentsPresentationTests": "COMPLETE: TaskCommentsPresentationTests finished every fixture and cleanup",
@@ -416,7 +421,7 @@ def operation(arguments, log, timeout, environment=None):
 
 
 def input_snapshot(selected):
-    paths = sources() + resources() + [ROOT / f"Tests/{name}.swift" for name in selected]
+    paths = sources() + resources() + decoder_inputs(ROOT) + [ROOT / f"Tests/{name}.swift" for name in selected]
     paths += [ROOT / "scripts/run_qa.py", ROOT / "scripts/test.sh", ROOT / "scripts/project_inventory.py",
               ROOT / "Resources/Info.plist", ROOT / "Resources/DaBin.entitlements"]
     if "DomainTests" in selected:
@@ -661,7 +666,7 @@ def main():
                   if fixture_root else "Unmodified Foundation temporary-directory behavior",
               "requestedSuiteNames": selected, "status": "running", "suites": []}
     checkpoint_report(report, run_dir, args.report_output, initial=True)
-    module_inputs = {"sources": hashes(sources(False)), "compiler": compiler,
+    module_inputs = {"sources": hashes(sources(False)), "decoder": hashes(decoder_inputs(ROOT)), "compiler": compiler,
                      "sdk": sdk_version, "target": TARGET, "configuration": args.configuration,
                      "distribution": args.distribution, "compileDefinitions": definitions,
                      "runner": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
@@ -669,23 +674,34 @@ def main():
     cache = ROOT / "build/qa-cache" / (args.distribution + "-" + fingerprint(module_inputs))
     cache.mkdir(parents=True, exist_ok=True)
     (ROOT / "build/ModuleCache").mkdir(exist_ok=True)
+    # Native QA clients that import the test module need its Clang module on their -I path.
+    for header in (ROOT / "ThirdParty/Zstandard/include/DaBinZstd").glob("*"):
+        target = cache / "DaBinZstd" / header.name
+        target.parent.mkdir(exist_ok=True)
+        if not target.is_file() or target.read_bytes() != header.read_bytes():
+            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as temp:
+                temp.write(header.read_bytes())
+            os.replace(temp.name, target)
     library = cache / f"lib{MODULE}.dylib"
     module = cache / f"{MODULE}.swiftmodule"
     cache_stamp = cache / "module-ready.json"
     optimization = ["-O", "-whole-module-optimization"] if args.configuration == "Release" else ["-Onone"]
     definition_flags = [flag for value in definitions for flag in ("-D", value)]
     common = ["xcrun", "swiftc", "-swift-version", "5", "-target", TARGET,
-              "-module-cache-path", ROOT / "build/ModuleCache", "-warnings-as-errors",
+              "-module-cache-path", ROOT / "build/ModuleCache", "-I", cache, "-warnings-as-errors",
               "-framework", "AVKit",
               *definition_flags, "-parse-as-library", *optimization]
     if cache_valid(cache_stamp, [library, module], module_inputs):
         module_result = {"status": "passed", "cached": True, "seconds": 0}
     else:
         print(f"Compiling {args.distribution} {args.configuration} test module ({len(sources(False))} production sources)…", flush=True)
-        module_result = operation([*common, "-emit-library", "-emit-module", "-enable-testing",
-                                   "-module-name", MODULE, "-emit-module-path", module,
-                                   "-Xlinker", "-install_name", "-Xlinker", f"@rpath/lib{MODULE}.dylib",
-                                   *sources(False), "-o", library], run_dir / "production-module.log", args.compile_timeout)
+        decoder_object = run_dir / "zstddeclib.o"
+        module_result = operation(decoder_compile_command(ROOT, decoder_object), run_dir / "decoder-compile.log", args.compile_timeout)
+        if module_result["status"] == "passed":
+            module_result = operation([*common, "-emit-library", "-emit-module", "-enable-testing",
+                                       "-module-name", MODULE, "-emit-module-path", module,
+                                       "-Xlinker", "-install_name", "-Xlinker", f"@rpath/lib{MODULE}.dylib",
+                                       *sources(False), decoder_object, "-o", library], run_dir / "production-module.log", args.compile_timeout)
         module_result["cached"] = False
         if module_result["status"] == "passed":
             if input_snapshot(selected) == inputs:

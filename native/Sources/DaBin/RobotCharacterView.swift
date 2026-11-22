@@ -63,6 +63,12 @@ final class RobotCharacterView: NSView {
     private let leftArmLayer = CAShapeLayer()
     private let rightArmLayer = CAShapeLayer()
     private let intakeLayer = CAShapeLayer()
+    private let receiptToken = RobotReceiptTokenLayer()
+    private var previousReceipt: [RobotReceiptContent: RobotReceiptReaction] = [:]
+    private var playingReceipt: RobotReceiptReaction?
+    var currentReceiptReaction: RobotReceiptReaction? {
+        receiptToken.animation(forKey: "robot.delight.token") == nil ? nil : playingReceipt
+    }
 
     // Automatic captures use the same character, with a few small vector props.
     // These layers are deliberately local and transient: no image assets, sound,
@@ -328,7 +334,7 @@ final class RobotCharacterView: NSView {
         }
     }
 
-    func send(_ event: RobotMotionEvent) {
+    func send(_ event: RobotMotionEvent, receiptContent: RobotReceiptContent = .caption) {
         let previous = motionState
         motionState.send(event)
         let previousMood = previous.mood
@@ -383,7 +389,7 @@ final class RobotCharacterView: NSView {
            previousMood == .hidden || changedEntrance {
             animateReveal(from: entrance, reduceMotion: reduceMotion)
         } else {
-            applyMood(nextMood, previous: previousMood, event: event, reduceMotion: reduceMotion)
+            applyMood(nextMood, previous: previousMood, event: event, reduceMotion: reduceMotion, receiptContent: receiptContent)
         }
         updateAmbientMotion(reduceMotion: reduceMotion)
     }
@@ -392,6 +398,9 @@ final class RobotCharacterView: NSView {
     /// Freeze their displayed pose first, so a save or drag can interrupt a
     /// greeting or result without old animation tracks resurfacing afterward.
     private func finishInteractionAnimations() {
+        // The token has an invisible model pose, so cancelling one receipt
+        // immediately returns its layer to the pool even in the middle of a toss.
+        receiptToken.removeAllAnimations()
         for target in [bodyLayer, faceLayer, feetLayer, lidLayer, leftArmLayer,
                        rightArmLayer, leftEyeLayer, rightEyeLayer, mouthLayer,
                        intakeLayer, shadowLayer] {
@@ -478,6 +487,7 @@ final class RobotCharacterView: NSView {
         bodyLayer.addSublayer(faceLayer)
         bodyLayer.addSublayer(intakeLayer)
         bodyLayer.addSublayer(lidLayer)
+        bodyLayer.addSublayer(receiptToken)
 
         QuietOrbitArmArtwork(headRect: orbitRect(150, 57, 100, 68), canvas: Self.designSize, topDown: true)
             .install(left: leftArmLayer, right: rightArmLayer)
@@ -1703,7 +1713,8 @@ final class RobotCharacterView: NSView {
         animateOpacity(shadowLayer, to: quietOrbitEnabled ? 0 : Float(descriptor.shadowOpacity), duration: descriptor.duration, key: "robot.reveal.shadow")
     }
 
-    private func applyMood(_ mood: RobotMood, previous: RobotMood, event: RobotMotionEvent?, reduceMotion: Bool) {
+    private func applyMood(_ mood: RobotMood, previous: RobotMood, event: RobotMotionEvent?, reduceMotion: Bool,
+                           receiptContent: RobotReceiptContent = .caption) {
         let descriptor = RobotMotionDescriptor.make(for: .mood(mood), reduceMotion: reduceMotion)
         applyExpression(mood, duration: descriptor.duration)
 
@@ -1714,7 +1725,9 @@ final class RobotCharacterView: NSView {
         case .delighted where descriptor.isAnimated && event == .result(.success):
             feedbackAnimationStartCount += 1
             applyPartTransforms(descriptor, duration: 0)
-            animateDelight(descriptor)
+            let reaction = RobotReceiptReaction.next(for: receiptContent, previous: previousReceipt[receiptContent])
+            previousReceipt[receiptContent] = reaction
+            animateReceipt(reaction)
         case .partialSuccess where descriptor.isAnimated && event == .result(.partialSuccess):
             feedbackAnimationStartCount += 1
             applyPartTransforms(descriptor, duration: 0)
@@ -1809,43 +1822,42 @@ final class RobotCharacterView: NSView {
                      keyPrefix: "robot.digest")
     }
 
-    private func animateDelight(_ descriptor: RobotMotionDescriptor) {
-        let values = [
-            RobotPartTransform.identity,
-            RobotPartTransform(translation: CGPoint(x: 0, y: 1.3), scaleX: 1.035, scaleY: 0.94),
-            RobotPartTransform(translation: CGPoint(x: 0, y: -4), scaleX: 1.04, scaleY: 1.04),
-            RobotPartTransform(translation: CGPoint(x: 0, y: 0.5), scaleX: 0.99, scaleY: 0.99),
-            RobotPartTransform.identity
-        ].map { NSValue(caTransform3D: transform($0)) }
-        setModelTransform(bodyLayer, CATransform3DIdentity)
-        addKeyframes(values, keyTimes: [0, 0.16, 0.43, 0.76, 1], duration: descriptor.duration,
-                     to: bodyLayer, keyPath: "transform", key: "robot.delight.body")
-        let armValues = [-4.0, 25.0, -10.0, 22.0].map {
-            NSValue(caTransform3D: transform(RobotPartTransform(rotationDegrees: CGFloat($0))))
+    /// Every track shares the same beats so the gaze, hands and receipt meet
+    /// on the catch. The last pose is also the model pose after CA retires it.
+    private func animateReceipt(_ reaction: RobotReceiptReaction) {
+        playingReceipt = reaction
+        let beats = reaction.beats
+        let times = beats.map { NSNumber(value: $0.time) }
+        let duration = reaction.duration
+        func track(_ layer: CALayer, _ name: String, poses: [RobotPartTransform]) {
+            guard let final = poses.last else { return }
+            setModelTransform(layer, transform(final))
+            let values = poses.map { NSValue(caTransform3D: transform($0)) }
+            addKeyframes(values, keyTimes: times, duration: duration, to: layer,
+                         keyPath: "transform", key: "robot.delight." + name)
         }
-        addKeyframes(armValues, keyTimes: [0, 0.34, 0.68, 1], duration: descriptor.duration,
-                     to: rightArmLayer, keyPath: "transform", key: "robot.delight.wave")
-        setModelTransform(feetLayer, CATransform3DIdentity)
-        let feet = [RobotPartTransform.identity,
-                    RobotPartTransform(translation: CGPoint(x: 0, y: -1.5), rotationDegrees: -11),
-                    RobotPartTransform(translation: CGPoint(x: 0, y: -0.5), rotationDegrees: 8),
-                    RobotPartTransform.identity].map { NSValue(caTransform3D: transform($0)) }
-        addKeyframes(feet, keyTimes: [0, 0.43, 0.70, 1], duration: descriptor.duration,
-                     to: feetLayer, keyPath: "transform", key: "robot.delight.feet")
-        let nod = [RobotPartTransform.identity,
-                   RobotPartTransform(translation: CGPoint(x: 0, y: 0.7), rotationDegrees: -5),
-                   RobotPartTransform(translation: CGPoint(x: 0, y: -0.5), rotationDegrees: 3),
-                   RobotPartTransform.identity].map { NSValue(caTransform3D: transform($0)) }
-        setModelTransform(faceLayer, CATransform3DIdentity)
-        addKeyframes(nod, keyTimes: [0, 0.22, 0.52, 1], duration: descriptor.duration,
-                     to: faceLayer, keyPath: "transform", key: "robot.delight.head")
-        for (index, eye) in [leftEyeLayer, rightEyeLayer].enumerated() {
-            let color = CAKeyframeAnimation(keyPath: "fillColor")
-            color.values = [eyeColor(brightness: 1), eyeColor(brightness: 1.3), eyeColor(brightness: 1)]
-            color.keyTimes = [0, 0.38, 1]
-            color.duration = descriptor.duration
-            eye.add(color, forKey: "robot.delight.eye-color-\(index)")
+
+        track(bodyLayer, "body", poses: beats.map(\.body))
+        track(faceLayer, "head", poses: beats.map { RobotPartTransform(rotationDegrees: $0.head) })
+        track(feetLayer, "feet", poses: beats.map { RobotPartTransform(rotationDegrees: $0.toe) })
+        track(leftArmLayer, "left-arm", poses: beats.map { RobotPartTransform(rotationDegrees: $0.arms.left) })
+        track(rightArmLayer, "right-arm", poses: beats.map { RobotPartTransform(rotationDegrees: $0.arms.right) })
+        // Bring the original palms in front of the chest for the catch.
+        // Their normal depth returns when the animation ends or is interrupted.
+        for arm in [leftArmLayer, rightArmLayer] {
+            addKeyframes([0, 2, 2, 0], keyTimes: [0, 0.14, 0.87, 1], duration: duration,
+                         to: arm, keyPath: "zPosition", key: "robot.delight.hand-depth")
         }
+        let gaze = beats.map { beat in
+            RobotPartTransform(translation: CGPoint(x: beat.token.translation.x * 0.085,
+                                                    y: beat.token.translation.y * 0.047), scaleY: beat.eyes)
+        }
+        track(leftEyeLayer, "gaze-left", poses: gaze)
+        track(rightEyeLayer, "gaze-right", poses: gaze)
+        withoutActions { receiptToken.configure(for: reaction.content) }
+        track(receiptToken, "token", poses: beats.map(\.token))
+        addKeyframes([0, 1, 1, 0], keyTimes: [0, 0.12, 0.84, 1], duration: duration,
+                     to: receiptToken, keyPath: "opacity", key: "robot.delight.token-opacity")
     }
 
     private func animatePartialSuccess(_ descriptor: RobotMotionDescriptor) {
@@ -1968,7 +1980,7 @@ final class RobotCharacterView: NSView {
     private func removeAllAnimations() {
         for layer in [artLayer, shadowLayer, bodyLayer, shellLayer, faceLayer, faceScreenLayer,
                       leftEyeLayer, rightEyeLayer, mouthLayer, lidLayer, leftArmLayer,
-                      rightArmLayer, intakeLayer, autoPropLayer, autoPropDetailLayer,
+                      rightArmLayer, intakeLayer, receiptToken, autoPropLayer, autoPropDetailLayer,
                       autoSuccessBadgeLayer, autoSuccessCheckLayer, autoFlashLayer,
                       autoConfettiLayer, autoTokenLayer, autoCountLayer, islandGripLayer, feetLayer] + autoConfettiPieces + islandRigLayers + companionPeekEyes {
             layer.removeAllAnimations()
@@ -1977,7 +1989,7 @@ final class RobotCharacterView: NSView {
 
     private func removeAnimations(withPrefix prefix: String) {
         for layer in [shadowLayer, bodyLayer, faceLayer, leftEyeLayer, rightEyeLayer,
-                      mouthLayer, lidLayer, leftArmLayer, rightArmLayer, intakeLayer,
+                      mouthLayer, lidLayer, leftArmLayer, rightArmLayer, intakeLayer, receiptToken,
                       autoPropLayer, autoPropDetailLayer, autoSuccessBadgeLayer,
                       autoSuccessCheckLayer, autoFlashLayer, autoConfettiLayer, autoTokenLayer, autoCountLayer, islandGripLayer, feetLayer] + autoConfettiPieces + islandRigLayers + companionPeekEyes {
             for key in layer.animationKeys() ?? [] where key.hasPrefix(prefix) {

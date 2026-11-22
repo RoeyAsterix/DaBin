@@ -89,12 +89,13 @@ struct WalkthroughExample {
         selectedIDs = step == .projects && beat == .action ? [paper.id] : []
 
         switch step {
+        case .findApproved: query = beat == .before ? "" : (beat == .action ? "keep the proposal" : WalkthroughApprovedJob.prompt)
         case .search: query = beat == .before ? "" : (beat == .action ? "blue" : "blue ink")
         case .filter: query = "blue ink"
         default: query = ""
         }
         searchFilter = step == .filter && beat == .result ? .tasks : .all
-        historyFilter = step == .week && beat == .result ? .tasks : .all
+        historyFilter = step == .week && beat == .result ? .media : .all
     }
 
     var projectOrder: [String] { projectCreated ? [Self.projectName, Self.otherProject] : [Self.otherProject] }
@@ -105,7 +106,7 @@ struct WalkthroughExample {
     }
 
     var week: WeeklyCaptureSnapshot {
-        WeeklyCaptureSnapshot(captures: captures, days: (11...17).map { Self.date($0) }, filter: historyFilter)
+        WeeklyCaptureSnapshot(captures: captures, days: (11...17).map { Self.date($0) }, filter: historyFilter) { !$0.isTask }
     }
 
     var todayTasks: [Capture] { TaskPlanningPolicy.today(captures, at: Self.date(13)) }

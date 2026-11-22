@@ -135,8 +135,7 @@ struct ExplorerCaptureActionsLayout: Layout {
     }
 
     private var cardContent: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            CaptureCardHeader(state: state, capture: capture,
+        let header = CaptureCardHeader(state: state, capture: capture,
                               open: openContent, select: select) {
                 CaptionSelectionButton(state: state, captures: [capture])
             } actions: {
@@ -147,7 +146,33 @@ struct ExplorerCaptureActionsLayout: Layout {
                     .foregroundStyle(Palette.muted).accessibilityLabel("Actions for \(title)")
                     .accessibilityIdentifier("explorer-more-\(capture.id.uuidString)").buddyHelp("Item actions")
             }
-            CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized,
+        return Group {
+            if workspaceStyle == .bubble {
+                BubbleCardFace(header: header) {
+                    CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized,
+                        previewIdentifier: "explorer-preview-\(capture.id.uuidString)",
+                        open: { _ in openContent() }, select: select)
+                } details: { cardDetails(includeMedia: false) }
+            } else {
+                VStack(alignment: .leading, spacing: 7) {
+                    header
+                    cardDetails(includeMedia: true)
+                }
+            }
+        }.captureCardPadding(style: workspaceStyle, role: capture.isTask ? .task : .card, classic: 12)
+            .captureCardOpenBackground(state: state, capture: capture,
+                                      open: openContent, select: select)
+            .projectCardBackground(workspace: workspace, projectName: projectName, cornerRadius: 12,
+                                   baseColor: workspace.selectedCaptureID == capture.id ? Palette.soft : Palette.surface, bubbleRole: capture.isTask ? .task : .card, completed: capture.isCompleted)
+            .projectCardFrame(workspace: workspace, projectName: projectName, activeProject: state.libraryProject,
+                              cornerRadius: 12, fallbackColor: workspace.selectedCaptureID == capture.id ? accent.opacity(0.45) : Palette.line,
+                              fallbackWidth: 1)
+            .daBinContextMenu(.capture) { ExplorerCaptureActions(state: state, workspace: workspace, capture: capture) }
+            .taskAttachmentDropTarget(state: state, task: capture)
+    }
+
+    @ViewBuilder private func cardDetails(includeMedia: Bool) -> some View {
+            CaptureCardContent(state: state, capture: capture, compact: capture.isMinimized, showsMedia: includeMedia,
                 openIdentifier: "workspace-item-\(capture.id.uuidString)",
                 previewIdentifier: "explorer-preview-\(capture.id.uuidString)",
                 open: openContent, select: select)
@@ -161,16 +186,6 @@ struct ExplorerCaptureActionsLayout: Layout {
                     .font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted).allowsHitTesting(false)
             }
             CaptureConversionUndo(state: state, capture: capture)
-        }.captureCardPadding(style: workspaceStyle, role: capture.isTask ? .task : .card, classic: 12)
-            .captureCardOpenBackground(state: state, capture: capture,
-                                      open: openContent, select: select)
-            .projectCardBackground(workspace: workspace, projectName: projectName, cornerRadius: 12,
-                                   baseColor: workspace.selectedCaptureID == capture.id ? Palette.soft : Palette.surface, bubbleRole: capture.isTask ? .task : .card, completed: capture.isCompleted)
-            .projectCardFrame(workspace: workspace, projectName: projectName, activeProject: state.libraryProject,
-                              cornerRadius: 12, fallbackColor: workspace.selectedCaptureID == capture.id ? accent.opacity(0.45) : Palette.line,
-                              fallbackWidth: 1)
-            .daBinContextMenu(.capture) { ExplorerCaptureActions(state: state, workspace: workspace, capture: capture) }
-            .taskAttachmentDropTarget(state: state, task: capture)
     }
 
     private var category: String {
@@ -179,7 +194,7 @@ struct ExplorerCaptureActionsLayout: Layout {
 
     private var taskCompletion: some View {
         Button { state.toggleTaskCompletion(capture) } label: {
-            TaskCompletionSwitchLabel(isCompleted: capture.isCompleted)
+            TaskCompletionSwitchLabel(isCompleted: capture.isCompleted, showsActionLabel: true)
         }.buttonStyle(.plain).accessibilityLabel(capture.isCompleted ? "Reopen task" : "Complete task")
             .accessibilityValue(capture.isCompleted ? "Completed" : "Open")
             .accessibilityIdentifier("explorer-task-status-\(capture.id.uuidString)")
@@ -269,7 +284,7 @@ struct ExplorerCaptureActionsLayout: Layout {
                 }
                 HStack {
                     if capture.isTask { TaskStatusButton(state: state, capture: capture) }
-                    Button("Details", systemImage: "slider.horizontal.3") { state.openCapture(capture.id) }
+                    Button("Details", systemImage: "slider.horizontal.3") { state.openCaptureDetails(capture.id) }
                         .accessibilityIdentifier("explorer-open-details")
                     Spacer(minLength: 0)
                     CaptureCopyButton(state: state, captures: [capture])
@@ -307,8 +322,12 @@ struct ExplorerCaptureActionsLayout: Layout {
     var taskConversion: (() -> Void)? = nil
     var body: some View {
         if includesInspectorButtons {
-            DaBinMenuAction("Open details", systemImage: "rectangle.and.text.magnifyingglass") { state.openCapture(capture.id) }
+            DaBinMenuAction("Open details", systemImage: "rectangle.and.text.magnifyingglass") { state.openCaptureDetails(capture.id) }
             DaBinMenuAction("Copy", systemImage: "doc.on.doc") { state.copyCapturesToClipboard([capture]) }
+        }
+        if let work = capture.aiWork {
+            AIWorkSourceAction(state: state, work: work)
+            CodexCurrentFileAction(state: state, capture: capture)
         }
         CaptionTitleMenuItem(state: state, capture: capture)
         if WorkspaceQuery.plainText(capture) != nil {
@@ -359,8 +378,6 @@ struct ExplorerCaptureActionsLayout: Layout {
 }
 
 @MainActor struct ExplorerProjectPicker: View {
-    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
-    @Environment(\.daBinAccent) private var accent
     @ObservedObject var state: AppState
     @ObservedObject var workspace: WorkspaceStore
     @State private var summaryCache: ProjectWorkspaceSummaryCache
@@ -373,6 +390,13 @@ struct ExplorerCaptureActionsLayout: Layout {
     private var selectedProject: String? { usesSearchScope ? state.searchProject : state.libraryProject }
     private var unfiledOnly: Bool { usesSearchScope ? state.searchUnfiledOnly : workspace.explorerUnfiledOnly }
     private var title: String { presentationTitle ?? selectedProject ?? (unfiledOnly ? "Unfiled" : "All projects") }
+    private var headerColorHex: String? {
+        if let presentationTitle {
+            // Walkthrough examples never read the user's real project color.
+            return presentationTitle == WalkthroughExample.projectName ? WorkspaceStore.defaultProjectColorHex : nil
+        }
+        return workspace.projectColorHex(for: selectedProject)
+    }
     private var symbol: String {
         selectedProject != nil ? "folder.fill" : unfiledOnly ? "tray" : "square.stack.3d.up"
     }
@@ -384,45 +408,38 @@ struct ExplorerCaptureActionsLayout: Layout {
         _summaryCache = State(initialValue: ProjectWorkspaceSummaryCache(store: state.store, workspace: workspace))
     }
     var body: some View {
-        let compactBubble = compact && workspaceStyle == .bubble
         let summary = presentationTitle == nil ? selectedProject.map { summaryCache.summary(for: $0) } : nil
         let projectColor = summary.map { ProjectColorChoice.color(for: $0.colorHex) }
         let countLabel = workspace.mode == .collection ? summary.map {
             "\($0.itemCount.formatted()) \($0.itemCount == 1 ? "item" : "items")"
         } : nil
         Button { presented.toggle() } label: {
-            HStack(spacing: compact ? 4 : 8) {
-                if !compact { Image(systemName: symbol)
-                    .font(.system(size: 14)).foregroundStyle(projectColor ?? Palette.muted)
-                    .frame(width: 29, height: 29)
-                    .background((projectColor ?? Palette.surface).opacity(projectColor == nil ? 1 : 0.14),
-                                in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder((projectColor ?? Palette.line).opacity(projectColor == nil ? 1 : 0.7))) }
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: compactBubble ? 3 : 6) {
-                        Text(title).font(.system(size: compactBubble ? 11.5 : compact ? 12 : 18, weight: .semibold, design: .rounded))
-                            .lineLimit(1).truncationMode(.middle)
-                            .frame(maxWidth: compactBubble ? nil : .infinity, alignment: .leading)
-                        Image(systemName: "chevron.down").font(.system(size: compactBubble ? 7 : 9)).foregroundStyle(Palette.muted)
-                    }
-                    if !compact, let countLabel {
-                        Text(countLabel).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
-                    }
-                }
-            }.padding(.horizontal, compact ? 6 : 0)
-                .frame(maxWidth: compactBubble ? nil : .infinity, minHeight: compact ? 32 : 36, alignment: .leading)
-                .background {
-                    if compactBubble {
-                        DaBinBubbleSurface(tint: projectColor ?? accent, role: .control).padding(.vertical, 4)
-                    } else {
-                        RoundedRectangle(cornerRadius: 8).fill(compact ? Palette.soft : Color.clear)
+            if compact {
+                HeaderProjectChipLabel(title: title, colorHex: headerColorHex,
+                    unfiled: presentationTitle == nil && unfiledOnly, highlighted: presented || dragHovered)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 14)).foregroundStyle(projectColor ?? Palette.muted)
+                        .frame(width: 29, height: 29)
+                        .background((projectColor ?? Palette.surface).opacity(projectColor == nil ? 1 : 0.14),
+                                    in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8)
+                            .strokeBorder((projectColor ?? Palette.line).opacity(projectColor == nil ? 1 : 0.7)))
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text(title).font(.system(size: 18, weight: .semibold, design: .rounded))
+                                .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(Palette.muted)
+                        }
+                        if let countLabel {
+                            Text(countLabel).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
+                        }
                     }
                 }
-                // The film follows its label while the header's click target and
-                // subsequent toolbar buttons stay in the same place across scopes.
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .contentShape(Rectangle())
+            }
         }.buttonStyle(.plain).foregroundStyle(Palette.foreground).focused($focused)
             .buddyHelp("\(title) · Choose a project or drag items onto a project")
             .accessibilityLabel("Project, \(title)").accessibilityIdentifier("workspace-project-picker")
@@ -434,7 +451,7 @@ struct ExplorerCaptureActionsLayout: Layout {
                 try? await Task.sleep(for: .milliseconds(350))
                 if !Task.isCancelled && dragHovered && !state.isNavigationBlocked { presented = true }
             }
-            .daBinPopover(isPresented: $presented, arrowEdge: .bottom, floatingChoices: true) {
+            .daBinPopover(isPresented: $presented, arrowEdge: .bottom, floatingChoices: true, handlesMenuKeys: true) {
                 ProjectPickerPanel(state: state, selectedProject: selectedProject, allowsAll: true,
                     allSelected: selectedProject == nil && !unfiledOnly, allowsDrop: true,
                     validateSelection: {

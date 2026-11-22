@@ -5,9 +5,9 @@ extension View {
     /// loop. The content shares the window palette and a short entrance motion.
     func daBinPopover<Panel: View>(
         isPresented: Binding<Bool>, arrowEdge: Edge = .top, floatingChoices: Bool = false,
-        returnClosesForm: Bool = false, @ViewBuilder content: @escaping () -> Panel
+        returnClosesForm: Bool = false, handlesMenuKeys: Bool = false, @ViewBuilder content: @escaping () -> Panel
     ) -> some View {
-        modifier(DaBinPopoverAnchor(presented: isPresented, edge: arrowEdge, options: floatingChoices, returnClosesForm: returnClosesForm, panel: content))
+        modifier(DaBinPopoverAnchor(presented: isPresented, edge: arrowEdge, options: floatingChoices, returnClosesForm: returnClosesForm, handlesMenuKeys: handlesMenuKeys, panel: content))
     }
 }
 
@@ -19,7 +19,7 @@ private struct BubbleMenuNavigation {
 }
 
 private struct BubbleMenuNavigationKey: EnvironmentKey {
-    static let defaultValue: BubbleMenuNavigation? = nil
+    static var defaultValue: BubbleMenuNavigation? { nil }
 }
 private extension EnvironmentValues {
     var hasBubbleMenuHost: Bool {
@@ -37,6 +37,7 @@ private extension EnvironmentValues {
 /// the action itself so pointer, keyboard and accessibility agree.
 struct DaBinMenuAction<LabelView: View>: View {
     @Environment(\.bubbleMenuNavigation) private var navigation
+    private var plainTitle = false
     var role: ButtonRole?
     let action: () -> Void
     @ViewBuilder let label: () -> LabelView
@@ -54,13 +55,21 @@ struct DaBinMenuAction<LabelView: View>: View {
 
     init(_ title: String, role: ButtonRole? = nil, action: @escaping () -> Void) where LabelView == Text {
         self.init(role: role, action: action) { Text(title) }
+        plainTitle = true
     }
 
     var body: some View {
         Button(role: role) {
             navigation?.dismiss()
             action()
-        } label: { label() }
+        } label: {
+            if plainTitle && navigation != nil {
+                // Commands without artwork share the text column with icon commands.
+                label().padding(.leading, BubbleMenuLabelStyle.textInset)
+            } else {
+                label()
+            }
+        }
     }
 }
 
@@ -71,12 +80,49 @@ private struct BubbleMenuRequest {
     let preferredEdge: Edge
     let dismiss: () -> Void
     var formIsPresented: (() -> Bool)?
+    var relinquish: (() -> Void)?
 }
 
 private struct BubbleMenuPreference: PreferenceKey {
-    static let defaultValue: [BubbleMenuRequest] = []
-    static func reduce(value: inout [BubbleMenuRequest], nextValue: () -> [BubbleMenuRequest]) {
-        value.append(contentsOf: nextValue())
+    struct Value {
+        var requests: [BubbleMenuRequest] = []
+        var resizeButton: Anchor<CGRect>?
+    }
+
+    static var defaultValue: Value { Value() }
+    static func reduce(value: inout Value, nextValue: () -> Value) {
+        let next = nextValue()
+        value.requests.append(contentsOf: next.requests)
+        if let button = next.resizeButton { value.resizeButton = button }
+    }
+}
+
+private struct BubbleMenuViewportHeightKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    var bubbleMenuViewportHeight: CGFloat? {
+        get { self[BubbleMenuViewportHeightKey.self] }
+        set { self[BubbleMenuViewportHeightKey.self] = newValue }
+    }
+}
+
+enum BubbleMenuSizing {
+    static func panelWidth(available: CGFloat, compact: CGFloat, maximum: CGFloat) -> CGFloat {
+        guard available.isFinite, available > 0 else { return compact }
+        return min(available, max(compact, min(maximum, available / 2)))
+    }
+
+    /// GeometryReader returns physical bounds; a top-leading overlay takes a
+    /// directional offset. Keep both so outside-click testing uses the same frame.
+    static func horizontalPlacement(opener: CGRect, width: CGFloat, viewport: CGFloat, inset: CGFloat,
+                                    direction: LayoutDirection) -> (origin: CGFloat, offset: CGFloat, pivot: CGFloat) {
+        let leading = direction == .rightToLeft ? viewport - opener.maxX : opener.minX
+        let offset = max(inset, min(leading, viewport - inset - width))
+        let origin = direction == .rightToLeft ? viewport - width - offset : offset
+        let pivot = min(1, max(0, (leading + opener.width / 2 - offset) / width))
+        return (origin, offset, pivot)
     }
 }
 
@@ -85,10 +131,10 @@ extension View {
     /// a scrolling card can show options beyond that card's clipping region.
     func daBinBubbleMenuHost(formPresented: Binding<Bool>? = nil, returnClosesForm: Bool = false) -> some View {
         environment(\.hasBubbleMenuHost, true)
-            .overlayPreferenceValue(BubbleMenuPreference.self) { requests in
-                BubbleMenuOverlay(request: requests.last)
+            .overlayPreferenceValue(BubbleMenuPreference.self) { anchors in
+                BubbleMenuOverlay(request: anchors.requests.last, resizeButton: anchors.resizeButton)
                     .background {
-                        if let formPresented, requests.isEmpty {
+                        if let formPresented, anchors.requests.isEmpty {
                             BubbleMenuKeyboard(targets: [], selected: nil, isPresented: { formPresented.wrappedValue },
                                 dismiss: { formPresented.wrappedValue = false }, formOnly: true, returnClosesForm: returnClosesForm)
                                 .frame(width: 0, height: 0).accessibilityHidden(true)
@@ -115,7 +161,7 @@ private extension EnvironmentValues {
 
 private struct BubbleMenuReveal: AnimatableModifier {
     var progress: CGFloat
-    var animatableData: CGFloat {
+    nonisolated var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
     }
@@ -125,8 +171,156 @@ private struct BubbleMenuReveal: AnimatableModifier {
     }
 }
 
+/// Each board owns its header's open menu. Switching by keyboard or
+/// accessibility must retire the previous binding just like a pointer click.
+@MainActor final class BubbleHeaderMenuSession {
+    private var active: (id: UUID, dismiss: () -> Void)?
+    var hasOpenMenu: Bool { active != nil }
+
+    func open(_ id: UUID, dismiss: @escaping () -> Void) {
+        guard active?.id != id else { return }
+        let previous = active
+        active = (id, dismiss)
+        previous?.dismiss()
+    }
+
+    func close(_ id: UUID) {
+        if active?.id == id { active = nil }
+    }
+}
+
+private struct BubbleHeaderSessionKey: EnvironmentKey {
+    static let defaultValue: BubbleHeaderMenuSession? = nil
+}
+
+extension EnvironmentValues {
+    var bubbleHeaderMenuSession: BubbleHeaderMenuSession? {
+        get { self[BubbleHeaderSessionKey.self] }
+        set { self[BubbleHeaderSessionKey.self] = newValue }
+    }
+}
+
+enum BubbleMenuCoordinateSpace { case board }
+
+extension View {
+    func daBinHeaderMenuHost() -> some View { modifier(BubbleHeaderMenuHost()) }
+}
+
+/// Consume the toolbar's anchors here, before the board's general popover
+/// host. The header keeps its position and the collection gives the rows room.
+private struct BubbleHeaderMenuHost: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var session = BubbleHeaderMenuSession()
+    @State private var reservedHeight: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.bubbleHeaderMenuSession, session)
+            .environment(\.hasBubbleMenuHost, true)
+            .padding(.bottom, reservedHeight)
+            .overlayPreferenceValue(BubbleMenuPreference.self) { anchors in
+                let requests = anchors.requests
+                GeometryReader { geometry in
+                    ZStack(alignment: .topLeading) {
+                        if let request = requests.last {
+                            BubbleHeaderMenu(request: request, anchor: geometry[request.anchor],
+                                            headerSize: geometry.size, board: geometry.bounds(of: .named(BubbleMenuCoordinateSpace.board)),
+                                            reservedHeight: $reservedHeight)
+                                .id(request.id)
+                                .transition(reduceMotion ? .identity : .modifier(
+                                    active: BubbleMenuReveal(progress: 0), identity: BubbleMenuReveal(progress: 1)))
+                        }
+                    }
+                    .environment(\.activeBubbleMenuID, requests.last?.id)
+                    .animation(reduceMotion ? nil : DaBinBubbleMotion.release, value: requests.last?.id)
+                }
+                .onChange(of: requests.last?.id) { _, id in
+                    if id == nil { reservedHeight = 0 }
+                }
+            }
+            .transformPreference(BubbleMenuPreference.self) { $0.requests.removeAll() }
+    }
+}
+
+/// A panel with pinned controls can request space for its smallest usable scroll viewport.
+struct BubbleMenuMinimumViewportHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct BubbleHeaderMenu: View {
+    let request: BubbleMenuRequest
+    let anchor: CGRect
+    let headerSize: CGSize
+    let board: CGRect?
+    @Binding var reservedHeight: CGFloat
+    @State private var measured: CGSize = .zero
+    @State private var minimumViewportHeight: CGFloat = 0
+    @Environment(\.bubbleMenuReveal) private var reveal
+    @Environment(\.activeBubbleMenuID) private var activeID
+    @Environment(\.layoutDirection) private var direction
+
+    var body: some View {
+        let available = max(1, headerSize.width - 12)
+        let width = min(available, max(1, measured.width))
+        // Use half the board unless this panel needs more room for one complete row.
+        // Keep the physical board limit even when a project name spans many lines.
+        let headerBottom = headerSize.height - reservedHeight
+        let maximumHeight = board.map {
+            max(1, min(max($0.height / 2, minimumViewportHeight), $0.maxY - headerBottom - 24))
+        } ?? 184
+        let height = min(maximumHeight, max(1, measured.height))
+        let placement = BubbleMenuSizing.horizontalPlacement(opener: anchor, width: width, viewport: headerSize.width,
+                                                            inset: 6, direction: direction)
+        let pivot = UnitPoint(x: placement.pivot, y: 0)
+        let region = CGRect(x: placement.origin, y: headerBottom + 3, width: width, height: height)
+        ZStack(alignment: .topLeading) {
+            if activeID == request.id {
+                BubbleMenuOutsideClick(regions: [anchor, region], dismiss: request.relinquish ?? request.dismiss)
+                    .accessibilityHidden(true)
+            }
+            ScrollView(.vertical) {
+                request.panel
+                    .environment(\.bubbleMenuWidth, available)
+                    .environment(\.bubbleMenuViewportHeight, maximumHeight)
+                    .onPreferenceChange(BubbleMenuMinimumViewportHeight.self) { minimumViewportHeight = $0 }
+                    .environment(\.opaqueBubbleMenuFaces, true)
+                    .environment(\.activeBubbleMenuID, request.id)
+                    .fixedSize(horizontal: true, vertical: true)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                        if size.height > 0, activeID == request.id { measured = size }
+                    }
+                    .background {
+                        if let presented = request.formIsPresented {
+                            BubbleMenuKeyboard(targets: [], selected: nil, isPresented: presented,
+                                dismiss: request.dismiss, formOnly: true)
+                                .frame(width: 0, height: 0).accessibilityHidden(true)
+                        }
+                    }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(width: width, height: height, alignment: .topLeading)
+            .onChange(of: height) { _, newHeight in
+                if measured.height > 0, activeID == request.id { reservedHeight = newHeight + 6 }
+            }
+            .opacity(measured.height > 0 ? reveal : 0)
+            .scaleEffect(0.95 + 0.05 * reveal, anchor: pivot)
+            .offset(x: placement.offset, y: region.minY - 4 * (1 - reveal))
+            .onExitCommand(perform: request.dismiss)
+            .accessibilityElement(children: .contain)
+            .accessibilitySortPriority(100)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(activeID == request.id)
+        .accessibilityHidden(activeID != request.id)
+    }
+}
+
 private struct BubbleMenuOverlay: View {
     let request: BubbleMenuRequest?
+    let resizeButton: Anchor<CGRect>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.daBinWorkspaceStyle) private var style
 
@@ -134,7 +328,8 @@ private struct BubbleMenuOverlay: View {
         ZStack {
             if let request {
                 GeometryReader { bounds in
-                    BubbleMenuLayer(request: request, anchor: bounds[request.anchor], board: bounds.size)
+                    BubbleMenuLayer(request: request, anchor: bounds[request.anchor], board: bounds.size,
+                                    resizeButton: resizeButton.map { bounds[$0] })
                 }
                 .id(request.id)
                 .transition(reduceMotion ? .identity : .modifier(
@@ -157,7 +352,7 @@ private final class BubblePopoverOwner {
     weak var window: NSWindow?
 }
 private struct BubblePopoverOwnerKey: EnvironmentKey {
-    static let defaultValue: BubblePopoverOwner? = nil
+    static var defaultValue: BubblePopoverOwner? { nil }
 }
 private extension EnvironmentValues {
     var bubblePopoverOwner: BubblePopoverOwner? {
@@ -189,9 +384,11 @@ private struct DaBinPopoverAnchor<Panel: View>: ViewModifier {
     let edge: Edge
     let options: Bool
     let returnClosesForm: Bool
+    let handlesMenuKeys: Bool
     @ViewBuilder let panel: () -> Panel
     @State private var id = UUID()
     @State private var owner = BubblePopoverOwner()
+    @Environment(\.bubbleHeaderMenuSession) private var headerSession
     @Environment(\.hasBubbleMenuHost) private var hasHost
     @Environment(\.daBinWorkspaceStyle) private var style
     @Environment(\.daBinAccent) private var accent
@@ -203,14 +400,14 @@ private struct DaBinPopoverAnchor<Panel: View>: ViewModifier {
         // keyboard focus and its enclosing native text editor survive a switch.
         content
             .background {
-                if style == .bubble && !inline {
+                if !inline && (style == .bubble || returnClosesForm) {
                     BubblePopoverAnchorWindow(owner: owner).frame(width: 0, height: 0).accessibilityHidden(true)
                 }
             }
             .popover(isPresented: Binding(get: { presented && !inline }, set: { if !inline { presented = $0 } }),
                      arrowEdge: edge) {
                 DaBinPopoverSurface(content: panel().daBinBubbleMenuHost(
-                    formPresented: style == .bubble ? $presented : nil,
+                    formPresented: (style == .bubble || returnClosesForm) && !handlesMenuKeys ? $presented : nil,
                     returnClosesForm: returnClosesForm))
                     .environment(\.bubblePopoverOwner, owner)
                     .environment(\.daBinWorkspaceStyle, style)
@@ -218,16 +415,26 @@ private struct DaBinPopoverAnchor<Panel: View>: ViewModifier {
                     .environment(\.colorScheme, scheme)
             }
             .anchorPreference(key: BubbleMenuPreference.self, value: .bounds) { anchor in
-                guard inline && presented else { return [] }
+                guard inline && presented else { return .init() }
                 let presentationID = id
-                return [BubbleMenuRequest(id: presentationID, anchor: anchor,
+                return .init(requests: [BubbleMenuRequest(id: presentationID, anchor: anchor,
                     panel: AnyView(panel().environment(\.daBinWorkspaceStyle, style)
                         .environment(\.daBinAccent, accent).environment(\.colorScheme, scheme)),
-                    preferredEdge: edge, dismiss: { presented = false },
-                    formIsPresented: { presented && id == presentationID })]
+                    preferredEdge: edge, dismiss: { if id == presentationID { presented = false } },
+                    formIsPresented: handlesMenuKeys ? nil : { presented && id == presentationID })])
             }
-            .onChange(of: presented) { _, open in if !open { id = UUID() } }
-            .onDisappear { if presented { presented = false } }
+            .onChange(of: presented) { _, open in
+                if open && inline {
+                    headerSession?.open(id) { presented = false }
+                } else if !open {
+                    headerSession?.close(id)
+                    id = UUID()
+                }
+            }
+            .onDisappear {
+                headerSession?.close(id)
+                if presented { presented = false }
+            }
     }
 }
 
@@ -237,10 +444,12 @@ private struct BubbleMenuLayer: View {
     let request: BubbleMenuRequest
     let anchor: CGRect
     let board: CGSize
+    let resizeButton: CGRect?
     @State private var panelSize: CGSize = .zero
     @Environment(\.bubbleMenuReveal) private var reveal
     @Environment(\.activeBubbleMenuID) private var activeID
-    private var widthLimit: CGFloat { max(1, min(320, board.width - 16)) }
+    @Environment(\.layoutDirection) private var direction
+    private var widthLimit: CGFloat { max(1, board.width - 16) }
 
     var body: some View {
         let roomBelow = max(1, board.height - anchor.maxY - 8)
@@ -253,16 +462,24 @@ private struct BubbleMenuLayer: View {
         // Slide it inside the viewport so its last row and actions stay visible.
         // Larger menus use this same bounded viewport and can scroll.
         let h = min(max(1, board.height - 8), max(1, panelSize.height))
-        let x = max(5, min(anchor.midX > board.width / 2 ? anchor.maxX - w : anchor.minX, board.width - w - 5))
+        let placement = BubbleMenuSizing.horizontalPlacement(opener: anchor, width: w, viewport: board.width,
+                                                            inset: 8, direction: direction)
         let preferredY = above ? anchor.minY - 4 - h : anchor.maxY + 4
         let y = max(4, min(preferredY, board.height - h - 4))
         let offscreen = !CGRect(origin: .zero, size: board).intersects(anchor)
-        let pivot = UnitPoint(x: min(1, max(0, (anchor.midX - x) / w)),
+        let pivot = UnitPoint(x: placement.pivot,
                               y: min(1, max(0, (anchor.midY - y) / h)))
         let remaining = 1 - reveal
 
         ZStack(alignment: .topLeading) {
-            Color.black.opacity(0.46 * min(1, max(0, reveal))).contentShape(Rectangle())
+            // Exclude the opener. A Create menu shown by hover can then accept
+            // a deliberate click on + without treating it as an outside click.
+            let outside = Path { path in
+                path.addRect(CGRect(origin: .zero, size: board))
+                path.addRect(anchor)
+                if let resizeButton { path.addRect(resizeButton) }
+            }
+            Color.clear.contentShape(outside, eoFill: true)
                 .onTapGesture(perform: request.dismiss).accessibilityHidden(true)
             ScrollView(.vertical) {
                 request.panel
@@ -276,19 +493,28 @@ private struct BubbleMenuLayer: View {
                         }
                     }
                     .accessibilityHidden(activeID != request.id)
+                    .environment(\.bubbleMenuWidth, widthLimit)
+                    .environment(\.bubbleMenuViewportHeight,
+                                 min(max(roomAbove, roomBelow), max(184, board.height * 0.4)))
                     .environment(\.opaqueBubbleMenuFaces, true)
                     .fixedSize(horizontal: true, vertical: true)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { panelSize = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(width: w, height: h, alignment: .topLeading)
-            .scaleEffect(x: 1 - 0.11 * remaining, y: 1 - 0.21 * remaining, anchor: pivot)
+            .scaleEffect(1 - 0.045 * remaining, anchor: pivot)
             .opacity(min(1, max(0, reveal)))
-            .offset(x: x, y: y + (above ? 5 : -5) * remaining)
+            .offset(x: placement.offset, y: y + (above ? 5 : -5) * remaining)
             .onExitCommand(perform: request.dismiss)
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
             .accessibilitySortPriority(100)
+        }
+        .background {
+            if activeID == request.id {
+                BubbleMenuOutsideClick(dismiss: request.relinquish ?? request.dismiss)
+                    .accessibilityHidden(true)
+            }
         }
         .allowsHitTesting(activeID == request.id)
         .accessibilityHidden(activeID != request.id)
@@ -297,45 +523,139 @@ private struct BubbleMenuLayer: View {
     }
 }
 
+/// The toolbar button can move as its project label or window changes size.
+struct BubbleMenuResizeButton: View {
+    var body: some View {
+        BubbleResizeMarker()
+            .anchorPreference(key: BubbleMenuPreference.self, value: .bounds) { .init(resizeButton: $0) }
+    }
+
+    static func contains(_ point: NSPoint, in window: NSWindow) -> Bool {
+        BubbleResizeMarker.Marker.contains(point, in: window)
+    }
+}
+
+private struct BubbleResizeMarker: NSViewRepresentable {
+    final class Marker: NSView {
+        private static let markers = NSMapTable<NSWindow, Marker>.weakToWeakObjects()
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if let window, Self.markers.object(forKey: window) === self {
+                Self.markers.removeObject(forKey: window)
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { Self.markers.setObject(self, forKey: window) }
+        }
+
+        static func contains(_ pointInWindow: NSPoint, in window: NSWindow) -> Bool {
+            guard let marker = markers.object(forKey: window), !marker.isHiddenOrHasHiddenAncestor else { return false }
+            return marker.visibleRect.contains(marker.convert(pointInWindow, from: nil))
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func updateNSView(_ view: Marker, context: Context) {}
+}
+
 private struct BubbleMenuFocusTarget {
     let id: UUID
     let focus: () -> Void
     let activate: () -> Void
+    let submenu: String?
 }
 private struct BubbleMenuFocusOptions: PreferenceKey {
-    static let defaultValue: [BubbleMenuFocusTarget] = []
+    static var defaultValue: [BubbleMenuFocusTarget] { [] }
     static func reduce(value: inout [BubbleMenuFocusTarget], nextValue: () -> [BubbleMenuFocusTarget]) {
         value.append(contentsOf: nextValue())
     }
 }
 
-private struct BubbleMenuLabelLayout: Layout {
-    private func proposal(for subview: LayoutSubview, width: CGFloat?) -> ProposedViewSize {
-        ProposedViewSize(width: min(subview.sizeThatFits(.unspecified).width, width ?? 248, 248), height: nil)
+/// A common symbol column keeps action names aligned, including when a name wraps.
+private struct BubbleMenuLabelStyle: LabelStyle {
+    static let symbolWidth: CGFloat = 18
+    static let spacing: CGFloat = 8
+    static var textInset: CGFloat { symbolWidth + spacing }
+
+    let tint: Color
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Self.spacing) {
+            configuration.icon
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(contrast == .increased ? Palette.foreground : tint)
+                .frame(width: Self.symbolWidth)
+            configuration.title
+        }
     }
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let label = subviews.first else { return .zero }
-        return label.sizeThatFits(self.proposal(for: label, width: proposal.width))
+}
+
+private struct BubbleCommandViewportKey: EnvironmentKey {
+    static let defaultValue: CGSize? = nil
+}
+
+private extension EnvironmentValues {
+    var bubbleCommandViewport: CGSize? {
+        get { self[BubbleCommandViewportKey.self] }
+        set { self[BubbleCommandViewportKey.self] = newValue }
     }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+}
+
+/// Buttons originate inside arbitrary view builders. AppKit can reveal the
+/// actual row even when a SwiftUI scroll reader cannot resolve its nested ID.
+private struct BubbleSelectedRow: NSViewRepresentable {
+    let viewport: CGSize
+
+    final class Marker: NSView {
+        var viewport: CGSize?
+        private var pendingReveal = false
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            revealAfterLayout()
+        }
+        func revealAfterLayout() {
+            guard window != nil, !pendingReveal else { return }
+            pendingReveal = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.pendingReveal = false
+                guard self.window != nil, let document = self.enclosingScrollView?.documentView else { return }
+                document.scrollToVisible(document.convert(self.bounds, from: self))
+            }
+        }
+    }
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func updateNSView(_ marker: Marker, context: Context) {
+        guard marker.viewport != viewport else { return }
+        marker.viewport = viewport
+        marker.revealAfterLayout()
     }
 }
 
 private struct BubbleMenuButtonStyle: PrimitiveButtonStyle {
     let dismiss: () -> Void
     @Binding var selected: UUID?
+    var submenu: String? = nil
 
     func makeBody(configuration: Configuration) -> some View {
-        Option(configuration: configuration, dismiss: dismiss, selected: $selected)
+        Option(configuration: configuration, dismiss: dismiss, selected: $selected, submenu: submenu)
     }
 
     private struct Option: View {
         let configuration: PrimitiveButtonStyleConfiguration
         let dismiss: () -> Void
         @Binding var selected: UUID?
+        let submenu: String?
         @Environment(\.isEnabled) private var enabled
         @Environment(\.daBinAccent) private var accent
+        @Environment(\.bubbleCommandViewport) private var viewport
         @State private var id = UUID()
         @FocusState private var focused: Bool
         @State private var hovered = false
@@ -348,93 +668,222 @@ private struct BubbleMenuButtonStyle: PrimitiveButtonStyle {
 
         var body: some View {
             Button(role: configuration.role, action: activate) {
-                BubbleMenuLabelLayout { configuration.label }
-                    .labelStyle(.titleAndIcon)
-                    .font(.system(size: 12, weight: .medium))
+                configuration.label
+                    .labelStyle(BubbleMenuLabelStyle(tint: configuration.role == .destructive ? Palette.task : accent))
+                    .daBinFont(13, weight: .medium)
                     .foregroundStyle(configuration.role == .destructive ? Palette.task : Palette.foreground)
                     .multilineTextAlignment(.leading)
                     .lineLimit(nil)
-                    .padding(.horizontal, 11).padding(.vertical, 5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                     .background {
-                        DaBinBubbleShape(role: .control).fill(Palette.bubbleBackdrop.opacity(0.92))
-                        DaBinBubbleSurface(tint: accent, role: .control)
+                        BubbleMenuRowFill(tint: accent, highlighted: enabled && (selected == id || focused || hovered))
                     }
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .focused($focused)
+            .background {
+                if let viewport, selected == id { BubbleSelectedRow(viewport: viewport).accessibilityHidden(true) }
+            }
             .id(id)
             .onHover { hovered = $0 }
             .opacity(enabled ? 1 : 0.54)
-            .brightness(enabled && (selected == id || focused || hovered) ? 0.085 : 0)
             .onChange(of: focused) { _, hasFocus in if hasFocus { selected = id } }
             .preference(key: BubbleMenuFocusOptions.self, value: enabled ? [
-                BubbleMenuFocusTarget(id: id, focus: { selected = id; focused = true }, activate: activate)
+                BubbleMenuFocusTarget(id: id, focus: { selected = id; focused = true }, activate: activate, submenu: submenu)
             ] : [])
         }
     }
 }
 
-private struct BubbleMenuPanel<Options: View>: View {
-    let title: String
-    let dismiss: () -> Void
-    let isPresented: () -> Bool
-    @ViewBuilder let options: () -> Options
-    private struct Page: Identifiable {
+/// Size short lists to their contents. Long project or action lists get their
+/// own viewport, so opening one never pushes a whole screen of cards away.
+private struct BubbleCommandList<Rows: View>: View {
+    let availableWidth: CGFloat
+    let maximumHeight: CGFloat
+    @ViewBuilder let rows: () -> Rows
+    @State private var contentSize: CGSize = .zero
+
+    var body: some View {
+        let overflows = contentSize.height > maximumHeight
+        // AppKit can place a persistent scroller outside the content width.
+        // Reserve its real width even when the attached mouse changes style.
+        let scrollerWidth = overflows ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        let widthLimit = max(1, availableWidth - scrollerWidth)
+        let height = min(maximumHeight, max(1, contentSize.height))
+        // Keep one set of rows mounted when resizing crosses the scrolling
+        // threshold. Replacing this subtree also replaces the focused command.
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 1, content: rows)
+                .frame(width: widthLimit, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { contentSize = $0 }
+                .environment(\.bubbleCommandViewport, overflows ? CGSize(width: widthLimit, height: height) : nil)
+                .environment(\.bubbleMenuWidth, widthLimit)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicatorsFlash(trigger: overflows)
+        .frame(width: availableWidth, height: height, alignment: .topLeading)
+    }
+}
+
+private struct BubbleMenuPageEntrance: ViewModifier {
+    var movingBack: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var arrived = false
+
+    func body(content: Content) -> some View {
+        let atRest = reduceMotion || arrived
+        content
+            .offset(x: atRest ? 0 : movingBack ? -9 : 9)
+            .opacity(atRest ? 1 : 0.6)
+            .onAppear {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { arrived = true }
+            }
+    }
+}
+
+/// The active card can carry its submenu path into a new row when a responsive
+/// list changes columns. Standalone and header menus create their own path.
+@MainActor final class BubbleMenuPath: ObservableObject {
+    fileprivate struct Page: Identifiable {
         let id = UUID()
         let title: String
         let content: AnyView
     }
 
-    @State private var pages: [Page] = []
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Published fileprivate var pages: [Page] = []
+}
+
+struct BubbleMenuPanel<Options: View>: View {
+    let title: String
+    let fillsAttachment: Bool
+    let attachmentViewportHeight: CGFloat?
+    let dismiss: () -> Void
+    let isPresented: () -> Bool
+    @ViewBuilder let options: () -> Options
+    @StateObject private var path: BubbleMenuPath
+    private var pages: [BubbleMenuPath.Page] { path.pages }
     @State private var selected: UUID?
     @Environment(\.daBinAccent) private var accent
 
+    @Environment(\.bubbleMenuWidth) private var menuWidth
+    @Environment(\.bubbleMenuViewportHeight) private var hostViewportHeight
+    @State private var restoreSubmenu: String?
+    @State private var movingBack = false
+    @Environment(\.daBinTextSize) private var textSize
+
+    init(title: String, fillsAttachment: Bool = false, viewportHeight: CGFloat? = nil, path: BubbleMenuPath? = nil,
+         dismiss: @escaping () -> Void, isPresented: @escaping () -> Bool,
+         @ViewBuilder options: @escaping () -> Options) {
+        self.title = title
+        self.fillsAttachment = fillsAttachment
+        self.attachmentViewportHeight = viewportHeight
+        _path = StateObject(wrappedValue: path ?? BubbleMenuPath())
+        self.dismiss = dismiss
+        self.isPresented = isPresented
+        self.options = options
+    }
+
+    private var maximumCommandHeight: CGFloat {
+        // Attached menus share the viewport with the card. A floating menu's
+        // host already allocated its own space below the trigger.
+        let budget: CGFloat
+        if let attachmentViewportHeight {
+            budget = min(attachmentViewportHeight, max(188, attachmentViewportHeight * 0.6))
+        } else {
+            budget = hostViewportHeight ?? 188
+        }
+        // Leave room for the title or Back control, divider and padding.
+        return min(300, max(1, budget - 56))
+    }
+
     private func goBackOrDismiss() {
-        if pages.isEmpty { dismiss() } else {
+        if let previous = path.pages.popLast() {
+            movingBack = true
+            restoreSubmenu = previous.title
             selected = nil
-            pages.removeLast()
+        } else {
+            dismiss()
         }
     }
 
-    var body: some View {
-        let motionEnabled = !reduceMotion
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 7) {
-                if !pages.isEmpty {
-                    Button(action: goBackOrDismiss) { Image(systemName: "chevron.left") }
-                        .buttonStyle(.plain).accessibilityLabel("Back to previous menu")
+    private func lane(_ depth: Int, active: Bool, availableWidth: CGFloat) -> some View {
+        let page = depth > 0 && depth <= pages.count ? pages[depth - 1] : nil
+        return VStack(alignment: .leading, spacing: 2) {
+            if let page, active {
+                Button(action: goBackOrDismiss) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.backward")
+                            .font(.system(size: 10, weight: .bold))
+                        Text(page.title)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                Text(pages.last?.title ?? title).font(.system(size: 11, weight: .semibold))
-                Button(action: dismiss) { Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)) }
-                    .buttonStyle(.plain).accessibilityLabel("Close menu")
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .accessibilityLabel("Back to previous menu")
+                .padding(.horizontal, 9)
+            } else {
+                Text(page?.title ?? title)
+                    .padding(.horizontal, 9)
+                    .frame(minHeight: 28, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
             }
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .background { DaBinBubbleSurface(tint: accent, role: .control) }
-            VStack(alignment: .leading, spacing: 3) {
-                if let page = pages.last { page.content.id(page.id) } else { options() }
+            Divider().padding(.horizontal, 9)
+            BubbleCommandList(availableWidth: availableWidth, maximumHeight: maximumCommandHeight) {
+                if let page { page.content }
+                else { options() }
             }
-                .buttonStyle(BubbleMenuButtonStyle(dismiss: dismiss, selected: $selected))
-                .labelStyle(.titleAndIcon)
-                .keyframeAnimator(initialValue: CGFloat(1), trigger: reduceMotion ? nil : pages.last?.id) { rows, scale in
-                    rows.scaleEffect(motionEnabled ? scale : 1, anchor: .topLeading)
-                } keyframes: { _ in
-                    LinearKeyframe(0.97, duration: 0.045)
-                    SpringKeyframe(1, duration: 0.24, spring: .snappy)
-                }
+            .buttonStyle(BubbleMenuButtonStyle(dismiss: dismiss, selected: $selected))
+            .labelStyle(.titleAndIcon)
         }
-        .fixedSize(horizontal: true, vertical: false)
-        .padding(3)
-        .environment(\.bubbleMenuNavigation, BubbleMenuNavigation(selected: $selected, dismiss: dismiss) { title, content in
+        .daBinFont(12, weight: .semibold)
+        .foregroundStyle(Palette.muted)
+        .frame(width: availableWidth, alignment: .leading)
+        .modifier(BubbleMenuPageEntrance(movingBack: movingBack))
+        .id(page?.id)
+        .environment(\.bubbleMenuWidth, availableWidth)
+        .environment(\.bubbleMenuNavigation, BubbleMenuNavigation(selected: $selected, dismiss: dismiss) { name, content in
             selected = nil
-            pages.append(Page(title: title, content: content))
+            restoreSubmenu = nil
+            movingBack = false
+            path.pages = Array(pages.prefix(depth)) + [BubbleMenuPath.Page(title: name, content: content)]
         })
+        // On a wide surface the parent stays clickable; arrow-key navigation
+        // belongs only to the level the user just opened.
+        .transformPreference(BubbleMenuFocusOptions.self) { if !active { $0 = [] } }
+    }
+
+    var body: some View {
+        let minimumLane = max(208, textSize.points(208))
+        let sideBySide = !pages.isEmpty && menuWidth >= minimumLane * 2
+        let widthPerLane = BubbleMenuSizing.panelWidth(available: menuWidth, compact: minimumLane,
+                                                     maximum: max(320, textSize.points(320)))
+        let preferredWidth = sideBySide ? min(menuWidth, widthPerLane * 2) : widthPerLane
+        let panelWidth = fillsAttachment && menuWidth > 0 ? menuWidth : preferredWidth
+        let contentWidth = max(1, panelWidth - 14)
+        let laneWidth = sideBySide ? (contentWidth - 9) / 2 : contentWidth
+        HStack(alignment: .top, spacing: 4) {
+            if sideBySide {
+                lane(pages.count - 1, active: false, availableWidth: laneWidth)
+                Rectangle().fill(Palette.line).frame(width: 1).accessibilityHidden(true)
+            }
+            lane(pages.count, active: true, availableWidth: laneWidth)
+        }
+        .padding(7)
+        .background { DaBinBubbleSurface(tint: accent, role: .card) }
+        .environment(\.opaqueBubbleMenuFaces, true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(pages.last?.title ?? title)
         .accessibilityIdentifier("bubble-action-menu")
         .overlayPreferenceValue(BubbleMenuFocusOptions.self) { targets in
-            BubbleMenuKeyboard(targets: targets, selected: selected, isPresented: isPresented, dismiss: goBackOrDismiss)
+            BubbleMenuKeyboard(targets: targets, selected: selected, isPresented: isPresented,
+                dismiss: goBackOrDismiss, canGoBack: !pages.isEmpty, restoreSubmenu: restoreSubmenu, leave: dismiss)
                 .id(pages.last?.id)
                 .frame(width: 0, height: 0)
         }
@@ -451,12 +900,19 @@ private struct BubbleMenuKeyboard: NSViewRepresentable {
     let dismiss: () -> Void
     var formOnly = false
     var returnClosesForm = false
+    var canGoBack = false
+    var restoreSubmenu: String?
+    var leave: (() -> Void)?
 
     func makeNSView(context: Context) -> KeyboardView { KeyboardView() }
     func updateNSView(_ view: KeyboardView, context: Context) {
         view.popoverOwner = owner
         view.formOnly = formOnly
         view.returnClosesForm = returnClosesForm
+        view.canGoBack = canGoBack
+        view.rightToLeft = context.environment.layoutDirection == .rightToLeft
+        view.restoreSubmenu = restoreSubmenu
+        view.leave = leave
         view.targets = targets
         if let selected, targets.contains(where: { $0.id == selected }) { view.selected = selected }
         else if !targets.contains(where: { $0.id == view.selected }) { view.selected = nil }
@@ -469,6 +925,10 @@ private struct BubbleMenuKeyboard: NSViewRepresentable {
         weak var popoverOwner: BubblePopoverOwner?
         var formOnly = false
         var returnClosesForm = false
+        var canGoBack = false
+        var rightToLeft = false
+        var restoreSubmenu: String?
+        var leave: (() -> Void)?
         var targets: [BubbleMenuFocusTarget] = []
         var selected: UUID?
         var dismiss: (() -> Void)?
@@ -494,6 +954,20 @@ private struct BubbleMenuKeyboard: NSViewRepresentable {
                 let last = self.targets.count - 1
                 let next: Int
                 switch event.keyCode {
+                case 48:
+                    // Return Tab to AppKit for its normal keyboard focus loop.
+                    self.leave?()
+                    return event
+                case 123, 124:
+                    let backward = event.keyCode == (self.rightToLeft ? 124 : 123)
+                    if backward {
+                        guard self.canGoBack else { return event }
+                        self.dismiss?()
+                        return nil
+                    }
+                    guard let current, self.targets[current].submenu != nil else { return event }
+                    self.targets[current].activate()
+                    return nil
                 case 36, 76, 49:
                     guard let current else { return event }
                     self.targets[current].activate()
@@ -513,6 +987,8 @@ private struct BubbleMenuKeyboard: NSViewRepresentable {
         private func owns(_ event: NSEvent) -> Bool {
             guard let panel = window, panel.isVisible, let key = NSApp.keyWindow,
                   event.window === key else { return false }
+            // A child calendar in a native popover owns this level of Escape/Return.
+            if panel.childWindows?.contains(where: { $0.isVisible && $0.canBecomeKey }) == true { return false }
             if let editor = key.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
             if panel === key {
                 // The enclosing form can handle Escape from an ordinary field.
@@ -529,10 +1005,18 @@ private struct BubbleMenuKeyboard: NSViewRepresentable {
         }
 
         func focusFirstOptionIfNeeded() {
-            guard !sentInitialFocus, window != nil, let first = targets.first else { return }
+            // Start at the first enabled row on entry or when the previously
+            // selected command has been removed while the menu is open.
+            guard !sentInitialFocus || selected == nil, window != nil,
+                  isPresented?() == true, !targets.isEmpty else { return }
+            let first = restoreSubmenu.flatMap { name in targets.first(where: { $0.submenu == name }) } ?? targets[0]
             sentInitialFocus = true
             selected = first.id
-            Task { @MainActor [weak self] in if self?.window != nil, self?.isPresented?() == true { first.focus() } }
+            Task { @MainActor [weak self] in
+                guard let self, self.window != nil, self.isPresented?() == true,
+                      self.selected == first.id else { return }
+                first.focus()
+            }
         }
     }
 }
@@ -559,11 +1043,12 @@ private struct DaBinPopoverSurface<Content: View>: View {
 /// identifies our menus when SwiftUI materializes them in AppKit. This keeps
 /// system editing, Services and menu-bar commands outside the styling boundary.
 enum DaBinMenuHeading: String, CaseIterable {
-    case capture = "Capture actions", task = "Task actions", project = "Project actions"
+    case capture = "Capture actions", task = "Task actions", project = "Project actions", moreActions = "More actions"
     case projectChoice = "Choose a project", grouping = "Group captures", filters = "Filter captures"
     case attachments = "Attachments", files = "Saved files", taskChoice = "Attach to task"
     case export = "Export and manage", timelineExport = "Timeline export", date = "Saved date"
     case source = "Source application", origin = "Capture origin", formatting = "Text and font"
+    case aiTool = "AI tool", mcpServer = "MCP server"
     case paragraph = "Paragraphs and lists", color = "Text color", note = "Note actions"
     case reminder = "Snooze reminder", recurrence = "Repeat task", zoom = "Preview size"
     case day = "Choose a day", robot = "Robot home", corner = "Display corner"
@@ -584,19 +1069,21 @@ struct DaBinChoiceMenu<Value: Hashable>: View {
     @Binding var selection: Value
     let values: [Value]
     let name: (Value) -> String
+    let image: ((Value) -> Image?)?
     var symbol: String?
     var showsTitle = true
     @Environment(\.daBinWorkspaceStyle) private var style
     @Environment(\.hasBubbleMenuHost) private var hasHost
 
     init(_ title: String, heading: DaBinMenuHeading, selection: Binding<Value>, values: [Value],
-         symbol: String? = nil, showsTitle: Bool = true, name: @escaping (Value) -> String) {
+         symbol: String? = nil, showsTitle: Bool = true, image: ((Value) -> Image?)? = nil, name: @escaping (Value) -> String) {
         self.title = title
         self.heading = heading
         _selection = selection
         self.values = values
         self.symbol = symbol
         self.showsTitle = showsTitle
+        self.image = image
         self.name = name
     }
 
@@ -607,19 +1094,30 @@ struct DaBinChoiceMenu<Value: Hashable>: View {
                 DaBinMenu(heading) {
                     ForEach(values, id: \.self) { value in
                         DaBinMenuAction { selection = value } label: {
-                            if value == selection { Label(name(value), systemImage: "checkmark") }
-                            else { choiceLabel(value) }
+                            HStack(spacing: 8) {
+                                choiceLabel(value)
+                                Spacer(minLength: 0)
+                                Image(systemName: "checkmark")
+                                    .daBinFont(12, weight: .semibold)
+                                    .foregroundStyle(Palette.foreground)
+                                    .opacity(value == selection ? 1 : 0)
+                                    .accessibilityHidden(true)
+                            }
                         }
                         .accessibilityAddTraits(value == selection ? .isSelected : [])
                         .accessibilityIdentifier("\(heading.rawValue)-choice-\(value)")
                     }
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 7) {
                         choiceLabel(selection).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Palette.muted)
                             .accessibilityHidden(true)
                     }
-                    .padding(DaBinBubbleShape.contentInsets(for: .control))
+                    .daBinFont(13, weight: .medium)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .frame(minHeight: 28)
                 }
                 .accessibilityLabel(title).accessibilityValue(name(selection))
             }
@@ -633,7 +1131,36 @@ struct DaBinChoiceMenu<Value: Hashable>: View {
     }
 
     @ViewBuilder private func choiceLabel(_ value: Value) -> some View {
-        if let symbol { Label(name(value), systemImage: symbol) } else { Text(name(value)) }
+        if let artwork = image?(value) {
+            Label { Text(name(value)) } icon: {
+                artwork.renderingMode(.original).resizable().scaledToFit().frame(width: 15, height: 15)
+            }
+        } else if let symbol { Label(name(value), systemImage: symbol) } else { Text(name(value)) }
+    }
+}
+
+/// The same control surface stays on the opener while its menu is visible.
+private struct BubbleMenuTriggerStyle: ButtonStyle {
+    let accent: Color
+    let open: Bool
+    let focused: Bool
+    let hovered: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(Palette.foreground)
+            .background {
+                DaBinBubbleSurface(tint: accent, role: .control, highlighted: open || focused || hovered,
+                                   pressed: configuration.isPressed)
+            }
+            .overlay {
+                if open || focused {
+                    DaBinBubbleShape(role: .control).strokeBorder(accent, lineWidth: focused ? 1.5 : 1)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
     }
 }
 
@@ -643,7 +1170,14 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
     @Environment(\.bubbleMenuNavigation) private var navigation
     @Environment(\.daBinAccent) private var accent
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.bubbleCardMenu) private var attachment
+    @Environment(\.bubbleHeaderMenuSession) private var headerSession
     @State private var presented = false
+    @Environment(\.bubbleMenuGrid) private var grid
+    @Environment(\.bubbleFloatingMenuSource) private var floatingSource
+    @State private var triggerHovered = false
+    @State private var sourceID = UUID()
+    @State private var floatingMenu: OpenBubbleFloatingMenu?
     @State private var menuID = UUID()
     @FocusState private var triggerFocused: Bool
     let heading: DaBinMenuHeading
@@ -658,6 +1192,8 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
     }
 
     private func closeMenu() {
+        grid?.floating.release(source: sourceID)
+        floatingMenu = nil
         presented = false
         triggerFocused = true
     }
@@ -669,36 +1205,73 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
             } label: {
                 HStack(spacing: 6) {
                     label()
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                    Spacer(minLength: 3)
+                    Image(systemName: "chevron.forward").font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Palette.muted)
                 }
             }
-            .buttonStyle(BubbleMenuButtonStyle(dismiss: {}, selected: navigation.selected))
+            .buttonStyle(BubbleMenuButtonStyle(dismiss: {}, selected: navigation.selected, submenu: heading.rawValue))
             .accessibilityLabel(heading.rawValue)
+        } else if workspaceStyle == .bubble, let attachment, attachment.heading == heading {
+            Button {
+                if attachment.isOpen { attachment.dismiss() }
+                else { attachment.present(AnyView(content()), accent) { triggerFocused = true } }
+            } label: { label() }
+            .buttonStyle(.plain)
+            .focused($triggerFocused)
+            .onAppear { attachment.registerFocusReturn { triggerFocused = true } }
         } else if workspaceStyle == .bubble && hasHost {
             Button {
                 if presented { closeMenu() }
                 else {
                     menuID = UUID()
+                    if let grid, let floatingSource {
+                        let menu = OpenBubbleFloatingMenu(id: menuID)
+                        grid.floating.remember(menu, cardID: floatingSource, source: sourceID)
+                        floatingMenu = menu
+                    }
+                    headerSession?.open(menuID) { presented = false }
                     presented = true
                 }
-            } label: {
-                label()
-                    .background { DaBinBubbleSurface(tint: accent, role: .control).opacity(0.74) }
-            }
-            .buttonStyle(.plain)
+            } label: { label() }
+            .buttonStyle(BubbleMenuTriggerStyle(accent: accent, open: presented, focused: triggerFocused, hovered: triggerHovered))
+            .onHover { triggerHovered = $0 }
             .focused($triggerFocused)
             .anchorPreference(key: BubbleMenuPreference.self, value: .bounds) { anchor in
-                guard presented else { return [] }
+                guard presented else { return .init() }
                 let presentationID = menuID
-                let panel = BubbleMenuPanel(title: heading.rawValue, dismiss: closeMenu,
+                // An outgoing menu can remain mounted while the same trigger
+                // opens its replacement. Only the matching presentation owns it.
+                let close: () -> Void = {
+                    if presented && menuID == presentationID { closeMenu() }
+                }
+                let panel = BubbleMenuPanel(title: heading.rawValue, path: floatingMenu?.path, dismiss: close,
                     isPresented: { presented && menuID == presentationID }, options: content)
                     .environment(\.daBinAccent, accent)
                     .environment(\.colorScheme, scheme)
                     .environment(\.daBinWorkspaceStyle, workspaceStyle)
-                return [BubbleMenuRequest(id: menuID, anchor: anchor, panel: AnyView(panel),
-                                          preferredEdge: .bottom, dismiss: closeMenu)]
+                return .init(requests: [BubbleMenuRequest(id: menuID, anchor: anchor, panel: AnyView(panel),
+                                          preferredEdge: .bottom, dismiss: close,
+                                          relinquish: {
+                                              if presented && menuID == presentationID {
+                                                  grid?.floating.release(source: sourceID)
+                                                  floatingMenu = nil
+                                                  presented = false
+                                              }
+                                          })])
             }
-            .onDisappear { presented = false }
+            .onAppear {
+                guard let floatingSource, let menu = grid?.floating.take(cardID: floatingSource, source: sourceID) else { return }
+                menuID = menu.id
+                floatingMenu = menu
+                presented = true
+            }
+            .onChange(of: presented) { _, open in if !open { headerSession?.close(menuID) } }
+            .onDisappear {
+                grid?.floating.unmount(source: sourceID)
+                headerSession?.close(menuID)
+                presented = false
+            }
         } else {
             Menu {
                 Text(heading.title)
@@ -714,11 +1287,8 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
 
 extension View {
     func daBinContextMenu<Items: View>(_ heading: DaBinMenuHeading,
-                                       @ViewBuilder items: () -> Items) -> some View {
-        contextMenu {
-            Text(heading.title)
-            items()
-        }
+                                       @ViewBuilder items: @escaping () -> Items) -> some View {
+        modifier(BubbleCardContextMenu(heading: heading, items: items))
     }
 
     /// Registers the observer only while an owned surface is mounted, once per

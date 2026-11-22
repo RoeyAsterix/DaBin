@@ -1,0 +1,334 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// User-editable, local handoff for a particular saved revision. No tool is contacted.
+struct AIWorkHandoffDraft {
+    let deliverable: String
+    let context: String
+    let version: String?
+    let source: URL?
+    let inputs: [String]
+    let approval: String?
+    let followingPrompt: String?
+    var brief: String
+    var constraints = ""
+    var nextQuestion = ""
+    var includeInputs = false
+    var includeApproval = true
+    var includeSource = false
+
+    init(title: String, context: String) {
+        deliverable = title
+        self.context = context
+        version = nil
+        source = nil
+        inputs = []
+        approval = nil
+        followingPrompt = nil
+        brief = ""
+    }
+
+    @MainActor init?(item: Capture, versionNumber: Int?, store: CaptureStore) {
+        guard let work = item.aiWork else { return nil }
+        deliverable = AIWorkInputs.title(item)
+        context = [item.projectName, work.source, item.capturedAt.formatted(date: .abbreviated, time: .standard)]
+            .compactMap { $0 }.joined(separator: " · ")
+        if let path = work.path {
+            let revision = versionNumber.map { "Version " + String($0) }
+            version = [path, revision].compactMap { $0 }.joined(separator: " · ")
+        } else { version = nil }
+        brief = work.isFigmaLinkOnly ? "" : work.prompt
+        followingPrompt = work.followingPrompt
+        source = work.sourceDeliverableURL ?? work.sourceConversationURL
+        let recorded = (work.recordedInputNames ?? []).map { "Attached to the prompt: " + $0 }
+        let linked = (work.confirmedInputIDs ?? []).compactMap { id -> String? in
+            guard let input = store.currentCapture(id: id) else { return "Linked input unavailable. File excluded." }
+            return "Linked by you: " + AIWorkInputs.title(input) + " (" + AIWorkInputs.description(input) + ")"
+        }
+        let references = AIWorkInputs.figmaReferences(in: work).map { "Referenced in the prompt: " + $0.absoluteString }
+        inputs = recorded + references + linked
+        if let mark = item.aiApproval {
+            approval = mark.reason.flatMap { $0.isEmpty ? nil : $0 } ?? "Approved"
+        } else { approval = nil }
+    }
+
+    var text: String {
+        var sections = [deliverable, context]
+        if let version { sections.append(version) }
+        func add(_ heading: String, _ content: String) {
+            let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { sections.append(heading + "\n" + trimmed) }
+        }
+        add("Brief", brief)
+        if includeApproval, let approval { add("Approval", approval) }
+        add("Constraints to keep", constraints)
+        if includeInputs { add("Inputs", inputs.joined(separator: "\n")) }
+        add("Next action", nextQuestion)
+        if includeSource, let source { add("Source", source.absoluteString) }
+        return sections.joined(separator: "\n\n")
+    }
+
+    @MainActor static func fileCandidates(item: Capture, store: CaptureStore) -> [HandoffExportCandidate] {
+        var candidates = [HandoffExportCandidate(capture: item, store: store)]
+        var seen = Set([item.id])
+        for id in item.aiWork?.confirmedInputIDs ?? [] where seen.insert(id).inserted {
+            if let input = store.currentCapture(id: id) {
+                candidates.append(HandoffExportCandidate(capture: input, store: store, selected: false))
+            } else { candidates.append(HandoffExportCandidate(missingID: id)) }
+        }
+        return candidates
+    }
+}
+
+@MainActor struct AIWorkHandoffButton: View {
+    let state: AppState
+    let item: Capture
+    let version: Int?
+    var showsShortTitle = false
+    @State private var editing = false
+
+    var body: some View {
+        Button { editing = true } label: {
+            Label(showsShortTitle ? "Handoff" : "Handoff & export…", systemImage: "square.and.arrow.up")
+        }
+            .accessibilityLabel("Handoff & export")
+            .accessibilityIdentifier("ai-work-handoff-" + item.id.uuidString)
+            .sheet(isPresented: $editing) {
+                if let draft = AIWorkHandoffDraft(item: item, versionNumber: version, store: state.store) {
+                    HandoffExportReview(state: state, title: "Handoff & export",
+                        scope: "Chosen version and inputs you select",
+                        candidates: AIWorkHandoffDraft.fileCandidates(item: item, store: state.store),
+                        draft: draft, close: { editing = false })
+                }
+            }
+    }
+}
+
+@MainActor struct AIWorkHandoffView: View {
+    typealias SaveArchive = @MainActor ([ShelfExportEntry], Int) async throws -> URL?
+
+    @State private var draft: AIWorkHandoffDraft
+    @State private var preview = false
+    @State private var error: String?
+    @State private var plan: HandoffExportPlan?
+    @State private var selected = Set<UUID>()
+    @State private var exporting = false
+    @State private var activePresentation: UUID?
+    let candidates: [HandoffExportCandidate]
+    let scope: String
+    let exported: (URL) -> Void
+    let copy: (String) throws -> Void
+    let close: () -> Void
+    private let saveArchive: SaveArchive
+
+    init(draft: AIWorkHandoffDraft, copy: @escaping (String) throws -> Void, close: @escaping () -> Void,
+         candidates: [HandoffExportCandidate] = [], scope: String = "Chosen version",
+         exported: @escaping (URL) -> Void = { _ in },
+         saveArchive: @escaping SaveArchive = AIWorkHandoffView.saveReviewedArchive) {
+        _draft = State(initialValue: draft)
+        self.copy = copy
+        self.close = close
+        self.candidates = candidates
+        self.scope = scope
+        self.exported = exported
+        self.saveArchive = saveArchive
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Handoff & export").font(.title2.bold())
+            Text(verbatim: draft.deliverable).font(.headline).lineLimit(2)
+            Picker("Handoff view", selection: $preview) {
+                Text("Edit").tag(false)
+                Text("Preview").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Handoff view")
+            ScrollView {
+              VStack(alignment: .leading, spacing: 14) {
+                if !candidates.isEmpty { fileReview }
+                if preview {
+                    Text(verbatim: reviewedText).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("ai-handoff-preview")
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Prompt excerpt / brief").font(.headline)
+                        TextEditor(text: $draft.brief).font(.body).frame(minHeight: 62)
+                            .accessibilityLabel("Brief").accessibilityIdentifier("ai-handoff-brief")
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.secondary.opacity(0.25)))
+                        Text("Constraints to keep").font(.headline)
+                        TextField("Optional", text: $draft.constraints, axis: .vertical).textFieldStyle(.roundedBorder)
+                            .accessibilityLabel("Constraints to keep").accessibilityIdentifier("ai-handoff-constraints")
+                        Text("Next action").font(.headline)
+                        TextField("What needs to happen next?", text: $draft.nextQuestion, axis: .vertical)
+                            .textFieldStyle(.roundedBorder).accessibilityIdentifier("ai-handoff-next")
+                        if let prompt = draft.followingPrompt, draft.nextQuestion.isEmpty {
+                            Button("Use the following prompt") { draft.nextQuestion = prompt }.buttonStyle(.link)
+                                .accessibilityIdentifier("ai-handoff-use-following")
+                        }
+                        if !draft.inputs.isEmpty {
+                            Toggle("Include input descriptions (\(draft.inputs.count))", isOn: $draft.includeInputs)
+                            Text("Prompt attachment names describe context. Only files selected above are included in the ZIP.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if draft.approval != nil { Toggle("Include approval", isOn: $draft.includeApproval) }
+                        if draft.source != nil { Toggle("Include source link", isOn: $draft.includeSource) }
+                    }
+                }
+              }.padding(1)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            if let error { Text(verbatim: error).font(.caption).foregroundStyle(Palette.task) }
+            HStack {
+                Spacer()
+                Button("Cancel", action: close).keyboardShortcut(.cancelAction).disabled(exporting)
+                    .accessibilityIdentifier("ai-handoff-cancel")
+                Button("Copy brief") {
+                    do { try copy(reviewedText); close() } catch { self.error = error.localizedDescription }
+                }.disabled(exporting || (!candidates.isEmpty && plan == nil))
+                    .accessibilityIdentifier("ai-handoff-copy")
+                if !candidates.isEmpty {
+                    Button(exporting ? "Exporting…" : "Export files…", action: exportFiles)
+                        .disabled(exporting || plan == nil || selected.isEmpty)
+                        .keyboardShortcut(.defaultAction).accessibilityIdentifier("ai-handoff-export")
+                }
+            }
+        }.padding(18).frame(minWidth: 326, idealWidth: 490, minHeight: 340, idealHeight: 620)
+            .daBinBubbleMenuHost()
+            .onAppear {
+                activePresentation = UUID()
+                exporting = false
+            }
+            .onDisappear { activePresentation = nil }
+            .task {
+                guard !candidates.isEmpty else { return }
+                let worker = Task.detached(priority: .utility) { try HandoffExportPlan.prepare(candidates) }
+                do {
+                    let prepared = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
+                    try Task.checkCancellation()
+                    plan = prepared
+                    selected = prepared.defaultSelection
+                } catch is CancellationError { }
+                catch { self.error = error.localizedDescription }
+            }
+    }
+
+    private var reviewedText: String {
+        guard let plan else { return draft.text }
+        return draft.text + "\n\nFiles reviewed\n" + plan.summary(selected: selected, includeApproval: draft.includeApproval)
+    }
+
+    private var fileReview: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(scope).font(.subheadline.weight(.semibold))
+            if let plan {
+                ForEach(plan.items) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(isOn: Binding(get: { selected.contains(item.id) }, set: { included in
+                            if included { selected.insert(item.id) } else { selected.remove(item.id) }
+                        })) {
+                            Text(verbatim: item.candidate.title).font(.body.weight(.medium))
+                        }.disabled(item.entry == nil || exporting)
+                            .accessibilityIdentifier("handoff-file-" + item.id.uuidString)
+                        if let approval = item.candidate.approval {
+                            Label(approval, systemImage: "checkmark.seal.fill").foregroundStyle(Palette.completed)
+                        }
+                        if let problem = item.problem {
+                            Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.task)
+                        } else if let entry = item.entry {
+                            HStack {
+                                Label(entry.source == nil ? "Saved text" : "Saved copy", systemImage: "doc.on.doc")
+                                Spacer()
+                                if let snapshot = item.snapshot, let expected = entry.expected {
+                                    let opensDocument = AIWorkFileOpenPolicy.canOpenAsDocument(snapshot.url)
+                                    Button(opensDocument ? "Open copy" : "Show copy in Finder") {
+                                        openReviewCopy(snapshot, expected: expected)
+                                    }.buttonStyle(.link)
+                                        .accessibilityIdentifier("handoff-open-" + item.id.uuidString)
+                                }
+                            }
+                            Text(verbatim: selected.contains(item.id) ? "Included as " + entry.name : "Excluded from this export")
+                        }
+                    }.font(.caption).padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Palette.soft, in: RoundedRectangle(cornerRadius: 12))
+                }
+                Text("The ZIP includes Handoff.txt and \(selected.count) selected \(selected.count == 1 ? "file" : "files").")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("handoff-export-contents")
+            } else { ProgressView("Checking and saving the review copies…").controlSize(.small) }
+        }
+    }
+
+    private func openReviewCopy(_ snapshot: OutgoingFileSnapshot, expected: OriginalVerification) {
+        guard let presentation = activePresentation else { return }
+        Task { @MainActor in
+            do {
+                // The external editor receives its own verified copy, so edits cannot change the reviewed ZIP.
+                let copy = try await Task.detached(priority: .userInitiated) {
+                    try OutgoingFileSnapshot.prepare(source: snapshot.url, expected: expected)
+                }.value
+                guard activePresentation == presentation else { return }
+                if case .revealAfterOpenFailed = await AIWorkFileOpenPolicy.present(copy.url),
+                   activePresentation == presentation {
+                    error = "The review copy could not be opened. Showing it in Finder."
+                }
+            } catch {
+                if activePresentation == presentation { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    private func exportFiles() {
+        guard let plan, let presentation = activePresentation, !selected.isEmpty, !exporting else { return }
+        let entries = plan.entries(selected: selected, brief: draft.text, includeApproval: draft.includeApproval)
+        let count = selected.count
+        exporting = true
+        error = nil
+        Task { @MainActor in
+            guard activePresentation == presentation else { return }
+            defer {
+                if activePresentation == presentation { exporting = false }
+                // The accepted export owns the review copies even if its sheet goes away.
+                withExtendedLifetime(plan) { }
+            }
+            do {
+                guard let destination = try await saveArchive(entries, count) else { return }
+                exported(destination)
+                if activePresentation == presentation { close() }
+            } catch {
+                if activePresentation == presentation { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    static func saveReviewedArchive(_ entries: [ShelfExportEntry], fileCount: Int) async throws -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.zip]
+        panel.nameFieldStringValue = "DaBin-Handoff.zip"
+        panel.title = "Export reviewed files"
+        panel.message = "Handoff.txt and \(fileCount) selected \(fileCount == 1 ? "file" : "files")."
+        guard panel.runModal() == .OK, let destination = panel.url else { return nil }
+        let access = destination.startAccessingSecurityScopedResource()
+        defer { if access { destination.stopAccessingSecurityScopedResource() } }
+        try await Task.detached(priority: .utility) { try ShelfExport.write(entries, to: destination) }.value
+        return destination
+    }
+}
+
+@MainActor struct HandoffExportReview: View {
+    let state: AppState
+    let title: String
+    let scope: String
+    let candidates: [HandoffExportCandidate]
+    var draft: AIWorkHandoffDraft? = nil
+    let close: () -> Void
+
+    var body: some View {
+        AIWorkHandoffView(draft: draft ?? AIWorkHandoffDraft(title: title, context: scope), copy: { text in
+            try WorkspaceClipboard.write(text)
+            state.status = AppStatusMessage(text: "Handoff copied.", severity: .success)
+        }, close: close, candidates: candidates, scope: scope, exported: { _ in
+            state.status = AppStatusMessage(text: "Reviewed files exported.", severity: .success)
+        })
+    }
+}

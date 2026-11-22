@@ -130,7 +130,7 @@ enum AutoCaptureRobotGeometry {
     }
 
     @MainActor
-    private static func screenValue(_ screen: NSScreen) -> AutoCaptureRobotScreen? {
+    static func screenValue(_ screen: NSScreen) -> AutoCaptureRobotScreen? {
         let key = NSDeviceDescriptionKey("NSScreenNumber")
         guard let number = screen.deviceDescription[key] as? NSNumber else { return nil }
         let displayID = CGDirectDisplayID(number.uint32Value)
@@ -178,7 +178,12 @@ struct AutoCaptureRobotBurstState: Equatable {
 }
 
 private final class AutoCaptureRobotPanel: NSPanel {
-    var cameraStageDisplayFrame: CGRect?
+    var cameraStageDisplayFrame: CGRect? {
+        didSet {
+            // The receipt shares the recording robot's perch in the menu-bar strip.
+            level = cameraStageDisplayFrame == nil ? .floating : .statusBar
+        }
+    }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         guard let display = cameraStageDisplayFrame else { return super.constrainFrameRect(frameRect, to: screen) }
         return frameRect.intersection(display)

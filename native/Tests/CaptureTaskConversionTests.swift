@@ -219,8 +219,8 @@ struct CaptureTaskConversionTests {
         try expect(capture.comment == "Saved context" && capture.reminderAt == savedReminder,
                    "Task conversion does not silently commit unrelated editor drafts")
         try expect(app.captureLayoutRevision > layout && app.captureNavigationRevision == navigation
-                   && app.dailyScrollID == .capture(.capture(capture.id)),
-                   "Task conversion refreshes layout without navigating or discarding scroll position")
+                   && app.dailyScrollID == nil,
+                   "Task conversion refreshes detail in place and clears the obsolete Captions scroll target")
         try expect(client.requests[notificationID] != nil, "Conversion keeps the existing scheduled reminder")
         app.back()
         try expect(app.route == .weekly, "Leaving converted details returns to the original page")

@@ -21,8 +21,40 @@ final class SearchTextIndex {
         return prepared().contains(CanonicalSearchNeedle(word))
     }
 
+    // A one-pass excerpt on a typical OCR document is cheaper than building
+    // offsets for every line. Bound the transient line strings and keep large
+    // legacy documents on the shared, budgeted index.
+    static let directExcerptByteLimit = 512 * 1_024
+
     func bestLine(matching words: [String]) -> String? {
-        prepared(needsSnippets: true).bestLine(in: source, matching: words.map(CanonicalSearchNeedle.init))
+        if source.utf8.count <= Self.directExcerptByteLimit {
+            return bestLineByScanning(matching: words)
+        }
+        return prepared(needsSnippets: true).bestLine(in: source, matching: words.map(CanonicalSearchNeedle.init))
+    }
+
+    private func bestLineByScanning(matching words: [String]) -> String? {
+        let whitespace = CharacterSet.whitespacesAndNewlines
+        var seen = Set<String>()
+        var best: String?
+        var bestScore = 0
+        var shortest = Int.max
+        for line in source.components(separatedBy: .newlines) {
+            guard let first = line.unicodeScalars.first, let last = line.unicodeScalars.last else { continue }
+            let candidate = whitespace.contains(first) || whitespace.contains(last)
+                ? line.trimmingCharacters(in: whitespace) : line
+            guard !candidate.isEmpty, seen.insert(candidate).inserted else { continue }
+            let folded = CaptureSearch.normalized(candidate)
+            let score = words.reduce(0) { $0 + (folded.contains($1) ? 1 : 0) }
+            guard score > 0, score >= bestScore else { continue }
+            let length = candidate.count
+            if score > bestScore || length < shortest {
+                best = candidate
+                bestScore = score
+                shortest = length
+            }
+        }
+        return best
     }
 
     private func prepared(needsSnippets: Bool = false) -> PreparedSearchText {

@@ -10,6 +10,7 @@ struct TaskDetailContent: View {
     @ObservedObject var draft: CaptureDraft
     var validationRevision: UInt = 0
     var previewReloadRevision: UInt = 0
+    var paneFocus: Binding<String?>? = nil
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
@@ -20,6 +21,17 @@ struct TaskDetailContent: View {
     @State private var copiedText = false
     @State private var showsAllRecognizedText = false
     @State private var completedFollowUpHere = false
+
+    private var currentFocus: String? {
+        get {
+            if let paneFocus { return paneFocus.wrappedValue }
+            return state.detailFocus
+        }
+        nonmutating set {
+            if let paneFocus { paneFocus.wrappedValue = newValue }
+            else { state.detailFocus = newValue }
+        }
+    }
 
     private var primary: Capture {
         CaptureCardPreviewPolicy.primaryReadingCapture(store: state.store, capture: capture)
@@ -88,11 +100,17 @@ struct TaskDetailContent: View {
                                         summary: "Read or copy text from this capture") { recognizedText }
                             }
                             section(.details, symbol: "info.circle", summary: "Source, capture history and original file") {
-                                Button { state.showCaptureDay(capture) } label: {
+                                if capture.isTask {
                                     Label(captureReceiptText(capture, includeWeekday: true), systemImage: "calendar")
-                                }.buttonStyle(.plain).foregroundStyle(accent)
-                                    .accessibilityIdentifier("detail-captured-at")
-                                    .accessibilityLabel("Show original capture day")
+                                        .foregroundStyle(Palette.muted)
+                                        .accessibilityIdentifier("detail-captured-at")
+                                } else {
+                                    Button { state.showCaptureDay(capture) } label: {
+                                        Label(captureReceiptText(capture, includeWeekday: true), systemImage: "calendar")
+                                    }.buttonStyle(.plain).foregroundStyle(accent)
+                                        .accessibilityIdentifier("detail-captured-at")
+                                        .accessibilityLabel("Show original capture day")
+                                }
                                 CaptureSourceView(capture: capture)
                                 CaptureTrailView(state: state, capture: capture, compact: false)
                                 if capture.kind != .task {
@@ -111,25 +129,29 @@ struct TaskDetailContent: View {
                 .taskAttachmentDropTarget(state: state, task: capture)
                 .accessibilityIdentifier("task-detail-scroll")
                 .background {
-                    WorkspaceScrollHistory(anchor: state.workspaceViewport,
-                        contextID: "task-detail-" + capture.id.uuidString,
-                        onAnchor: { state.workspaceViewport = $0 })
-                        .allowsHitTesting(false).accessibilityHidden(true)
+                    if paneFocus == nil {
+                        WorkspaceScrollHistory(anchor: state.workspaceViewport,
+                            contextID: "task-detail-" + capture.id.uuidString,
+                            onAnchor: { state.workspaceViewport = $0 })
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
                 }
                 .onAppear {
                     expanded = Set(draft.taskDetailExpandedSections.compactMap(CapturePageSection.init(rawValue:))
                         .filter { $0 != .comments && ($0 != .task || capture.isTask) })
-                    revealFocus(using: proxy, scroll: state.workspaceViewport == nil)
+                    revealFocus(using: proxy, scroll: paneFocus != nil || state.workspaceViewport == nil)
                 }
                 .onChange(of: expanded) { _, sections in
                     draft.taskDetailExpandedSections = Set(sections.map(\.rawValue))
                 }
-                .onChange(of: state.detailFocus) { _, focus in
+                .onChange(of: currentFocus) { _, focus in
                     if let localFocusRequest, localFocusRequest == focus {
                         self.localFocusRequest = nil
                     } else { revealFocus(using: proxy) }
                 }
-                .onChange(of: state.navigationRestorationRevision) { _, _ in revealFocus(using: proxy, scroll: false) }
+                .onChange(of: state.navigationRestorationRevision) { _, _ in
+                    if paneFocus == nil { revealFocus(using: proxy, scroll: false) }
+                }
                 .onChange(of: validationRevision) { _, _ in revealFocus(using: proxy) }
                 .onChange(of: draft.editingCommentID) { _, id in
                     if id != nil {
@@ -151,7 +173,7 @@ struct TaskDetailContent: View {
             HStack(alignment: .top, spacing: 9) {
                 if capture.isTask {
                     TaskStatusButton(state: state, capture: capture)
-                    CaptureTitleField(text: title, fontSize: min(28, zoom.fontSize(23)),
+                    CaptureTitleField(text: title, fontSize: zoom.fontSize(23, maximum: 28),
                         isFocused: $titleFocused, placeholder: "Name this task")
                         .background(NavigationEditorRegion(target: .detailTitle))
                         .accessibilityIdentifier("detail-title")
@@ -168,7 +190,7 @@ struct TaskDetailContent: View {
                 } else {
                     if capture.reminderAt != nil || completedFollowUpHere { followUpCompletion }
                     CaptionTitleEditor(state: state, capture: capture, draft: draft,
-                                       fontSize: min(28, zoom.fontSize(23)))
+                                       fontSize: zoom.fontSize(23, maximum: 28))
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("detail-follow-up-title")
                 }
@@ -187,7 +209,7 @@ struct TaskDetailContent: View {
 
     private var captureHandle: some View {
         Text(capture.isTask ? (capture.isCompleted ? "Completed task" : "Task") : capture.voiceMetadata != nil ? "Voice caption" : captureTypeLabel(capture.kind))
-            .font(.system(size: min(12, zoom.fontSize(11)))).foregroundStyle(Palette.muted)
+            .font(.system(size: zoom.fontSize(11, maximum: 12))).foregroundStyle(Palette.muted)
             .padding(.vertical, 3)
             .accessibilityIdentifier(capture.isTask ? "detail-task-caption" : "detail-follow-up-caption")
             .accessibilityHint("Drag the saved content into another app")
@@ -214,7 +236,22 @@ struct TaskDetailContent: View {
 
     @ViewBuilder private func sourceContent(width: CGFloat) -> some View {
         let source = primary
-        if source.voiceMetadata != nil {
+        if source.aiWork?.path != nil {
+            VStack(alignment: .leading, spacing: 9) {
+                BuddyActionFlow(spacing: 10) {
+                    AIWorkApprovalControl(state: state, capture: source)
+                    AIWorkHandoffButton(state: state, item: source,
+                        version: source.aiWork.flatMap { state.store.aiWorkThreadHistory(for: $0).version(for: source) })
+                }
+                if let approved = source.aiApproval {
+                    Text("Approved " + approved.approvedAt.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption).foregroundStyle(Palette.muted)
+                }
+                AIWorkFilePreview(state: state, item: source,
+                    version: source.aiWork.flatMap { state.store.aiWorkThreadHistory(for: $0).version(for: source) },
+                    expanded: true, openPreview: {})
+            }.accessibilityIdentifier("task-ai-saved-version")
+        } else if source.voiceMetadata != nil {
             VoiceCaptionDetailView(state: state, capture: source)
         } else if CaptureCardPreviewPolicy.hasMedia(source) {
             TaskAttachmentPreview(store: state.store, capture: source,
@@ -228,7 +265,7 @@ struct TaskDetailContent: View {
             // its complete original readable even when its heading matches.
             if !text.isEmpty && (!capture.isTask || source.id != capture.id || (text != capture.title && text != draft.title)) {
                 VStack(alignment: .leading, spacing: 10) {
-                Text(showsFullSource ? text : String(text.prefix(4_000))).font(.system(size: min(17, zoom.fontSize(14))))
+                Text(showsFullSource ? text : String(text.prefix(4_000))).font(.system(size: zoom.fontSize(14, maximum: 17)))
                     .lineSpacing(4).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
@@ -265,9 +302,9 @@ struct TaskDetailContent: View {
             isExpanded: Binding(get: { expanded.contains(section) }, set: { value in
                 if value { expanded.insert(section) } else { expanded.remove(section) }
                 let destination = value ? section : CapturePageSection.allCases.first(where: { expanded.contains($0) }) ?? .preview
-                if state.detailFocus != destination.focus {
+                if currentFocus != destination.focus {
                     localFocusRequest = destination.focus
-                    state.detailFocus = destination.focus
+                    currentFocus = destination.focus
                 }
             })) {
                 VStack(alignment: .leading, spacing: 10) { content() }
@@ -286,8 +323,8 @@ struct TaskDetailContent: View {
     }
 
     private func revealFocus(using proxy: ScrollViewProxy, scroll: Bool = true) {
-        titleFocused = capture.isTask && state.detailFocus == "title"
-        let requested = CapturePageSection.from(focus: state.detailFocus) ?? .preview
+        titleFocused = capture.isTask && currentFocus == "title"
+        let requested = CapturePageSection.from(focus: currentFocus) ?? .preview
         let section = requested == .task && !capture.isTask ? .preview : requested
         if section != .preview && section != .comments { expanded.insert(section) }
         guard scroll else { return }

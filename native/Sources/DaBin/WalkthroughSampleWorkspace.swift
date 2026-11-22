@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 struct WalkthroughSampleWorkspace: View {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @State private var selectedSampleDay: String?
     let step: DaBinTutorialStep
     let beat: WalkthroughBeat
     private let example: WalkthroughExample
@@ -19,7 +20,7 @@ struct WalkthroughSampleWorkspace: View {
     var body: some View {
         Group {
             switch step {
-            case .day: day(showProof: beat != .before)
+            case .day: day(showTuesday: beat != .before)
             case .week: week
             case .today, .voice: tasks
             case .createProject, .projects: projects
@@ -31,15 +32,15 @@ struct WalkthroughSampleWorkspace: View {
         .accessibilityIdentifier("walkthrough-workspace-" + step.rawValue)
     }
 
-    private func day(showProof: Bool) -> some View {
+    private func day(showTuesday: Bool) -> some View {
         let snapshot = example.week
         let monday = snapshot.days.first?.id
-        let selectedDay = showProof ? example.proof.captureDay : monday
+        let selectedDay = showTuesday ? example.screenshot.captureDay : monday
         return ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 if let day = snapshot.days.first(where: { $0.id == selectedDay }) {
                     ForEach(day.captures) { capture in
-                        receipt(capture).daBinTutorialAnchor(.demonstrationDestination, when: capture.id == example.proof.id)
+                        receipt(capture).daBinTutorialAnchor(.demonstrationDestination, when: capture.id == example.screenshot.id)
                     }
                 }
             }.padding(14).frame(maxWidth: 680)
@@ -48,27 +49,42 @@ struct WalkthroughSampleWorkspace: View {
     }
 
     private var week: some View {
-        let days = example.week.visibleDays
+        let snapshot = example.week
+        let days = workspaceStyle == .bubble ? snapshot.days : snapshot.visibleDays
         return GeometryReader { geometry in
             let layout = WeeklyBoardLayout(viewportWidth: geometry.size.width, dayCount: days.count)
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: layout.gap) {
-                    ForEach(days) { day in
-                        let highlighted = beat == .action && day.id == example.proof.captureDay
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(day.date, format: .dateTime.weekday(.wide).day().month(.abbreviated))
-                                .font(.headline).foregroundStyle(highlighted ? accent : Palette.foreground)
-                                .daBinTutorialAnchor(.demonstrationDestination, when: day.id == example.proof.captureDay)
-                            ForEach(day.captures) { capture in receipt(capture) }
-                        }
-                        .padding(8).frame(width: layout.columnWidth, alignment: .leading)
-                        .background(workspaceStyle == .bubble ? Color.clear : (highlighted ? accent.opacity(0.07) : Palette.soft), in: RoundedRectangle(cornerRadius: 12))
-                        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : (highlighted ? accent : Palette.line)) }
+            if workspaceStyle == .bubble && layout.contentWidth > geometry.size.width + 0.5,
+               let selection = days.first(where: { $0.id == (selectedSampleDay ?? example.proof.captureDay) }) {
+                VStack(spacing: 4) {
+                    WeeklyDayStrip(days: days, selection: selection.id) { date in
+                        selectedSampleDay = CaptureCalendar.dayString(date)
                     }
-                }.padding(.horizontal, layout.horizontalPadding).padding(.vertical, 8)
-                    .frame(width: layout.contentWidth)
+                    ScrollView { sampleDayColumn(selection) }
+                }.padding(8)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: layout.gap) {
+                        ForEach(days) { day in
+                            sampleDayColumn(day).frame(width: layout.columnWidth, alignment: .leading)
+                        }
+                    }.padding(.horizontal, layout.horizontalPadding).padding(.vertical, 8)
+                        .frame(width: layout.contentWidth)
+                }
             }
+        }.onChange(of: beat) { _, _ in selectedSampleDay = nil }
+    }
+
+    private func sampleDayColumn(_ day: WeeklyCaptureSnapshot.Day) -> some View {
+        let highlighted = beat == .action && day.id == example.proof.captureDay
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(day.date, format: .dateTime.weekday(.wide).day().month(.abbreviated))
+                .font(.headline).foregroundStyle(highlighted ? accent : Palette.foreground)
+                .daBinTutorialAnchor(.demonstrationDestination, when: day.id == example.proof.captureDay)
+            ForEach(day.captures) { capture in receipt(capture) }
         }
+        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+        .background(workspaceStyle == .bubble ? Color.clear : (highlighted ? accent.opacity(0.07) : Palette.soft), in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : (highlighted ? accent : Palette.line)) }
     }
 
     private var tasks: some View {

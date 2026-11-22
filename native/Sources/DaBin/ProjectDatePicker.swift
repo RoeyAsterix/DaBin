@@ -11,17 +11,20 @@ struct WorkspaceCalendarPicker: View {
     let onSelect: (ProjectDateSelection) -> Void
     let onClear: (() -> Void)?
     let fieldTitle: String?
+    private let fieldIsPresented: (() -> Bool)?
     let dismiss: () -> Void
     @Environment(\.daBinAccent) private var accent
     @State private var month: Date
     @State private var mode: ProjectDateSelection.Mode
     @State private var hoveredDay: Date?
+    @State private var keyboardDay: Date?
     @FocusState private var focusedDay: Date?
 
     init(selection: ProjectDateSelection?, dateFilter: WorkspaceDateFilter,
          activityDays: Set<String>, onSelect: @escaping (ProjectDateSelection) -> Void,
          onClear: @escaping () -> Void, dismiss: @escaping () -> Void) {
         self.fieldTitle = nil
+        fieldIsPresented = nil
         self.selection = selection
         self.dateFilter = dateFilter
         self.activityDays = activityDays
@@ -32,8 +35,10 @@ struct WorkspaceCalendarPicker: View {
         _mode = State(initialValue: selection?.mode ?? (dateFilter == .lastSevenDays ? .week : .day))
     }
 
-    init(date: Date, fieldTitle: String, onSelectDay: @escaping (Date) -> Void, dismiss: @escaping () -> Void) {
+    init(date: Date, fieldTitle: String, isPresented: @escaping () -> Bool,
+         onSelectDay: @escaping (Date) -> Void, dismiss: @escaping () -> Void) {
         self.fieldTitle = fieldTitle
+        fieldIsPresented = isPresented
         selection = ProjectDateSelection(date: date, mode: .day)
         dateFilter = .anytime
         activityDays = []
@@ -81,7 +86,7 @@ struct WorkspaceCalendarPicker: View {
                 guard let next = calendar.date(byAdding: .month, value: offset, to: month) else { return }
                 month = TimelineCalendarLayout.monthStart(next, calendar: calendar)
                 hoveredDay = nil
-                focusedDay = month
+                setCalendarFocus(month)
             }
             VStack(spacing: 4) {
                 CalendarWeekdayHeader()
@@ -112,9 +117,15 @@ struct WorkspaceCalendarPicker: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(fieldTitle ?? "Project date picker")
         .accessibilityIdentifier(fieldTitle == nil ? "project-date-picker" : "field-date-picker")
+        .background {
+            if let fieldIsPresented {
+                DateFieldCalendarKeyboard(isPresented: fieldIsPresented, handle: handleCalendarKey)
+                    .frame(width: 0, height: 0).accessibilityHidden(true)
+            }
+        }
         .onMoveCommand(perform: moveFocus)
         .onExitCommand(perform: dismiss)
-        .onAppear { focusedDay = calendar.startOfDay(for: selection?.date() ?? today) }
+        .onAppear { setCalendarFocus(calendar.startOfDay(for: selection?.date() ?? today)) }
     }
 
     private func modeButton(_ value: ProjectDateSelection.Mode, title: String) -> some View {
@@ -155,7 +166,7 @@ struct WorkspaceCalendarPicker: View {
         let isToday = calendar.isDate(day, inSameDayAs: today)
         let active = activityDays.contains(dayKey(day))
         return Button { choose(day, mode: mode) } label: {
-            CalendarDayLabel(day: day, selected: selected, today: isToday, focused: focusedDay == day,
+            CalendarDayLabel(day: day, selected: selected, today: isToday, focused: (focusedDay ?? keyboardDay) == day,
                              hovered: hoveredDay == day, activity: active, adjacentMonth: !inMonth,
                              highlightsCell: mode == .day)
         }
@@ -187,6 +198,25 @@ struct WorkspaceCalendarPicker: View {
         CaptureCalendar.dayString(day, timeZone: calendar.timeZone)
     }
 
+    private func setCalendarFocus(_ day: Date) {
+        if fieldTitle != nil { keyboardDay = day }
+        focusedDay = day
+    }
+
+    private func handleCalendarKey(_ key: UInt16) -> Bool {
+        if key == 53 { dismiss(); return true }
+        guard let day = focusedDay ?? keyboardDay else { return false }
+        switch key {
+        case 123: moveFocus(.left)
+        case 124: moveFocus(.right)
+        case 125: moveFocus(.down)
+        case 126: moveFocus(.up)
+        case 36, 49, 76: choose(day, mode: .day)
+        default: return false
+        }
+        return true
+    }
+
     private func moveFocus(_ direction: MoveCommandDirection) {
         let delta: Int
         switch direction {
@@ -196,9 +226,60 @@ struct WorkspaceCalendarPicker: View {
         case .down: delta = 7
         default: return
         }
-        let start = calendar.startOfDay(for: focusedDay ?? selection?.date() ?? month)
+        let start = calendar.startOfDay(for: focusedDay ?? keyboardDay ?? selection?.date() ?? month)
         guard let next = calendar.date(byAdding: .day, value: delta, to: start) else { return }
         month = TimelineCalendarLayout.monthStart(next, calendar: calendar)
-        focusedDay = next
+        setCalendarFocus(next)
+    }
+}
+
+/// A graphical popover can stay non-key when its date button is pressed.
+/// Route only this calendar's commands from its owning Mac window.
+private struct DateFieldCalendarKeyboard: NSViewRepresentable {
+    let isPresented: () -> Bool
+    let handle: (UInt16) -> Bool
+
+    func makeNSView(context: Context) -> KeyView { KeyView() }
+    func updateNSView(_ view: KeyView, context: Context) {
+        view.isPresented = isPresented
+        view.handle = handle
+    }
+    static func dismantleNSView(_ view: KeyView, coordinator: ()) { view.stopMonitoring() }
+
+    final class KeyView: NSView {
+        var isPresented: (() -> Bool)?
+        var handle: ((UInt16) -> Bool)?
+        private var monitor: Any?
+        private var navigatingDays = true
+
+        func stopMonitoring() {
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stopMonitoring()
+            guard window != nil else { return }
+            navigatingDays = true
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, isPresented?() == true, let panel = window, panel.isVisible, !isHiddenOrHasHiddenAncestor,
+                      let key = NSApp.keyWindow, event.window === key,
+                      key.attachedSheet == nil, NSApp.modalWindow == nil,
+                      event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return event }
+                if let editor = key.firstResponder as? NSTextView, editor.hasMarkedText() || event.keyCode != 53 { return event }
+                var owner: NSWindow? = panel
+                while let candidate = owner {
+                    if candidate === key {
+                        // Tab and Shift-Tab resume normal focus navigation. The
+                        // newly focused control owns its own Space and Return.
+                        if event.keyCode == 48 { navigatingDays = false; return event }
+                        guard (navigatingDays || event.keyCode == 53), !event.modifierFlags.contains(.shift) else { return event }
+                        return handle?(event.keyCode) == true ? nil : event
+                    }
+                    owner = candidate.parent
+                }
+                return event
+            }
+        }
     }
 }

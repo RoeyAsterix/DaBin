@@ -88,7 +88,9 @@ struct CaptureSourceIcon: View {
 
     var body: some View {
         Group {
-            if let image = CaptureApplicationIconCache.shared.icon(bundleIdentifier: capture.sourceApplicationBundleIdentifier) {
+            if let source = capture.aiWork?.source {
+                AIWorkSourceIcon(source: source, size: size)
+            } else if let image = CaptureApplicationIconCache.shared.icon(bundleIdentifier: capture.sourceApplicationBundleIdentifier) {
                 Image(nsImage: image).resizable().scaledToFit()
             } else {
                 Image(systemName: application != nil ? "app" : website != nil ? "globe"

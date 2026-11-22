@@ -61,11 +61,12 @@ struct WorkspaceItemCard: View {
 
     private func openContent() {
         workspace.selectedCaptureID = capture.id
-        if !CaptureCardInteraction.previewsInInspector(showsInspector) { state.openCapture(capture.id) }
+        let opensConversation = capture.aiWork?.path != nil && !capture.isTask
+        if opensConversation || !CaptureCardInteraction.previewsInInspector(showsInspector) { state.openCapture(capture.id) }
     }
 
     @ViewBuilder private func itemActions(includesRemoval: Bool, includesCardButtons: Bool) -> some View {
-        DaBinMenuAction("Open details", systemImage: "rectangle.and.text.magnifyingglass") { workspace.selectedCaptureID = capture.id; state.openCapture(capture.id) }
+        DaBinMenuAction("Open details", systemImage: "rectangle.and.text.magnifyingglass") { workspace.selectedCaptureID = capture.id; state.openCaptureDetails(capture.id) }
         if includesCardButtons {
             DaBinMenuAction("Copy", systemImage: "doc.on.doc") { copy() }
         }

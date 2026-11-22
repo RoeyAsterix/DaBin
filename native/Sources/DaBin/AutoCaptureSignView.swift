@@ -551,6 +551,13 @@ final class AutoCaptureSignView: NSView {
         case .bow:
             let start = shoulder(left, frame: frame)
             return CGPoint(x: start.x + side * 7, y: start.y - 11)
+        case .rimTapReady, .rimTap:
+            let rim = CGPoint(x: neutralSignFrame.midX + side * 28,
+                              y: neutralSignFrame.maxY + (pose == .rimTapReady ? 11 : 1))
+            return transformedPoint(rim, in: neutralSignFrame,
+                                    x: frame.signTranslationX, y: frame.signTranslationY,
+                                    scaleX: frame.signScaleX, scaleY: frame.signScaleY,
+                                    angle: frame.signRotationDegrees, yAngle: frame.signYRotationDegrees)
         case .stamp:
             return transformedPoint(CGPoint(x: neutralSignFrame.minX + icon.frame.midX,
                                              y: neutralSignFrame.minY + icon.frame.midY),
@@ -637,7 +644,9 @@ final class AutoCaptureSignView: NSView {
         let progress = min(1, max(0, frame.normalizedTime / entry))
         let head = min(1, max(0, (progress - 0.18) / 0.30))
         let torso = min(1, max(0, (progress - 0.42) / 0.47))
-        let blink: CGFloat = progress > 0.65 && progress < 0.76 ? 0.24 : 1
+        // The brightest beat of a celebration narrows the visor's eyes into a smile.
+        let smile = performance.reaction.isCompanionReaction ? max(0, frame.eyeBrightness - 1.14) * 2.4 : 0
+        let blink: CGFloat = progress > 0.65 && progress < 0.76 ? 0.24 : 1 - smile
         return RobotCaptureSignPartPose(normalizedTime: frame.normalizedTime,
             gaze: CGPoint(x: frame.gazeX, y: frame.gazeY), headOpacity: Float(head),
             torsoOpacity: Float(torso), eyeScaleY: blink,

@@ -23,7 +23,7 @@ struct SearchScreen: View {
 
     private var hasFilters: Bool {
         state.filter != .all || state.searchProject != nil || state.searchUnfiledOnly
-            || state.searchSource != nil || state.searchScope != .all
+            || state.searchSource != nil || state.searchAIWorkFilter.isActive || state.searchScope != .all
     }
     private var selectedCapture: Capture? {
         guard let id = state.searchSelectedResultID else { return nil }
@@ -161,14 +161,27 @@ struct SearchScreen: View {
                 if let source = state.searchSource {
                     chip(source, symbol: "app", id: "source") { state.searchSource = nil }
                 }
+                if state.searchAIWorkFilter.onlyAIWork {
+                    chip("AI work only", symbol: "sparkles", id: "ai-work") { state.searchAIWorkFilter.onlyAIWork = false }
+                }
+                if let tool = state.searchAIWorkFilter.tool {
+                    chip(tool, symbol: "sparkles", id: "ai-tool", aiTool: tool) { state.searchAIWorkFilter.tool = nil }
+                }
+                if state.searchAIWorkFilter.approvedOnly {
+                    chip("Approved versions", symbol: "checkmark.seal", id: "approved-versions") { state.searchAIWorkFilter.approvedOnly = false }
+                }
+                if let server = state.searchAIWorkFilter.mcpServer {
+                    chip(server, symbol: "puzzlepiece.extension", id: "mcp-server") { state.searchAIWorkFilter.mcpServer = nil }
+                }
             }.padding(.horizontal, 16)
         }.scrollIndicators(.hidden).frame(height: 32).padding(.bottom, 5)
     }
 
-    private func chip(_ title: String, symbol: String, id: String, remove: @escaping () -> Void) -> some View {
+    private func chip(_ title: String, symbol: String, id: String, aiTool: String? = nil, remove: @escaping () -> Void) -> some View {
         Button(action: remove) {
             HStack(spacing: 5) {
-                Image(systemName: symbol)
+                if let aiTool { AIWorkSourceIcon(source: aiTool, size: 14) }
+                else { Image(systemName: symbol) }
                 Text(title).lineLimit(1)
                 Image(systemName: "xmark").font(.system(size: 8, weight: .semibold))
             }.font(.system(size: 11, weight: .medium)).padding(.horizontal, 9).frame(height: 27)
@@ -237,7 +250,8 @@ private struct SearchDateColumn: View {
                                 context: ExplorerViewportContext(project: state.searchProject,
                                     unfiledOnly: state.searchUnfiledOnly, dailyFiles: false, query: state.query,
                                     filter: state.filter.rawValue, pinnedOnly: false, dateFilter: state.searchScopeTitle,
-                                    source: state.searchSource, origin: "all", grouping: group.day, selectedID: nil),
+                                    source: state.searchSource, origin: "all", grouping: group.day, selectedID: nil,
+                                    aiWork: state.searchAIWorkFilter),
                                 historyAnchor: state.searchColumnViewports[group.day],
                                 onHistoryAnchor: { state.searchColumnViewports[group.day] = $0 })
                         }
@@ -357,7 +371,7 @@ struct SearchFiltersControl: View {
                     else { RoundedRectangle(cornerRadius: 9).fill(accent.opacity(presented ? 0.13 : 0.06)) }
                 }
         }.buttonStyle(.plain).foregroundStyle(accent).fixedSize()
-            .buddyHelp("Narrow by project, type, date or source app").accessibilityIdentifier("search-filters")
+            .buddyHelp("Narrow by project, type, date, source app or AI work").accessibilityIdentifier("search-filters")
             .daBinPopover(isPresented: $presented, arrowEdge: .bottom, returnClosesForm: true) { controls.hoverTooltips() }
     }
 
@@ -394,6 +408,9 @@ struct SearchFiltersControl: View {
                 .accessibilityIdentifier("search-type-picker")
             DaBinChoiceMenu("Source app", heading: .source, selection: Binding(get: { state.searchSource ?? "" }, set: { state.searchSource = $0.isEmpty ? nil : $0 }), values: [""] + sources, symbol: "app") { $0.isEmpty ? "All apps" : $0 }
                 .accessibilityIdentifier("search-source-picker")
+            AIWorkFilterControls(filter: $state.searchAIWorkFilter,
+                                 servers: AIWorkFilter.availableServers(in: state.store.captures, tool: state.searchAIWorkFilter.tool),
+                                 idPrefix: "search")
             Divider()
             DaBinChoiceMenu("Saved date", heading: .date, selection: Binding(get: { dateChoice }, set: { choice in
                 switch choice {

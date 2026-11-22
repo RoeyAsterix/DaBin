@@ -86,6 +86,26 @@ import Foundation
         try expect(SearchResultExcerpt.excerpt("שלום עולם", words: ["שלום"], requiresMatch: true) == "שלום עולם",
                    "Right-to-left matching preserves the original text instead of reversing characters")
 
+        let date = Date()
+        var work = AIWorkMetadata(source: "Codex", workspace: "/Fictional", threadID: "thread",
+            threadTitle: "Ridge route", parentThreadID: nil, turnID: "turn", occurredAt: date,
+            prompt: "Write a packing checklist.", outputID: "guide", path: "guide.pdf", operation: "created",
+            assistantReply: String(repeating: "Fictional background. ", count: 50) + "The meeting point is Birch Gate.")
+        work.precedingPrompts = ["Discard the original lagoon route.", "Recheck the walking distance."]
+        work.followingPrompt = "Make a version for cyclists."
+        let delivery = Capture(kind: .pdf, title: "guide.pdf", aiWork: work)
+        let aiEntry = SearchEntry(capture: delivery, isMatch: true, indexedTextMatch: nil)
+        for (query, label) in [("packing", "Prompt"), ("Birch", "Reply"), ("distance", "Previous prompt"),
+                               ("cyclists", "Next prompt"), ("Ridge", "Chat title")] {
+            let result = SearchResultExcerpt.make(entry: aiEntry, query: query)
+            try expect(result?.label == label && result?.text.localizedCaseInsensitiveContains(query) == true,
+                       "An AI card shows its actual matching field and explains the origin of the excerpt")
+        }
+        for query in ["", "guide.pdf", "lagoon"] {
+            try expect(SearchResultExcerpt.make(entry: aiEntry, query: query) == nil,
+                       "Browsing, filename matches and context outside the index do not label an unrelated prompt as a match")
+        }
+
         print("PASS: \(checks) search result excerpt bounds, matching evidence, labels and Unicode checks")
     }
 }

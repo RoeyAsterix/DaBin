@@ -50,9 +50,8 @@ struct TimelineCalendarPicker: View {
 
     private var today: Date { Calendar.current.startOfDay(for: Date()) }
     private var activityDays: Set<String> {
-        // One scan serves the whole calendar instead of repeating archive
-        // visibility and task-carryover queries for every date in the month.
-        Set(state.capturesInSelectedProject(state.activeCaptures).map(\.captureDay))
+        // One scan supplies the activity markers for every date in the month.
+        Set(state.capturesInSelectedProject(state.activeCaptions).lazy.filter(state.timelineAIWorkFilter.matches).map(\.captureDay))
     }
 
     var body: some View {
@@ -104,8 +103,7 @@ struct TimelineCalendarPicker: View {
             }
             if weekly {
                 if workspaceStyle == .classic { Rectangle().fill(Palette.line).frame(height: 1) }
-                Text(selection.count == 7 ? "7 days selected. Uncheck a day to choose another."
-                     : "\(visibleCount) \(visibleCount == 1 ? "day has" : "days have") activity · empty days stay hidden")
+                Text(selectionHint(daysWithActivity: visibleCount))
                     .font(.system(size: 11)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true).frame(minHeight: 28, alignment: .leading)
                 HStack(spacing: 8) {
@@ -141,6 +139,15 @@ struct TimelineCalendarPicker: View {
         .accessibilityElement(children: .contain).accessibilityLabel(weekly ? "Choose up to seven days" : "Choose date")
         .accessibilityIdentifier("timeline-calendar")
         .onExitCommand(perform: dismiss)
+    }
+
+    private func selectionHint(daysWithActivity: Int) -> String {
+        if selection.count == 7 { return "7 days selected. Uncheck a day to choose another." }
+        if selection.isEmpty { return "Choose up to seven dates." }
+        if workspaceStyle == .bubble {
+            return "\(selection.count) \(selection.count == 1 ? "day" : "days") selected · \(daysWithActivity) with saved captures"
+        }
+        return "\(daysWithActivity) \(daysWithActivity == 1 ? "day has" : "days have") activity · empty days stay hidden"
     }
 
     private func dayButton(_ day: Date, active: Bool) -> some View {

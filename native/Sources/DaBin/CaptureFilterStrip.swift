@@ -24,9 +24,10 @@ extension CaptureFilter {
 struct CaptureFilterStrip: View {
     @Binding var selection: CaptureFilter
     var spacing: CGFloat = 10
+    var showsTasks = true
     var body: some View {
         HStack(spacing: spacing) {
-            ForEach(CaptureFilter.selectableTypes) { filter in
+            ForEach(CaptureFilter.selectableTypes.filter { showsTasks || $0 != .tasks }) { filter in
                 filterButton(filter)
                     .accessibilityActions {
                         if selection == filter {

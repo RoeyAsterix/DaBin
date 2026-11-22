@@ -12,6 +12,8 @@ final class RobotProjectSignView: NSView {
         guard let descriptor = base.fontDescriptor.withDesign(.rounded) else { return base }
         return NSFont(descriptor: descriptor, size: 12) ?? base
     }
+    private static let savedReactionKey = "projectRecording.savedReaction"
+    private let reduceMotion: RobotCharacterView.ReduceMotionProvider
     private let board = NSView()
     private let projectLabel = NSTextField(labelWithString: "")
     private let voiceRecorder: VoiceRecordingRobotView
@@ -61,6 +63,7 @@ final class RobotProjectSignView: NSView {
          reduceMotion: @escaping RobotCharacterView.ReduceMotionProvider = {
              NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
          }) {
+        self.reduceMotion = reduceMotion
         voiceRecorder = VoiceRecordingRobotView(reduceMotion: reduceMotion)
         super.init(frame: frameRect)
         wantsLayer = true
@@ -112,7 +115,9 @@ final class RobotProjectSignView: NSView {
     func configure(projectName: String?, color: NSColor?, isPaused: Bool,
                    statusText: String? = nil, isVoiceRecording: Bool = false) {
         let name = projectName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.projectName = isPaused && !isVoiceRecording ? nil : name.flatMap { $0.isEmpty ? nil : $0 }
+        let destination = isPaused && !isVoiceRecording ? nil : name.flatMap { $0.isEmpty ? nil : $0 }
+        if destination != self.projectName || isVoiceRecording || isPaused || reduceMotion() { cancelSavedReaction() }
+        self.projectName = destination
         self.isVoiceRecording = isVoiceRecording && self.projectName != nil
         projectLabel.stringValue = self.projectName ?? ""
         self.statusText = self.projectName == nil ? "" : (statusText
@@ -167,25 +172,17 @@ final class RobotProjectSignView: NSView {
     /// One finite native animation moves the board, arm curves and hands together.
     func updateAttachment(boardFrame: CGRect, leftShoulder: CGPoint, rightShoulder: CGPoint,
                           armWidth: CGFloat = 4, duration: TimeInterval = 0) {
+        if self.boardFrame != boardFrame || self.leftShoulder != leftShoulder || self.rightShoulder != rightShoulder
+            || arms.lineWidth != armWidth || duration > 0 {
+            cancelSavedReaction()
+        }
         self.boardFrame = boardFrame
         self.leftShoulder = leftShoulder
         self.rightShoulder = rightShoulder
         let gripInset = min(18, boardFrame.width * 0.18)
         leftGrip = CGPoint(x: boardFrame.minX + gripInset, y: boardFrame.maxY - 1)
         rightGrip = CGPoint(x: boardFrame.maxX - gripInset, y: boardFrame.maxY - 1)
-        let path = CGMutablePath()
-        for (shoulder, grip) in [(leftShoulder, leftGrip), (rightShoulder, rightGrip)] {
-            path.move(to: shoulder)
-            path.addQuadCurve(to: grip, control: CGPoint(x: shoulder.x + (grip.x - shoulder.x) * 0.7,
-                                                        y: min(shoulder.y, grip.y) - 4))
-        }
-        let handPath = CGMutablePath()
-        let handWidth = max(5, armWidth * 2.2)
-        for grip in [leftGrip, rightGrip] {
-            handPath.addRoundedRect(in: CGRect(x: grip.x - handWidth / 2, y: grip.y - handWidth / 2,
-                                               width: handWidth, height: handWidth),
-                                    cornerWidth: handWidth * 0.3, cornerHeight: handWidth * 0.3)
-        }
+        let (path, handPath) = gripPaths(left: leftGrip, right: rightGrip, armWidth: armWidth)
         setPath(path, on: arms, duration: duration)
         setPath(path, on: armHighlights, duration: duration)
         setPath(handPath, on: hands, duration: duration)
@@ -202,7 +199,7 @@ final class RobotProjectSignView: NSView {
                 board.animator().frame = boardFrame
             }
         } else {
-            board.layer?.removeAllAnimations()
+            if board.layer?.animation(forKey: Self.savedReactionKey) == nil { board.layer?.removeAllAnimations() }
             if board.frame != boardFrame { board.frame = boardFrame }
         }
         // A parent frame's layout calls this method. Keep the plate's initial
@@ -210,6 +207,72 @@ final class RobotProjectSignView: NSView {
         // layout; its ordinary pass coalesces the remaining invalidation.
         layoutPlateContents()
         needsLayout = true
+    }
+
+    private func gripPaths(left: CGPoint, right: CGPoint, armWidth: CGFloat) -> (CGPath, CGPath) {
+        let path = CGMutablePath()
+        for (shoulder, grip) in [(leftShoulder, left), (rightShoulder, right)] {
+            path.move(to: shoulder)
+            path.addQuadCurve(to: grip, control: CGPoint(x: shoulder.x + (grip.x - shoulder.x) * 0.7,
+                                                        y: min(shoulder.y, grip.y) - 4))
+        }
+        let handPath = CGMutablePath()
+        let handWidth = max(5, armWidth * 2.2)
+        for grip in [left, right] {
+            handPath.addRoundedRect(in: CGRect(x: grip.x - handWidth / 2, y: grip.y - handWidth / 2,
+                                               width: handWidth, height: handWidth),
+                                    cornerWidth: handWidth * 0.3, cornerHeight: handWidth * 0.3)
+        }
+        return (path, handPath)
+    }
+
+    /// Two small gestures with the plate already in the robot's hands. The
+    /// shoulders stay planted while both grips meet the plate at each beat.
+    func playSavedReaction(content: RobotReceiptContent) {
+        guard !isHidden, projectName != nil, !isVoiceRecording, !reduceMotion(),
+              !boardFrame.isEmpty, bounds.contains(boardFrame), let plate = board.layer,
+              plate.animation(forKey: Self.savedReactionKey) == nil else { return }
+        // A caption gets two jaunty taps. A file dips under its weight before
+        // the robot hoists the project sign and settles it back into place.
+        let beats: [CGPoint]
+        switch content {
+        case .caption:
+            beats = [.zero, CGPoint(x: -2, y: 3), CGPoint(x: 1, y: 0),
+                     CGPoint(x: 2, y: 4), CGPoint(x: 0, y: 1), .zero]
+        case .file:
+            beats = [.zero, CGPoint(x: 0, y: -3), CGPoint(x: -1, y: -2),
+                     CGPoint(x: 0, y: 6), CGPoint(x: 1, y: 2), .zero]
+        }
+        var positions: [NSValue] = [], armPaths: [CGPath] = [], handPaths: [CGPath] = []
+        for beat in beats {
+            let dx = min(max(beat.x, bounds.minX - boardFrame.minX), bounds.maxX - boardFrame.maxX)
+            let dy = min(max(beat.y, bounds.minY - boardFrame.minY), bounds.maxY - boardFrame.maxY)
+            let left = CGPoint(x: leftGrip.x + dx, y: leftGrip.y + dy)
+            let right = CGPoint(x: rightGrip.x + dx, y: rightGrip.y + dy)
+            let (arm, hand) = gripPaths(left: left, right: right, armWidth: arms.lineWidth)
+            positions.append(NSValue(point: CGPoint(x: plate.position.x + dx, y: plate.position.y + dy)))
+            armPaths.append(arm)
+            handPaths.append(hand)
+        }
+        func animate(_ target: CALayer, keyPath: String, values: [Any]) {
+            let animation = CAKeyframeAnimation(keyPath: keyPath)
+            animation.values = values
+            animation.keyTimes = [0, 0.16, 0.36, 0.59, 0.80, 1]
+            animation.duration = 0.76
+            animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: values.count - 1)
+            target.add(animation, forKey: Self.savedReactionKey)
+        }
+        CATransaction.begin()
+        animate(plate, keyPath: "position", values: positions)
+        animate(arms, keyPath: "path", values: armPaths)
+        animate(armHighlights, keyPath: "path", values: armPaths)
+        animate(hands, keyPath: "path", values: handPaths)
+        CATransaction.commit()
+    }
+
+    func cancelSavedReaction() {
+        board.layer?.removeAnimation(forKey: Self.savedReactionKey)
+        for part in [arms, armHighlights, hands] { part.removeAnimation(forKey: Self.savedReactionKey) }
     }
 
     func cancelAttachmentMotion() {

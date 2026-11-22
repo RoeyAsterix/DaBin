@@ -69,7 +69,7 @@ struct TaskAttachmentPreview: View {
 /// A nonactivating workspace need not be the app's key window. Keep its actual
 /// host without publishing state or adding an input target over the preview.
 @MainActor
-private struct TaskPreviewWindowAnchor: NSViewRepresentable {
+struct TaskPreviewWindowAnchor: NSViewRepresentable {
     let presenter: TaskMediaFullScreenPresenter
 
     func makeNSView(context: Context) -> Marker {
@@ -105,13 +105,13 @@ private struct TaskPreviewWindowAnchor: NSViewRepresentable {
 final class TaskMediaFullScreenPresenter: NSObject, ObservableObject, NSWindowDelegate {
     private(set) var window: NSWindow?
     fileprivate let appearance = TaskReaderAppearance()
-    fileprivate weak var previewWindow: NSWindow?
+    weak var previewWindow: NSWindow?
     private weak var returnWindow: NSWindow?
     private var displayObserver: NSObjectProtocol?
     private var restoresFocus = true
 
     static func supports(_ capture: Capture) -> Bool {
-        capture.kind == .image || capture.kind == .pdf
+        capture.kind.supportsPreviewZoom
     }
 
     func show(store: CaptureStore, capture: Capture, from origin: NSWindow?,
@@ -143,7 +143,9 @@ final class TaskMediaFullScreenPresenter: NSObject, ObservableObject, NSWindowDe
         reader.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         reader.backgroundColor = .windowBackgroundColor
         reader.contentView = NSHostingView(rootView: TaskMediaFullScreenContent(file: file,
-            kind: capture.kind, onClose: { [weak self] in self?.close() },
+            kind: capture.kind, aiFile: capture.aiWork?.path == nil ? nil : AIWorkConversationFile(store: store, item: capture),
+            requiresSavedVerification: capture.aiWork?.path != nil,
+            onClose: { [weak self] in self?.close() },
             onOpenOriginal: onOpenOriginal)
             .modifier(TaskReaderAppearanceModifier(appearance: appearance))
             .environment(\.daBinAccent, accent).tint(accent)
@@ -224,11 +226,14 @@ struct TaskMediaFullScreenContent: View {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let file: CapturePreviewFileReference
     let kind: CaptureKind
+    var aiFile: AIWorkConversationFile? = nil
+    var requiresSavedVerification = false
     let onClose: () -> Void
     var onOpenOriginal: (() -> Void)? = nil
     @State private var url: URL?
     @State private var resolved = false
     @State private var failureMessage: String?
+    @State private var verifiedSnapshot: OutgoingFileSnapshot?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -249,7 +254,11 @@ struct TaskMediaFullScreenContent: View {
             Group {
                 if let url {
                     if kind == .pdf { FittedPDFPreview(url: url).padding(16) }
-                    else { TaskFullScreenImage(file: file).padding(16) }
+                    else {
+                        TaskFullScreenImage(file: verifiedSnapshot.map {
+                            CapturePreviewFileReference(root: $0.url.deletingLastPathComponent(), relativePath: $0.url.lastPathComponent)
+                        } ?? file).padding(16)
+                    }
                 } else if resolved {
                     Label(failureMessage ?? "The saved file could not be opened. Use Open original to locate it.", systemImage: "doc.badge.ellipsis")
                         .font(.system(size: 14)).foregroundStyle(Palette.muted)
@@ -268,8 +277,28 @@ struct TaskMediaFullScreenContent: View {
             url = nil
             resolved = false
             failureMessage = nil
-            let result = await CapturePreviewImageCache.shared.resolvedURL(for: file)
+            verifiedSnapshot = nil
+            var result = await CapturePreviewImageCache.shared.resolvedURL(for: file)
             guard !Task.isCancelled else { return }
+            if requiresSavedVerification {
+                guard let original = result, let aiFile else {
+                    failureMessage = AIWorkFileRetention.unavailable.detail
+                    resolved = true
+                    return
+                }
+                do {
+                    let snapshot = try await Task.detached(priority: .userInitiated) {
+                        try OutgoingFileSnapshot.prepare(source: original, filename: aiFile.name, expected: aiFile.verification)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    verifiedSnapshot = snapshot
+                    result = snapshot.url
+                } catch {
+                    failureMessage = AIWorkFileRetention.unavailable.detail
+                    resolved = true
+                    return
+                }
+            }
             if kind == .pdf, let result {
                 let readable = await Task.detached(priority: .userInitiated) {
                     autoreleasepool {

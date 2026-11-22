@@ -1,27 +1,51 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// A resize proposes new pane widths directly to their existing contents.
+/// Only crossing the inspector breakpoint changes the browser's inputs.
+private struct ProjectBrowserLayout: Layout {
+    static func showsInspector(at width: CGFloat) -> Bool { width > 700 }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let browser = subviews.first else { return }
+        let width = bounds.width
+        let browserWidth = Self.showsInspector(at: width) ? max(300, width - max(400, width * 0.48)) : width
+        browser.place(at: bounds.origin, anchor: .topLeading,
+                      proposal: ProposedViewSize(width: browserWidth, height: bounds.height))
+        if subviews.count == 2 {
+            subviews[1].place(at: CGPoint(x: bounds.minX + browserWidth, y: bounds.minY), anchor: .topLeading,
+                              proposal: ProposedViewSize(width: width - browserWidth, height: bounds.height))
+        }
+    }
+}
+
 /// Reserve the inspector before the first click so its appearance never moves
 /// the card underneath the second click or an in-progress drag.
 @MainActor struct ProjectBrowserSplit<Browser: View, Inspector: View>: View {
     @ViewBuilder var browser: (Bool) -> Browser
     @ViewBuilder var inspector: (CGFloat) -> Inspector
+    @State private var wide = false
 
     var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let wide = width > 700
-            HStack(spacing: 0) {
-                browser(wide)
-                    .frame(width: wide ? max(300, width - max(400, width * 0.48)) : nil)
-                if wide {
+        ProjectBrowserLayout {
+            browser(wide)
+            if wide {
+                HStack(spacing: 0) {
                     Divider()
-                    inspector(geometry.size.height)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .accessibilityIdentifier("explorer-inspector")
+                    GeometryReader { geometry in
+                        inspector(geometry.size.height)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .accessibilityIdentifier("explorer-inspector")
+                    }
                 }
             }
         }
+        .onGeometryChange(for: Bool.self) { ProjectBrowserLayout.showsInspector(at: $0.size.width) }
+            action: { wide = $0 }
     }
 }
 
@@ -60,6 +84,9 @@ private struct ExplorerBrowserScope: Equatable {
     @State private var documentError: String?
     @State private var documentRefreshRevision: UInt = 0
     @State private var exporting = false
+    @State private var exportTask: Task<Void, Never>?
+    @State private var reviewingExport = false
+    @State private var exportCandidates: [HandoffExportCandidate] = []
     @State private var lastBrowserScope: ExplorerBrowserScope?
     @State private var lastBrowserRestorationRevision: UInt = 0
     @FocusState private var keyboardSelection: UUID?
@@ -136,6 +163,13 @@ private struct ExplorerBrowserScope: Equatable {
             } catch { state.reportFailure(error.localizedDescription) }
             return []
         }
+        .sheet(isPresented: $reviewingExport) {
+            HandoffExportReview(state: state, title: "Handoff & export",
+                scope: "Visible Explorer items · Current filters apply", candidates: exportCandidates,
+                close: { reviewingExport = false })
+        }
+        .onDisappear { exportTask?.cancel(); reviewingExport = false }
+        .onChange(of: scopeKey) { _, _ in exportTask?.cancel(); reviewingExport = false }
         .task(id: documentRefreshKey) { await refreshDocuments() }
         .onChange(of: keyboardSelection) { _, id in
             if let id { workspace.selectedCaptureID = id }
@@ -411,28 +445,47 @@ private struct ExplorerBrowserScope: Equatable {
         catch { state.reportFailure(error.localizedDescription); return NSItemProvider() }
     }
     private func exportZIP(presentation: ExplorerPresentation) {
-        do {
-            let entries = try workspace.explorerShowsDailyFiles
-                ? presentation.dailyFiles.map { day in
-                    ShelfExportEntry(name: day.captureDay + " - " + (ProjectFileArchive.projectRelativePath(day.projectName) as NSString).lastPathComponent + ".md", source: day.url, text: nil)
+        guard !exporting, !reviewingExport else { return }
+        guard workspace.explorerShowsDailyFiles else {
+            exportCandidates = presentation.items.map { HandoffExportCandidate(capture: $0, store: store) }
+            reviewingExport = true
+            return
+        }
+        let entries = presentation.dailyFiles.map { day in
+            ShelfExportEntry(name: day.captureDay + " - " + (ProjectFileArchive.projectRelativePath(day.projectName) as NSString).lastPathComponent + ".md", source: day.url, text: nil)
+        }
+        exporting = true
+        exportTask = Task { @MainActor in
+            defer { exporting = false; exportTask = nil }
+            do {
+                guard let reviewed = try await ProjectExportReview.files(entries,
+                    scope: "Visible daily files · Current filters apply") else { return }
+                try Task.checkCancellation()
+                guard let destination = chooseExportDestination(count: reviewed.entries.count) else { return }
+                try Task.checkCancellation()
+                let access = destination.startAccessingSecurityScopedResource()
+                defer { if access { destination.stopAccessingSecurityScopedResource() } }
+                let worker = Task.detached(priority: .utility) {
+                    try Task.checkCancellation()
+                    try ShelfExport.write(reviewed.entries, to: destination, checkpoint: { _ in try Task.checkCancellation() })
+                    withExtendedLifetime(reviewed.snapshots) { }
                 }
-                : ShelfExport.entries(for: presentation.items, store: store)
-            let panel = NSSavePanel(); panel.allowedContentTypes = [.zip]; panel.nameFieldStringValue = "DaBin-Explorer.zip"
-            panel.title = "Export visible items"
-            panel.prompt = "Save ZIP"
-            panel.message = "Visible items only · \(entries.count) \(entries.count == 1 ? "item" : "items"). Current filters apply."
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            exporting = true
-            Task { @MainActor in
-                defer { exporting = false }
-                let scope = url.startAccessingSecurityScopedResource()
-                defer { if scope { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    try await Task.detached(priority: .utility) { try ShelfExport.write(entries, to: url) }.value
-                    state.status = AppStatusMessage(text: "Explorer ZIP saved.", severity: .success)
-                } catch { state.reportFailure(error.localizedDescription) }
-            }
-        } catch { state.reportFailure(error.localizedDescription) }
+                try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
+                try Task.checkCancellation()
+                state.status = AppStatusMessage(text: "Explorer ZIP saved.", severity: .success)
+            } catch is CancellationError { }
+            catch { state.reportFailure(error.localizedDescription) }
+        }
+    }
+
+    private func chooseExportDestination(count: Int) -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.zip]
+        panel.nameFieldStringValue = "DaBin-Explorer.zip"
+        panel.title = "Export reviewed items"
+        panel.prompt = "Save ZIP"
+        panel.message = "Visible items only · \(count) \(count == 1 ? "item" : "items"). Current filters apply."
+        return panel.runModal() == .OK ? panel.url : nil
     }
 }
 

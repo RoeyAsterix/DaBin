@@ -73,6 +73,31 @@ import Foundation
         let duplicates = TaskPageSections(captures: values + [planned, followUp], project: "Studio", todayKey: "2026-10-12", now: now, calendar: calendar)
         try expect(Set(ids(duplicates.today)) == Set(ids(page.today)) && duplicates.count(for: "today") == page.count(for: "today"),
             "A repeated input identity cannot duplicate its rendered card or count")
+        for scope in ["today", "later", "done"] {
+            let total = ids(duplicates.sections(for: scope)).count
+            for limit in [0, 1, 2, 20] {
+                try expect(duplicates.count(for: scope, upTo: limit) == min(limit, total),
+                           "Compact window sizing counts only distinct visible rows up to its limit")
+            }
+        }
+        var inspected: [UUID] = []
+        let capped = TaskPageSections(captures: [planned, planned, other, receipt, overdue, unplanned, past],
+                                     project: "Studio", todayKey: "2026-10-12", now: now, calendar: calendar) { item in
+            inspected.append(item.id)
+            return item.id != overdue.id
+        }
+        try expect(capped.count(for: "today", upTo: 2) == 2 && inspected == [planned.id, planned.id, overdue.id, unplanned.id],
+                   "Sizing skips other projects and receipts, preserves archive visibility, and stops after the second distinct card")
+        let onlyUnfiled = TaskPageSections(captures: values, project: nil, todayKey: "2026-10-12", now: now,
+                                          calendar: calendar, unfiledOnly: true)
+        try expect(ids(onlyUnfiled.today) == [unfiled.id] && onlyUnfiled.count(for: "done", upTo: 2) == 0,
+                   "Unfiled and the active Tasks scope determine what occupies the compact window")
+        let tomorrow = calendar.startOfDay(for: now).addingTimeInterval(86_400)
+        let boundary = task("Work in the future", day: "2026-10-14", deadline: now)
+        boundary.reminderAt = tomorrow
+        let exact = TaskPageSections(captures: [boundary], project: "Studio", todayKey: "2026-10-12", now: now, calendar: calendar)
+        try expect(exact.today.isEmpty && ids(exact.upcoming) == [boundary.id],
+                   "A deadline exactly now is not overdue and a midnight reminder belongs to the next day")
 
         var plan = TaskPlanning(plannedDay: "2026-10-13", plannedTime: "10:30", deadline: now.addingTimeInterval(86_400),
                                 priority: .high, effortMinutes: 25, recurrence: .weekly,
