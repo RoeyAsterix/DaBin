@@ -149,18 +149,43 @@ import SwiftUI
         try expect(menu.appearance?.name == .darkAqua && sub.appearance?.name == .darkAqua,
                    "Nested and parent menus adopt the window's dark appearance")
 
+        var resizedCopyCount = 0
+        var backgroundClicks = 0
         let bubble = NSHostingView(rootView: DaBinMenu(.capture) {
             DaBinMenuAction("First") { self.selections += 1 }
             DaBinMenuAction("Unavailable") { self.selections += 100 }.disabled(true)
             DaBinMenu(.projectChoice) {
                 DaBinMenuAction("File in Studio") { self.selections += 10 }
+                ForEach(1...40, id: \.self) { project in
+                    DaBinMenuAction("Project \(project)") { self.selections += project }
+                        .accessibilityIdentifier("qa-project-\(project)")
+                }
             } label: { Label("Projects", systemImage: "folder") }
+            DaBinMenuAction("Show original") {}
+            DaBinMenuAction("Pin to shelf") {}
+            DaBinMenuAction("Copy title") { resizedCopyCount += 1 }
+                .accessibilityIdentifier("qa-resized-copy")
         } label: { Text("More").padding(6) }
             .accessibilityIdentifier("qa-more")
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .overlay(alignment: .bottomTrailing) {
+                HStack {
+                    Button("Underlying action") { backgroundClicks += 1 }
+                        .accessibilityIdentifier("qa-underlying-action")
+                    Button("Expand workspace") { window.setContentSize(CGSize(width: 780, height: 760)) }
+                        .accessibilityIdentifier("qa-expand-workspace")
+                        .background { BubbleMenuResizeButton().accessibilityHidden(true) }
+                }
+                .padding(8)
+            }
             .daBinBubbleMenuHost()
             .environment(\.daBinWorkspaceStyle, .bubble))
         window.setContentSize(CGSize(width: 400, height: 480))
+        if let screen = window.screen ?? NSScreen.main {
+            // setContentSize preserves the top edge. Leave room below it for
+            // the expanded fixture and its real bottom-row pointer targets.
+            window.setFrameTopLeftPoint(NSPoint(x: screen.visibleFrame.minX + 20, y: screen.visibleFrame.maxY - 20))
+        }
         window.contentView = bubble
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -175,6 +200,7 @@ import SwiftUI
             return AXUIElementCopyAttributeValue(process, kAXWindowsAttribute as CFString, &windows)
         }.value
         try expect(activated == .success, "Enable this process’s accessibility bridge")
+        var testHost: NSView = bubble
         func find(_ identifier: String) -> NSObject? {
             var visited = Set<ObjectIdentifier>()
             func walk(_ item: NSObject) -> NSObject? {
@@ -199,8 +225,8 @@ import SwiftUI
                 }
                 return nil
             }
-            if let found = walk(bubble) { return found }
-            for child in NSAccessibility.unignoredChildren(from: [bubble]) {
+            if let found = walk(testHost) { return found }
+            for child in NSAccessibility.unignoredChildren(from: [testHost]) {
                 if let node = child as? NSObject, let found = walk(node) { return found }
             }
             return nil
@@ -235,5 +261,225 @@ import SwiftUI
         try await keyAndSettle(53, "\u{1b}")
         try expect(find("bubble-action-menu") == nil && selections == beforeBubble + 10,
                    "Escape dismisses the floating menu without activating a row")
+
+        func frame(of identifier: String) -> CGRect {
+            let selector = NSSelectorFromString("accessibilityFrame")
+            guard let node = find(identifier), node.responds(to: selector) else { return .zero }
+            typealias Getter = @convention(c) (AnyObject, Selector) -> NSRect
+            return unsafeBitCast(node.method(for: selector), to: Getter.self)(node, selector)
+        }
+        // AppKit reports the animated presentation frame, including fractional
+        // transforms. Compare settled geometry when asserting physical hit sizes.
+        func settledFrame(of identifier: String) async throws -> CGRect {
+            var prior = frame(of: identifier)
+            for _ in 0..<30 {
+                try await Task.sleep(for: .milliseconds(40))
+                let current = frame(of: identifier)
+                if !current.isEmpty && current == prior { return current }
+                prior = current
+            }
+            return prior
+        }
+        func click(_ screenRect: CGRect) async throws {
+            try expect(!screenRect.isEmpty, "The pointer target has a screen frame")
+            let point = window.convertPoint(fromScreen: NSPoint(x: screenRect.midX, y: screenRect.midY))
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+                NSApp.postEvent(event, atStart: false)
+            }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        let background = frame(of: "qa-underlying-action")
+        try await openMore()
+        try await click(background)
+        try expect(backgroundClicks == 0 && find("bubble-action-menu") == nil,
+                   "An ordinary outside click dismisses a floating menu and consumes the click")
+        try await click(background)
+        try expect(backgroundClicks == 1, "The same underlying control is clickable after dismissal")
+        try await openMore()
+        try await keyAndSettle(125, "\u{f701}")
+        try await keyAndSettle(124, "\u{f703}")
+        try await keyAndSettle(119, "\u{f72b}")
+        try await Task.sleep(for: .milliseconds(200))
+        let viewport = frame(of: "bubble-action-menu")
+        let lastProject = frame(of: "qa-project-40")
+        // Floating lists receive up to two fifths of this 480-point fixture.
+        // The header and row metrics can vary with the system font.
+        try expect(viewport.height >= 2 * lastProject.height && viewport.height <= testHost.bounds.height * 0.4,
+                   "Forty-one project choices stay inside the compact scrolling budget (\(viewport))")
+        try expect(!lastProject.isEmpty && viewport.insetBy(dx: -1, dy: -1).contains(lastProject),
+                   "End scrolls the last project fully into view (\(lastProject) in \(viewport))")
+        func resizeMenu(_ width: CGFloat, _ height: CGFloat) async throws {
+            window.setContentSize(CGSize(width: width, height: height))
+            testHost.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(240))
+        }
+        try await resizeMenu(780, 760)
+        let expanded = frame(of: "bubble-action-menu")
+        try expect(expanded.height > viewport.height + 40 && expanded.width > viewport.width * 1.5,
+                   "The open project list displays additional options and its parent when expanded (\(viewport) to \(expanded))")
+        try await resizeMenu(400, 360)
+        let contracted = frame(of: "bubble-action-menu")
+        let retained = frame(of: "qa-project-40")
+        try expect(contracted.height < expanded.height && !retained.isEmpty
+                   && contracted.insetBy(dx: -1, dy: -1).contains(retained),
+                   "The selected final project stays reachable after narrowing and shortening (\(retained) in \(contracted))")
+        try await keyAndSettle(36, "\r")
+        try expect(find("bubble-action-menu") == nil && selections == beforeBubble + 50,
+                   "The last project fires once and closes the whole menu")
+
+        let expand = frame(of: "qa-expand-workspace")
+        try await openMore()
+        try await keyAndSettle(119, "\u{f72b}")
+        try await click(expand)
+        try expect(window.contentView?.bounds.width == 780 && find("bubble-action-menu") != nil,
+                   "A pointer click on Expand reaches the real button and keeps the floating menu open")
+        try await resizeMenu(400, 360)
+        let copy = try await settledFrame(of: "qa-resized-copy")
+        let root = frame(of: "bubble-action-menu")
+        try expect(!copy.isEmpty && root.insetBy(dx: -1, dy: -1).contains(copy),
+                   "A selected command remains visible when its list goes from scrolling to fitting and back")
+        try await keyAndSettle(36, "\r")
+        try expect(resizedCopyCount == 1 && find("bubble-action-menu") == nil && selections == beforeBubble + 50,
+                   "Return invokes the same highlighted command once after both resize thresholds")
+        try await resizeMenu(400, 480)
+
+        let card = NSHostingView(rootView: VStack(alignment: .leading, spacing: 4) {
+            Button("Caption card") { self.selections += 100 }
+                .buttonStyle(.plain)
+                .frame(width: 110, height: 42)
+                .contentShape(Rectangle())
+                .daBinContextMenu(.capture) {
+                    DaBinMenuAction("Copy", systemImage: "doc.on.doc") { self.selections += 1 }
+                        .accessibilityIdentifier("qa-first-card-copy")
+                    DaBinMenu(.projectChoice) {
+                        DaBinMenuAction("Studio", systemImage: "folder") { self.selections += 10 }
+                    } label: { Label("File to project", systemImage: "folder") }
+                }
+            DaBinMenu(.capture) {
+                DaBinMenuAction("Copy second", systemImage: "doc.on.doc") { self.selections += 1_000 }
+                    .accessibilityIdentifier("qa-second-card-copy")
+            } label: { Text("Second caption actions").padding(5) }
+                .accessibilityIdentifier("qa-second-card-more")
+                .daBinContextMenu(.capture) { DaBinMenuAction("Context actions") { } }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .daBinBubbleMenuHost()
+        .environment(\.daBinWorkspaceStyle, .bubble))
+        testHost = card
+        window.contentView = card
+        window.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(120))
+        func clickCard(_ down: NSEvent.EventType, _ up: NSEvent.EventType, modifiers: NSEvent.ModifierFlags = []) async throws {
+            let point = NSPoint(x: 45, y: card.bounds.height - 20)
+            for type in [down, up] {
+                guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+                NSApp.postEvent(event, atStart: false)
+            }
+            try await Task.sleep(for: .milliseconds(160))
+        }
+        let beforeContext = selections
+        try await clickCard(.rightMouseDown, .rightMouseUp)
+        try expect(find("bubble-action-menu") != nil && selections == beforeContext,
+                   "A secondary click opens the same in-flow Bubble commands without activating the card")
+        try await clickCard(.leftMouseDown, .leftMouseUp)
+        try expect(find("bubble-action-menu") == nil && selections == beforeContext,
+                   "Clicking the originating card outside its commands closes the menu without opening the card")
+        try await clickCard(.rightMouseDown, .rightMouseUp)
+        try await keyAndSettle(125, "\u{f701}")
+        try await keyAndSettle(124, "\u{f703}")
+        try await keyAndSettle(123, "\u{f702}")
+        try await keyAndSettle(124, "\u{f703}")
+        try await keyAndSettle(36, "\r")
+        try expect(find("bubble-action-menu") == nil && selections == beforeContext + 10,
+                   "Right enters the project choices and Left restores their parent before filing once")
+        try await clickCard(.leftMouseDown, .leftMouseUp, modifiers: .control)
+        try expect(find("bubble-action-menu") != nil, "Control-click opens the Bubble context menu")
+        try await keyAndSettle(53, "\u{1b}")
+        try expect(find("bubble-action-menu") == nil && selections == beforeContext + 10,
+                   "Escape cancels the secondary-click menu")
+        try await clickCard(.leftMouseDown, .leftMouseUp)
+        try expect(selections == beforeContext + 110 && find("bubble-action-menu") == nil,
+                   "Ordinary clicks still reach the original card")
+
+        try await clickCard(.rightMouseDown, .rightMouseUp)
+        try await keyAndSettle(125, "\u{f701}")
+        try await keyAndSettle(124, "\u{f703}")
+        try await keyAndSettle(48, "\t")
+        try expect(find("bubble-action-menu") == nil && selections == beforeContext + 110,
+                   "Tab leaves the entire nested menu and releases the window's key loop")
+        try await clickCard(.rightMouseDown, .rightMouseUp)
+        guard let second = find("qa-second-card-more") else {
+            throw NSError(domain: "DaBinMenuInteractionTests", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "Second card has no accessible trigger"])
+        }
+        let perform = NSSelectorFromString("accessibilityPerformPress")
+        typealias PressAction = @convention(c) (AnyObject, Selector) -> Bool
+        try expect(second.responds(to: perform) && unsafeBitCast(second.method(for: perform), to: PressAction.self)(second, perform),
+                   "A second card's menu opens through accessibility without an outside mouse click")
+        try await Task.sleep(for: .milliseconds(140))
+        try expect(find("qa-first-card-copy") == nil && find("qa-second-card-copy") != nil,
+                   "The new menu has sole ownership of the window's actions")
+        try await keyAndSettle(36, "\r")
+        try expect(find("bubble-action-menu") == nil && selections == beforeContext + 1_110,
+                   "Return activates only the new card's action")
+        // Keep the card mounted while moving its whole menu beyond its clip.
+        let scroll = NSScrollView(frame: window.contentView!.bounds)
+        window.contentView = scroll
+        scroll.documentView = card
+        card.frame.size = CGSize(width: 400, height: 1_200)
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await Task.sleep(for: .milliseconds(100))
+        guard let scrollTrigger = find("qa-second-card-more") else {
+            throw NSError(domain: "DaBinMenuInteractionTests", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "Scrolled fixture lost its card"])
+        }
+        try expect(unsafeBitCast(scrollTrigger.method(for: perform), to: PressAction.self)(scrollTrigger, perform),
+                   "Open a card menu in a scrolling document")
+        try await Task.sleep(for: .milliseconds(120))
+        try expect(find("qa-second-card-copy") != nil, "The scrolling fixture opened its commands")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 700))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await Task.sleep(for: .milliseconds(120))
+        try expect(find("bubble-action-menu") == nil, "Moving the source and menu offscreen releases the mounted card")
+
+        // Use a value-only picker: selecting a value must keep the popup attached
+        // to the reading edge even at the largest user-selected text size.
+        for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+            var choice = "Codex"
+            let picker = DaBinChoiceMenu("AI tool", heading: .aiTool,
+                selection: Binding(get: { choice }, set: { choice = $0 }), values: ["Codex", "Claude", "Figma Make"],
+                showsTitle: false, name: { $0 })
+                .accessibilityIdentifier("qa-tool-picker")
+                .padding(.leading, 64).padding(.top, 20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .daBinBubbleMenuHost()
+                .daBinTextSize(.extraLarge)
+                .environment(\.daBinWorkspaceStyle, .bubble)
+                .environment(\.layoutDirection, direction)
+            let choiceHost = NSHostingView(rootView: picker)
+            testHost = choiceHost
+            window.contentView = choiceHost
+            window.setContentSize(CGSize(width: 540, height: 400))
+            window.makeKeyAndOrderFront(nil)
+            try await Task.sleep(for: .milliseconds(150))
+            let opener = frame(of: "qa-tool-picker")
+            try await click(opener)
+            let figma = try await settledFrame(of: "AI tool-choice-Figma Make")
+            let panel = frame(of: "bubble-action-menu")
+            let previous = frame(of: "AI tool-choice-Codex")
+            let aligned = direction == .leftToRight ? abs(panel.minX - opener.minX) : abs(panel.maxX - opener.maxX)
+            try expect(!panel.isEmpty && aligned < 2 && panel.contains(figma) && panel.contains(previous),
+                       "The extra-large picker aligns to its opener and contains its rows in \(direction): \(panel) / \(opener)")
+            try expect(figma.height >= 32, "A large-text choice retains a full-height pointer target (\(figma))")
+            try await click(figma)
+            try expect(choice == "Figma Make" && find("bubble-action-menu") == nil,
+                       "A single click selects the large-text choice and closes its menu")
+        }
     }
 }

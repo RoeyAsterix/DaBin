@@ -309,12 +309,36 @@ import Darwin
         } else { try expect(window.makeFirstResponder(nil), "\(id) finishes native editing without blocking navigation") }
         await settle(host)
     }
-    private static func setDate(_ date: Date, id: String, in host: NSView) async throws {
+    private static func chooseDay(_ day: Date, startingAt initial: Date, id: String, in host: NSView) async throws {
+        let trigger = try await find(host, id: id)
+        try expect(trigger.role == "AXButton", "\(id) exposes the themed date as a button")
+        let hasSystemCalendar = nodes(host, native: true).contains { node in
+            guard let picker = node.object as? NSDatePicker, !picker.isHiddenOrHasHiddenAncestor else { return false }
+            return !picker.datePickerElements.intersection(.yearMonthDay).isEmpty
+        }
+        try expect(!hasSystemCalendar, "Task planning exposes only the DaBin calendar for day selection")
+        try await press(host, id: id)
+        let roots = [host] + NSApp.windows.filter { $0 !== host.window && $0.isVisible }.compactMap(\.contentView)
+        guard let popup = roots.first(where: { nodes($0).contains { $0.identifier == "field-date-picker" } }) else {
+            throw NSError(domain: "TaskPlanInteractionTests", code: 18,
+                          userInfo: [NSLocalizedDescriptionKey: "The themed calendar did not open for \(id)"])
+        }
+        let months = Calendar.current.dateComponents([.month], from: TimelineCalendarLayout.monthStart(initial),
+                                                     to: TimelineCalendarLayout.monthStart(day)).month ?? 0
+        for _ in 0..<abs(months) {
+            try await press(popup, id: months < 0 ? "project-calendar-prev" : "project-calendar-next")
+        }
+        try await press(popup, id: "project-calendar-day-" + CaptureCalendar.dayString(day))
+        await settle(host)
+    }
+
+    private static func setTime(_ date: Date, id: String, in host: NSView) async throws {
         let node = try await find(host, id: id)
         let picker = try nativeControl(node, in: host, type: NSDatePicker.self)
-        try expect(picker.isEnabled && picker.action != nil, "\(id) exposes an enabled native date-picker action")
+        try expect(picker.isEnabled && picker.action != nil && picker.datePickerElements.intersection(.yearMonthDay).isEmpty,
+                   "\(id) exposes only editable time segments")
         picker.dateValue = date
-        try expect(picker.sendAction(picker.action, to: picker.target), "\(id) dispatches its actual native date binding action")
+        try expect(picker.sendAction(picker.action, to: picker.target), "\(id) dispatches its native time binding action")
         await settle(host)
     }
     private static func withHost(_ view: AnyView, size: CGSize, factor: CGFloat = 1,
@@ -470,15 +494,15 @@ import Darwin
         return menu
     }
     private static func selectMenu(_ host: NSView, id: String, title: String) async throws {
-        if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+        if EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces {
             let trigger = try await find(host, id: id)
-            try expect(trigger.press(), "The Bubble menu opens from the recurrence control")
+            try expect(trigger.press(), "The themed menu opens from the recurrence control")
             _ = try await find(host, id: "bubble-action-menu")
             guard let recurrence = TaskRecurrence.allCases.first(where: { $0.title == title }) else {
                 throw NSError(domain: "TaskPlanInteractionTests", code: 11)
             }
             let choice = try await find(host, id: "task-recurrence-choice-" + recurrence.rawValue)
-            try expect(choice.press(), "The Bubble recurrence option is actionable")
+            try expect(choice.press(), "The themed recurrence option is actionable")
             await settle(host)
             return
         }
@@ -520,16 +544,22 @@ import Darwin
             let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
             try expect(fixture.planning.plannedDay == CaptureCalendar.dayString(tomorrow), "Tomorrow changes work day without scheduling a reminder")
             let pickedDay = Calendar.current.date(byAdding: .day, value: 4, to: Date())!
-            try await setDate(pickedDay, id: "task-planned-day", in: host)
-            try expect(fixture.planning.plannedDay == CaptureCalendar.dayString(pickedDay), "Native day picker binds an exact work date")
+            try await chooseDay(pickedDay, startingAt: tomorrow, id: "task-planned-day", in: host)
+            try expect(fixture.planning.plannedDay == CaptureCalendar.dayString(pickedDay), "The themed calendar binds an exact work date")
             try await press(host, id: "task-plan-enabled")
             try expect(fixture.planning.plannedDay == nil && fixture.planning.plannedTime == nil && fixture.planning.order == nil,
                 "Unplanned directly clears the work day, its optional time and manual order")
 
             try await press(host, id: "task-deadline-add")
             try expect(fixture.planning.deadline != nil, "Add deadline directly reveals a bound date control")
-            let deadline = Date().addingTimeInterval(86_400 * 5)
-            try await setDate(deadline, id: "task-deadline", in: host)
+            let initialDeadline = fixture.planning.deadline!
+            let deadline = Calendar.current.date(bySettingHour: 16, minute: 35, second: 0, of: pickedDay)!
+            try await chooseDay(deadline, startingAt: initialDeadline, id: "task-deadline", in: host)
+            try expect(Calendar.current.isDate(fixture.planning.deadline!, inSameDayAs: deadline)
+                       && Calendar.current.dateComponents([.hour, .minute], from: fixture.planning.deadline!)
+                       == Calendar.current.dateComponents([.hour, .minute], from: initialDeadline),
+                       "Choosing a deadline day retains its local time")
+            try await setTime(deadline, id: "task-deadline-time", in: host)
             try expect(abs(fixture.planning.deadline!.timeIntervalSince(deadline)) < 1,
                 "Native deadline entry binds the date and time without changing the planned day")
             try await press(host, id: "task-deadline-remove")
@@ -603,6 +633,42 @@ import Darwin
             try await press(host, id: "task-checklist-add")
             try expect(full.planning.checklist.count == 100 && full.planning.checklist.last?.text == "Fictional blocked next step",
                 "Removing one existing step immediately permits the pending native composer draft")
+        }
+    }
+
+    private static func focusDurationRebinding() async throws {
+        let fixture = TaskPlanBindingFixture(planning: TaskPlanning(effortMinutes: 25))
+        try await withHost(AnyView(TaskPlanBoundEditor(fixture: fixture)), size: CGSize(width: 760, height: 680)) { host, _ in
+            @MainActor func fieldValue(_ label: String) throws -> String {
+                guard let node = nodes(host).first(where: { $0.label == label }) else {
+                    throw NSError(domain: "TaskPlanInteractionTests", code: 19,
+                        userInfo: [NSLocalizedDescriptionKey: "Missing focus duration field " + label])
+                }
+                return try nativeControl(node, in: host, type: NSTextField.self).stringValue
+            }
+            let originalHours = try fieldValue("Focus duration hours")
+            let originalMinutes = try fieldValue("Focus duration minutes")
+            try expect(originalHours == "0" && originalMinutes == "25",
+                "Focus duration starts with both saved values")
+            fixture.planning.effortMinutes = 90
+            await settle(host)
+            let updatedHours = try fieldValue("Focus duration hours")
+            let updatedMinutes = try fieldValue("Focus duration minutes")
+            try expect(updatedHours == "1" && updatedMinutes == "30",
+                "An externally changed task duration refreshes both mounted native fields")
+            try await enterLabel("", label: "Focus duration hours", in: host)
+            let unfinishedHours = try fieldValue("Focus duration hours")
+            try expect(fixture.planning.effortMinutes == 0 && unfinishedHours.isEmpty,
+                "An unfinished hours edit stays visible while validation blocks saving")
+            try await enterLabel("2", label: "Focus duration hours", in: host)
+            try expect(fixture.planning.effortMinutes == 150,
+                "Finishing the partial edit combines the new hours with the retained minutes")
+            fixture.planning.effortMinutes = 45
+            await settle(host)
+            let laterHours = try fieldValue("Focus duration hours")
+            let laterMinutes = try fieldValue("Focus duration minutes")
+            try expect(laterHours == "0" && laterMinutes == "45",
+                "A later external change refreshes the editor after its own native edits")
         }
     }
 
@@ -733,8 +799,8 @@ import Darwin
 
             try await press(host, id: "reminder-mode-date")
             let past = Date().addingTimeInterval(-172_800)
-            try await setDate(past, id: "reminder-date-time", in: host)
-            try await setDate(past, id: "reminder-time", in: host)
+            try await chooseDay(past, startingAt: draft.reminderDate, id: "reminder-date-time", in: host)
+            try await setTime(past, id: "reminder-time", in: host)
             try expect(draft.reminderDate < Date(), "Actual date/time controls can retain a rejected past-date draft")
             try await press(host, id: "capture-save-reminder")
             try expect(draft.hasError && draft.reminderDate < Date() && capture.reminderAt == committedReminder
@@ -975,6 +1041,101 @@ import Darwin
         }
     }
 
+    private static func wideTasksWorkspace() async throws {
+        let services = try Services(); defer { services.close() }
+        let state = services.state
+        let first = try services.store.createTask(text: "Prepare the field notes", planning: TaskPlanning(
+            plannedDay: state.currentDayKey, checklist: [TaskChecklistItem(text: "Collect the sketches")]))
+        let step = TaskChecklistItem(text: "Check the contour lines")
+        let second = try services.store.createTask(text: "Review the route map", planning: TaskPlanning(checklist: [step]))
+        let edited = "Review the annotated route map"
+        let theme = ThemeSettings(defaults: services.defaults)
+        theme.setShowTooltips(false)
+        let orbit = theme.workspaceStyle == .orbit
+        state.showReminders()
+
+        try await withHost(AnyView(BoardView(state: state, theme: theme)), size: CGSize(width: 1280, height: 840)) { host, window in
+            @MainActor func titleField() async throws -> NSTextField {
+                try nativeControl(try await find(host, id: "detail-title"), in: host, type: NSTextField.self)
+            }
+            @MainActor func resize(to width: CGFloat) async {
+                let size = CGSize(width: width, height: 840)
+                window.setContentSize(size)
+                host.frame = CGRect(origin: .zero, size: size)
+                await settle(host)
+            }
+            let firstID = "today-plan-task-" + first.id.uuidString
+            let secondID = "today-plan-task-" + second.id.uuidString
+            let listControl = try await find(host, id: firstID)
+            if orbit {
+                try expect(state.taskPaneSelectionID == nil && !nodes(host).contains { $0.identifier == "tasks-detail-pane" },
+                           "Wide Orbit Tasks waits for the user to choose a task")
+                try await press(host, id: firstID)
+            }
+            let pane = try await find(host, id: "tasks-detail-pane")
+            let editor = try await titleField()
+            try expect(listControl.frame.maxX <= pane.frame.minX + 1 && pane.frame.height > 0 &&
+                       editor.stringValue == first.title && state.route == .reminders,
+                       "Choosing the first task opens that exact record beside the wide list")
+            try contained(listControl, window: window)
+            try contained(try await find(host, id: "detail-title"), window: window)
+            try await press(host, id: secondID)
+            let selectedEditor = try await titleField()
+            try expect(selectedEditor.stringValue == second.title && state.route == .reminders,
+                       "Opening another task updates the adjacent editor and leaves the list available")
+            try await enter(edited, id: "detail-title", in: host)
+            try expect(second.title != edited, "The wide editor keeps a typed title as a draft until Save")
+            if orbit {
+                await resize(to: 380)
+                _ = try await find(host, id: "orbit-task-detail-" + second.id.uuidString)
+                try expect(state.route == .reminders && state.taskPaneSelectionID == second.id,
+                           "Compact Orbit retains the selected task as an inline expansion")
+            }
+            try await press(host, id: "today-task-step-" + second.id.uuidString + "-" + step.id.uuidString)
+            if orbit { await resize(to: 1280) }
+            let updatedEditor = try await titleField()
+            try expect(second.taskPlanning?.checklist.first?.isCompleted == true && updatedEditor.stringValue == edited &&
+                       second.title != edited && state.route == .reminders,
+                       "Checking a list step commits only that step and retains the adjacent editor’s pending title")
+
+            await resize(to: 380)
+            _ = try await find(host, id: firstID)
+            try expect(!nodes(host).contains { $0.identifier == "tasks-detail-pane" },
+                       "Compact Tasks gives its full width to the task list")
+            await resize(to: 1280)
+            _ = try await find(host, id: "tasks-detail-pane")
+            let restoredEditor = try await titleField()
+            try expect(restoredEditor.stringValue == edited, "Returning to wide Tasks restores the selected task and its draft")
+            try await press(host, id: "detail-save")
+            try expect(second.title == edited && second.taskPlanning?.checklist.first?.isCompleted == true &&
+                       first.title == "Prepare the field notes" && state.route == .reminders,
+                       "The adjacent editor saves the selected task without changing its neighbor")
+            try await press(host, id: "tasks-detail-open-page")
+            let standaloneEditor = try await titleField()
+            try expect(state.route == .detail && standaloneEditor.stringValue == edited,
+                       "The wide pane’s open-page button takes the same saved task to its standalone editor")
+            state.back()
+            await settle(host)
+            _ = try await find(host, id: "tasks-detail-pane")
+            let returnedEditor = try await titleField()
+            try expect(state.route == .reminders && returnedEditor.stringValue == edited,
+                       "Back restores the task that was selected in the wide list")
+            await resize(to: 380)
+            try await press(host, id: firstID)
+            if orbit {
+                _ = try await find(host, id: "orbit-task-detail-" + first.id.uuidString)
+                try expect(state.route == .reminders && state.taskPaneSelectionID == first.id
+                           && !nodes(host).contains { $0.identifier == "tasks-detail-pane" },
+                           "The compact Orbit card expands its own inline reading view")
+                try await pressLabel(host, label: "Open task")
+            }
+            let compactEditor = try await titleField()
+            try expect(compactEditor.stringValue == first.title && state.route == .detail &&
+                       !nodes(host).contains { $0.identifier == "tasks-detail-pane" },
+                       "The compact task card opens its full-page editor")
+        }
+    }
+
     private static func nativeTitleEditing(output: URL) async throws {
         let services = try Services(); defer { services.close() }
         let original = "Fictional long native task for a compact desktop workspace that must show every readable line"
@@ -1049,6 +1210,8 @@ import Darwin
         try await planningActions(output: output)
         fputs("PHASE: checklistBoundaries\n", stderr)
         try await checklistBoundaries()
+        fputs("PHASE: focusDurationRebinding\n", stderr)
+        try await focusDurationRebinding()
         fputs("PHASE: compactEditorMatrix\n", stderr)
         try await compactEditorMatrix(output: output)
         fputs("PHASE: detailSaveAndReminder\n", stderr)
@@ -1059,6 +1222,8 @@ import Darwin
         try await completedReminderRetry()
         fputs("PHASE: fullBoardMatrix\n", stderr)
         try await fullBoardMatrix(output: output)
+        fputs("PHASE: wideTasksWorkspace\n", stderr)
+        try await wideTasksWorkspace()
         fputs("PHASE: nativeTitleEditing\n", stderr)
         try await nativeTitleEditing(output: output)
         let report: [String: Any] = ["suite": "TaskPlanInteractionTests", "checks": checks, "fixtures": evidence,

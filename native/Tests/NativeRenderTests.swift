@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import ImageIO
 import PDFKit
+import QuickLookUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -158,7 +159,7 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
         if arguments.contains("--task-conversion") {
             try await renderTaskConversion(root: root, output: output)
             try JSONSerialization.data(withJSONObject: [
-                "description": "Capture conversion controls and converted tasks in production Detail, Daily and Weekly views.",
+                "description": "Capture conversion in Detail, removal from Day and Week in Captions, and appearance in Tasks.",
                 "fixturePrivacy": "Fictional isolated archive and theme preferences; no user content, clipboard reads, network or notification delivery.",
                 "screenshots": records
             ], options: [.prettyPrinted, .sortedKeys])
@@ -222,13 +223,14 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
             let manifest: [String: Any] = [
                 "description": "Production preview views rendered with deliberately tall and wide local fixtures. Four coloured corner markers must remain visible in every raster image and document thumbnail preview.",
                 "fixturePrivacy": "Fictional local-only fixtures; no network, clipboard reads, notification permission prompts or user captures.",
-                "documentThumbnail": "Synthetic cached page thumbnail: tests the document preview presentation, not Quick Look generation.",
+                "documentDetail": "The native Quick Look viewport must fit its container and open the saved RTF original.",
+                "documentThumbnail": "The calendar must display all four corners of the document's cached page thumbnail.",
                 "PDFRasterLimitation": "PDFKit page tiles are omitted by NSView.cacheDisplay, including when the isolated test window is on screen. PDF renders verify surrounding layout only; page fitting requires separate native PDFView geometry checks.",
                 "screenshots": records
             ]
             try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
                 .write(to: output.appendingPathComponent("preview-fit-renders.json"), options: .atomic)
-            print("PASS: \(records.count) preview-fit renders; all four corner markers visible in 16 image/document renders. 8 PDF renders are layout only because NSView.cacheDisplay omits PDFKit page tiles. Output: \(output.path)")
+            print("PASS: \(records.count) preview-fit renders; 16 image and thumbnail corner checks, 4 live RTF Quick Look checks, and 8 PDF layout checks. Output: \(output.path)")
             return
         }
 
@@ -247,10 +249,11 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
                 }
                 try await snapshot(state, name: "weekly-entry-empty-week", mode: mode, output: output, height: 560, width: 1440)
                 state.filter = .tasks
-                guard state.weeklyVisibleDays.isEmpty, state.weeklyActiveDays.isEmpty else {
-                    throw RenderError.message("The empty Tasks filter must render no date columns")
+                guard state.captionFilter == .all,
+                      state.weeklyVisibleDays.isEmpty, state.weeklyActiveDays.isEmpty else {
+                    throw RenderError.message("A saved Tasks filter must leave the empty Captions week unfiltered")
                 }
-                try await snapshot(state, name: "weekly-entry-empty-tasks", mode: mode, output: output, height: 560, width: 1440)
+                try await snapshot(state, name: "weekly-entry-empty-legacy-task-filter", mode: mode, output: output, height: 560, width: 1440)
             }
             try JSONSerialization.data(withJSONObject: ["screenshots": records,
                 "fixturePrivacy": "Empty isolated archive; no personal captures, clipboard, network or notifications."],
@@ -402,11 +405,15 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
         let carryoverReopened = try CaptureStore(root: carryoverRoot)
         let carryoverState = AppState(store: carryoverReopened, previews: PreviewService(store: carryoverReopened),
             reminders: ReminderService(store: carryoverReopened, client: RenderNotificationClient()))
+        carryoverState.openDaily()
         carryoverState.selectedDay = today
         guard carryoverState.dailyCaptures.map(\.id) == [carriedTask.id, todayNote.id, todayTask.id],
               carryoverState.isTaskAtTop(carryoverState.dailyCaptures[0]),
               !carryoverState.dailyCaptures.contains(where: { $0.id == oldCompletedTask.id }) else {
             throw RenderError.message("Carryover render fixture must show the old unfinished task first and exclude the old completed task")
+        }
+        guard carryoverState.dailyCaptureSnapshot.captures.map(\.id) == [todayNote.id] else {
+            throw RenderError.message("Captions must omit carried and same-day tasks")
         }
 
         // A reminder replaces daily carryover. Keep these receipts on distinct
@@ -423,15 +430,16 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
         let reminderDaysReopened = try CaptureStore(root: reminderDaysRoot)
         let reminderDaysState = AppState(store: reminderDaysReopened, previews: PreviewService(store: reminderDaysReopened),
             reminders: ReminderService(store: reminderDaysReopened, client: RenderNotificationClient()))
+        reminderDaysState.openDaily()
         reminderDaysState.selectedDay = receipt(0, 0, dayOffset: -3)
         guard reminderDaysState.dailyCaptures.map(\.id) == [reminderTask.id, unscheduledTask.id],
               reminderDaysState.dailyCaptures.allSatisfy({ !reminderDaysState.isTaskAtTop($0) }) else {
             throw RenderError.message("A task with a later reminder must remain an ordinary creation-day record")
         }
-        let reminderDayCases: [(name: String, offset: Int, expected: [UUID], promoted: Set<UUID>)] = [
-            ("daily-reminder-before", -2, [unscheduledTask.id, reminderBeforeNote.id], [unscheduledTask.id]),
-            ("daily-reminder-day", -1, [reminderTask.id, unscheduledTask.id, reminderDayNote.id], [reminderTask.id, unscheduledTask.id]),
-            ("daily-reminder-after", 0, [unscheduledTask.id, reminderAfterNote.id], [unscheduledTask.id])
+        let reminderDayCases: [(name: String, offset: Int, expected: [UUID], promoted: Set<UUID>, captionID: UUID)] = [
+            ("daily-reminder-before", -2, [unscheduledTask.id, reminderBeforeNote.id], [unscheduledTask.id], reminderBeforeNote.id),
+            ("daily-reminder-day", -1, [reminderTask.id, unscheduledTask.id, reminderDayNote.id], [reminderTask.id, unscheduledTask.id], reminderDayNote.id),
+            ("daily-reminder-after", 0, [unscheduledTask.id, reminderAfterNote.id], [unscheduledTask.id], reminderAfterNote.id)
         ]
 
         let weeklyRoot = root.appendingPathComponent("Weekly", isDirectory: true)
@@ -468,30 +476,36 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
             weeklyState.openWeekly()
             weeklyState.filter = .all
             weeklyState.weeklyExpansionDirection = mode == "light" ? .right : .left
+            let weeklyCaptions = weeklyState.weeklyCaptureSnapshot
             guard weeklyState.weeklyDays.count == 7,
-                  weeklyState.weeklyDays.allSatisfy({ !weeklyState.captures(for: $0).isEmpty }) else {
-                throw RenderError.message("Weekly overview fixture must contain seven populated days")
+                  weeklyCaptions.visibleDays.count == 7,
+                  weeklyCaptions.visibleCaptures.allSatisfy({ !$0.isTask }) else {
+                throw RenderError.message("Weekly overview must contain seven populated days without task cards")
             }
             try await snapshot(weeklyState, name: "weekly-populated", mode: mode, output: output, height: 560, width: 1440)
             try await snapshot(weeklyState, name: "weekly-narrow", mode: mode, output: output, height: 560, width: 800)
             weeklyState.filter = .tasks
-            guard weeklyState.weeklyDays.flatMap({ weeklyState.captures(for: $0) }).allSatisfy(\.isTask) else {
-                throw RenderError.message("Weekly Tasks filter included another capture type")
+            guard weeklyState.captionFilter == .all,
+                  weeklyState.weeklyCaptureSnapshot.visibleCaptures.map(\.id) == weeklyCaptions.visibleCaptures.map(\.id) else {
+                throw RenderError.message("A saved Tasks filter must leave weekly Captions unchanged")
             }
-            try await snapshot(weeklyState, name: "weekly-tasks", mode: mode, output: output, height: 560, width: 1440)
+            try await snapshot(weeklyState, name: "weekly-legacy-task-filter", mode: mode, output: output, height: 560, width: 1440)
             weeklyState.filter = .all
             weeklyState.weekEndingDay = receipt(0, 0, dayOffset: -14)
             guard weeklyState.weeklyDays.count == 7, weeklyState.weeklyVisibleDays.isEmpty, weeklyState.weeklyActiveDays.isEmpty else {
                 throw RenderError.message("Historical empty week must retain its selection without rendering empty columns")
             }
             try await snapshot(weeklyState, name: "weekly-empty", mode: mode, output: output, height: 560, width: 1440)
-            try await snapshot(carryoverState, name: "daily-carried-tasks", mode: mode, output: output)
+            try await snapshot(carryoverState, name: "daily-captions-omit-carried-tasks", mode: mode, output: output)
             for fixture in reminderDayCases {
                 reminderDaysState.selectedDay = receipt(0, 0, dayOffset: fixture.offset)
                 reminderDaysState.dailyScrollID = nil
                 guard reminderDaysState.dailyCaptures.map(\.id) == fixture.expected,
                       Set(reminderDaysState.dailyCaptures.filter { reminderDaysState.isTaskAtTop($0) }.map(\.id)) == fixture.promoted else {
                     throw RenderError.message("Reminder-day membership or task promotion failed for \(fixture.name)")
+                }
+                guard reminderDaysState.dailyCaptureSnapshot.captures.map(\.id) == [fixture.captionID] else {
+                    throw RenderError.message("Captions must show only the note for \(fixture.name)")
                 }
                 try await snapshot(reminderDaysState, name: fixture.name, mode: mode, output: output)
             }
@@ -500,6 +514,10 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
             state.filter = .all
             state.route = .daily
             state.dailyScrollID = nil
+            let dailyCaptions = state.dailyCaptureSnapshot.captures
+            guard !dailyCaptions.isEmpty, dailyCaptions.allSatisfy({ !$0.isTask }) else {
+                throw RenderError.message("Daily Captions must render fixture captions without task cards")
+            }
             try await snapshot(state, name: "daily-populated", mode: mode, output: output)
 
             state.reportCaptureResult([], errors: ["This item did not provide readable content."])
@@ -510,7 +528,8 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
 
             state.filter = .text
             state.dailyScrollID = nil
-            guard !state.dailyCaptures.isEmpty && state.dailyCaptures.allSatisfy({ $0.kind == .text }) else {
+            let textCaptions = state.dailyCaptureSnapshot.captures
+            guard !textCaptions.isEmpty, textCaptions.allSatisfy({ $0.kind == .text }) else {
                 throw RenderError.message("Text filter must show only copied or pasted plain-text captures")
             }
             try await snapshot(state, name: "daily-text", mode: mode, output: output)
@@ -525,11 +544,11 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
 
             state.filter = .tasks
             state.dailyScrollID = nil
-            guard Set(state.dailyCaptures.map(\.id)) == Set([activeTask.id, completedTask.id]),
-                  state.dailyCaptures.allSatisfy(\.isTask) else {
-                throw RenderError.message("Tasks filter must show only the two original-day tasks, including completed tasks")
+            guard state.captionFilter == .all,
+                  state.dailyCaptureSnapshot.captures.map(\.id) == dailyCaptions.map(\.id) else {
+                throw RenderError.message("A saved Tasks filter must leave Daily Captions unchanged")
             }
-            try await snapshot(state, name: "daily-tasks", mode: mode, output: output)
+            try await snapshot(state, name: "daily-legacy-task-filter", mode: mode, output: output)
             state.route = .search
             state.query = "studio brief"
             state.searchScrollID = nil
@@ -1207,7 +1226,7 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
         return manifest
     }
 
-    private func snapshot(_ state: AppState, name: String, mode: String, output: URL, scrollToBottom: Bool = false, height: CGFloat = 500, width: CGFloat = 380, requireCornerMarkers: Bool = false, theme: ThemeSettings? = nil, pixelScale: Int = 1, tooltip: TimelineTooltipDescriptor? = nil) async throws {
+    private func snapshot(_ state: AppState, name: String, mode: String, output: URL, scrollToBottom: Bool = false, height: CGFloat = 500, width: CGFloat = 380, requireCornerMarkers: Bool = false, theme: ThemeSettings? = nil, pixelScale: Int = 1, tooltip: TimelineTooltipDescriptor? = nil, requireMoodboardImage: Bool = false) async throws {
         let size = NSSize(width: width, height: height)
         let selectedTheme = theme ?? renderTheme!
         selectedTheme.setDarkMode(mode == "dark")
@@ -1228,10 +1247,16 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
         window.backgroundColor = .clear
         window.contentView = hosting
         retainedWindows.append(window)
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+            retainedWindows.removeAll { $0 === window }
+        }
         window.orderFront(nil)
         try await Task.sleep(for: .milliseconds(state.route == .weekly ? 650 : (requireCornerMarkers ? 450 : 220)))
         hosting.layoutSubtreeIfNeeded()
-        if scrollToBottom, let scroll = Self.scrollView(in: hosting), let document = scroll.documentView {
+        if scrollToBottom, let scroll = Self.firstView(NSScrollView.self, in: hosting), let document = scroll.documentView {
             // Lazy stacks measure more rows as scrolling exposes them; settle their final extent.
             for _ in 0..<3 {
                 let y = document.isFlipped ? max(0, document.bounds.height - scroll.contentView.bounds.height) : 0
@@ -1241,6 +1266,8 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
                 hosting.layoutSubtreeIfNeeded()
             }
         }
+        let moodboardViewport = requireMoodboardImage
+            ? try await Self.waitForMoodboardImage(in: hosting) : nil
         hosting.displayIfNeeded()
         let backingScale = window.backingScaleFactor
         let backingSize = hosting.convertToBacking(hosting.bounds).size
@@ -1268,20 +1295,94 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
                                    "darkModeEnabled": selectedTheme.darkModeEnabled,
                                    "boardOpacity": selectedTheme.boardOpacity]
         if let tooltip { record["timelineTooltip"] = tooltip.text }
+        if let moodboardViewport {
+            let counts = Self.moodboardPixelCounts(in: bitmap, viewport: moodboardViewport, host: hosting)
+            record["moodboardPixelCounts"] = counts
+            record["validation"] = "The loaded native image viewport contains all three known moodboard colours in the captured parent view."
+            guard counts.values.allSatisfy({ $0 >= 12 }) else {
+                throw RenderError.message("\(filename) omits the loaded moodboard image: \(counts)")
+            }
+        } else if name == "redesign-image" {
+            // The 380×430 layout intentionally places media below the visible
+            // header. Do not describe that snapshot as image-preview evidence.
+            record["validation"] = "Layout only: the compact viewport does not expose the image; taller open-design fixtures verify its pixels."
+        }
         if requireCornerMarkers {
             let counts = Self.cornerMarkerCounts(in: bitmap)
             record["cornerMarkerPixelCounts"] = counts
             guard counts.values.allSatisfy({ $0 >= 6 }) else {
                 throw RenderError.message("\(filename) clips or hides fixture corner markers: \(counts)")
             }
+        } else if name == "preview-fit-document", let capture = state.selectedCapture {
+            guard let savedURL = state.store.managedURL(for: capture),
+                  let preview = Self.firstView(QLPreviewView.self, in: hosting),
+                  (preview.previewItem?.previewItemURL ?? nil) == savedURL,
+                  let viewport = preview.enclosingScrollView?.contentView.bounds,
+                  viewport.width > 0, viewport.height > 0,
+                  abs(preview.frame.width - viewport.width) < 1,
+                  abs(preview.frame.height - viewport.height) < 1 else {
+                throw RenderError.message("\(filename) did not present the saved RTF in a fitted Quick Look viewport")
+            }
+            record["validation"] = "Quick Look presented the original RTF and matched the viewport dimensions."
         } else if name.hasPrefix("preview-fit-") && state.selectedCapture?.kind == .pdf {
             record["validation"] = "Layout only: NSView.cacheDisplay omits PDFKit page tiles. Separate native PDFView geometry checks are required for page fitting."
         }
         records.append(record)
-        window.orderOut(nil)
-        window.contentView = nil
-        window.close()
-        retainedWindows.removeAll { $0 === window }
+    }
+
+    /// A Fit percentage proves metadata has arrived, not that asynchronous pixels
+    /// have loaded. Observe the actual native image rather than extending sleeps.
+    private static func waitForMoodboardImage(in host: NSView) async throws -> CaptureImageViewportView {
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        repeat {
+            try Task.checkCancellation()
+            host.layoutSubtreeIfNeeded()
+            if let image = firstView(CaptureImageViewportView.self, in: host),
+               !image.isHiddenOrHasHiddenAncestor, image.window === host.window,
+               image.bounds.width > 0, image.bounds.height > 0,
+               !image.convert(image.visibleRect, to: host).intersection(host.bounds).isEmpty {
+                return image
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        throw RenderError.message("The open-design image did not mount a loaded, visible native viewport within two seconds")
+    }
+
+    /// Inspect the parent screenshot only inside the native image's visible
+    /// rectangle. This catches a blank viewport even if another card elsewhere
+    /// renders the same fixture successfully. AppKit colour conversion permits
+    /// a small tolerance; all three authored patches must actually be present.
+    private static func moodboardPixelCounts(in bitmap: NSBitmapImageRep,
+                                              viewport: CaptureImageViewportView, host: NSView) -> [String: Int] {
+        let visible = viewport.convert(viewport.visibleRect, to: host).intersection(host.bounds)
+        var counts = ["violet": 0, "olive": 0, "paper": 0]
+        guard !visible.isEmpty, host.bounds.width > 0, host.bounds.height > 0 else { return counts }
+        let scaleX = CGFloat(bitmap.pixelsWide) / host.bounds.width
+        let scaleY = CGFloat(bitmap.pixelsHigh) / host.bounds.height
+        let top = host.isFlipped ? visible.minY - host.bounds.minY : host.bounds.maxY - visible.maxY
+        let left = max(0, Int(floor((visible.minX - host.bounds.minX) * scaleX)))
+        let right = min(bitmap.pixelsWide, Int(ceil((visible.maxX - host.bounds.minX) * scaleX)))
+        let startY = max(0, Int(floor(top * scaleY)))
+        let endY = min(bitmap.pixelsHigh, Int(ceil((top + visible.height) * scaleY)))
+        guard left < right, startY < endY else { return counts }
+        let colours: [(String, CGFloat, CGFloat, CGFloat)] = [
+            ("violet", 0.66, 0.62, 0.72), ("olive", 0.38, 0.39, 0.38), ("paper", 0.78, 0.75, 0.70)
+        ]
+        for y in startY..<endY {
+            for x in left..<right {
+                guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                      pixel.alphaComponent > 0.9 else { continue }
+                var closest: String?
+                var distance = CGFloat.infinity
+                for (name, r, g, b) in colours {
+                    let dr = pixel.redComponent - r, dg = pixel.greenComponent - g, db = pixel.blueComponent - b
+                    let candidate = dr * dr + dg * dg + db * db
+                    if candidate < distance { closest = name; distance = candidate }
+                }
+                if let closest, distance <= 0.03 { counts[closest, default: 0] += 1 }
+            }
+        }
+        return counts
     }
 
     /// Renders the production contents of an anchored action popover. AppKit's
@@ -1374,16 +1475,28 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
         guard note.isTask && image.isTask && image.kind == .image else {
             throw RenderError.message("Conversion did not retain original image content")
         }
+        let convertedIDs = Set([note.id, image.id])
         state.status = nil
         for mode in ["light", "dark"] {
             state.openCapture(image.id)
             try await snapshot(state, name: "conversion-image-task", mode: mode, output: output, height: 500, width: 360, pixelScale: 2)
             state.openDaily()
             state.selectedDay = today
-            state.filter = .tasks
-            try await snapshot(state, name: "conversion-daily-tasks", mode: mode, output: output, height: 430, width: 360, pixelScale: 2)
+            guard state.dailyCaptureSnapshot.captures.isEmpty else {
+                throw RenderError.message("Converted task must leave Daily Captions")
+            }
+            try await snapshot(state, name: "conversion-daily-captions", mode: mode, output: output, height: 430, width: 360, pixelScale: 2)
             state.openWeekly()
-            try await snapshot(state, name: "conversion-weekly-tasks", mode: mode, output: output, height: 430, width: 710, pixelScale: 2)
+            guard state.weeklyCaptureSnapshot.visibleDays.isEmpty else {
+                throw RenderError.message("Converted tasks must leave Weekly Captions")
+            }
+            try await snapshot(state, name: "conversion-weekly-captions", mode: mode, output: output, height: 430, width: 710, pixelScale: 2)
+            state.showReminders()
+            guard state.route == .reminders,
+                  Set(state.taskPageSections.today.flatMap(\.items).map(\.id)) == convertedIDs else {
+                throw RenderError.message("Both converted captures must be visible in Tasks")
+            }
+            try await snapshot(state, name: "conversion-tasks", mode: mode, output: output, height: 500, width: 360, pixelScale: 2)
         }
     }
 
@@ -1508,6 +1621,10 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
         guard let hourlyKey = hourlyStore.captures.first.map(AutomaticHourKey.init) else {
             throw RenderError.message("Hourly release fixture did not create captures")
         }
+        let captionTypes = CaptureFilter.selectableTypes.filter { $0 != .tasks }
+        guard let filesFilterIndex = captionTypes.firstIndex(of: .files) else {
+            throw RenderError.message("The release fixture needs the Captions Files filter")
+        }
         for mode in ["light", "dark"] {
             try await snapshot(emptyState, name: "release-empty", mode: mode, output: output,
                                height: CornerGeometry.dailyPanelHeight(for: emptyState))
@@ -1524,11 +1641,11 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
                                 id: "primary-tooltip-add", text: "Add task", index: 0,
                                 itemCount: TimelinePrimaryAction.allCases.count
                                ))
-            try await snapshot(emptyState, name: "release-tooltip-tasks", mode: mode, output: output,
+            try await snapshot(emptyState, name: "release-tooltip-files", mode: mode, output: output,
                                height: CornerGeometry.dailyPanelHeight(for: emptyState),
                                tooltip: TimelineTooltipDescriptor(
-                                id: "filter-tooltip-tasks", text: "Tasks", index: 5,
-                                itemCount: CaptureFilter.allCases.count, row: .filters
+                                id: "filter-tooltip-files", text: CaptureFilter.files.title, index: filesFilterIndex,
+                                itemCount: captionTypes.count, row: .filters
                                ))
             try await snapshot(emptyState, name: "release-tooltip-mode-weekly", mode: mode, output: output,
                                height: CornerGeometry.dailyPanelHeight(for: emptyState),
@@ -1538,20 +1655,23 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
                                 fixedAnchorX: TimelineNavigationMetrics.modeAnchorX(weekly: false, index: 1)
                                ))
             state.openDaily()
-            try store.setMinimized(task, minimized: false)
+            guard !state.dailyCaptureSnapshot.captures.contains(where: { $0.id == task.id }) else {
+                throw RenderError.message("The release Daily fixture must omit carried tasks")
+            }
             try await snapshot(state, name: "release-daily", mode: mode, output: output,
                                height: CornerGeometry.dailyPanelHeight(for: state))
             try await snapshot(state, name: "release-daily", mode: mode, output: output,
                                height: CornerGeometry.dailyPanelHeight(for: state), pixelScale: 2)
-            try store.setTaskCompleted(task, completed: true)
-            state.openDaily()
             try await snapshot(state, name: "release-grouped-batch", mode: mode, output: output,
                                height: CornerGeometry.dailyPanelHeight(for: state))
-            try store.setTaskCompleted(task, completed: false)
-            state.filter = .tasks
-            state.toggleMinimized(task)
-            try await snapshot(state, name: "release-minimized-task", mode: mode, output: output,
+            state.filter = .text
+            state.toggleMinimized(note)
+            guard note.isMinimized, state.dailyCaptureSnapshot.captures.map(\.id) == [note.id] else {
+                throw RenderError.message("The release Daily fixture must show the minimized text caption")
+            }
+            try await snapshot(state, name: "release-minimized-caption", mode: mode, output: output,
                                height: CornerGeometry.dailyPanelHeight(for: state))
+            state.toggleMinimized(note)
             state.filter = .all
             state.selectTimelineMode(.weekly)
             guard state.weeklyDays.count == 7, state.weeklyVisibleDays.count == 2, state.weeklyActiveDays.count == 2 else {
@@ -1688,7 +1808,8 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
                     state.openCapture(task.id); state.detailFocus = nil
                     try await snapshot(state, name: "redesign-task", mode: mode, output: output, height: size.height, width: size.width)
                     state.openCapture(image.id); state.detailFocus = nil
-                    try await snapshot(state, name: "redesign-image", mode: mode, output: output, height: size.height, width: size.width)
+                    try await snapshot(state, name: "redesign-image", mode: mode, output: output,
+                                       height: size.height, width: size.width, requireMoodboardImage: size.height >= 680)
                 }
                 state.openInbox(); state.convertToTask(image); state.status = nil
                 try await snapshotBuddyComponent(CaptureRow(state: state, capture: image, featured: false), name: "redesign-converted-card", mode: mode, output: output, width: 348, height: 480)
@@ -1978,6 +2099,9 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
     }
 
     private func renderPreviewFit(root: URL, output: URL) async throws {
+        // Keep the compact host at the minimum width supported by the production board.
+        let compactWidth = BoardResizeGeometry.minimumContentSize.width
+        let regularWidth: CGFloat = 520
         let store = try CaptureStore(root: root.appendingPathComponent("PreviewFit", isDirectory: true))
         let today = Calendar.current.startOfDay(for: Date())
         let fixtures: [(name: String, file: String, data: Data)] = [
@@ -2017,19 +2141,22 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
         for mode in ["light", "dark"] {
             for fixture in captures {
                 state.openCapture(fixture.capture.id)
-                for width: CGFloat in [380, 260] {
+                for width in [compactWidth, regularWidth] {
                     // Projects, title and provenance now precede the media.
                     // Expose its full rectangle; compact-window scrolling is
                     // covered separately by the responsive interaction suites.
                     try await snapshot(state, name: "preview-fit-\(fixture.name)", mode: mode, output: output,
-                                       height: 680, width: width, requireCornerMarkers: fixture.capture.kind != .pdf)
+                                       height: 680, width: width, requireCornerMarkers: fixture.capture.kind == .image)
                 }
-                if fixture.capture.kind == .image {
+                if fixture.capture.kind == .image || fixture.capture.kind == .document {
                     state.route = .daily
                     state.selectedDay = fixture.day
                     state.dailyScrollID = nil
-                    try await snapshot(state, name: "preview-fit-thumbnail-\(fixture.name)", mode: mode,
-                                       output: output, height: 680, requireCornerMarkers: true)
+                    let widths: [CGFloat] = fixture.capture.kind == .document ? [compactWidth, regularWidth] : [compactWidth]
+                    for width in widths {
+                        try await snapshot(state, name: "preview-fit-thumbnail-\(fixture.name)", mode: mode,
+                                           output: output, height: 680, width: width, requireCornerMarkers: true)
+                    }
                 }
             }
         }
@@ -2107,9 +2234,9 @@ private final class NativeRenderTests: NSObject, NSApplicationDelegate {
         return data as Data
     }
 
-    private static func scrollView(in view: NSView) -> NSScrollView? {
-        if let scroll = view as? NSScrollView { return scroll }
-        for child in view.subviews { if let scroll = scrollView(in: child) { return scroll } }
+    private static func firstView<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+        if let match = view as? T { return match }
+        for child in view.subviews { if let match = firstView(type, in: child) { return match } }
         return nil
     }
 

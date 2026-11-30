@@ -455,6 +455,20 @@ struct AutoCaptureServiceTests {
         service.pollNow()
         try expect(store.captures.count == 2 && !input.isBusy && !service.hasPendingInput,
                    "An explicit DaBin copy remains excluded after focus has already returned to an external app")
+        // Source-link context menus must remain excluded even after focus has
+        // returned to an external app, just like ordinary explicit card Copy.
+        for link in ["codex://threads/019abcd1-1c2d-73ef-8c1e-123456789abc",
+                     "https://claude.ai/chat/019abcd1-1c2d-73ef-8c1e-123456789abc",
+                     "https://www.figma.com/make/ReaderFixture"] {
+            guard let url = URL(string: link) else { throw CaptureClipboardError.noContent }
+            try expect(AIWorkOriginalAction.copyOriginalLink(url, to: board)
+                && board.string(forType: .URL) == link && AppClipboard.isFromDaBin(board),
+                "Copy original link preserves its native URL and DaBin origin")
+            service.pollNow()
+            service.pollNow()
+            try expect(store.captures.count == 2 && !input.isBusy && !service.hasPendingInput,
+                       "Copying an original AI link never automatically creates another capture")
+        }
         writeString("Intentionally copied from a DaBin card", to: board)
         service.pollNow()
         try await waitUntil { store.captures.count == 3 }

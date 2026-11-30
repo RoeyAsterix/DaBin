@@ -77,7 +77,7 @@ struct ProjectManagementView: View {
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-        .background(workspaceStyle == .bubble ? Color.clear : Palette.background).foregroundStyle(Palette.foreground).tint(accent)
+        .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.background).foregroundStyle(Palette.foreground).tint(accent)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-management-screen")
         .onAppear { reconcileSelection() }
@@ -147,8 +147,8 @@ struct ProjectManagementView: View {
                 Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(Palette.muted).frame(width: 16, height: 16)
                 ProjectManagementSearchField(text: $query, wantsFocus: form == nil && !isBusy, onEscape: handleBack)
                     .frame(height: 18)
-            }.padding(10).background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line))
+            }.padding(10).background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : Palette.line))
             Picker("Project status", selection: $scope) {
                 ForEach(Scope.allCases) { value in Text(value.rawValue).tag(value) }
             }.pickerStyle(.segmented).labelsHidden()
@@ -183,8 +183,8 @@ struct ProjectManagementView: View {
                 }.padding(4)
             }
             .frame(height: 190)
-            .background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line))
+            .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : Palette.line))
             .accessibilityIdentifier("project-management-list")
             .onChange(of: selectedProject) { _, project in
                 if let project { proxy.scrollTo(project) }
@@ -212,7 +212,7 @@ struct ProjectManagementView: View {
                 }
             }.padding(8).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 .background {
-                    if workspaceStyle == .bubble { DaBinBubbleSurface(tint: color, role: .control).opacity(selected ? 1 : 0.74) }
+                    if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: color, role: .control).opacity(selected ? 1 : 0.74) }
                     else { RoundedRectangle(cornerRadius: 9).fill(selected ? accent.opacity(0.10) : Color.clear) }
                 }
         }.buttonStyle(.plain)
@@ -340,7 +340,7 @@ struct ProjectManagementView: View {
                 }
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 12))
+            .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func projectCardItems(_ project: String, archived: Bool) -> [ProjectWorkspaceItem] {
@@ -390,7 +390,7 @@ struct ProjectManagementView: View {
                     .accessibilityIdentifier("project-management-shortcut-unavailable")
             }
         }
-        .padding(10).background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 9))
+        .padding(10).background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 9))
         .disabled(isBusy)
     }
 

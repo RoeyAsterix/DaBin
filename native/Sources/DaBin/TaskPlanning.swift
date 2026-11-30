@@ -87,6 +87,88 @@ struct TaskPlanning: Codable, Equatable, Sendable {
 }
 
 enum TaskPlanningPolicy {
+    /// Apply editable fields while retaining committed lifecycle and timer state.
+    /// Detail drafts also retain Today's order until their planned day changes.
+    @MainActor static func editedPlanning(_ planning: TaskPlanning, for capture: Capture,
+                                          preservingManualOrder: Bool = false) -> TaskPlanning {
+        var value = normalizingRecurrence(planning, for: capture)
+        value.completedAt = capture.taskPlanning?.completedAt
+        value.previousOccurrenceID = capture.taskPlanning?.previousOccurrenceID
+        value.nextOccurrenceID = capture.taskPlanning?.nextOccurrenceID
+        value.focusSession = capture.taskPlanning?.focusSession
+        if preservingManualOrder {
+            value.order = value.plannedDay == capture.taskPlanning?.plannedDay ? capture.taskPlanning?.order : nil
+        }
+        return value
+    }
+
+    /// Build one future task without mutating its completed predecessor.
+    @MainActor static func recurrenceSuccessor(for capture: Capture, at now: Date) -> Capture? {
+        guard let previous = capture.taskPlanning, previous.recurrence != .none,
+              previous.nextOccurrenceID == nil else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: capture.captureTimeZoneID) ?? .current
+        let plannedDate = previous.plannedDay.flatMap { TaskPlanningPolicy.date(for: $0, calendar: calendar) }
+        let currentAnchor = plannedDate
+            ?? previous.deadline ?? capture.reminderAt ?? capture.capturedAt
+        let anchor = previous.recurrenceAnchor ?? currentAnchor
+        // A completed occurrence represents its entire planned day. An afternoon
+        // cadence must not recreate that same day when the user finishes at noon.
+        let occurrenceEnd = plannedDate.flatMap {
+            calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: $0))?.addingTimeInterval(-0.001)
+        } ?? currentAnchor
+        guard let nextDate = previous.recurrence.nextDate(after: anchor, notBefore: max(now, occurrenceEnd), calendar: calendar) else { return nil }
+        let dayOffset = calendar.dateComponents([.day], from: calendar.startOfDay(for: currentAnchor),
+                                                to: calendar.startOfDay(for: nextDate)).day ?? 1
+        func shifted(_ date: Date?) -> Date? { date.flatMap { calendar.date(byAdding: .day, value: dayOffset, to: $0) } }
+        var next = previous
+        next.plannedDay = CaptureCalendar.dayString(nextDate, timeZone: calendar.timeZone)
+        next.deadline = shifted(previous.deadline)
+        next.order = nil
+        next.completedAt = nil
+        next.focusSession = nil
+        next.previousOccurrenceID = capture.id
+        next.nextOccurrenceID = nil
+        next.recurrenceAnchor = anchor
+        next.checklist = previous.checklist.map { TaskChecklistItem(text: $0.text) }
+        // The next occurrence reuses known content provenance, but is a new
+        // manual task, never another automatic capture or a duplicated file.
+        let receipt = CaptureReceiptContext(origin: .manual, automaticActionID: nil,
+            sourceApplicationName: capture.sourceApplicationName,
+            sourceApplicationBundleIdentifier: capture.sourceApplicationBundleIdentifier)
+        let successor = Capture(capturedAt: now, timeZone: calendar.timeZone, kind: .task,
+                                originalURL: capture.originalURL,
+                                originalText: capture.originalText ?? capture.title, title: capture.title,
+                                sourceFilePath: capture.sourceFilePath, sourceURL: capture.sourceURL,
+                                receipt: receipt)
+        successor.previewState = "ready"
+        successor.comment = capture.comment
+        successor.setCommentEntries(capture.commentThread)
+        successor.projectName = capture.projectName
+        successor.setTaskPlanning(next)
+        let reminder = shifted(capture.reminderAt)
+        successor.reminderAt = reminder.flatMap { $0 > now ? $0 : nil }
+        successor.reminderTimeZoneID = successor.reminderAt == nil ? nil : capture.reminderTimeZoneID
+        successor.reminderRevision = successor.reminderAt == nil ? 0 : 1
+        successor.notificationState = successor.reminderAt == nil ? "none" : "pending"
+        return successor
+    }
+
+    /// A changed cadence or workday starts a new anchor; other edits retain it.
+    @MainActor static func normalizingRecurrence(_ planning: TaskPlanning, for capture: Capture) -> TaskPlanning {
+        var value = planning
+        if value.recurrence == .none { value.recurrenceAnchor = nil }
+        else if capture.taskPlanning?.recurrence != value.recurrence
+            || capture.taskPlanning?.plannedDay != value.plannedDay
+            || capture.taskPlanning?.recurrenceAnchor == nil {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: capture.captureTimeZoneID) ?? .current
+            value.recurrenceAnchor = value.plannedDay.flatMap { TaskPlanningPolicy.date(for: $0, calendar: calendar) }
+                ?? value.deadline ?? capture.reminderAt ?? capture.capturedAt
+        } else { value.recurrenceAnchor = capture.taskPlanning?.recurrenceAnchor }
+        return value
+    }
+
     static func isValidLocalTime(_ value: String) -> Bool {
         let parts = value.split(separator: ":", omittingEmptySubsequences: false)
         guard value.utf8.count == 5, parts.count == 2,

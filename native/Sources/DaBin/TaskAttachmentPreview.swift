@@ -22,7 +22,7 @@ struct TaskAttachmentPreview: View {
                 let media = DetailPreview(store: store, capture: capture, height: height, showsPDFPageControls: false)
                     // Task scrolling belongs to the outer page. PDFKit is interactive in the reader.
                     .allowsHitTesting(false)
-                if workspaceStyle == .bubble {
+                if workspaceStyle.usesRoundedSurfaces {
                     VStack(alignment: .trailing, spacing: 3) {
                         media
                         readerButton
@@ -52,7 +52,7 @@ struct TaskAttachmentPreview: View {
                 .font(.system(size: 14, weight: .semibold))
                 .frame(width: 34, height: 34)
                 .background {
-                    if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb) }
+                    if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .orb) }
                     else {
                         RoundedRectangle(cornerRadius: 9).fill(.regularMaterial)
                             .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.line.opacity(0.6), lineWidth: 1))

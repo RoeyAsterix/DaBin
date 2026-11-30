@@ -1,9 +1,8 @@
 import CoreGraphics
 import Foundation
 
-/// Perches belong to the physical camera housing, rather than to an arbitrary
-/// window origin. The artwork is mirrored on the left so its inside hand grips
-/// the housing and its outside hand remains free for captured items.
+/// Reactions retain their facing and small movement below the camera. These
+/// names describe pointer approach, never permission to enter the menu bar.
 enum QuietOrbitPerch: String, CaseIterable {
     case upperLeft = "upper-left"
     case left
@@ -19,25 +18,25 @@ enum QuietOrbitPerch: String, CaseIterable {
 
     fileprivate var referenceVisibleOffset: CGPoint {
         switch self {
-        case .upperLeft: return CGPoint(x: -89, y: -7)
-        case .left: return CGPoint(x: -89, y: 5)
-        case .lowerLeft: return CGPoint(x: -62, y: 23)
-        case .bottom: return CGPoint(x: 0, y: 23)
-        case .lowerRight: return CGPoint(x: 62, y: 23)
-        case .right: return CGPoint(x: 89, y: 5)
-        case .upperRight: return CGPoint(x: 89, y: -7)
+        case .upperLeft: return CGPoint(x: -18, y: 0)
+        case .left: return CGPoint(x: -12, y: 3)
+        case .lowerLeft: return CGPoint(x: -6, y: 6)
+        case .bottom: return CGPoint(x: 0, y: 9)
+        case .lowerRight: return CGPoint(x: 6, y: 6)
+        case .right: return CGPoint(x: 12, y: 3)
+        case .upperRight: return CGPoint(x: 18, y: 0)
         }
     }
 
     fileprivate var referenceHiddenOffset: CGPoint {
         switch self {
-        case .upperLeft: return CGPoint(x: -48, y: -22)
-        case .left: return CGPoint(x: -48, y: -15)
-        case .lowerLeft: return CGPoint(x: -38, y: -22)
-        case .bottom: return CGPoint(x: 0, y: -25)
-        case .lowerRight: return CGPoint(x: 38, y: -22)
-        case .right: return CGPoint(x: 48, y: -15)
-        case .upperRight: return CGPoint(x: 48, y: -22)
+        case .upperLeft: return CGPoint(x: -4, y: 0)
+        case .left: return CGPoint(x: -3, y: 0)
+        case .lowerLeft: return CGPoint(x: -1, y: 0)
+        case .bottom: return .zero
+        case .lowerRight: return CGPoint(x: 1, y: 0)
+        case .right: return CGPoint(x: 3, y: 0)
+        case .upperRight: return CGPoint(x: 4, y: 0)
         }
     }
 }
@@ -52,36 +51,55 @@ struct QuietOrbitLayout: Equatable {
     static let rendererArtworkBounds = CGRect(x: 6, y: 20, width: 56, height: 45)
     static let minimumInteractionSize: CGFloat = 44
     static let pointerDwell: TimeInterval = 0.15
+    /// Existing island stage dimensions leave room for signs and finite
+    /// reactions. Transparent margins remain outside the actual input target.
+    static let stageSize = CGSize(width: 232, height: 150)
+    static let artworkClearance: CGFloat = 8
 
     let cameraIsland: CGRect
     let displayFrame: CGRect
+    let usableFrame: CGRect
 
-    init?(cameraIsland: CGRect, displayFrame: CGRect) {
-        guard Self.isFinite(cameraIsland), Self.isFinite(displayFrame) else { return nil }
+    init?(cameraIsland: CGRect, displayFrame: CGRect, visibleFrame: CGRect? = nil,
+          safeAreaTop: CGFloat = 0) {
+        guard Self.isFinite(cameraIsland), Self.isFinite(displayFrame),
+              cameraIsland.size.width > 0, cameraIsland.size.height > 0,
+              displayFrame.size.width > 0, displayFrame.size.height > 0,
+              safeAreaTop.isFinite, safeAreaTop >= 0 else { return nil }
         let camera = cameraIsland.standardized
         let display = displayFrame.standardized
         guard !display.isEmpty, camera.width >= 24, camera.height >= 8,
-              display.insetBy(dx: -1, dy: -1).contains(camera),
+              display.contains(camera),
               abs(camera.maxY - display.maxY) <= 1 else { return nil }
         self.cameraIsland = camera
         self.displayFrame = display
+        let rawVisible = visibleFrame ?? display
+        guard Self.isFinite(rawVisible), rawVisible.size.width > 0, rawVisible.size.height > 0 else { return nil }
+        let visible = rawVisible.intersection(display)
+        guard Self.isFinite(visible), !visible.isEmpty, !visible.isNull else { return nil }
+        let safeBottom = display.maxY - min(safeAreaTop, display.height)
+        let top = min(min(camera.minY, visible.maxY), safeBottom)
+        guard top > visible.minY else { return nil }
+        usableFrame = CGRect(x: visible.minX, y: visible.minY, width: visible.width,
+                             height: top - visible.minY)
     }
 
-    /// The scene includes both sides of the housing and the small underside.
-    /// Only the artwork gets a mouse target; this envelope stays transparent.
+    /// Every drawable pixel and input region lives below the whole menu-bar
+    /// band, even when it is taller than the physical notch or auto-hidden.
+    /// Hidden/entering poses may be outside this window; WindowServer clips
+    /// them rather than drawing them beside the island over app shortcuts.
     var panelFrame: CGRect {
-        let envelope = QuietOrbitPerch.allCases.reduce(cameraIsland) { current, perch in
-            current.union(visibleRobotFrame(for: perch))
-                .union(visibleRobotFrame(for: perch, hidden: true))
-        }.insetBy(dx: -8, dy: -8).intersection(displayFrame)
-        guard !envelope.isNull, !envelope.isEmpty else { return .zero }
-        // Borderless native windows round their origins to whole logical points.
-        let minimumX = max(displayFrame.minX, floor(envelope.minX))
-        let minimumY = max(displayFrame.minY, floor(envelope.minY))
-        let maximumX = min(displayFrame.maxX, ceil(envelope.maxX))
-        let maximumY = min(displayFrame.maxY, ceil(envelope.maxY))
-        return CGRect(x: minimumX, y: minimumY,
-                      width: maximumX - minimumX, height: maximumY - minimumY)
+        let top = floor(usableFrame.maxY)
+        let size = CGSize(width: min(Self.stageSize.width, usableFrame.width),
+                          height: min(Self.stageSize.height, max(0, top - ceil(usableFrame.minY))))
+        let x = floor(cameraIsland.midX - size.width / 2)
+        return CGRect(x: min(max(x, usableFrame.minX), usableFrame.maxX - size.width),
+                      y: top - size.height, width: size.width, height: size.height)
+    }
+
+    var menuBarFrame: CGRect {
+        CGRect(x: displayFrame.minX, y: usableFrame.maxY, width: displayFrame.width,
+               height: displayFrame.maxY - usableFrame.maxY)
     }
 
     var cameraFrameInPanel: CGRect { local(cameraIsland) }
@@ -92,14 +110,16 @@ struct QuietOrbitLayout: Equatable {
         let offset = hidden ? perch.referenceHiddenOffset : perch.referenceVisibleOffset
         // Exact reference fragment bounds after translate(128, -10) scale(.36).
         let referenceSize = CGSize(width: 47.88, height: 38.52)
-        let referenceCenter = CGPoint(x: perch.isMirrored ? 198.02 : 201.98, y: 29.78)
         let xScale = cameraIsland.width / Self.referenceCameraSize.width
         let yScale = cameraIsland.height / Self.referenceCameraSize.height
         let artScale = min(xScale, yScale)
         let size = CGSize(width: referenceSize.width * artScale,
                           height: referenceSize.height * artScale)
-        let center = CGPoint(x: cameraIsland.midX + (referenceCenter.x + offset.x - 200) * xScale,
-                             y: cameraIsland.maxY - (referenceCenter.y + offset.y) * yScale)
+        let targetHeight = max(size.height, Self.minimumInteractionSize)
+        let center = CGPoint(x: cameraIsland.midX + offset.x * artScale,
+                             y: hidden ? cameraIsland.minY + size.height / 2
+                                : usableFrame.maxY - targetHeight / 2
+                                    - (Self.artworkClearance + offset.y) * artScale)
         var frame = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
                            width: size.width, height: size.height)
         if hidden {
@@ -146,8 +166,9 @@ struct QuietOrbitLayout: Equatable {
         let minimum = minimumTargetSize.isFinite ? max(0, minimumTargetSize) : Self.minimumInteractionSize
         let size = CGSize(width: max(physical.width, minimum), height: max(physical.height, minimum))
         let target = CGRect(x: physical.midX - size.width / 2, y: physical.midY - size.height / 2,
-                            width: size.width, height: size.height).intersection(displayFrame)
-        return Self.subtract(cameraIsland, from: target).map { local ? self.local($0) : $0 }
+                            width: size.width, height: size.height).intersection(panelFrame)
+        guard !target.isNull, !target.isEmpty else { return [] }
+        return [local ? self.local(target) : target]
     }
 
     func containsInteraction(_ point: CGPoint, perch: QuietOrbitPerch,
@@ -158,7 +179,7 @@ struct QuietOrbitLayout: Equatable {
     }
 
     /// Pointer thresholds are reference-normalized, not display pixels. Upper
-    /// and lower corner poses remain discoverable on differently sized notches.
+    /// and lower approaches select reactions inside the same safe underside lane.
     func perch(at screenPoint: CGPoint) -> QuietOrbitPerch {
         guard screenPoint.x.isFinite, screenPoint.y.isFinite else { return .bottom }
         let x = (screenPoint.x - cameraIsland.midX) * Self.referenceCameraSize.width / cameraIsland.width
@@ -174,21 +195,10 @@ struct QuietOrbitLayout: Equatable {
     }
 
     private static func isFinite(_ rect: CGRect) -> Bool {
-        [rect.origin.x, rect.origin.y, rect.width, rect.height].allSatisfy(\.isFinite)
+        [rect.origin.x, rect.origin.y, rect.size.width, rect.size.height,
+         rect.minX, rect.minY, rect.maxX, rect.maxY].allSatisfy(\.isFinite)
     }
 
-    private static func subtract(_ obstacle: CGRect, from frame: CGRect) -> [CGRect] {
-        guard !frame.isNull, !frame.isEmpty else { return [] }
-        let cut = frame.intersection(obstacle)
-        guard !cut.isNull, !cut.isEmpty else { return [frame] }
-        let candidates = [
-            CGRect(x: frame.minX, y: frame.minY, width: cut.minX - frame.minX, height: frame.height),
-            CGRect(x: cut.maxX, y: frame.minY, width: frame.maxX - cut.maxX, height: frame.height),
-            CGRect(x: cut.minX, y: frame.minY, width: cut.width, height: cut.minY - frame.minY),
-            CGRect(x: cut.minX, y: cut.maxY, width: cut.width, height: frame.maxY - cut.maxY)
-        ]
-        return candidates.filter { !$0.isEmpty && $0.width > 0 && $0.height > 0 }
-    }
 }
 
 /// Event-driven dwell; there is no idle patrol or periodic location sampling.
@@ -233,7 +243,8 @@ struct QuietOrbitPerchDwell: Equatable {
     }
 }
 
-/// A measured route around the exposed sides and underside of one camera.
+/// A measured, centered route beneath one camera. Approach still controls the
+/// facing and hand reactions without moving onto either side of the menu bar.
 struct QuietOrbitEdgeRoute {
     struct Pose {
         let perch: QuietOrbitPerch

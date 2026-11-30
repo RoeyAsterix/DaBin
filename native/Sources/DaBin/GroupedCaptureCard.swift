@@ -56,7 +56,7 @@ struct GroupedCaptureCard: View {
             }
 
         }
-        .padding(workspaceStyle == .bubble ? 7 : compact ? 10 : 12)
+        .padding(workspaceStyle.usesRoundedSurfaces ? 7 : compact ? 10 : 12)
         .projectCardBackground(workspace: state.workspace, projectName: resolvedProject, cornerRadius: 12)
         .overlay {
             if workspaceStyle == .classic {
@@ -88,7 +88,7 @@ struct GroupedCaptureCard: View {
             DaBinMenuAction("Archive visible captures…", systemImage: "archivebox") {
                 state.requestCardManagement(captures: group.captures, notes: [], action: .archive)
             }.disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
-            DaBinMenuAction(primary.comment.isEmpty ? "Add comment" : "Edit comment", systemImage: "text.bubble") { state.openCapture(primary.id, focus: "comment") }
+            DaBinMenuAction("Comments…", systemImage: "text.bubble") { state.openCapture(primary.id, focus: "comment") }
             DaBinMenuAction(primary.reminderAt == nil ? "Add reminder" : "Edit reminder", systemImage: "clock") { state.openCapture(primary.id, focus: "reminder") }
             DaBinMenuAction("Move batch to Recently Deleted…", systemImage: "trash", role: .destructive, action: requestRemoval)
                 .accessibilityIdentifier("capture-trash-batch-\(primary.id.uuidString)")

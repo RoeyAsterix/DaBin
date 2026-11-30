@@ -27,6 +27,12 @@ import AppKit
             try expect(ProjectColorChoice.hex(for: ProjectColorChoice.nsColor(for: hex)) == hex,
                        "An existing or custom sRGB color survives a native picker round trip")
         }
+        for (background, label) in [("FFFFFF", "000000"), ("000000", "FFFFFF"),
+                                    ("FFFF00", "000000"), ("23064A", "FFFFFF"),
+                                    ("747474", "FFFFFF"), ("767676", "000000")] {
+            try expect(ProjectColorChoice.textColor(for: background).opaqueSRGBHex == label,
+                       "Header text uses the strongest contrast for solid project color \(background)")
+        }
         let translucent = NSColor(srgbRed: 7.0 / 255, green: 91.0 / 255, blue: 194.0 / 255, alpha: 0.25)
         try expect(ProjectColorChoice.hex(for: translucent) == "075BC2",
                    "The picker saves opaque RGB and preserves leading zeroes")

@@ -25,7 +25,7 @@ struct AutoCaptureRobotScreen: Equatable {
 
 enum AutoCaptureRobotGeometry {
     static let panelSize = CGSize(width: 104, height: 122)
-    static let islandPanelSize = CGSize(width: 232, height: 150)
+    static let islandPanelSize = QuietOrbitLayout.stageSize
     static let edgeInset: CGFloat = 8
 
     /// Confirmation text needs a little more room than the legacy eating token.
@@ -38,18 +38,46 @@ enum AutoCaptureRobotGeometry {
         let display = screen.frame.standardized
         let visible = screen.visibleFrame.standardized.intersection(display)
         guard !visible.isEmpty, !visible.isNull else { return .zero }
-        if let island = cameraIsland(on: screen), screen.isBuiltIn {
-            let size = CGSize(width: min(224, display.width), height: min(166, display.height))
-            return CGRect(x: min(max(display.minX, island.midX - size.width / 2), display.maxX - size.width),
-                          y: max(display.minY, island.maxY - size.height), width: size.width, height: size.height)
+        if cameraIsland(on: screen) != nil {
+            return panelFrame(on: screen, size: CGSize(width: 224, height: 166), inset: 0, target: .cameraIsland)
         }
         return panelFrame(on: screen, size: CGSize(width: 220, height: 154))
     }
 
     static func cameraIsland(on screen: AutoCaptureRobotScreen) -> CGRect? {
-        guard let island = screen.cameraIslandRect?.standardized.intersection(screen.frame.standardized),
-              !island.isNull, !island.isEmpty else { return nil }
+        guard screen.isBuiltIn, screen.safeAreaTop.isFinite, screen.safeAreaTop > 0,
+              let island = screen.cameraIslandRect,
+              QuietOrbitLayout(cameraIsland: island, displayFrame: screen.frame,
+                               safeAreaTop: screen.safeAreaTop) != nil else { return nil }
         return island
+    }
+
+    static func islandStageBounds(on screen: AutoCaptureRobotScreen) -> CGRect? {
+        guard let island = cameraIsland(on: screen),
+              let layout = QuietOrbitLayout(cameraIsland: island, displayFrame: screen.frame,
+                                             visibleFrame: screen.visibleFrame,
+                                             safeAreaTop: screen.safeAreaTop) else { return nil }
+        return layout.usableFrame
+    }
+
+    /// A built-in display can reserve menu/camera space even while its menu
+    /// bar is auto-hidden. An unusable or malformed display is not a reason to
+    /// fall back into that reserved strip.
+    private static func usableFrame(on screen: AutoCaptureRobotScreen) -> CGRect? {
+        guard [screen.frame.minX, screen.frame.minY, screen.frame.width, screen.frame.height,
+               screen.frame.maxX, screen.frame.maxY,
+               screen.visibleFrame.minX, screen.visibleFrame.minY,
+               screen.visibleFrame.width, screen.visibleFrame.height,
+               screen.visibleFrame.maxX, screen.visibleFrame.maxY, screen.safeAreaTop].allSatisfy(\.isFinite),
+              screen.frame.size.width > 0, screen.frame.size.height > 0,
+              screen.visibleFrame.size.width > 0, screen.visibleFrame.size.height > 0,
+              screen.safeAreaTop >= 0 else { return nil }
+        let visible = screen.visibleFrame.intersection(screen.frame)
+        guard !visible.isNull, !visible.isEmpty else { return nil }
+        let top = screen.isBuiltIn
+            ? min(visible.maxY, screen.frame.maxY - min(screen.safeAreaTop, screen.frame.height)) : visible.maxY
+        guard top > visible.minY else { return nil }
+        return CGRect(x: visible.minX, y: visible.minY, width: visible.width, height: top - visible.minY)
     }
 
     static func primaryScreen(in screens: [AutoCaptureRobotScreen],
@@ -70,8 +98,7 @@ enum AutoCaptureRobotGeometry {
                screen.visibleFrame.width, screen.visibleFrame.height,
                screen.safeAreaTop, requestedInset].allSatisfy(\.isFinite) else { return .zero }
         let display = screen.frame.standardized
-        let visible = screen.visibleFrame.standardized.intersection(display)
-        guard !visible.isNull, !visible.isEmpty else { return .zero }
+        guard let visible = usableFrame(on: screen) else { return .zero }
 
         // An explicit corner wins even on a notched Mac. Size is clamped before
         // positioning so a tiny display never loses part of the artwork.
@@ -89,17 +116,23 @@ enum AutoCaptureRobotGeometry {
         }
         let validIsland = cameraIsland(on: screen)
         if requestedSize == nil, let validIsland,
-           let layout = QuietOrbitLayout(cameraIsland: validIsland, displayFrame: display) {
+           let layout = QuietOrbitLayout(cameraIsland: validIsland, displayFrame: display, visibleFrame: visible, safeAreaTop: screen.safeAreaTop) {
             return layout.panelFrame
         }
         let preferredSize = requestedSize ?? (validIsland == nil ? panelSize : islandPanelSize)
-        let size = CGSize(width: min(max(0, preferredSize.width), visible.width),
-                          height: min(max(0, preferredSize.height), visible.height))
+        guard preferredSize.width.isFinite, preferredSize.height.isFinite else { return .zero }
+        let allowed: CGRect
+        if validIsland != nil {
+            guard let islandBounds = islandStageBounds(on: screen) else { return .zero }
+            allowed = islandBounds
+        } else { allowed = visible }
+        let size = CGSize(width: min(max(0, preferredSize.width), allowed.width),
+                          height: min(max(0, preferredSize.height), allowed.height))
         let inset = max(0, requestedInset)
 
         let topLimit: CGFloat
         if let validIsland {
-            topLimit = min(visible.maxY, validIsland.minY)
+            topLimit = floor(min(visible.maxY, validIsland.minY))
         } else if screen.isBuiltIn {
             let safeTop = min(max(0, screen.safeAreaTop), display.height)
             topLimit = min(visible.maxY, display.maxY - safeTop) - inset
@@ -113,8 +146,8 @@ enum AutoCaptureRobotGeometry {
         } else {
             idealX = visible.maxX - size.width - inset
         }
-        return CGRect(x: min(max(idealX, visible.minX), visible.maxX - size.width),
-                      y: min(max(topLimit - size.height, visible.minY), visible.maxY - size.height),
+        return CGRect(x: min(max(idealX, allowed.minX), allowed.maxX - size.width),
+                      y: min(max(topLimit - size.height, allowed.minY), allowed.maxY - size.height),
                       width: size.width, height: size.height)
     }
 
@@ -180,8 +213,8 @@ struct AutoCaptureRobotBurstState: Equatable {
 private final class AutoCaptureRobotPanel: NSPanel {
     var cameraStageDisplayFrame: CGRect? {
         didSet {
-            // The receipt shares the recording robot's perch in the menu-bar strip.
-            level = cameraStageDisplayFrame == nil ? .floating : .statusBar
+            // Island stages stay below the menu bar and never need its level.
+            level = .floating
         }
     }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
@@ -882,7 +915,7 @@ final class AutoCaptureRobotPresenter {
         }
         guard performanceScreen != screen || presentationTarget != target || panel.frame != frame else { return }
         let island = target == .cameraIsland ? AutoCaptureRobotGeometry.cameraIsland(on: screen) : nil
-        (panel as? AutoCaptureRobotPanel)?.cameraStageDisplayFrame = island == nil ? nil : screen.frame
+        (panel as? AutoCaptureRobotPanel)?.cameraStageDisplayFrame = island == nil ? nil : AutoCaptureRobotGeometry.islandStageBounds(on: screen)
         panel.setFrame(frame, display: false)
         if currentSignReceipt != nil {
             signContent.frame = CGRect(origin: .zero, size: frame.size)
@@ -892,7 +925,7 @@ final class AutoCaptureRobotPresenter {
         } else {
             content.frame = CGRect(origin: .zero, size: frame.size)
             content.updatePlacement(orbitLayout: island.flatMap {
-                QuietOrbitLayout(cameraIsland: $0, displayFrame: screen.frame)
+                QuietOrbitLayout(cameraIsland: $0, displayFrame: screen.frame, visibleFrame: screen.visibleFrame, safeAreaTop: screen.safeAreaTop)
             })
         }
         performanceScreen = screen
@@ -990,7 +1023,7 @@ final class AutoCaptureRobotPresenter {
         _ = lifecycle.send(.captureSaved(count: pending.count))
 
         let island = target == .cameraIsland ? AutoCaptureRobotGeometry.cameraIsland(on: screen) : nil
-        let orbit = island.flatMap { QuietOrbitLayout(cameraIsland: $0, displayFrame: screen.frame) }
+        let orbit = island.flatMap { QuietOrbitLayout(cameraIsland: $0, displayFrame: screen.frame, visibleFrame: screen.visibleFrame, safeAreaTop: screen.safeAreaTop) }
         let entrance: RobotEntrance
         if case .corner(let corner) = target { entrance = corner.isRight ? .right : .left }
         else { entrance = island == nil ? .right : .top }
@@ -1011,7 +1044,7 @@ final class AutoCaptureRobotPresenter {
         updateDeadline = now.addingTimeInterval(min(delay, updateDuration))
         consumptionDeadline = now.addingTimeInterval(min(delay, consumptionTime(in: performance)))
 
-        (panel as? AutoCaptureRobotPanel)?.cameraStageDisplayFrame = orbit == nil ? nil : screen.frame
+        (panel as? AutoCaptureRobotPanel)?.cameraStageDisplayFrame = orbit == nil ? nil : AutoCaptureRobotGeometry.islandStageBounds(on: screen)
         signContent.stop()
         panel.contentView = content
         panel.setFrame(frame, display: true)
@@ -1072,7 +1105,7 @@ final class AutoCaptureRobotPresenter {
         content.hideCharacter()
         panel.contentView = signContent
         panel.appearance = appearanceProvider()
-        (panel as? AutoCaptureRobotPanel)?.cameraStageDisplayFrame = island == nil ? nil : screen.frame
+        (panel as? AutoCaptureRobotPanel)?.cameraStageDisplayFrame = island == nil ? nil : AutoCaptureRobotGeometry.islandStageBounds(on: screen)
         panel.setFrame(frame, display: true)
         signContent.frame = CGRect(origin: .zero, size: panel.frame.size)
         let localIsland = island.map { $0.offsetBy(dx: -panel.frame.minX, dy: -panel.frame.minY) }

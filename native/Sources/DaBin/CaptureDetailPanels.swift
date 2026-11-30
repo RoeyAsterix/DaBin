@@ -137,8 +137,8 @@ struct CaptureDetailPanels: View {
                 } label: {
                     Label(draft.commentComposer.isEmpty ? "Add comment" : "Continue comment", systemImage: "plus.bubble")
                         .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, workspaceStyle == .bubble ? 8 : 0).frame(minHeight: 32)
-                        .background { if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) } }
+                        .padding(.horizontal, workspaceStyle.usesRoundedSurfaces ? 8 : 0).frame(minHeight: 32)
+                        .background { if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .control) } }
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(accent)
                     .accessibilityIdentifier(addCommentIdentifier)
@@ -288,13 +288,13 @@ struct CaptureDetailPanels: View {
                     }
                     Text(entry.text).font(.system(size: 13)).lineSpacing(3).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
+                        .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, alignment: .leading)
                         .accessibilityIdentifier("capture-comment-text-" + entry.id.uuidString)
                 }
             }
-            .padding(workspaceStyle == .bubble ? 7 : 10)
+            .padding(workspaceStyle.usesRoundedSurfaces ? 7 : 10)
             .background {
-                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+                if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .card) }
                 else { RoundedRectangle(cornerRadius: 11).fill(Palette.soft) }
             }
                 .accessibilityElement(children: .contain)

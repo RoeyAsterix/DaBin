@@ -388,7 +388,7 @@ private final class VideoCompletion: @unchecked Sendable {
             let fitted = await wait(mount, timeout: 3) {
                 guard let view = probe.nativeView, let root = mount.root else { return false }
                 var expectedWidth = root.bounds.width
-                if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+                if EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces {
                     let padding = DaBinBubbleShape.contentInsets(for: .card)
                     expectedWidth -= padding.leading + padding.trailing
                     if kind == .fittedPreview {

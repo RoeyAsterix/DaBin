@@ -2,7 +2,8 @@ import SwiftUI
 
 extension CaptureFilter {
     /// `.all` remains the persisted, unfiltered state; it needs no separate chip.
-    static var selectableTypes: [CaptureFilter] { allCases.filter { $0 != .all } }
+    static let selectableTypes: [CaptureFilter] = [.text, .links, .files, .media, .tasks]
+    static let orbitTypes: [CaptureFilter] = [.all, .files, .pdfs, .images, .text, .links, .voice]
 
     func toggled(from current: CaptureFilter) -> CaptureFilter {
         current == self ? .all : self
@@ -16,6 +17,9 @@ extension CaptureFilter {
         case .files: return "doc.text"
         case .media: return "photo.on.rectangle.angled"
         case .tasks: return "checkmark.circle"
+        case .pdfs: return "doc.richtext"
+        case .images: return "photo"
+        case .voice: return "waveform"
         }
     }
 }

@@ -37,7 +37,37 @@ import Foundation
         return actual
     }
 
+    private static func deferredExcerptRegressions() throws {
+        let capture = Capture(kind: .document, title: "fieldwork")
+        capture.indexedText = "fieldwork on the original page"
+        let baselineBytes = SearchTextCache.shared.retainedBytes
+        let results = CaptureSearch.groups(captures: [capture], query: "fieldwork", filter: .all)
+        guard let original = results.first?.entries.first else {
+            throw NSError(domain: "IndexedTextSnippetSelectionTests", code: 2)
+        }
+        try expect(SearchTextCache.shared.retainedBytes == baselineBytes,
+                   "Returning a title match does not build an OCR excerpt index for an offscreen card")
+        capture.indexedText = "new fieldwork after recognition"
+        let updated = CaptureSearch.groups(captures: [capture], query: "fieldwork", filter: .all).first?.entries.first
+        try expect(original.indexedTextMatch == "fieldwork on the original page",
+                   "A result read after re-indexing still displays the OCR revision that matched")
+        let originalCopy = original
+        try expect(originalCopy.indexedTextMatch == original.indexedTextMatch,
+                   "Revisiting a result preserves the excerpt")
+        try expect(updated?.indexedTextMatch == "new fieldwork after recognition",
+                   "New results use the updated OCR revision")
+    }
+
     static func main() throws {
+        try deferredExcerptRegressions()
+        for delta in [-1, 0, 1] {
+            let tail = "\r\n  CAFÉ alpha  \nalpha"
+            let text = String(repeating: "x", count: SearchTextIndex.directExcerptByteLimit + delta - tail.utf8.count) + tail
+            let expected = LegacySnippetOracle.indexedTextSnippet(text, words: ["cafe", "alpha"])
+            let selected = SearchTextIndex(text).bestLine(matching: ["cafe", "alpha"])
+            try expect(expected == "CAFÉ alpha" && selected.map { Array($0.utf8) } == expected.map { Array($0.utf8) },
+                       "Both sides of the bounded scan use identical Unicode scoring and original spelling")
+        }
         let capture = Capture(id: UUID(uuidString: "12301012-0000-4000-8000-000000000001")!,
             capturedAt: Date(timeIntervalSince1970: 1_700_000_000), timeZone: TimeZone(secondsFromGMT: 0)!,
             kind: .document, originalFilename: "synthetic-snippet.txt", title: "Synthetic snippet")

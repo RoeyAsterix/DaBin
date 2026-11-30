@@ -753,10 +753,47 @@ import Foundation
         }
     }
 
+    private static func legacyCapturePayloads() throws {
+        let capture = Capture(capturedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            kind: .text, originalText: "Keep / exact café 日本語", title: "Legacy reference")
+        guard var object = try JSONSerialization.jsonObject(with: encoded(CaptureSnapshot(capture))) as? [String: Any] else {
+            throw CaptureStoreError.invalidOriginal("Missing synthetic capture payload")
+        }
+        object["schemaVersion"] = 1
+        let absent = ["captureOriginRaw", "convertedToTask", "isCompleted", "isMinimized", "isPinned",
+                      "commentEntries", "taskPlanning", "pasteHistory", "contentIndexState", "indexedText"]
+        for field in absent { object.removeValue(forKey: field) }
+        let original = try JSONDecoder().decode(CaptureSnapshot.self,
+            from: JSONSerialization.data(withJSONObject: object))
+        let now = Date(timeIntervalSince1970: 1_700_086_400)
+        let reassigned = try ProjectManagementPlan.reassigned(original, project: "Client 日本語", updatedAt: now)
+        try expect(reassigned.schemaVersion == 1 && reassigned.convertedToTask == nil
+                   && reassigned.isCompleted == nil && reassigned.commentEntries == nil
+                   && reassigned.taskPlanning == nil && reassigned.captureOriginRaw == nil,
+                   "Reassigning a legacy capture does not migrate its schema or populate absent optional fields")
+        try expect(try preservedFields(reassigned) == preservedFields(original)
+                   && reassigned.projectName == "Client 日本語" && reassigned.updatedAt == now,
+                   "Project reassignment keeps legacy receipt and content fields exact")
+        let removed = try CaptureSnapshotPayload.trashed(original, at: now)
+        try expect(removed.schemaVersion == 1 && removed.convertedToTask == nil
+                   && removed.originalText == original.originalText && removed.capturedAt == original.capturedAt
+                   && removed.deletedAt == now && removed.reminderRevision == original.reminderRevision + 1,
+                   "Trash retains legacy content and receipt time while advancing only deletion state")
+        try expect(try ManagementTransaction.exactSnapshot(original) == encoded(original),
+                   "Exact management receipt bytes retain the established encoder format")
+        object["reminderRevision"] = Int.max
+        let exhausted = try JSONDecoder().decode(CaptureSnapshot.self,
+            from: JSONSerialization.data(withJSONObject: object))
+        var rejected = false
+        do { _ = try CaptureSnapshotPayload.trashed(exhausted, at: now) } catch { rejected = true }
+        try expect(rejected, "An exhausted reminder revision is rejected without arithmetic overflow")
+    }
+
     static func main() async throws {
         let root = files.temporaryDirectory.appendingPathComponent("DaBinProjectActions-" + UUID().uuidString)
         try files.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: root) }
+        try legacyCapturePayloads()
         try await rename(root.appendingPathComponent("rename"))
         try await moveAndRemove(root.appendingPathComponent("move-remove"))
         try await archiveAndSparse(root.appendingPathComponent("archive"))

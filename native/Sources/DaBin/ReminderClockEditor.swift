@@ -63,7 +63,7 @@ struct ReminderClockEditor: View {
                     .font(.system(size: zoom.fontSize(11, minimum: 11, maximum: 13))).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }.padding(workspaceStyle == .bubble ? 0 : 8).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(workspaceStyle.usesRoundedSurfaces ? 0 : 8).frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if workspaceStyle == .classic {
                     RoundedRectangle(cornerRadius: 10).fill(accent.opacity(0.045))
@@ -107,7 +107,7 @@ struct ReminderClockEditor: View {
             Text(title).font(.system(size: controlFont, weight: .medium))
                 .padding(.horizontal, 10).frame(minHeight: 32)
                 .contentShape(RoundedRectangle(cornerRadius: 7))
-                .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.surface, radius: 7)
+                .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.surface, radius: 7)
                 .overlay {
                     if workspaceStyle == .classic { RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line, lineWidth: 0.7) }
                 }
@@ -133,7 +133,7 @@ struct ReminderClockEditor: View {
             Text(title).font(.system(size: controlFont, weight: .medium))
                 .padding(.horizontal, 6).frame(minHeight: 32).contentShape(RoundedRectangle(cornerRadius: 7))
                 .background {
-                    if workspaceStyle == .bubble {
+                    if workspaceStyle.usesRoundedSurfaces {
                         DaBinBubbleSurface(tint: accent, role: .control, highlighted: mode == target)
                     } else {
                         RoundedRectangle(cornerRadius: 7).fill(mode == target ? accent.opacity(0.14) : .clear)
@@ -149,7 +149,7 @@ struct ReminderClockEditor: View {
             Text(title).font(.system(size: controlFont)).foregroundStyle(Palette.muted)
             TextField(title, value: value, format: .number.grouping(.never))
                 .font(.system(size: zoom.fontSize(18, maximum: 22), design: .rounded)).monospacedDigit()
-                .textFieldStyle(ReminderNumberFieldStyle(bubble: workspaceStyle == .bubble, accent: accent))
+                .textFieldStyle(ReminderNumberFieldStyle(bubble: workspaceStyle.usesRoundedSurfaces, accent: accent))
                 .multilineTextAlignment(.center).frame(width: 56, height: 32)
                 .accessibilityLabel("Countdown \(title.lowercased())")
                 .accessibilityIdentifier(identifier)

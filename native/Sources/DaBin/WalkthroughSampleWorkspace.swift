@@ -50,10 +50,10 @@ struct WalkthroughSampleWorkspace: View {
 
     private var week: some View {
         let snapshot = example.week
-        let days = workspaceStyle == .bubble ? snapshot.days : snapshot.visibleDays
+        let days = workspaceStyle.usesRoundedSurfaces ? snapshot.days : snapshot.visibleDays
         return GeometryReader { geometry in
             let layout = WeeklyBoardLayout(viewportWidth: geometry.size.width, dayCount: days.count)
-            if workspaceStyle == .bubble && layout.contentWidth > geometry.size.width + 0.5,
+            if workspaceStyle.usesRoundedSurfaces && layout.contentWidth > geometry.size.width + 0.5,
                let selection = days.first(where: { $0.id == (selectedSampleDay ?? example.proof.captureDay) }) {
                 VStack(spacing: 4) {
                     WeeklyDayStrip(days: days, selection: selection.id) { date in
@@ -83,8 +83,8 @@ struct WalkthroughSampleWorkspace: View {
             ForEach(day.captures) { capture in receipt(capture) }
         }
         .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-        .background(workspaceStyle == .bubble ? Color.clear : (highlighted ? accent.opacity(0.07) : Palette.soft), in: RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : (highlighted ? accent : Palette.line)) }
+        .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : (highlighted ? accent.opacity(0.07) : Palette.soft), in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : (highlighted ? accent : Palette.line)) }
     }
 
     private var tasks: some View {
@@ -99,11 +99,11 @@ struct WalkthroughSampleWorkspace: View {
                         .foregroundStyle(selected ? accent : Palette.muted)
                         .frame(maxWidth: .infinity, minHeight: 32)
                         .background {
-                            if selected && workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
+                            if selected && workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .control) }
                             else { RoundedRectangle(cornerRadius: 7).fill(selected ? Palette.surface : Color.clear) }
                         }
                 }
-            }.padding(2).background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 10))
+            }.padding(2).background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 10))
                 .daBinTutorialAnchor(.todayControls)
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {

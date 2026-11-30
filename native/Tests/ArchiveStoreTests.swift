@@ -44,9 +44,35 @@ import Combine
         try legacyMigration(root.appendingPathComponent("legacy"), conflictingDestination: false)
         try legacyMigration(root.appendingPathComponent("legacy-conflict"), conflictingDestination: true)
         try await journalRecovery(root.appendingPathComponent("journals"))
+        try await recoveredImportOrder(root.appendingPathComponent("recovered-order"))
         try mirrorFailure(root.appendingPathComponent("mirror-failure"))
         try await incrementalInsertionChecks(root.appendingPathComponent("incremental-inserts"))
         print("PASS: \(checks) archive-store integration assertions; dated originals, readable records, updates, migration, legacy/current recovery, retryable mirror failure, and single-publication incremental inserts.")
+    }
+
+    @MainActor static func recoveredImportOrder(_ root: URL) async throws {
+        let stamp = instant("2026-09-21T12:00:00Z")
+        var store: CaptureStore? = try CaptureStore(root: root)
+        let newer = try store!.capture(text: "Newer", at: stamp.addingTimeInterval(10))[0]
+        let older = try store!.capture(text: "Older", at: stamp.addingTimeInterval(-10))[0]
+        store!.failureInjector = { if $0 == .beforeMetadataSave { throw CaptureStoreError.injectedInterruption } }
+        do {
+            _ = try await store!.importData(Data("Interrupted original".utf8), filename: "middle.txt", at: stamp)
+            throw NSError(domain: "Expected interrupted import", code: 1)
+        } catch CaptureStoreError.injectedInterruption {}
+        store = nil
+        let recovered = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        try expect(recovered.captures.count == 3 && recovered.captures.first?.id == newer.id
+                   && recovered.captures[1].originalFilename == "middle.txt" && recovered.captures.last?.id == older.id,
+                   "A recovered import is ordered between earlier and later committed receipts")
+        let orphan = root.appendingPathComponent("Originals/Unclaimed")
+        let unknown = Data("Preserve locally authored bytes".utf8)
+        try unknown.write(to: orphan)
+        let reopened = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        try expect(reopened.captures.map(\.id) == recovered.captures.map(\.id)
+                   && reopened.error?.contains("Unclaimed files in Originals") == true
+                   && (try bytes(orphan)) == unknown,
+                   "A clean reopen keeps receipt order and still reports and preserves unclaimed originals")
     }
 
     @MainActor static func storageBoundaryChecks(_ root: URL) throws {

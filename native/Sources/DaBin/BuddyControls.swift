@@ -213,7 +213,7 @@ struct BuddyIconButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle((isActive ? accent : Palette.muted).opacity(enabled ? 1 : 0.38))
             .background {
-                if workspaceStyle == .bubble {
+                if workspaceStyle.usesRoundedSurfaces {
                     if showsText || isActive || hovered || focused || configuration.isPressed {
                         DaBinBubbleSurface(tint: accent, role: showsText ? .control : .orb,
                                           highlighted: hovered || focused || isActive, pressed: configuration.isPressed)

@@ -46,8 +46,9 @@ def validate(path, require_complete=False):
         check(metadata["candidate"].get(field) == info.get(info_key),
               f"candidate {field} matches source Info.plist")
     # A Store archive can override the Direct build's support and policy links.
-    # Verify the Store link against that build's Info.plist, while keeping the
-    # source identity checks above for both current and historical drafts.
+    # Verify the Store link against the retained candidate's Info.plist. A
+    # historical draft can be internally coherent even when the source has
+    # moved on; the source identity checks above still flag it as stale.
     privacy_info = info
     if "storeBuildInfo" in metadata:
         privacy_info = {}
@@ -59,11 +60,13 @@ def validate(path, require_complete=False):
                 raise ValueError("Expected a retained Store plist under docs/qa")
             candidate_info = plistlib.loads(store_path.read_bytes())
             identity_keys = ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion")
-            if not isinstance(candidate_info, dict) or any(candidate_info.get(key) != info.get(key) for key in identity_keys):
-                raise ValueError("The Store plist and source identify different builds")
+            candidate = metadata["candidate"]
+            expected = (candidate.get("bundleIdentifier"), candidate.get("version"), candidate.get("build"))
+            if not isinstance(candidate_info, dict) or tuple(candidate_info.get(key) for key in identity_keys) != expected:
+                raise ValueError("The Store plist and draft identify different builds")
             privacy_info = candidate_info
         except (OSError, TypeError, ValueError, plistlib.InvalidFileException):
-            check(False, "retained Store build configuration is readable and matches the source build")
+            check(False, "retained Store build configuration is readable and matches the draft candidate")
     check(bool(privacy_info.get("DaBinPrivacyPolicyURL")) and page.get("privacyPolicyURL") == privacy_info.get("DaBinPrivacyPolicyURL"),
           "draft privacy URL matches source bundle configuration")
     description = text(page.get("description"))

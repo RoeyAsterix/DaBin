@@ -237,8 +237,7 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
     /// Recovery must not treat a migrated or otherwise edited record as proof
     /// of this project's atomic metadata commit.
     static func exactSnapshot(_ snapshot: CaptureSnapshot) throws -> Data {
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(snapshot)
+        try CaptureSnapshotPayload.encoded(snapshot)
     }
 
     private static func validateAdditions(before: [CaptureSnapshot], after: [CaptureSnapshot]) throws {
@@ -255,8 +254,6 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
         let old = Dictionary(uniqueKeysWithValues: before.map { ($0.id, $0) })
         for next in after {
             let previous = old[next.id]!
-            var oldObject = try JSONSerialization.jsonObject(with: exactSnapshot(previous)) as! [String: Any]
-            var newObject = try JSONSerialization.jsonObject(with: exactSnapshot(next)) as! [String: Any]
             var allowed = ["updatedAt"]
             if previous.projectName != next.projectName {
                 guard next.projectName.map(WorkspaceStore.isValidProjectName) ?? true else { throw error("Invalid project name.") }
@@ -268,9 +265,8 @@ enum ManagementCheckpoint: String, CaseIterable, Sendable {
                       next.notificationState == "trashed" else { throw error("The receipt has no supported capture change.") }
                 allowed += ["deletedAt", "reminderRevision", "notificationState"]
             }
-            for key in allowed { oldObject.removeValue(forKey: key); newObject.removeValue(forKey: key) }
-            guard try JSONSerialization.data(withJSONObject: oldObject, options: [.sortedKeys])
-                    == JSONSerialization.data(withJSONObject: newObject, options: [.sortedKeys]) else {
+            guard try CaptureSnapshotPayload.comparing(previous, excluding: allowed)
+                    == CaptureSnapshotPayload.comparing(next, excluding: allowed) else {
                 throw error("The receipt changes capture content or original-file ownership.")
             }
         }

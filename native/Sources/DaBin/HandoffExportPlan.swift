@@ -23,7 +23,7 @@ struct HandoffExportCandidate: Sendable, Identifiable {
         expected = retained.expectedVerification
         source = store.managedURL(for: capture)
         let isFile = capture.attachmentRelativePath != nil || retained.isFileOutput
-        filename = CaptureClassifier.storageFilename(isFile
+        filename = ShelfExport.safeFilename(isFile
             ? capture.originalFilename ?? title : String(title.prefix(70)) + ".txt")
         text = isFile ? nil : WorkspaceQuery.plainText(capture) ?? capture.title
         if capture.deletedAt != nil {

@@ -56,6 +56,7 @@ class InputSnapshotTests(unittest.TestCase):
         names = self.dependencies | {
             "Sources/DaBin/Fixture.swift", "Resources/robot.svg", "Resources/DaBin.entitlements",
             "scripts/run_qa.py", "scripts/test.sh", "scripts/project_inventory.py",
+            "scripts/check_architecture.py", "scripts/swift_source_scan.py",
             "Tests/UpdateConfigurationTests.swift", "Tests/DomainTests.swift", "Tests/OtherTests.swift",
             "Handoff/implementation/search-cases.json",
         }
@@ -79,6 +80,21 @@ class InputSnapshotTests(unittest.TestCase):
         for name in files:
             (self.root / name).write_text("changed")
             self.assertNotEqual(snapshot[name], self.snapshot(["OtherTests"])[name])
+
+    def test_architecture_guard_drivers_bind_every_native_result(self):
+        before = self.snapshot(["OtherTests"])
+        for name in ["scripts/check_architecture.py", "scripts/swift_source_scan.py"]:
+            path = self.root / name
+            original = path.read_bytes()
+            with self.subTest(path=name):
+                self.assertEqual(before[name], hashlib.sha256(original).hexdigest())
+                try:
+                    path.write_bytes(original + b" changed contract")
+                    after = self.snapshot(["OtherTests"])
+                    self.assertNotEqual(before, after)
+                    self.assertEqual({key for key in before if before[key] != after[key]}, {name})
+                finally:
+                    path.write_bytes(original)
 
     def test_all_consumed_update_inputs_are_content_hashed(self):
         snapshot = self.snapshot(["UpdateConfigurationTests"])

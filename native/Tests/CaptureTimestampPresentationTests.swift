@@ -32,6 +32,7 @@ import SwiftUI
          attribute("AXTitle"), attribute("AXDescription"), attribute("AXValue")]
             .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
     }
+    var role: String { (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String) ?? "" }
     var stringValue: String {
         (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String) ?? ""
     }
@@ -72,7 +73,7 @@ import SwiftUI
 /// app activation. UI checks use offscreen production views with their real AX
 /// geometry, including compact cards and the detail date navigation button.
 @main @MainActor private final class CaptureTimestampPresentationTests: NSObject, NSApplicationDelegate {
-    private static let bubble = EnvironmentValues().daBinWorkspaceStyle == .bubble
+    private static let bubble = EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces
     private static var checks = 0
     private var result = 1
 
@@ -416,7 +417,7 @@ import SwiftUI
                     .environment(\.captionSelection, selection).preferredColorScheme(.light)
                 try await withView(card, size: NSSize(width: width, height: 550)) { view, window in
                     let suffix = item.id.uuidString
-                    let headingID = (bubble ? "capture-open-title-" : "capture-card-title-") + suffix
+                    let headingID = "capture-open-title-" + suffix
                     if item === caption && width == 250 {
                         try expect(!nodes(view).contains { $0.identifier == headingID },
                                    "An automatic title creates no header on an ordinary text capture")
@@ -428,7 +429,7 @@ import SwiftUI
                     let project = try await find(view, id: "capture-project-picker-" + suffix)
                     let clock = try await find(view, id: "capture-receipt-time-" + suffix)
                     let frame = try await find(view, id: "capture-card-" + suffix).frame
-                    try expect((heading.label == item.title || heading.stringValue == item.title || heading.label == "Open " + item.title)
+                    try expect(heading.role == "AXButton" && heading.label == "Open " + item.title
                         && heading.frame.width > 0 && (bubble ? !select.frame.intersects(heading.frame) : select.frame.maxX <= heading.frame.minX + 1
                         && heading.frame.minY < select.frame.maxY && select.frame.minY < heading.frame.maxY),
                         "The upper-left selection circle precedes the author's full \(name) title at \(width) points")

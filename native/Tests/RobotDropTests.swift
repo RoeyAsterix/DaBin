@@ -157,6 +157,191 @@ import Foundation
         }
     }
 
+    @MainActor private static func checkDropReceipts(controller: CornerController, input: InputService,
+                                                     state: AppState, store: CaptureStore, source: URL) async throws {
+        let originalCallback = input.onResult
+        var completed = 0
+        input.onResult = { captures, errors in
+            completed += 1
+            originalCallback?(captures, errors)
+        }
+        defer { input.onResult = originalCallback }
+
+        func drop(_ label: String, items: [NSPasteboardItem], saved: Int, result: RobotCaptureResult,
+                  reaction: RobotReceiptContent?) async throws {
+            let before = store.captures.count
+            let callbacks = completed
+            let pasteboard = try board(items)
+            defer { pasteboard.releaseGlobally() }
+            let drag = DropFixture(pasteboard)
+            drag.draggingDestinationWindow = controller.bin
+            let hit = controller.robot.interactionBounds
+            drag.draggingLocation = controller.robot.convert(CGPoint(x: hit.midX, y: hit.midY), to: nil)
+            try expect(controller.robot.draggingEntered(drag) == .copy && completed == callbacks,
+                       "\(label): hovering acknowledges no unsaved items")
+            try expect(controller.robot.performDragOperation(drag), "\(label): the actual robot accepts the drop")
+            controller.robot.concludeDragOperation(drag)
+            try await wait("\(label): the save completes") { completed > callbacks && !input.isBusy }
+            try expect(completed == callbacks + 1 && store.captures.count == before + saved,
+                       "\(label): one durable result reports the correct number of saved items")
+            try expect(controller.robot.motionState.result == result && controller.robot.currentReceiptReaction?.content == reaction,
+                       "\(label): the visible feedback agrees with the final archive result")
+        }
+
+        let otherFile = source.deletingLastPathComponent().appendingPathComponent("Second fictional document.pdf")
+        try FileManager.default.copyItem(at: source, to: otherFile)
+        let missing = source.deletingLastPathComponent().appendingPathComponent("Missing fictional document.pdf")
+        try await drop("Mixed text and two files", items: [item("Draft for a fictional client"),
+            item(source.absoluteString, type: .fileURL), item(otherFile.absoluteString, type: .fileURL)],
+            saved: 3, result: .success, reaction: .file)
+        try await drop("Partial save", items: [item("Keep this fictional caption"),
+            item(missing.absoluteString, type: .fileURL)], saved: 1, result: .partialSuccess, reaction: nil)
+        try await drop("Failed file", items: [item(missing.absoluteString, type: .fileURL)],
+                       saved: 0, result: .failure, reaction: nil)
+        state.quickAccessSettings.setQuietMode(true)
+        defer { state.quickAccessSettings.setQuietMode(false) }
+        try await drop("Quiet Mode", items: [item("A quietly saved fictional caption")],
+                       saved: 1, result: .success, reaction: nil)
+    }
+
+    /// The island hit-region fixtures use counter callbacks. This fixture keeps
+    /// the real controller callback through persistence and the visible project.
+    @MainActor private static func selectedProjectDrops(root: URL) async throws {
+        let suite = "DaBin.RobotProjectDrop.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.set(false, forKey: PreviewService.linkPreviewPreference)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = try CaptureStore(root: root.appendingPathComponent("ProjectRobotArchive"), repairArchiveOnOpen: false)
+        let input = InputService(store: store, stagingRoot: root.appendingPathComponent("ProjectPromises"))
+        let previews = PreviewService(store: store, defaults: defaults)
+        let state = AppState(store: store, previews: previews,
+            reminders: ReminderService(store: store, client: DropNotificationClient()),
+            robotPlacement: RobotPlacementSettings(defaults: defaults),
+            reMarkableSync: ReMarkableSyncController(store: store, defaults: defaults),
+            aiWorkSync: AIWorkSyncController(store: store, defaults: defaults))
+        let controller = CornerController(state: state, input: input, placementDefaults: defaults,
+            theme: ThemeSettings(defaults: defaults), animateRobotTransitions: false, robotReduceMotion: { true })
+        controller.startWindowObservation()
+        defer {
+            controller.shutdown(); state.shutdownNotificationPresentation(); state.focusSessions.shutdown()
+            state.autoCapture.shutdown(); previews.shutdown(); store.cancelArchiveRepair()
+        }
+        let project = "Fictional island project"
+        try state.workspace.createProject(name: project, colorHex: "665588")
+        state.robotPlacement.setHome(.cameraIsland)
+        let island = NSScreen.screens.first {
+            CornerGeometry.cameraIslandRect(on: $0) != nil
+                && state.robotPlacement.target(on: $0, preferred: .cameraIsland) == .cameraIsland
+        }
+        let screen = try unwrap(island ?? NSScreen.screens.first, "Project robot intake requires a native screen")
+        if island == nil {
+            print("NOT VERIFIED: selected-project island intake requires a physical island; the real configured corner fallback runs instead.")
+        }
+        func prepareDrag(_ pasteboard: NSPasteboard) throws -> DropFixture {
+            controller.reveal(on: screen, target: .cameraIsland)
+            let expected: RobotRevealTarget = island == nil ? .corner(state.robotPlacement.externalCorner) : .cameraIsland
+            try expect(controller.companionRevealTarget == expected && controller.bin.isVisible,
+                       "Project intake uses the controller's actual island or configured fallback panel")
+            let region = controller.robot.orbitLayout?.interactionRegions(for: controller.robot.orbitPerch, local: true).first
+                .map { $0.offsetBy(dx: controller.robot.orbitContentOffset.x, dy: controller.robot.orbitContentOffset.y) }
+                ?? controller.robot.interactionBounds
+            let local = NSPoint(x: region.midX, y: region.midY)
+            let windowPoint = controller.robot.convert(local, to: nil)
+            controller.sampleCompanionPointer(at: controller.bin.convertPoint(toScreen: windowPoint))
+            try expect(controller.robot.containsInteraction(local) && !controller.bin.ignoresMouseEvents,
+                       "The real destination window accepts the visible robot before native drag callbacks")
+            let drag = DropFixture(pasteboard)
+            drag.draggingDestinationWindow = controller.bin
+            drag.draggingLocation = windowPoint
+            return drag
+        }
+        func drop(_ label: String, payload: NSPasteboardItem, project expectedProject: String?) async throws -> Capture {
+            let pasteboard = try board([payload]); defer { pasteboard.releaseGlobally() }
+            let before = Set(store.captures.map(\.id))
+            let drag = try prepareDrag(pasteboard)
+            try expect(controller.robot.draggingEntered(drag) == .copy && controller.robot.prepareForDragOperation(drag),
+                       "\(label): native callbacks admit an explicit copy")
+            try expect(store.captures.count == before.count, "\(label): hover does not create a caption")
+            try expect(controller.robot.performDragOperation(drag), "\(label): the controller accepts the drop")
+            controller.robot.concludeDragOperation(drag)
+            try await wait("\(label): the accepted drop completes durably") {
+                store.captures.count == before.count + 1 && !input.isBusy && !state.isImporting
+            }
+            let saved = try unwrap(store.captures.first { !before.contains($0.id) }, "\(label): one new caption exists")
+            try expect(saved.projectName == expectedProject && !saved.isTask && saved.parentTaskID == nil,
+                       "\(label): robot caption belongs to the selected project (actual: \(saved.projectName ?? "Unfiled"))")
+            try expect(controller.robot.motionState.result == .success,
+                       "\(label): final robot feedback agrees with the committed caption")
+            return saved
+        }
+
+        controller.openDaily()
+        state.openDaily()
+        try expect(state.navigateProject(project), "Select the named project before using the robot")
+        state.selectedDay = Calendar.current.date(byAdding: .day, value: -4, to: Date())!
+        state.filter = .files
+        try await Task.sleep(for: .milliseconds(150))
+        let originalTopLeft = NSPoint(x: controller.board.frame.minX, y: controller.board.frame.maxY)
+        let text = "Island caption — café שלום\nThe second line stays intact."
+        let caption = try await drop("Named-project text", payload: item(text), project: project)
+        try expect(caption.originalText == text && state.libraryProject == project,
+                   "Robot intake preserves complete text and the selected project")
+        try expect(state.route == .daily && state.dailyCaptureSnapshot.captures.contains { $0.id == caption.id },
+                   "A robot caption is visible despite the previously selected old day and incompatible Files filter")
+        try expect(controller.board.isVisible && controller.board.frame.minX == originalTopLeft.x
+                   && controller.board.frame.maxY == originalTopLeft.y,
+                   "Revealing the saved caption retains the open board's top-left anchor")
+
+        state.openLibrary()
+        var presentation = ProjectNavigationPresentation()
+        presentation.filterRawValue = ProjectWorkspaceFilter.tasks.rawValue
+        state.projectPresentation[project] = presentation
+        let bytes = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8ocAAAAASUVORK5CYII=")!
+        let source = root.appendingPathComponent("Fictional island deliverable.png")
+        try bytes.write(to: source)
+        let file = try await drop("Named-project file", payload: item(source.absoluteString, type: .fileURL), project: project)
+        let managed = try unwrap(store.managedURL(for: file), "The robot file has a retained original")
+        try expect(try Data(contentsOf: managed) == bytes && Data(contentsOf: source) == bytes,
+                   "Robot intake copies exact file bytes and leaves its source unchanged")
+        try expect(file.attachmentRelativePath?.hasPrefix(ProjectFileArchive.projectRelativePath(project) + "/") == true,
+                   "The retained original is born inside the selected project's folder")
+        let shown = state.projectPresentation[project] ?? ProjectNavigationPresentation()
+        try expect(state.route == .library && state.libraryProject == project
+                   && (ProjectWorkspaceFilter(rawValue: shown.filterRawValue) ?? .all).includes(.capture(file))
+                   && ProjectWorkspaceContents.captures(in: project, from: state.activeCaptures).contains { $0.id == file.id },
+                   "The new file remains visible in the open project despite its previous Tasks-only filter")
+
+        controller.dismiss()
+        let hiddenFrame = controller.board.frame
+        let hidden = try await drop("Closed-board project text", payload: item("Saved while the project board is closed"), project: project)
+        try expect(!controller.board.isVisible && controller.board.frame == hiddenFrame,
+                   "A robot save retains the selected project without opening or moving a hidden board")
+        controller.openDaily()
+        try expect(state.navigateProject(nil, unfiledOnly: true), "Explicitly choose Unfiled")
+        let unfiled = try await drop("Explicit Unfiled text", payload: item("An intentionally unfiled caption"), project: nil)
+
+        state.setTutorialPresented(true)
+        let blockedBoard = try board([item("Tutorial must not capture this")]); defer { blockedBoard.releaseGlobally() }
+        let blocked = try prepareDrag(blockedBoard)
+        let count = store.captures.count
+        try expect(controller.robot.draggingEntered(blocked).isEmpty
+                   && !controller.robot.prepareForDragOperation(blocked) && !controller.robot.performDragOperation(blocked),
+                   "Tutorial admission rejects the native drop instead of reporting acceptance with no capture")
+        controller.robot.concludeDragOperation(blocked)
+        try expect(store.captures.count == count && !input.isBusy && !state.isImporting,
+                   "A tutorial-rejected drop leaves the archive and intake idle")
+        state.setTutorialPresented(false)
+        let reopened = try CaptureStore(root: store.root, repairArchiveOnOpen: false)
+        defer { reopened.cancelArchiveRepair() }
+        try expect(Set(reopened.captures.map(\.id)) == Set([caption.id, file.id, hidden.id, unfiled.id])
+                   && reopened.captures.first { $0.id == caption.id }?.originalText == text
+                   && reopened.captures.filter { $0.id != unfiled.id }.allSatisfy { $0.projectName == project },
+                   "Every robot result reopens exactly once with its original project and caption text")
+        let reopenedFile = try unwrap(reopened.captures.first { $0.id == file.id }, "The file reopens")
+        let reopenedOriginal = try unwrap(reopened.managedURL(for: reopenedFile), "The reopened file retains its original")
+        try expect(try Data(contentsOf: reopenedOriginal) == bytes, "Reopened robot file bytes remain exact")
+    }
+
     @MainActor static func main() async throws {
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
@@ -164,6 +349,7 @@ import Foundation
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinRobotDropTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        try await selectedProjectDrops(root: root)
         let store = try CaptureStore(root: root.appendingPathComponent("ArchiveFixture"))
         let input = InputService(store: store, stagingRoot: root.appendingPathComponent("Promises"))
         let robot = RobotView(frame: NSRect(x: 11, y: 17, width: 72, height: 88))
@@ -435,7 +621,8 @@ import Foundation
             let freshState = AppState(store: freshStore, previews: freshPreviews, reminders: freshReminders)
             freshState.robotPlacement.setExternalCorner(.bottomRight)
             let freshController = CornerController(state: freshState, input: freshInput, placementDefaults: preferences, animateRobotTransitions: false)
-            defer { freshController.dismiss(); freshController.bin.orderOut(nil); freshController.board.orderOut(nil); freshPreviews.cancelNetwork() }
+            freshController.startWindowObservation()
+            defer { freshController.shutdown(); freshPreviews.cancelNetwork() }
             freshController.reveal(on: initialScreen, corner: .bottomRight)
             freshController.openDaily()
             let initialFrame = freshController.board.frame
@@ -467,8 +654,10 @@ import Foundation
         let previews = PreviewService(store: store)
         let reminders = ReminderService(store: store, client: notifications)
         let state = AppState(store: store, previews: previews, reminders: reminders)
-        let controller = CornerController(state: state, input: input, placementDefaults: nil, animateRobotTransitions: false)
-        defer { controller.dismiss(); controller.bin.orderOut(nil); controller.board.orderOut(nil); previews.cancelNetwork() }
+        let controller = CornerController(state: state, input: input, placementDefaults: nil,
+                                          animateRobotTransitions: false, robotReduceMotion: { false })
+        controller.startWindowObservation()
+        defer { controller.shutdown(); previews.cancelNetwork() }
         try expect(!NSScreen.screens.isEmpty, "Corner drag checks require an attached screen")
         for (index, screen) in NSScreen.screens.enumerated() {
             let away = NSPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY)
@@ -502,11 +691,16 @@ import Foundation
             try expect(controller.robot.performDragOperation(textDrag), "Controller wiring accepts direct robot drop")
             controller.robot.concludeDragOperation(textDrag)
             try await wait("Controller-wired drop reaches archive") { store.captures.count == 3 && !input.isBusy }
+            try expect(controller.robot.currentReceiptReaction?.content == .caption,
+                       "A committed text drop plays the caption reaction on the controller's own robot")
             try expect(controller.bin.isVisible && controller.board.isVisible, "Robot remains for digestion feedback when Daily is open")
             controller.pollPointer(at: away, now: Date(), pressedMouseButtons: 0)
             try expect(controller.bin.isVisible, "Digestion feedback survives immediate cursor exit")
             controller.pollPointer(at: away, now: Date().addingTimeInterval(5), pressedMouseButtons: 0)
             try expect(!controller.bin.isVisible && controller.board.isVisible, "Robot retreats after digestion without closing Daily")
+            controller.reveal(on: screen, corner: .topLeft)
+            try await checkDropReceipts(controller: controller, input: input, state: state, store: store, source: source)
+            controller.pollPointer(at: away, now: Date().addingTimeInterval(5), pressedMouseButtons: 0)
             state.onBoardDragStarted?(controller.board.frame.origin)
             controller.pollPointer(at: point(.topLeft, screen: screen), pressedMouseButtons: 1)
             try expect(!controller.bin.isVisible, "Moving DaBin's own header to a corner does not summon robot")

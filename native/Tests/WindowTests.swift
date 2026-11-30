@@ -45,11 +45,13 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         defaults.set([Double(anchor.x), Double(anchor.y)], forKey: CornerController.boardPlacementKey)
         var controller = CornerController(state: state, input: InputService(store: store),
                                           placementDefaults: defaults, animateRobotTransitions: false)
+        controller.startWindowObservation()
         defer { controller.shutdown() }
         func freshController() {
             controller.shutdown()
             controller = CornerController(state: state, input: InputService(store: store),
                                           placementDefaults: defaults, animateRobotTransitions: false)
+            controller.startWindowObservation()
             state.openDaily()
             controller.showBoard(immediate: true)
             RunLoop.main.run(until: Date().addingTimeInterval(0.12))
@@ -69,7 +71,8 @@ private final class WindowNotificationClient: ReminderNotificationClient {
             if automaticRestoreFrame == nil { controller.toggleExpandedWindow() }
             RunLoop.main.run(until: Date().addingTimeInterval(0.12))
             guard let rootView = controller.board.contentView,
-                  let handle = handles(in: rootView).max(by: { $0.bounds.width < $1.bounds.width }) else {
+                  let handle = handles(in: rootView).filter({ $0.onClick == nil })
+                    .max(by: { $0.bounds.width < $1.bounds.width }) else {
                 throw NSError(domain: "DaBinWindowTests", code: 4,
                               userInfo: [NSLocalizedDescriptionKey: "Automatic expanded board retains its native drag handle"])
             }
@@ -209,6 +212,7 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         defaults.set([Double(anchor.x), Double(anchor.y)], forKey: CornerController.boardPlacementKey)
         let controller = CornerController(state: state, input: input,
             placementDefaults: defaults, animateRobotTransitions: false)
+        controller.startWindowObservation()
         defer { controller.shutdown() }
         func logGeometryFailure(_ stage: String, expected: NSRect) {
             func identifier(_ value: NSScreen?) -> String {
@@ -282,7 +286,7 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         state.newTaskDraft.pendingChecklistText = ""
         state.newTaskDraft.validationFailed = false
         composition.unmarkText()
-        controller.board.makeFirstResponder(nil)
+        _ = controller.board.makeFirstResponder(nil)
         composition.removeFromSuperview()
         settings.setEnabled(false)
         state.openDaily(); controller.dismiss()
@@ -314,10 +318,9 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         let theme = ThemeSettings(defaults: placementDefaults, systemDarkMode: false)
         let controller = CornerController(state: state, input: input, placementDefaults: placementDefaults,
                                           theme: theme, animateRobotTransitions: false)
+        controller.startWindowObservation()
         defer {
-            controller.dismiss()
-            controller.bin.orderOut(nil)
-            controller.board.orderOut(nil)
+            controller.shutdown()
             previews.cancelNetwork()
         }
         let ownedWindows = [controller.bin, controller.board]
@@ -590,8 +593,8 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         controller.appFrame.layoutSubtreeIfNeeded()
         let handles = controller.board.contentView.map(dragSurfaces(in:)) ?? []
         let candidates = handles.filter {
-            !$0.isHiddenOrHasHiddenAncestor && $0.window === controller.board
-                && $0.visibleRect.width >= 28 && $0.visibleRect.height >= 28
+            !$0.isHiddenOrHasHiddenAncestor && $0.window === controller.board && $0.onClick == nil
+                && $0.visibleRect.width >= 12 && $0.visibleRect.height >= 28
         }.sorted { $0.visibleRect.width > $1.visibleRect.width }
         var selectedDragPoint: (WindowDragHandleView, NSPoint)?
         var hitSamples: [String] = []
@@ -612,7 +615,7 @@ private final class WindowNotificationClient: ReminderNotificationClient {
                     guard let recipient = hit as? WindowDragHandleView,
                           recipient.window === controller.board, !recipient.isHiddenOrHasHiddenAncestor,
                           recipient.isDescendant(of: controller.captureHostingView),
-                          recipient.visibleRect.width >= 28, recipient.visibleRect.height >= 28 else { continue }
+                          recipient.onClick == nil, recipient.visibleRect.width >= 12, recipient.visibleRect.height >= 28 else { continue }
                     let recipientPoint = recipient.convert(point, from: handle)
                     guard recipient.visibleRect.intersection(recipient.bounds).contains(recipientPoint) else { continue }
                     selectedDragPoint = (recipient, recipientPoint)
@@ -622,13 +625,12 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         }
         guard let (flexibleHandle, localDragPoint) = selectedDragPoint else {
             throw NSError(domain: "DaBinWindowTests", code: 2,
-                userInfo: [NSLocalizedDescriptionKey: "No visible 28-point native header grip accepts a real hit among \(candidates.count) candidates: \(hitSamples.joined(separator: "; "))"])
+                userInfo: [NSLocalizedDescriptionKey: "No blank first-row drag surface accepts a real hit among \(candidates.count) candidates: \(hitSamples.joined(separator: "; "))"])
         }
-        // The logo is now the Go to Captions navigation button. Its real press,
-        // scope/draft preservation and navigation guard are covered across all
-        // routes in HeaderInteractionTests; only the blank header is draggable.
-        try expect(flexibleHandle.visibleRect.width >= 28 && flexibleHandle.visibleRect.height >= 28,
-                   "The blank first-row header area retains its visible native drag grip")
+        // The logo also handles drags. Exercise the separate blank header space
+        // here so an accidental overlap with a toolbar control is caught.
+        try expect(flexibleHandle.visibleRect.width >= 12 && flexibleHandle.visibleRect.height >= 28,
+                   "The first-row space between the project and actions remains draggable")
         func dragEvent(_ type: NSEvent.EventType, point: NSPoint) -> NSEvent {
             NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 10,
                               windowNumber: controller.board.windowNumber, context: nil,
@@ -688,6 +690,8 @@ private final class WindowNotificationClient: ReminderNotificationClient {
 
         let reopenedState = AppState(store: store, previews: previews, reminders: reminders)
         let reopened = CornerController(state: reopenedState, input: InputService(store: store), placementDefaults: placementDefaults, animateRobotTransitions: false)
+        reopened.startWindowObservation()
+        defer { reopened.shutdown() }
         let reopenedOrigin = reopenedState.route
         reopened.openDaily()
         try expect(reopenedState.route == reopenedOrigin, "A new controller opens the current view without resetting navigation")
@@ -828,6 +832,8 @@ private final class WindowNotificationClient: ReminderNotificationClient {
         placementDefaults.set(["invalid", "position"], forKey: CornerController.boardPlacementKey)
         let invalidState = AppState(store: store, previews: previews, reminders: reminders)
         let invalidPlacement = CornerController(state: invalidState, input: InputService(store: store), placementDefaults: placementDefaults, animateRobotTransitions: false)
+        invalidPlacement.startWindowObservation()
+        defer { invalidPlacement.shutdown() }
         invalidPlacement.openDaily()
         try expect(screens.contains { $0.visibleFrame.contains(invalidPlacement.board.frame) }, "Malformed saved placement safely falls back to a visible corner")
         invalidPlacement.dismiss()

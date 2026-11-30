@@ -181,6 +181,14 @@ import Foundation
                 try expect(manual.dropLast().allSatisfy { $0.count == columns }, "Manual order uses only a trailing partial row")
             }
         }
+        let small = [true, true, false, true, true, true]
+        let pairs = BubbleCardPacking.ranges(count: small.count, columns: 1) { small[$0] }
+        try expect(pairs == [0..<2, 2..<3, 3..<4, 4..<6],
+                   "Adjacent small project captures share a bounded group; media gets its own row")
+        let prepended = [true] + small
+        let next = BubbleCardPacking.ranges(count: prepended.count, columns: 1) { prepended[$0] }
+        try expect(next.map { $0.upperBound - 1 }.suffix(pairs.count).map { $0 - 1 } == pairs.map { $0.upperBound - 1 },
+                   "Prepending a new short project caption preserves the old groups' anchor identities")
         try expect(ProjectWorkspaceOrdering.rows(ids: [], columns: 3, newestFirst: true).isEmpty, "An empty project has no artificial rows")
         try expect(ProjectWorkspaceOrdering.rows(ids: ["a", "b"], columns: 0, newestFirst: true) == [["a"], ["b"]],
                    "An invalid column count safely becomes a single-column list")

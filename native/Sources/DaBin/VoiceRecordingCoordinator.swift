@@ -20,6 +20,8 @@ import Foundation
     private let store: CaptureStore
     private let pending: VoicePendingArchive
     private var session: VoicePendingSession?
+    private var sessionGeneration: UUID?
+    private(set) var automaticTranscriptionReceipt: VoiceAutomaticTranscriptionReceipt?
     private var subscriptions = Set<AnyCancellable>()
     private var savingDirectory: URL?
     // A failed receipt write must not undo a project move in this running app.
@@ -40,6 +42,9 @@ import Foundation
 
     var isRecording: Bool { phase == .recording }
     var isPaused: Bool { phase == .paused }
+    /// Stable owner identity lets a suspended disposal attempt distinguish a
+    /// newly started recording without exposing its mutable pending receipt.
+    var currentSessionID: UUID? { sessionGeneration }
     var hasActiveSession: Bool { [.preparing, .recording, .paused, .stopping].contains(phase) || isSaving }
     var showsRecorder: Bool { phase == .recording || phase == .paused }
     var statusText: String {
@@ -57,9 +62,10 @@ import Foundation
 
     func prepare(project: String?, parentTask: Capture? = nil) {
         guard !hasActiveSession else { return }
+        automaticTranscriptionReceipt = nil
         projectName = parentTask?.projectName ?? project
         parentTaskID = parentTask?.id
-        title = ""; savedCaptureID = nil; errorMessage = nil; session = nil; phase = .idle
+        title = ""; savedCaptureID = nil; errorMessage = nil; session = nil; sessionGeneration = nil; phase = .idle
         refreshRecovery()
     }
 
@@ -95,6 +101,10 @@ import Foundation
 
     func start() async {
         guard !hasActiveSession else { return }
+        // Allocate before publishing preparation: a quit attempt must bind to
+        // this owner even while permission/device setup has not returned yet.
+        automaticTranscriptionReceipt = nil
+        sessionGeneration = UUID()
         phase = .preparing
         savedCaptureID = nil; errorMessage = nil
         do {
@@ -138,6 +148,8 @@ import Foundation
         let receipt = remappedSessions[receipt.id] ?? receipt
         do {
             guard let directory = try pending.audioDirectory(for: receipt) else { return }
+            automaticTranscriptionReceipt = nil
+            if session?.id != receipt.id || sessionGeneration == nil { sessionGeneration = UUID() }
             session = receipt; title = receipt.title; projectName = receipt.projectName
             parentTaskID = receipt.parentTaskID; includeMicrophone = receipt.includeMicrophone
             savedCaptureID = nil; errorMessage = nil
@@ -199,7 +211,10 @@ import Foundation
             refreshRecovery()
             if transcribeAfterSaving, transcription.availability?.speechModelsReady == true,
                !transcription.isBusy, capture.deletedAt == nil {
-                transcription.transcribe(capture)
+                if let work = transcription.transcribe(capture), let recordingSessionID = sessionGeneration {
+                    automaticTranscriptionReceipt = VoiceAutomaticTranscriptionReceipt(
+                        recordingSessionID: recordingSessionID, captureID: capture.id, work: work)
+                }
             }
         } catch {
             errorMessage = "The recording is kept for recovery. \(error.localizedDescription)"

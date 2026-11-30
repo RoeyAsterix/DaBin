@@ -11,6 +11,101 @@ struct TaskPlanningTests {
         ISO8601DateFormatter().date(from: text)!
     }
 
+    @MainActor private static func verifyReminderRevisionBoundaries(in store: CaptureStore) throws {
+        let due = Date().addingTimeInterval(86_400)
+        let task = try store.createTask(text: "Preserve the restored task", reminderAt: due,
+            reminderTimeZoneID: "UTC", planning: TaskPlanning(recurrence: .daily,
+                checklist: [TaskChecklistItem(text: "Keep the existing step")]))
+        task.reminderRevision = Int.max
+        try store.save(captures: [task])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let before = try encoder.encode(CaptureSnapshot(task))
+        let repository = try CaptureRepository(root: store.root)
+        let durableBefore = try encoder.encode(repository.load().sorted { $0.id.uuidString < $1.id.uuidString })
+        func rejectsRevision(_ action: () throws -> Void, _ message: String) throws {
+            var reason: String?
+            do { try action() } catch CaptureStoreError.invalidOriginal(let value) { reason = value }
+            try expect(reason == "This capture's reminder state cannot be updated safely.", message)
+        }
+        try rejectsRevision({ _ = try store.setTaskCompleted(task, completed: true) },
+            "Completing an exhausted restored revision reports a recoverable error instead of trapping")
+        try rejectsRevision({
+            try store.update(task, comment: "Do not save this reply", reminderAt: due.addingTimeInterval(60),
+                reminderTimeZoneID: "UTC", planning: TaskPlanning(priority: .high), title: "Do not replace the title")
+        }, "Editing an exhausted reminder rejects the whole draft before any field changes")
+        let after = try encoder.encode(CaptureSnapshot(task))
+        let durableAfter = try encoder.encode(repository.load().sorted { $0.id.uuidString < $1.id.uuidString })
+        try expect(after == before && durableAfter == durableBefore && store.captures.count == 1,
+            "Rejected completion and reminder edits preserve every live/durable field and create no recurrence")
+        try store.update(task, comment: "Annotations remain editable", reminderAt: due,
+            reminderTimeZoneID: "UTC", title: "Retained task")
+        try expect(task.comment == "Annotations remain editable" && task.title == "Retained task"
+                   && task.reminderRevision == Int.max,
+            "An unchanged reminder permits ordinary annotation/title edits at the revision boundary")
+
+        task.reminderRevision = Int.max - 1
+        try store.save(captures: [task])
+        let previousOccurrence = task.reminderOccurrence
+        let successor = try store.setTaskCompleted(task, completed: true)
+        try expect(task.reminderRevision == Int.max && previousOccurrence != task.reminderOccurrence
+                   && successor != nil && task.isCompleted,
+            "The final representable completion advances to a distinct occurrence exactly once")
+        let completed = try encoder.encode(CaptureSnapshot(task))
+        try rejectsRevision({ _ = try store.setTaskCompleted(task, completed: false) },
+            "Reopening a task cannot wrap its exhausted notification revision")
+        let completedAfterRejection = try encoder.encode(CaptureSnapshot(task))
+        try expect(completedAfterRejection == completed,
+            "Rejected reopening leaves the completed task and final notification occurrence intact")
+    }
+
+    @MainActor private static func verifyPlanningEditOwnership(in store: CaptureStore) throws {
+        let now = date("2026-09-30T12:00:00Z")
+        let task = try store.createTask(text: "Review the recurring handoff", at: now, timeZone: .gmt,
+            planning: TaskPlanning(plannedDay: "2026-09-30", effortMinutes: 25, recurrence: .weekly))
+        try store.setTaskFocus(task, session: TaskFocusSession(remainingSeconds: 1_500,
+            endAt: now.addingTimeInterval(1_500)))
+        var stalePlan = task.taskPlanning!
+        _ = try store.setTaskCompleted(task, completed: true, at: now.addingTimeInterval(60))
+        let completed = task.taskPlanning!
+        try expect(completed.nextOccurrenceID != nil && completed.focusSession?.isRunning == false,
+            "The completed occurrence owns its successor and paused focus state")
+
+        stalePlan.priority = .high
+        stalePlan.order = 4
+        try store.setTaskPlanning(task, planning: stalePlan)
+        try expect(task.taskPlanning?.priority == .high && task.taskPlanning?.order == 4
+                   && task.taskPlanning?.completedAt == completed.completedAt
+                   && task.taskPlanning?.previousOccurrenceID == completed.previousOccurrenceID
+                   && task.taskPlanning?.nextOccurrenceID == completed.nextOccurrenceID
+                   && task.taskPlanning?.focusSession == completed.focusSession
+                   && task.taskPlanning?.recurrenceAnchor == completed.recurrenceAnchor,
+            "A direct plan edit retains committed completion, lineage, timer, and recurrence anchor")
+
+        stalePlan.priority = .low
+        stalePlan.order = 8
+        try store.update(task, comment: "Keep the completed handoff", reminderAt: nil,
+            reminderTimeZoneID: nil, planning: stalePlan)
+        try expect(task.taskPlanning?.priority == .low && task.taskPlanning?.order == 4
+                   && task.taskPlanning?.completedAt == completed.completedAt
+                   && task.taskPlanning?.previousOccurrenceID == completed.previousOccurrenceID
+                   && task.taskPlanning?.nextOccurrenceID == completed.nextOccurrenceID
+                   && task.taskPlanning?.focusSession == completed.focusSession
+                   && task.taskPlanning?.recurrenceAnchor == completed.recurrenceAnchor,
+            "An older detail draft preserves committed lifecycle, timer, anchor, and Today order")
+
+        stalePlan.plannedDay = "2026-10-02"
+        try store.update(task, comment: task.comment, reminderAt: nil,
+            reminderTimeZoneID: nil, planning: stalePlan)
+        try expect(task.taskPlanning?.plannedDay == "2026-10-02" && task.taskPlanning?.order == nil
+                   && task.taskPlanning?.recurrenceAnchor == date("2026-10-02T12:00:00Z")
+                   && task.taskPlanning?.nextOccurrenceID == completed.nextOccurrenceID,
+            "Moving a detail draft to another workday resets its order and cadence anchor while retaining lineage")
+        let reopened = try CaptureStore(root: store.root)
+        try expect(reopened.currentCapture(id: task.id)?.taskPlanning == task.taskPlanning,
+            "The edit policies persist the same committed plan across restart")
+    }
+
     @MainActor private static func verifyChecklistDraftRecovery(in store: CaptureStore) throws {
         let changed = TaskChecklistItem(text: "Mark up the route")
         let removed = TaskChecklistItem(text: "Replace the placeholder")
@@ -85,6 +180,8 @@ struct TaskPlanningTests {
         defer { try? FileManager.default.removeItem(at: workspace) }
         try await archivedAttachmentDestinations(workspace.appendingPathComponent("ArchiveChecks"))
         try verifyChecklistDraftRecovery(in: CaptureStore(root: workspace.appendingPathComponent("ChecklistDrafts")))
+        try verifyPlanningEditOwnership(in: CaptureStore(root: workspace.appendingPathComponent("PlanningEdits")))
+        try verifyReminderRevisionBoundaries(in: CaptureStore(root: workspace.appendingPathComponent("RevisionBoundaries")))
         let store = try CaptureStore(root: root)
         let now = date("2026-09-30T12:00:00Z")
         let zone = TimeZone(secondsFromGMT: 0)!

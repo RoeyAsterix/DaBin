@@ -31,8 +31,8 @@ struct CaptionTitleEditor: View {
             Button { isFocused = true } label: {
                 Image(systemName: "pencil")
                     .frame(width: 32, height: 32)
-                    .background { if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb) } }
-                    .contentShape(workspaceStyle == .bubble ? AnyShape(Circle()) : AnyShape(Rectangle()))
+                    .background { if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .orb) } }
+                    .contentShape(workspaceStyle.usesRoundedSurfaces ? AnyShape(Circle()) : AnyShape(Rectangle()))
             }
             .buttonStyle(.plain)
             .foregroundStyle(isFocused ? accent : Palette.muted)
@@ -40,9 +40,9 @@ struct CaptionTitleEditor: View {
             .accessibilityIdentifier("caption-title-edit")
             .buddyHelp("Edit caption title")
         }
-        .padding(workspaceStyle == .bubble ? DaBinBubbleShape.contentInsets(for: .control) : EdgeInsets())
+        .padding(workspaceStyle.usesRoundedSurfaces ? DaBinBubbleShape.contentInsets(for: .control) : EdgeInsets())
         .background {
-            if workspaceStyle == .bubble {
+            if workspaceStyle.usesRoundedSurfaces {
                 DaBinBubbleSurface(tint: accent, role: .control, highlighted: isFocused)
                     .modifier(BubbleCardMotionModifier(completed: false, task: false))
             }

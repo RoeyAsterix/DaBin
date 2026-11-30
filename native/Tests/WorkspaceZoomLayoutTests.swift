@@ -138,6 +138,12 @@ import SwiftUI
         object.responds(to: NSSelectorFromString("accessibilityPerformPress"))
             || (actions.contains("AXPress") && object.responds(to: NSSelectorFromString("accessibilityPerformAction:")))
     }
+    var isEnabled: Bool {
+        let selector = NSSelectorFromString("isAccessibilityEnabled")
+        guard object.responds(to: selector) else { return false }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
+    }
     func perform(_ name: String) -> Bool {
         let selector = NSSelectorFromString(name)
         guard object.responds(to: selector) else { return false }
@@ -186,7 +192,10 @@ private struct ZoomCardContentRegion {
 }
 
 @main @MainActor final class WorkspaceZoomLayoutTests: NSObject, NSApplicationDelegate {
-    private static let bubble = EnvironmentValues().daBinWorkspaceStyle == .bubble
+    // These control-geometry assertions name Classic/Bubble actions. Orbit's
+    // summary/inline layout is qualified by the Orbit task and project suites.
+    private static let fixtureStyle: WorkspaceStyle = EnvironmentValues().daBinWorkspaceStyle == .bubble ? .bubble : .classic
+    private static let bubble = fixtureStyle == .bubble
     private static var checks = 0
     private var result: Int32 = 1
     static func main() {
@@ -215,6 +224,83 @@ private struct ZoomCardContentRegion {
     private static func menuItems(_ menu: NSMenu) -> [NSMenuItem] {
         menu.items.flatMap { [$0] + ($0.submenu.map(menuItems) ?? []) }
     }
+    private static func cardNodes(in host: NSView) -> [ZoomLayoutAX] {
+        host.layoutSubtreeIfNeeded()
+        return accessibilityNodes(startingAt: [host] + NSAccessibility.unignoredChildren(from: [host]))
+    }
+    private static func accessibilityNodes(startingAt roots: [Any]) -> [ZoomLayoutAX] {
+        var seen = Set<ObjectIdentifier>(), nodes: [ZoomLayoutAX] = []
+        func visit(_ candidate: Any, depth: Int) {
+            guard depth < 50, let object = candidate as? NSObject,
+                  seen.insert(ObjectIdentifier(object)).inserted else { return }
+            let node = ZoomLayoutAX(object: object)
+            nodes.append(node)
+            node.children.forEach { visit($0, depth: depth + 1) }
+        }
+        roots.forEach { visit($0, depth: 0) }
+        return nodes
+    }
+
+    private static func bubbleMoreMenu(_ target: ZoomLayoutAX, host: NSView, state: AppState,
+                                       capture: Capture, primary: [String], secondary: [String]) async throws {
+        func menuNodes() throws -> [ZoomLayoutAX] {
+            guard let menu = cardNodes(in: host).first(where: { $0.identifier == "bubble-action-menu" }) else {
+                throw NSError(domain: "WorkspaceZoomLayoutTests", code: 5,
+                              userInfo: [NSLocalizedDescriptionKey: "The active Bubble command list is missing"])
+            }
+            // The task card also exposes a 'Set focus time' button. Search only
+            // the actual menu, so this test presses its navigation command
+            // rather than the background card's inline duration popover.
+            return accessibilityNodes(startingAt: menu.children)
+        }
+        func option(_ title: String, in nodes: [ZoomLayoutAX]) throws -> ZoomLayoutAX {
+            for node in nodes where node.supportsAccessiblePress && node.isEnabled && !node.frame.isEmpty {
+                let labels = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].compactMap { key -> String? in
+                    let actual = node.value(key)
+                    return actual as? String ?? (actual as? NSAttributedString)?.string
+                }
+                if labels.contains(title) { return node }
+            }
+            throw NSError(domain: "WorkspaceZoomLayoutTests", code: 5,
+                          userInfo: [NSLocalizedDescriptionKey: "The Bubble menu is missing its enabled command '\(title)'"])
+        }
+        state.openWeekly()
+        try expect(target.perform("accessibilityPerformPress"), "The real Bubble More opener accepts a press")
+        await settle()
+        let root = cardNodes(in: host)
+        try expect(root.contains { $0.identifier == "bubble-action-menu" }, "More attaches the native Bubble command list")
+        let commands = try menuNodes()
+        for name in primary { _ = try option(name, in: commands) }
+        let branch = try option("More actions", in: commands)
+        try expect(branch.perform("accessibilityPerformPress"), "The card opens its secondary actions")
+        await settle()
+        let child = try menuNodes()
+        for name in secondary { _ = try option(name, in: child) }
+        if capture.isTask {
+            try expect((try? option("Show capture day", in: child)) == nil,
+                       "Task actions do not send the user back to its old Captions day")
+            let focus = try option("Set focus time", in: child)
+            try expect(focus.perform("accessibilityPerformPress"), "Set focus time opens the task editor")
+        } else {
+            let showDay = try option("Show capture day", in: child)
+            try expect(showDay.perform("accessibilityPerformPress"), "Show capture day accepts a native press")
+        }
+        await settle()
+        if capture.isTask {
+            try expect(state.route == .detail && state.selectedCapture?.id == capture.id
+                       && state.workspace.selectedCaptureID == capture.id && state.detailFocus == "task",
+                       "The nested focus command opens this exact task in Detail with its task section focused")
+        } else {
+            let calendar = Calendar.current
+            let expectedDay = ProjectDateSelection.date(for: capture.captureDay, calendar: calendar) ?? capture.capturedAt
+            try expect(state.route == .daily && calendar.isDate(state.selectedDay, inSameDayAs: expectedDay)
+                       && state.filter == .all,
+                       "The nested Day command opens the capture's own day with all captions visible")
+        }
+        try expect(!cardNodes(in: host).contains { $0.identifier == "bubble-action-menu" },
+                   "The nested command dismisses the Bubble menu after opening its destination")
+    }
+
     private static func nativeMoreMenu(_ target: ZoomLayoutAX, window: NSWindow,
                                        requiredTitles: [String]) async throws {
         let tracking = ZoomLayoutMenuTracking(window: window), center = NotificationCenter.default
@@ -279,6 +365,16 @@ private struct ZoomCardContentRegion {
                    "200% workspace zoom keeps a 16-point caption at most 20% larger, not a 32-point headline")
         try expect(WorkspaceZoomLayout(factor: 0.75).fontSize(12) >= 11.3999,
                    "Zooming out preserves readable metadata rather than shrinking it to nine points")
+        let liveFonts = (0...125).map {
+            WorkspaceZoomLayout(factor: 0.75 + CGFloat($0) / 100, isInteracting: true, alignsLiveTypography: true).fontSize(13)
+        }
+        try expect(liveFonts == liveFonts.sorted() && Set(liveFonts).count > 2
+                   && liveFonts.first == 13 * 0.95 && liveFonts.last == 13 * 1.2,
+                   "Live Bubble type grows through shared, readable sizes across the supported zoom range")
+        let liveMetric = WorkspaceZoomLayout(factor: 1.37, isInteracting: true, alignsLiveTypography: true)
+        let settledMetric = WorkspaceZoomLayout(factor: 1.37, alignsLiveTypography: true)
+        try expect(liveMetric.value(160) == 160 * 1.37 && settledMetric.fontSize(13) == WorkspaceZoomLayout(factor: 1.37).fontSize(13),
+                   "Media follows every live factor and settled Bubble typography uses the exact native size")
         var previousFont: CGFloat = 0
         for step in 0...125 {
             let metrics = WorkspaceZoomLayout(factor: 0.75 + CGFloat(step) / 100)
@@ -641,6 +737,7 @@ private struct ZoomCardContentRegion {
                     CaptureRow(state: state, capture: note, featured: false)
                 }.padding(16) }.frame(width: width, height: height, alignment: .topLeading)
                     .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
+                    .environment(\.daBinWorkspaceStyle, fixtureStyle)
                     .environment(\.displayScale, 2).environment(\.daBinTooltipsEnabled, false)
                     .preferredColorScheme(dark ? .dark : .light).background(Palette.background)
                 let host = NSHostingView(rootView: content)
@@ -659,12 +756,12 @@ private struct ZoomCardContentRegion {
             }
         }
         try await narrowFixture(AnyView(ZoomCompactProjectFixture(state: state, capture: task)),
-            identifiers: ["project-select-capture:" + task.id.uuidString, (bubble ? "capture-open-title-" : "project-details-capture:") + task.id.uuidString,
+            state: state, identifiers: ["project-select-capture:" + task.id.uuidString, (bubble ? "capture-open-title-" : "project-details-capture:") + task.id.uuidString,
                           "project-task-toggle-capture:" + task.id.uuidString, "task-priority-tag-" + task.id.uuidString],
             name: "project-compact-380-200", height: 440, output: output)
         for width in [CGFloat(320), 380, 760] {
             try await narrowFixture(AnyView(TodayTaskCard(state: state, capture: task, reorderIndex: 1, reorderCount: 3)),
-                identifiers: ["capture-project-picker-", "task-priority-tag-", "capture-task-status-", bubble ? "capture-open-title-" : "today-plan-task-",
+                state: state, identifiers: ["capture-project-picker-", "task-priority-tag-", "capture-task-status-", bubble ? "capture-open-title-" : "today-plan-task-",
                               "capture-more-", "caption-select-", "capture-receipt-time-", "capture-receipt-category-"]
                     .map { $0 + task.id.uuidString }, name: "today-\(Int(width))-200", height: 720, output: output, width: width)
         }
@@ -708,6 +805,7 @@ private struct ZoomCardContentRegion {
                             Spacer(minLength: 0)
                         }.padding(8).frame(width: width, height: 560, alignment: .topLeading)
                             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
+                            .environment(\.daBinWorkspaceStyle, fixtureStyle)
                             .environment(\.captionSelection, selection)
                             .environment(\.displayScale, 2).environment(\.daBinTooltipsEnabled, false)
                             .preferredColorScheme(dark ? .dark : .light).background(Palette.background)
@@ -727,15 +825,7 @@ private struct ZoomCardContentRegion {
                             return AXUIElementCopyAttributeValue(process, kAXWindowsAttribute as CFString, &windows)
                         }.value
                         await settle()
-                        var seen = Set<ObjectIdentifier>(), nodes: [ZoomLayoutAX] = []
-                        func visit(_ candidate: Any, depth: Int) {
-                            guard depth < 50, let object = candidate as? NSObject,
-                                  seen.insert(ObjectIdentifier(object)).inserted else { return }
-                            let node = ZoomLayoutAX(object: object); nodes.append(node)
-                            node.children.forEach { visit($0, depth: depth + 1) }
-                        }
-                        visit(host, depth: 0)
-                        NSAccessibility.unignoredChildren(from: [host]).forEach { visit($0, depth: 0) }
+                        let nodes = cardNodes(in: host)
                         let suffix = capture.id.uuidString
                         let name = "compact-\(capture.kind.rawValue)-\(Int(width))-\(Int(factor * 100))-\(dark ? "dark" : "light")"
                         let observedCard = nodes.first(where: { $0.identifier == "capture-card-" + suffix && $0.frame.height > 0 })
@@ -779,17 +869,6 @@ private struct ZoomCardContentRegion {
                             ["capture-copy-", "capture-trash-", "capture-trail-", "task-focus-duration-", "task-focus-play-"]
                                 .contains { node.identifier == $0 + suffix && node.frame.width > 0 && node.frame.height > 0 }
                         }, "Secondary copy, deletion, history and focus controls do not compete with the visible content")
-                        let routeBeforeSelection = state.route
-                        let selected = selectionTarget.perform("accessibilityPerformPress")
-                        await settle()
-                        try expect(selected && selection.selectedIDs == [capture.id] && state.route == routeBeforeSelection,
-                            "The real selection target selects this card without opening it")
-                        let cleared = selectionTarget.perform("accessibilityPerformPress")
-                        await settle()
-                        try expect(cleared && selection.selectedIDs.isEmpty && state.route == routeBeforeSelection,
-                            "The same native selection target clears selection without navigation")
-                        try await nativeMoreMenu(more, window: window,
-                            requiredTitles: ["Copy", "Source and file details", "Add comment", "Add reminder", "Move to Recently Deleted"])
                         // SwiftUI exposes the preview Button as one AX action and
                         // combines its thumbnail child. Measure that actual action;
                         // validate the real fallback thumbnail separately below.
@@ -819,7 +898,7 @@ private struct ZoomCardContentRegion {
                         // A card grows with its real project/header/receipt/text or
                         // fallback rows. Measure occupied vertical intervals rather
                         // than applying a pre-redesign total-height constant.
-                        let measuredIDs = Set(["capture-open-", "capture-more-",
+                        let measuredIDs = Set(["capture-open-", "capture-more-", "shelf-pin-",
                             "capture-project-picker-", "caption-select-",
                             "capture-receipt-time-", "capture-receipt-category-", "card-media-open-"]
                             .map { $0 + suffix })
@@ -845,6 +924,35 @@ private struct ZoomCardContentRegion {
                                          "largestContentGap": whitespace?.largestGap ?? -1,
                                          "leadingPadding": whitespace?.leading ?? -1,
                                          "trailingPadding": whitespace?.trailing ?? -1])
+                        // AX hides the menu immediately. Its visible attachment then retracts.
+                        // Measure the idle card above, and require it to regain those exact bounds.
+                        let idleFrame = card.frame
+                        let routeBeforeSelection = state.route
+                        let selected = selectionTarget.perform("accessibilityPerformPress")
+                        await settle()
+                        try expect(selected && selection.selectedIDs == [capture.id] && state.route == routeBeforeSelection,
+                            "The real selection target selects this card without opening it")
+                        let cleared = selectionTarget.perform("accessibilityPerformPress")
+                        await settle()
+                        try expect(cleared && selection.selectedIDs.isEmpty && state.route == routeBeforeSelection,
+                            "The same native selection target clears selection without navigation")
+                        let secondary = ["Source and file details", "Comments…", "Add reminder", "Move to Recently Deleted"]
+                        if bubble {
+                            try await bubbleMoreMenu(more, host: host, state: state, capture: capture,
+                                                     primary: ["Copy"], secondary: secondary)
+                            let clock = ContinuousClock()
+                            let deadline = clock.now.advanced(by: .seconds(2))
+                            var restored: CGRect?
+                            repeat {
+                                restored = cardNodes(in: host).first { $0.identifier == "capture-card-" + suffix }?.frame
+                                if restored == idleFrame { break }
+                                try await clock.sleep(for: .milliseconds(16))
+                            } while clock.now < deadline
+                            try expect(restored == idleFrame,
+                                       "The dismissed menu gives back its layout space: \(idleFrame) → \(String(describing: restored))")
+                        } else {
+                            try await nativeMoreMenu(more, window: window, requiredTitles: ["Copy"] + secondary)
+                        }
                     }
                 }
             }
@@ -861,6 +969,7 @@ private struct ZoomCardContentRegion {
         let content = CaptureCardThumbnail(store: store, capture: capture)
             .frame(width: width, height: height).padding(8)
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
+            .environment(\.daBinWorkspaceStyle, fixtureStyle)
             .environment(\.displayScale, 2).preferredColorScheme(dark ? .dark : .light)
         let host = NSHostingView(rootView: content)
         let window = ZoomLayoutWindow(contentRect: NSRect(x: -10000, y: -10000, width: width + 16, height: height + 16),
@@ -951,9 +1060,10 @@ private struct ZoomCardContentRegion {
             .write(to: output.appendingPathComponent(name + "-ax.json"))
     }
 
-    private static func narrowFixture(_ card: AnyView, identifiers: [String], name: String, height: CGFloat, output: URL, width: CGFloat = 380) async throws {
+    private static func narrowFixture(_ card: AnyView, state: AppState, identifiers: [String], name: String, height: CGFloat, output: URL, width: CGFloat = 380) async throws {
         let content = VStack { card; Spacer(minLength: 0) }.padding(12).frame(width: width, height: height, alignment: .topLeading)
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: 2))
+            .environment(\.daBinWorkspaceStyle, fixtureStyle)
             .environment(\.captionSelection, CaptionSelection())
             .environment(\.displayScale, 2).environment(\.daBinTooltipsEnabled, false)
             .preferredColorScheme(.dark).background(Palette.background)
@@ -970,14 +1080,7 @@ private struct ZoomCardContentRegion {
             return AXUIElementCopyAttributeValue(process, kAXWindowsAttribute as CFString, &windows)
         }.value
         await settle()
-        var seen = Set<ObjectIdentifier>(), nodes: [ZoomLayoutAX] = []
-        func visit(_ candidate: Any, depth: Int) {
-            guard depth < 50, let object = candidate as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { return }
-            let node = ZoomLayoutAX(object: object); nodes.append(node)
-            node.children.forEach { visit($0, depth: depth + 1) }
-        }
-        visit(host, depth: 0)
-        NSAccessibility.unignoredChildren(from: [host]).forEach { visit($0, depth: 0) }
+        let nodes = cardNodes(in: host)
         try saveCardDiagnostic(host: host, window: window, card: nil, nodes: nodes,
                                name: name + "-before-assertions", output: output)
         for id in identifiers {
@@ -1009,8 +1112,8 @@ private struct ZoomCardContentRegion {
             let completion = nodes.first { $0.identifier == "capture-task-status-" + suffix }!
             let rail = selection.frame.union(more.frame)
             let project = nodes.first { $0.identifier == "capture-project-picker-" + suffix }!
-            let heading = nodes.first { $0.identifier == (bubble ? "capture-open-title-" : "capture-card-title-") + suffix }
-            try expect(heading.map { $0.frame.width > 0 && (bubble ? !selection.frame.intersects($0.frame) : selection.frame.maxX <= $0.frame.minX + 1
+            let heading = nodes.first { $0.identifier == "capture-open-title-" + suffix }
+            try expect(heading.map { $0.role == "AXButton" && $0.frame.width > 0 && (bubble ? !selection.frame.intersects($0.frame) : selection.frame.maxX <= $0.frame.minX + 1
                 && $0.frame.minY < selection.frame.maxY && selection.frame.minY < $0.frame.maxY) } == true,
                 "At 200%, the selection circle still precedes the task title in the header")
             for prefix in ["capture-receipt-time-", "capture-receipt-category-"] {
@@ -1030,8 +1133,18 @@ private struct ZoomCardContentRegion {
                 try expect(metadata.frame.maxY <= open.frame.minY + 1,
                     "The task's \(prefix) metadata follows its readable content at 200%")
             }
-            try await nativeMoreMenu(more, window: window, requiredTitles: ["Copy task", "Plan for today",
-                "Set focus time", "Move up", "Move down", "Move to Recently Deleted"])
+            let primary = ["Copy task", "Plan for today", "Move up", "Move down"]
+            let secondary = ["Set focus time", "Move to Recently Deleted"]
+            if bubble {
+                guard let id = UUID(uuidString: suffix), let capture = state.store.currentCapture(id: id) else {
+                    throw NSError(domain: "WorkspaceZoomLayoutTests", code: 1,
+                                  userInfo: [NSLocalizedDescriptionKey: "The task menu fixture must resolve its saved capture"])
+                }
+                try await bubbleMoreMenu(more, host: host, state: state, capture: capture,
+                                         primary: primary, secondary: secondary)
+            } else {
+                try await nativeMoreMenu(more, window: window, requiredTitles: primary + secondary)
+            }
         }
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * 2), pixelsHigh: Int(height * 2),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,

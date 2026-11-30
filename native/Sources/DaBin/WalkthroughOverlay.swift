@@ -191,7 +191,7 @@ struct DaBinTutorialOverlay: View {
         .padding(12)
         .frame(width: layout.cardWidth, alignment: .leading)
         .background {
-            if workspaceStyle == .bubble {
+            if workspaceStyle.usesRoundedSurfaces {
                 DaBinBubbleSurface(tint: accent, role: .card)
             } else {
                 RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Palette.surface)

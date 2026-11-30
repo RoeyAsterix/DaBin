@@ -186,6 +186,17 @@ import SwiftUI
         }
         throw NSError(domain: "WorkspaceWindowTests", code: 5, userInfo: [NSLocalizedDescriptionKey: "Workspace list has no native scroll view"])
     }
+    @MainActor private static func lazyViewport(in view: NSView) -> WorkspaceLazyViewportView? {
+        if let viewport = view as? WorkspaceLazyViewportView { return viewport }
+        return view.subviews.lazy.compactMap { lazyViewport(in: $0) }.first
+    }
+    @MainActor private static func userScroll(_ scroll: NSScrollView, to y: CGFloat) {
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+    }
     @MainActor private static func selectedCardIsVisible(_ id: UUID, in view: NSView, window: NSWindow) throws -> Bool {
         let scroll = try listScrollView(in: view)
         let visible = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
@@ -202,8 +213,8 @@ import SwiftUI
         }
         return geometry + ", logicalRows=\(table.numberOfRows), visibleRange=\(table.rows(in: table.visibleRect)), availableRows=[\(rows.joined(separator: "; "))]"
     }
-    @MainActor private static func nodes(_ view: NSView, includeSubviews: Bool = true) -> [WorkspaceAXNode] {
-        view.layoutSubtreeIfNeeded()
+    @MainActor private static func nodes(_ view: NSView, includeSubviews: Bool = true, flushLayout: Bool = true) -> [WorkspaceAXNode] {
+        if flushLayout { view.layoutSubtreeIfNeeded() }
         var seen = Set<ObjectIdentifier>()
         var result: [WorkspaceAXNode] = []
         func visit(_ value: Any, depth: Int) {
@@ -333,8 +344,11 @@ import SwiftUI
         let timer = Timer(timeInterval: 0.02, repeats: true) { _ in MainActor.assumeIsolated { tracking.cancel() } }
         RunLoop.main.add(timer, forMode: .common); RunLoop.main.add(timer, forMode: .eventTracking)
         defer { timer.invalidate(); center.removeObserver(began); center.removeObserver(ended) }
-        var accepted = target.actions.contains("AXShowMenu") ? target.showMenu() : false
-        if !accepted && tracking.menus.isEmpty && target.actions.contains("AXPress") { accepted = target.press() }
+        // SwiftUI's virtual AXMenuButton can expose modern actions while its
+        // legacy AXActionNames array is empty. Exercise the owned control's
+        // actual modern action before falling back to synthetic mouse input.
+        var accepted = target.showMenu()
+        if !accepted && tracking.menus.isEmpty { accepted = target.press() }
         if !accepted && tracking.menus.isEmpty {
             let point = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
             let timestamp = ProcessInfo.processInfo.systemUptime
@@ -353,7 +367,9 @@ import SwiftUI
         await settleNavigation()
         guard let menu = tracking.menus.first(where: { menuItems($0).contains { $0.title == title } }) else {
             throw NSError(domain: "WorkspaceWindowTests", code: 16,
-                userInfo: [NSLocalizedDescriptionKey: "Project filter exposes a real native menu containing \(title)"])
+                userInfo: [NSLocalizedDescriptionKey: "Project filter exposes a real native menu containing \(title); "
+                    + "actionAccepted=\(accepted), timedOut=\(tracking.timedOut), observedMenus="
+                    + tracking.menus.map { menuItems($0).map(\.title).joined(separator: " | ") }.joined(separator: "; ")])
         }
         try expect(!tracking.timedOut && tracking.ended.contains(ObjectIdentifier(menu)),
             "Actual project filter menu closes before item dispatch")
@@ -485,7 +501,7 @@ import SwiftUI
             try expect(state.route == .newTask && state.newTaskDraft.text == taskText
                 && state.newTaskProject == destination,
                 "Settings and project browsing preserve authored task text and its explicit destination")
-            _ = try findLabeled(hosting, label: "Save task to " + (destination ?? "Captions"))
+            _ = try findLabeled(hosting, label: "Save task to " + (destination ?? "Unfiled"))
             try expect(try findLabeled(hosting, label: "Add task").press(), "The task editor saves through its native Add task action")
             await settleNavigation()
             try expect(state.store.captures.contains {
@@ -512,8 +528,9 @@ import SwiftUI
         state.clearNewNoteDraft()
         state.selectedDay = Date()
         state.setWeekEndingDay(Date())
-        let rowIDs = ["timeline-mode-daily", "timeline-mode-weekly"]
-            + CaptureFilter.selectableTypes.map { "capture-filter-" + $0.rawValue }
+        let modeIDs = ["timeline-mode-daily", "timeline-mode-weekly"]
+        let captionFilters = CaptureFilter.selectableTypes.filter { $0 != .tasks }
+        let rowIDs = modeIDs + captionFilters.map { "capture-filter-" + $0.rawValue }
         for dark in [false, true] {
             theme.setDarkMode(dark)
             // This is a full BoardView, so use its real minimum content
@@ -527,18 +544,22 @@ import SwiftUI
                     let viewport = window.convertToScreen(hosting.convert(hosting.bounds, to: nil)).insetBy(dx: -1, dy: -1)
                     let row = try find(hosting, id: "captions-toolbar")
                     let controls = try rowIDs.map { try find(hosting, id: $0) }
+                    try expect(!nodes(hosting).contains { $0.identifier == "capture-filter-tasks" },
+                        "The Captions toolbar offers no Tasks filter on \(route)")
                     try expect(row.frame.width > 0 && row.frame.height > 0 && viewport.contains(row.frame),
                         "Captions has a wholly visible toolbar on \(route) at \(Int(width)) points in \(dark ? "dark" : "light") mode")
-                    for control in controls {
+                    let stackedBubbleFilters = theme.workspaceStyle == .bubble && route != .inbox && width < 760
+                    for (index, control) in controls.enumerated() {
                         try expect(control.isEnabled && control.frame.width >= 28 && control.frame.height >= 28
                             && viewport.contains(control.frame),
                             "\(control.identifier ?? "Captions control") has a visible usable target on \(route) at \(Int(width)) points")
-                        try expect(abs(control.frame.midY - controls[0].frame.midY) <= 2,
-                            "Day, Week and every caption filter share one aligned row on \(route) at \(Int(width)) points")
-                    }
-                    for index in 1..<controls.count {
-                        try expect(controls[index - 1].frame.maxX <= controls[index].frame.minX + 0.5,
-                            "Adjacent caption controls do not overlap on \(route) at \(Int(width)) points")
+                        let rowStart = stackedBubbleFilters && index >= modeIDs.count ? modeIDs.count : 0
+                        try expect(abs(control.frame.midY - controls[rowStart].frame.midY) <= 2,
+                            "Caption controls assigned to the same row align on \(route) at \(Int(width)) points")
+                        if index > rowStart {
+                            try expect(controls[index - 1].frame.maxX <= control.frame.minX + 0.5,
+                                "Adjacent caption controls do not overlap on \(route) at \(Int(width)) points")
+                        }
                     }
                     if route != .inbox {
                         let date = try find(hosting, id: "timeline-date")
@@ -546,6 +567,12 @@ import SwiftUI
                         if width == 760 {
                             try expect(abs(date.frame.midY - controls[0].frame.midY) <= 2 && row.frame.height <= 38,
                                 "Normal-width date, Day/Week and type controls share one compact timeline row")
+                        } else if stackedBubbleFilters {
+                            let firstFilter = controls[modeIDs.count]
+                            try expect(abs(date.frame.midY - controls[0].frame.midY) <= 2
+                                && date.frame.maxX <= controls[0].frame.minX + 0.5
+                                && controls[0].frame.minY >= firstFilter.frame.maxY - 1 && row.frame.height <= 74,
+                                "Narrow Bubble timelines place date and Day/Week above the type filters without overlap")
                         } else {
                             try expect(date.frame.minY >= controls[0].frame.maxY - 1 && row.frame.height <= 74,
                                 "Narrow timelines use a compact second row without shrinking controls")
@@ -560,19 +587,20 @@ import SwiftUI
                     }
                     try saveImage(hosting, to: evidence.appendingPathComponent("captions-\(route)-\(Int(width))x680-\(dark ? "dark" : "light").png"))
                     if !dark && width == 760 {
-                        for filter in CaptureFilter.selectableTypes {
+                        for filter in captionFilters {
                             try expect(try find(hosting, id: "capture-filter-" + filter.rawValue).press(),
                                 "The real \(filter.title) caption filter activates on \(route)")
                             await settleNavigation()
-                            let filtered = state.store.captures.filter { filter.includes($0) }
+                            let filtered = state.store.captures.filter { !$0.isTask && filter.includes($0) }
                             try expect(state.filter == filter && !filtered.isEmpty,
                                 "Native \(filter.title) filtering has matching archived fixture content on \(route)")
                             if route == .daily {
-                                try expect(!state.dailyCaptures.isEmpty && state.dailyCaptures.allSatisfy { filter.includes($0) },
+                                let captions = state.dailyCaptureSnapshot.captures
+                                try expect(!captions.isEmpty && captions.allSatisfy { !$0.isTask && filter.includes($0) },
                                     "Daily content obeys its selected native caption filter")
                             } else if route == .weekly {
-                                let weekly = state.weeklyVisibleDays.flatMap { state.captures(for: $0) }
-                                try expect(!weekly.isEmpty && weekly.allSatisfy { filter.includes($0) },
+                                let weekly = state.weeklyCaptureSnapshot.visibleCaptures
+                                try expect(!weekly.isEmpty && weekly.allSatisfy { !$0.isTask && filter.includes($0) },
                                     "Weekly content obeys its selected native caption filter")
                             }
                         }
@@ -601,8 +629,67 @@ import SwiftUI
         try expect(try find(hosting, id: "timeline-mode-weekly").press(), "Week activates from the same caption row")
         await settleNavigation()
         try expect(state.route == .weekly, "The real Week control opens the weekly caption view")
+        try await checkTaskSeparation(state: state, hosting: hosting, window: window)
         state.openInbox()
         await settleNavigation()
+    }
+
+    @MainActor private static func checkTaskSeparation(state: AppState, hosting: NSView, window: NSWindow) async throws {
+        let previousProject = state.libraryProject
+        let previousTaskScope = state.todayPlanningScope
+        let project = "Fictional separate captions and tasks"
+        try state.workspace.createProject(name: project, colorHex: WorkspaceStore.defaultProjectColorHex)
+        state.libraryProject = project
+        defer {
+            state.libraryProject = previousProject
+            state.todayPlanningScope = previousTaskScope
+        }
+        let now = Date()
+        state.selectedDay = now
+        state.setWeekEndingDay(now)
+        state.filter = .all
+        window.setContentSize(NSSize(width: 760, height: 680))
+        let caption = try state.store.capture(text: "Fictional reference that stays a caption", at: now, projectName: project)[0]
+        let convertible = try state.store.capture(text: "Fictional reference to turn into a task", at: now, projectName: project)[0]
+        let task = try state.store.createTask(text: "Fictional task created directly", at: now, projectName: project)
+        let captionID = "caption-select-" + caption.id.uuidString
+        let convertibleID = "caption-select-" + convertible.id.uuidString
+        let taskID = "caption-select-" + task.id.uuidString
+
+        func checkCaptions(converted: Bool) async throws {
+            for route in [BoardRoute.inbox, .daily, .weekly] {
+                state.route = route
+                await settleNavigation()
+                let identifiers = Set(nodes(hosting).compactMap(\.identifier))
+                try expect(identifiers.contains(captionID) && !identifiers.contains(taskID),
+                    "\(route) displays the caption and excludes the existing task")
+                try expect(identifiers.contains(convertibleID) == !converted,
+                    "\(route) follows the converted record's current task membership")
+            }
+        }
+
+        try await checkCaptions(converted: false)
+        state.convertToTask(convertible)
+        try expect(convertible.isTask, "Turning the caption into a task changes the same saved record")
+        await settleNavigation()
+        try expect(state.route == .weekly && !nodes(hosting).contains { $0.identifier == convertibleID },
+            "The converted card leaves the mounted Week without opening another screen")
+        try expect(try find(hosting, id: "caption-conversion-undo").press(),
+            "The native Captions banner offers Undo after the converted card leaves the list")
+        await settleNavigation()
+        try expect(!convertible.isTask, "Undo returns the same record to caption membership")
+        try await checkCaptions(converted: false)
+        state.convertToTask(convertible)
+        try await checkCaptions(converted: true)
+        try expect(try find(hosting, id: "primary-today").press(), "Open the dedicated Tasks tab")
+        await settleNavigation()
+        state.todayPlanningScope = "today"
+        await settleNavigation()
+        let identifiers = Set(nodes(hosting).compactMap(\.identifier))
+        try expect(state.route == .reminders && identifiers.contains(taskID) && identifiers.contains(convertibleID)
+                   && !identifiers.contains(captionID),
+            "Tasks shows the newly converted and existing tasks without the ordinary caption")
+
     }
 
     /// Project List restoration is asynchronous and uses estimated row heights.
@@ -681,7 +768,7 @@ import SwiftUI
         state.workspace.explorerQuery = ""
 
         // Keep this in collection mode: the similar Clipboard checks below use
-        // a different browser and cannot validate Explorer's native List IDs.
+        // a different browser and cannot validate Explorer's semantic viewport.
         window.setContentSize(NSSize(width: 1000, height: 720))
         var projectA: [Capture] = [], projectB: [Capture] = []
         for index in 0..<24 {
@@ -701,26 +788,69 @@ import SwiftUI
         fputs("Explorer project return A: selected=\(String(describing: state.workspace.selectedCaptureID)), expected=\(projectA[2].id), savedViewport=\(String(describing: state.workspaceViewport)); \(nativeListDescription(try listScrollView(in: hosting)))\n", stderr)
         try expect(state.workspace.mode == .collection && state.workspace.selectedCaptureID == projectA[2].id
             && (try selectedCardIsVisible(projectA[2].id, in: hosting, window: window)),
-            "Explorer restores its remembered deep capture into the native List viewport after switching project")
+            "Explorer restores its remembered deep capture into the native viewport after switching project")
         state.libraryProject = "Explorer scroll B"
         try await waitForVisibleExplorerItem(projectB[4].id, in: hosting, window: window)
         fputs("Explorer project return B: selected=\(String(describing: state.workspace.selectedCaptureID)), expected=\(projectB[4].id), savedViewport=\(String(describing: state.workspaceViewport)); \(nativeListDescription(try listScrollView(in: hosting)))\n", stderr)
         try expect(state.workspace.selectedCaptureID == projectB[4].id
             && (try selectedCardIsVisible(projectB[4].id, in: hosting, window: window)),
             "Explorer restores another project's distinct deep selection without opening details")
-        let list = try listScrollView(in: hosting)
-        guard let document = list.documentView else {
+        guard let nativeViewport = lazyViewport(in: hosting), let list = nativeViewport.scrollView,
+              let document = list.documentView else {
             throw NSError(domain: "WorkspaceWindowTests", code: 8,
-                userInfo: [NSLocalizedDescriptionKey: "Explorer List has no document view"])
+                userInfo: [NSLocalizedDescriptionKey: "Explorer has no semantic native viewport/document"])
         }
-        let browsingY: CGFloat = document.isFlipped ? 500 : max(0, document.bounds.height - list.contentView.bounds.height - 500)
-        list.contentView.scroll(to: NSPoint(x: 0, y: browsingY)); list.reflectScrolledClipView(list.contentView)
+        // Wait for the project's automatic centering to finish. Then place a
+        // real card partly above the viewport near the end of the project,
+        // where AppKit's temporary insertion estimates have very little room.
+        try await Task.sleep(for: .milliseconds(700))
+        let expectedIDs = Set(projectB.map { "capture:" + $0.id.uuidString })
+        let logicalCaptures = nativeViewport.logicalRowIDs.filter { $0.hasPrefix("capture:") }
+        try expect(nativeViewport.logicalRowIDs.count == 25 && Set(logicalCaptures) == expectedIDs,
+            "Explorer reading fixture retains its section and all 24 logical captures")
+        let withinRow: CGFloat = 34
+        let clip = list.contentView
+        let preferredID = logicalCaptures[logicalCaptures.count - 7]
+        nativeViewport.reveal(rowID: preferredID)
         await settleNavigation()
+        guard let preferredFrame = nativeViewport.materializedRows[preferredID] else {
+            throw NSError(domain: "WorkspaceWindowTests", code: 22,
+                userInfo: [NSLocalizedDescriptionKey: "The near-end reading capture did not materialize"])
+        }
+        var proposed = clip.bounds
+        proposed.origin.y = preferredFrame.minY + withinRow
+        // A direct NSClipView scroll can overshoot the document. Pick a real
+        // reading row at the same crop inside the native resting scroll range.
+        let reachableY = clip.constrainBoundsRect(proposed).minY
+        let readingCandidates = nativeViewport.materializedRows.filter { id, frame in
+            guard expectedIDs.contains(id), frame.minY > 0, frame.height > withinRow else { return false }
+            var bounds = clip.bounds; bounds.origin.y = frame.minY + withinRow
+            return abs(clip.constrainBoundsRect(bounds).minY - bounds.minY) <= 1
+        }
+        guard let reading = readingCandidates.min(by: {
+            abs($0.value.minY + withinRow - reachableY) < abs($1.value.minY + withinRow - reachableY)
+        }) else {
+            throw NSError(domain: "WorkspaceWindowTests", code: 22,
+                userInfo: [NSLocalizedDescriptionKey: "Explorer has no reachable materialized 34-point reading crop"])
+        }
+        userScroll(list, to: reading.value.minY + withinRow)
+        await settleNavigation()
+        try expect(nativeViewport.materializedRows[reading.key].map { abs(clip.bounds.minY - $0.minY - withinRow) <= 1 } == true
+            && abs(clip.bounds.minY - clip.constrainBoundsRect(clip.bounds).minY) <= 1,
+            "Explorer admits the actual user reading position near the end before the incoming capture")
         let viewport = window.convertToScreen(list.contentView.convert(list.contentView.bounds, to: nil))
-        let before = nodes(hosting).filter {
-            $0.identifier?.hasPrefix("workspace-item-") == true && $0.frame.height > 0
-                && viewport.contains(NSPoint(x: $0.frame.midX, y: $0.frame.midY))
-        }.map { ($0.identifier!, $0.frame) }
+        // Read only existing semantic marker frames. This neither asks AX for
+        // hidden cards nor assumes the SwiftUI document is an NSTableView.
+        func visibleCardFrames() -> [String: CGRect] {
+            var frames: [String: CGRect] = [:]
+            for (id, frame) in nativeViewport.materializedRows where id.hasPrefix("capture:") && frame.width > 0 && frame.height > 0 {
+                frames[id] = window.convertToScreen(document.convert(frame, to: nil))
+            }
+            return frames
+        }
+        let before = visibleCardFrames().filter { _, frame in
+            viewport.contains(NSPoint(x: frame.midX, y: frame.midY))
+        }
         try expect(!before.isEmpty, "Explorer insertion check starts with visible cards away from the top")
         let geometryBefore = nativeListDescription(list)
         let selectionBefore = state.workspace.selectedCaptureID
@@ -728,10 +858,12 @@ import SwiftUI
             receipt: .automatic(.automaticClipboard))[0]
         try state.store.setOrganization(incoming, pinned: false, projectName: "Explorer scroll B")
         await settleNavigation()
-        let after = nodes(hosting)
+        try expect(Set(nativeViewport.logicalRowIDs.filter { $0.hasPrefix("capture:") }) == expectedIDs.union(["capture:" + incoming.id.uuidString]),
+            "The native viewport retains every former capture and the incoming logical identity")
+        let after = visibleCardFrames()
         let geometryAfter = nativeListDescription(list)
         let stationary = before.allSatisfy { identifier, frame in
-            guard let current = after.first(where: { $0.identifier == identifier })?.frame else { return false }
+            guard let current = after[identifier] else { return false }
             return abs(current.minY - frame.minY) <= 1 && abs(current.minX - frame.minX) <= 1
                 && abs(current.height - frame.height) <= 1 && abs(current.width - frame.width) <= 1
         }
@@ -739,7 +871,7 @@ import SwiftUI
         fputs("Explorer List before: \(geometryBefore)\nExplorer List after: \(geometryAfter)\n", stderr)
         fputs("Explorer List selection: \(String(describing: selectionBefore)) → \(String(describing: state.workspace.selectedCaptureID)); grouping=\(state.workspace.explorerGrouping.rawValue), route=\(state.route)\n", stderr)
         for (identifier, previous) in before {
-            guard let current = after.first(where: { $0.identifier == identifier })?.frame else {
+            guard let current = after[identifier] else {
                 fputs("Explorer card \(identifier): old=\(previous), new=MISSING\n", stderr)
                 continue
             }
@@ -750,10 +882,10 @@ import SwiftUI
             // Diagnose a delayed native height correction without making the
             // original strict settled-position assertion weaker or retrying it.
             await settleNavigation()
-            let later = nodes(hosting)
+            let later = visibleCardFrames()
             fputs("Explorer List diagnostic later: \(nativeListDescription(list))\n", stderr)
             for (identifier, previous) in before {
-                let current = later.first(where: { $0.identifier == identifier })?.frame
+                let current = later[identifier]
                 fputs("Explorer card later \(identifier): old=\(previous), new=\(String(describing: current))\n", stderr)
             }
         }
@@ -762,15 +894,15 @@ import SwiftUI
         // Sample again after the viewport guard's 600ms lifetime, not only
         // while it is correcting native estimated-height insertion frames.
         try await Task.sleep(for: .milliseconds(500))
-        let settled = nodes(hosting)
+        let settled = visibleCardFrames()
         let stationaryAfterExpiry = before.allSatisfy { identifier, frame in
-            guard let current = settled.first(where: { $0.identifier == identifier })?.frame else { return false }
+            guard let current = settled[identifier] else { return false }
             return abs(current.minY - frame.minY) <= 1 && abs(current.minX - frame.minX) <= 1
                 && abs(current.height - frame.height) <= 1 && abs(current.width - frame.width) <= 1
         }
         fputs("Explorer List after anchor expiry: positions preserved=\(stationaryAfterExpiry); \(nativeListDescription(list))\n", stderr)
         for (identifier, previous) in before {
-            let current = settled.first(where: { $0.identifier == identifier })?.frame
+            let current = settled[identifier]
             fputs("Explorer card after anchor expiry \(identifier): old=\(previous), new=\(String(describing: current))\n", stderr)
         }
         try expect(stationaryAfterExpiry && state.workspace.selectedCaptureID == projectB[4].id && state.route == .library,
@@ -783,7 +915,10 @@ import SwiftUI
     /// is the oracle; raw scroll offsets alone cannot prove reading continuity.
     @MainActor private static func checkExplorerScrollerTransition(state: AppState, hosting: NSView,
                                                                     window: NSWindow, evidence: URL) async throws {
-        let list = try listScrollView(in: hosting)
+        guard let nativeViewport = lazyViewport(in: hosting), let list = nativeViewport.scrollView else {
+            throw NSError(domain: "WorkspaceWindowTests", code: 20,
+                userInfo: [NSLocalizedDescriptionKey: "Scroller fixture needs its actual Explorer viewport"])
+        }
         let savedFrame = window.frame, savedStyle = list.scrollerStyle
         let savedAutoHide = list.autohidesScrollers, savedVertical = list.hasVerticalScroller
         let project = state.libraryProject, selection = state.workspace.selectedCaptureID
@@ -792,15 +927,14 @@ import SwiftUI
             list.hasVerticalScroller = savedVertical; window.setFrame(savedFrame, display: true)
         }
         func visibleAnchor() throws -> (id: String, offset: CGFloat) {
-            let viewport = window.convertToScreen(list.contentView.convert(list.contentView.bounds, to: nil))
-            guard let first = nodes(hosting).filter({
-                $0.identifier?.hasPrefix("workspace-item-") == true && $0.frame.height > 0
-                    && viewport.contains(NSPoint(x: $0.frame.midX, y: $0.frame.midY))
-            }).max(by: { $0.frame.maxY < $1.frame.maxY }), let id = first.identifier else {
+            let clip = list.contentView.bounds
+            guard let first = nativeViewport.materializedRows.filter({ id, frame in
+                id.hasPrefix("capture:") && frame.height > 0 && clip.contains(NSPoint(x: frame.midX, y: frame.midY))
+            }).min(by: { $0.value.minY < $1.value.minY }) else {
                 throw NSError(domain: "WorkspaceWindowTests", code: 20,
                     userInfo: [NSLocalizedDescriptionKey: "Scroller fixture needs an actually visible capture identity"])
             }
-            return (id, viewport.maxY - first.frame.maxY)
+            return (first.key, clip.minY - first.value.minY)
         }
         func sameAnchor(_ lhs: (id: String, offset: CGFloat), _ rhs: (id: String, offset: CGFloat)) -> Bool {
             lhs.id == rhs.id && abs(lhs.offset - rhs.offset) <= 1
@@ -817,17 +951,17 @@ import SwiftUI
             let gutterWidth = NSScroller.scrollerWidth(for: list.verticalScroller?.controlSize ?? .regular,
                                                        scrollerStyle: .legacy)
             list.scrollerStyle = .legacy; list.tile(); await settleNavigation()
-            try expect(try listScrollView(in: hosting) === list && list.documentView is NSTableView,
-                "Scroller regression uses the same attached production Explorer table")
+            try expect(lazyViewport(in: hosting) === nativeViewport && nativeViewport.scrollView === list
+                       && list.documentView != nil,
+                "Scroller regression uses the same attached production Explorer viewport")
             try expect(gutterWidth > 0 && list.bounds.size == scrollBounds
                 && abs(overlayClip.height - list.contentView.bounds.height) <= 0.5
                 && abs(overlayClip.width - list.contentView.bounds.width - gutterWidth) <= 0.5,
                 "UNVERIFIED scroller fixture admission: legacy style must reserve the actual native gutter inside unchanged scroll bounds")
-            list.contentView.scroll(to: NSPoint(x: 0, y: 500)); list.reflectScrolledClipView(list.contentView)
+            userScroll(list, to: 500)
             await settleNavigation()
             let before = try visibleAnchor(), outer = window.frame, clip = list.contentView.bounds.size
-            guard let nativeTable = list.documentView as? NSTableView else { throw CocoaError(.fileReadUnknown) }
-            let rowsBeforeInsertion = nativeTable.numberOfRows
+            let rowsBeforeInsertion = nativeViewport.logicalRowIDs.count
             var requestedScrollY: CGFloat?
             var appliedScrollY: CGFloat?
             let mutationStarted = ProcessInfo.processInfo.systemUptime
@@ -877,11 +1011,11 @@ import SwiftUI
                     await Task.yield()
                     try await Task.sleep(for: .milliseconds(10))
                     hosting.layoutSubtreeIfNeeded()
-                    if nativeTable.numberOfRows == rowsBeforeInsertion + 1,
+                    if nativeViewport.logicalRowIDs.count == rowsBeforeInsertion + 1,
                        mode != "outer-window-resize" || list.contentView.bounds.height > clip.height { break }
                 } while ProcessInfo.processInfo.systemUptime - mutationStarted < 0.4
-                try expect(nativeTable.numberOfRows == rowsBeforeInsertion + 1,
-                    "UNVERIFIED release fixture admission: the inserted native row is mounted before deliberate input")
+                try expect(nativeViewport.logicalRowIDs.count == rowsBeforeInsertion + 1,
+                    "UNVERIFIED release fixture admission: the native viewport publishes its inserted logical row before deliberate input")
                 if mode == "outer-window-resize" {
                     try expect(window.frame.height > outer.height && list.contentView.bounds.height > clip.height,
                         "The resize control changes actual outer and clip geometry rather than only scroller style")
@@ -896,6 +1030,9 @@ import SwiftUI
                 let requestedY = list.contentView.bounds.minY + 260
                 list.contentView.scroll(to: NSPoint(x: 0, y: requestedY))
                 list.reflectScrolledClipView(list.contentView)
+                if mode == "user-scroll" {
+                    NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: list)
+                }
                 requestedScrollY = requestedY
                 appliedScrollY = list.contentView.bounds.minY
                 try expect(abs(list.contentView.bounds.minY - requestedY) <= 1,
@@ -1200,6 +1337,41 @@ import SwiftUI
             "Window resizing and independent disclosures neither commit draft edits nor add unfinished checklist input")
     }
 
+    @MainActor private static func checkOrbitProjectNavigation(state: AppState, hosting: NSView,
+                                                              visibleCaptureID: UUID) async throws {
+        try expect(try find(hosting, id: "orbit-project-board").frame.width > 0,
+            "Orbit opens a named project on its grouped project board")
+        let cardID = "project-card-capture:" + visibleCaptureID.uuidString
+        try expect(try find(hosting, id: cardID).frame.width > 0,
+            "The Orbit board contains the project's real saved task card")
+        let toggleID = "orbit-project-toggle-project:Client A"
+        try expect(try find(hosting, id: toggleID).press(), "The real Orbit project disclosure collapses its group")
+        await settleNavigation()
+        try expect(try find(hosting, id: toggleID).valueText == "Collapsed"
+                   && !nodes(hosting).contains { $0.identifier == cardID },
+            "Collapsing the Orbit group hides its cards without changing the project")
+        try expect(state.libraryProject == "Client A" && state.route == .library,
+            "Orbit disclosure preserves the active project and workspace route")
+        try expect(try find(hosting, id: toggleID).press(), "The real Orbit disclosure expands the group again")
+        await settleNavigation()
+        try expect(try find(hosting, id: toggleID).valueText == "Expanded"
+                   && find(hosting, id: cardID).frame.width > 0,
+            "Expanding the Orbit group restores the same saved card")
+        let contents = try findLabeled(hosting, label: "Show contents of Client A")
+        try expect(contents.isEnabled && contents.supportsAccessiblePress
+                   && contents.interactionFrame.width >= 32 && contents.interactionFrame.height >= 32,
+            "Orbit exposes a reachable native project-contents action")
+        try expect(contents.press(), "The actual Orbit folder action opens the named project's full contents")
+        await settleNavigation()
+        try expect(state.route == .library && state.libraryProject == "Client A"
+                   && state.workspace.mode == .collection && !state.workspace.showsOrbitProjectBoard,
+            "Orbit contents navigation retains the chosen project and enters its collection")
+        try expect(try find(hosting, id: "project-workspace").frame.width > 0,
+            "Orbit's real contents action reaches the unified project workspace")
+        try checkProjectOpenTarget(in: hosting, viewport: try find(hosting, id: "project-items").frame,
+            message: "Orbit project contents retains a reachable 32-point native card-opening target")
+    }
+
     @MainActor private static func run() async throws {
         let fullAXTitle = "Fictional project — שלום / 日本語"
         try expect(WorkspaceAXNode.plainText(fullAXTitle) == fullAXTitle
@@ -1233,6 +1405,11 @@ import SwiftUI
         try state.workspace.setScratchpad(text: "Client A resume note\nNext: revise the proposal and confirm the deadline.", project: "Client A")
         try state.workspace.setScratchpad(text: "Client B resume note", project: "Client B")
         let theme = ThemeSettings(defaults: defaults)
+        // The broad mode-tab/native-menu matrix below is Classic unless the
+        // runner explicitly requests its existing Bubble persona. Orbit has a
+        // grouped landing board, so exercise its real contents transition first.
+        let matrixStyle: WorkspaceStyle = theme.workspaceStyle == .bubble ? .bubble : .classic
+        theme.setWorkspaceStyle(.orbit)
         theme.setDarkMode(false)
         let hosting = NSHostingView(rootView: BoardView(state: state, theme: theme))
         let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 380, height: 650),
@@ -1265,6 +1442,11 @@ import SwiftUI
         }.value
         try expect(accessibility == .success, "Native own-window accessibility tree is available")
         settle()
+        try await checkOrbitProjectNavigation(state: state, hosting: hosting, visibleCaptureID: task.id)
+        state.workspace.showsOrbitProjectBoard = true
+        theme.setWorkspaceStyle(matrixStyle)
+        await settleNavigation()
+        try expect(theme.workspaceStyle == matrixStyle, "The legacy workspace matrix uses its explicit supported style")
         try expect(try find(hosting, id: "project-workspace").frame.width > 0,
             "A named project opens the new unified workspace")
         let initialProjectViewport = try find(hosting, id: "project-items").frame
@@ -1369,7 +1551,7 @@ import SwiftUI
                         "Selection export keeps its explicit text at \(Int(size.width))-point width")
                     try expect(!nodes(hosting).contains {
                         $0.frame.width > 0 && (["project-export-all", "project-export-selection"].contains($0.identifier ?? "")
-                            || ["Export", "Copy project", "Copy", "Export ZIP"].contains($0.label ?? ""))
+                            || ["Capture history", "Export", "Copy project", "Copy", "Export ZIP"].contains($0.label ?? ""))
                     }, "Projects avoids duplicate day/week export and standalone copy menus at \(Int(size.width))-point width")
                     try await selectProjectFilter("Files", in: hosting, style: theme.workspaceStyle, message: "Project Files filter is usable below the compact header")
                     try expect(state.route == .library && state.query.isEmpty,
@@ -1387,8 +1569,13 @@ import SwiftUI
                                 let item = try findLabeled(hosting, label: title)
                                 try expect(item.isEnabled && item.supportsAccessiblePress, "Compact Projects exposes " + title)
                             }
-                            try expect(try findLabeled(hosting, label: "Close menu").press(), "Dismiss the in-board menu")
+                            try expect(try find(hosting, id: "bubble-action-menu").label == "Export and manage",
+                                "The compact toolbar opened its Export and manage panel")
+                            try expect(try find(hosting, id: "board-more").press(), "The Export and manage trigger dismisses its open panel")
                             await settleNavigation()
+                            try expect(!nodes(hosting).contains { $0.identifier == "bubble-action-menu" }
+                                && state.libraryProject == "Client A" && state.projectPresentation["Client A"]?.filterRawValue == "Files",
+                                "Dismissing the panel preserves the selected project and its Files filter")
                         } else {
                             let more = try await nativeWorkspaceMenu(hosting, id: "board-more", containing: "Manage projects…")
                             let actions = menuItems(more)
@@ -1424,8 +1611,9 @@ import SwiftUI
                     }
                     if mode == .shelf {
                         let export = try find(hosting, id: "workspace-export-shelf")
-                        try expect(export.label == "Export shelf as ZIP" && export.role == "AXButton",
-                            "Shelf export states its ZIP scope through one direct button at \(Int(size.width))-point width")
+                        try expect(export.label == "Review and export shown Shelf items" && export.role == "AXButton"
+                            && export.supportsAccessiblePress,
+                            "The shared Shelf handoff/export button describes its shown-item review scope at \(Int(size.width))-point width")
                         try expect(export.frame.width > 0 && export.frame.height > 0
                             && visibleContent.insetBy(dx: -1, dy: -1).contains(export.frame),
                             "The labeled Shelf export stays wholly within the \(Int(size.width))×\(Int(size.height)) workspace: \(export.frame) in \(visibleContent)")

@@ -1,6 +1,109 @@
 import AppKit
 import Foundation
+import Darwin
+import CryptoKit
 import UniformTypeIdentifiers
+
+/// Inspect the ZIP container independently of Apple's permissive filename
+/// decoder. These small fixtures use ordinary (non-ZIP64) central directories.
+private enum ZIPPortabilityFixture {
+    static let metadataNames = ["com.dabin.zip-fixture", "com.apple.ResourceFork"]
+
+    static func seedPrivateMetadata(_ url: URL) throws {
+        let payload = Data("Private fixture metadata must stay out of exports".utf8)
+        for name in metadataNames {
+            let result = payload.withUnsafeBytes {
+                setxattr(url.path, name, $0.baseAddress, $0.count, 0, 0)
+            }
+            guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        }
+    }
+
+    static func hasNoPrivateMetadata(_ url: URL) -> Bool {
+        metadataNames.allSatisfy {
+            getxattr(url.path, $0, nil, 0, 0, 0) == -1 && errno == ENOATTR
+        }
+    }
+
+
+    /// Retain only explicitly requested fictional evidence. Expected hashes come
+    /// from fixture inputs, never from decoding the ZIP under test.
+    static func retain(_ archive: URL, label: String, names: Set<String>, payloads: [String: Data]) throws {
+        guard let path = ProcessInfo.processInfo.environment["DABIN_ZIP_PORTABILITY_OUTPUT"] else { return }
+        let output = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+        let bytes = try Data(contentsOf: archive)
+        let filename = label + "-unicode.zip"
+        try bytes.write(to: output.appendingPathComponent(filename), options: .atomic)
+        let report: [String: Any] = [
+            "archive": filename, "archiveSHA256": hash(bytes),
+            "expectedUTF8Members": names.sorted(),
+            "expectedPayloadSHA256": payloads.mapValues(hash),
+            "payloadHashScope": "Independent fictional input bytes and authored summary/notes; manifest.json semantics are checked by the native suite."
+        ]
+        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output.appendingPathComponent(label + "-unicode-manifest.json"), options: .atomic)
+    }
+
+    static func verify(_ url: URL, expectedNames: Set<String>) throws -> Int {
+        let bytes = [UInt8](try Data(contentsOf: url))
+        var checks = 0
+        func require(_ condition: Bool, _ message: String) throws {
+            checks += 1
+            guard condition else { throw NSError(domain: "ZIPPortabilityFixture", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: message]) }
+        }
+        func integer(_ offset: Int, _ width: Int) throws -> Int {
+            try require(offset >= 0 && offset <= bytes.count - width, "ZIP integer stays within the fixture")
+            return (0..<width).reduce(0) { $0 | Int(bytes[offset + $1]) << ($1 * 8) }
+        }
+        try require(bytes.count >= 22, "ZIP contains its end directory record")
+        let end = try stride(from: bytes.count - 22, through: max(0, bytes.count - 65_557), by: -1).first {
+            try integer($0, 4) == 0x06054b50 && $0 + 22 + integer($0 + 20, 2) == bytes.count
+        }
+        try require(end != nil, "ZIP ends with a complete central directory")
+        let endOffset = end!
+        let count = try integer(endOffset + 10, 2)
+        let directorySize = try integer(endOffset + 12, 4)
+        var cursor = try integer(endOffset + 16, 4)
+        try require(count < 65_535 && cursor + directorySize == endOffset,
+                    "Small ZIP fixture has a bounded ordinary central directory")
+        var names = Set<String>()
+        for _ in 0..<count {
+            try require(try integer(cursor, 4) == 0x02014b50, "Each central header has its ZIP signature")
+            let flags = try integer(cursor + 8, 2)
+            let nameLength = try integer(cursor + 28, 2)
+            let extraLength = try integer(cursor + 30, 2)
+            let commentLength = try integer(cursor + 32, 2)
+            let local = try integer(cursor + 42, 4)
+            let nameStart = cursor + 46, nameEnd = nameStart + nameLength
+            try require(nameEnd <= endOffset, "Central filename remains inside its directory")
+            let nameBytes = Array(bytes[nameStart..<nameEnd])
+            let decoded = String(bytes: nameBytes, encoding: .utf8)
+            try require(decoded != nil, "Every generated ZIP name is valid UTF-8")
+            let name = decoded!
+            try require(names.insert(name).inserted, "ZIP does not duplicate member paths")
+            try require(!name.split(separator: "/").contains { $0 == "__MACOSX" || $0.hasPrefix("._") },
+                        "Export ZIP omits AppleDouble and resource metadata entries")
+            try require(try integer(local, 4) == 0x04034b50, "Central entry points to its local header")
+            let localFlags = try integer(local + 6, 2)
+            let localNameLength = try integer(local + 26, 2)
+            try require(localFlags == flags && localNameLength == nameLength
+                        && local + 30 + localNameLength <= cursor, "Local and central metadata agree")
+            try require(Array(bytes[(local + 30)..<(local + 30 + localNameLength)]) == nameBytes,
+                        "Local and central filenames are identical")
+            if nameBytes.contains(where: { $0 >= 0x80 }) {
+                try require(flags & 0x0800 != 0 && localFlags & 0x0800 != 0,
+                            "Unicode ZIP names declare UTF-8 in both central and local headers")
+            }
+            cursor = nameEnd + extraLength + commentLength
+        }
+        try require(cursor == endOffset && names == expectedNames,
+                    "ZIP contains exactly the expected portable paths")
+        return checks
+    }
+}
 
 @main struct WorkspaceTests {
     @MainActor private static func projectScopePersistence(_ root: URL) throws -> Int {
@@ -271,9 +374,13 @@ import UniformTypeIdentifiers
         } && !writtenTypes.contains(.html) && !writtenTypes.contains(.rtf) && !writtenTypes.contains(.rtfd)
             && pasteboard.string(forType: .string) == old.originalText,
             "Copy as plain text preserves exact text with only plain-text representations and DaBin-origin metadata")
-        let source = root.appendingPathComponent("Client brief.txt")
+        let source = root.appendingPathComponent("Client brief cafe\u{301} שלום العربية 日本語 🧪.txt")
         try Data("Client file bytes".utf8).write(to: source)
         let file = try await store.importFile(source)
+        let managedFile = store.managedURL(for: file)!
+        try ZIPPortabilityFixture.seedPrivateMetadata(managedFile)
+        try expect(!ZIPPortabilityFixture.hasNoPrivateMetadata(managedFile),
+                   "The export fixture contains private extended attributes and resource-fork data")
         try files.removeItem(at: source)
         try WorkspaceClipboard.copyManagedPath(file, store: store, to: pasteboard)
         try expect(pasteboard.string(forType: .string) == store.managedURL(for: file)?.path
@@ -287,8 +394,10 @@ import UniformTypeIdentifiers
         let siblingsBeforeExport = Set(try files.contentsOfDirectory(atPath: root.path))
         do {
             try ShelfExport.write(entries, to: interrupted, checkpoint: { _ in
-                try expect(Set(try files.contentsOfDirectory(atPath: root.path)) == siblingsBeforeExport,
-                    "ZIP staging does not require creating an unselected sibling beside the Save Panel destination")
+                let added = Set(try files.contentsOfDirectory(atPath: root.path))
+                    .subtracting(siblingsBeforeExport)
+                try expect(added.isEmpty || added == Set([interrupted.lastPathComponent]),
+                    "ZIP staging creates at most Foundation's empty selected-file placeholder")
                 throw CaptureStoreError.injectedInterruption
             })
             try expect(false, "Interrupted ZIP publication must fail")
@@ -297,6 +406,13 @@ import UniformTypeIdentifiers
             && !(try files.contentsOfDirectory(atPath: root.path)).contains { $0.hasPrefix(".DaBin-Collection-") },
             "Interrupted ZIP publication leaves no partial destination or staging directory")
         try await Task.detached { try ShelfExport.write(entries, to: destination) }.value
+        let expectedZIPNames = Set(["DaBin collection/"] + entries.map { "DaBin collection/" + $0.name })
+        checks += try ZIPPortabilityFixture.verify(destination, expectedNames: expectedZIPNames)
+        let expectedZIPPayloads = try Dictionary(uniqueKeysWithValues: entries.map { entry in
+            ("DaBin collection/" + entry.name,
+             try entry.source.map { try Data(contentsOf: $0) } ?? Data((entry.text ?? "").utf8))
+        })
+        try ZIPPortabilityFixture.retain(destination, label: "shelf", names: expectedZIPNames, payloads: expectedZIPPayloads)
         let output = root.appendingPathComponent("unpacked")
         let unzip = Process()
         unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
@@ -308,6 +424,8 @@ import UniformTypeIdentifiers
             let expected = try entry.source.map { try Data(contentsOf: $0) } ?? Data((entry.text ?? "").utf8)
             try expect(try Data(contentsOf: unpacked.appendingPathComponent(entry.name)) == expected,
                 "ZIP entry retains exact original or UTF-8 text bytes")
+            try expect(ZIPPortabilityFixture.hasNoPrivateMetadata(unpacked.appendingPathComponent(entry.name)),
+                       "Extracted Shelf files contain no private xattrs or resource forks")
         }
         let before = try Data(contentsOf: destination)
         do { try ShelfExport.write(entries, to: destination); try expect(false, "Existing ZIP must not be silently replaced") }
@@ -317,10 +435,12 @@ import UniformTypeIdentifiers
         let racingContent = Data("Preserve the file created while export was running".utf8)
         do {
             try ShelfExport.write(entries, to: racingDestination, checkpoint: { _ in
-                try racingContent.write(to: racingDestination, options: .withoutOverwriting)
+                // Foundation may hold a zero-byte placeholder at the selected
+                // URL. A separate atomic writer can still replace that identity.
+                try racingContent.write(to: racingDestination, options: .atomic)
             })
             try expect(false, "ZIP publication must refuse a concurrently created destination")
-        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileWriteFileExistsError { }
+        } catch ShelfExportError.existingDestination { }
         try expect(try Data(contentsOf: racingDestination) == racingContent,
             "ZIP publication leaves a concurrently created destination unchanged")
 

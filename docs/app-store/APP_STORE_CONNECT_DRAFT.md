@@ -1,8 +1,36 @@
 # DaBin App Store Connect materials
 
-**DaBin 0.4.108 (180) is available in internal TestFlight.** Apple processed the build on 14 November 2026. The release verification identifies the build, tester notes and recorded checks. [Internal release](../qa/testflight-180-final/README.md) · [What to Test](../qa/testflight-180-final/What-to-Test.txt).
+## DaBin 0.4.108 (197) · November 21, 2026 · Local draft
 
-The dated distribution packet includes ten Mac screenshots, two App Previews, the walkthrough and printable guides. The maintained illustrated guide also covers the build 180 changes. [Distribution materials](distribution-0.4.108-179/README.md) · [Illustrated guide](../guide/index.html).
+Build 197 materials describe the new approval and saved-copy signals, the shared Handoff & export review, and the three-step first-run job. The introduction finds an approved proposal by its prompt, opens its retained copy and makes a follow-up task. The full feature tour remains available.
+
+The [English listing and reviewer instructions](distribution-0.4.108-197/Metadata/Metadata-en-US.json), [tester instructions](distribution-0.4.108-197/Metadata/what-to-test-en-US.txt), and [illustrated guide](../guide/index.html) are prepared locally. The [materials packet](distribution-0.4.108-197/README.md) separates new native screenshots from retained earlier feature media. This preparation does not update App Store Connect, publish the website, upload a binary or submit for review.
+
+The Apple observations below remain historical. Before distribution, verify the actual processed build, current listing and gallery, reviewer attachment, privacy declaration, age rating, China mainland applicability and copyright details. No pending declaration is treated as approved by this local update.
+
+## DaBin 0.4.108 (195) · November 17, 2026
+
+The English description for version 0.4.108 is saved in App Store Connect. It now explains the task calendar and project filing shortcuts. Public and beta review instructions include build 195’s workspace opening, tab switching, deadline, comment and relaunch checks. The beta privacy link is saved, and the live file-access explanation covers DaBin’s read-only reMarkable import. [English metadata](metadata-en-US.json) · [Build 195 tester instructions](../qa/testflight-195/what-to-test-en-US.txt)
+
+The public draft retains ten Mac screenshots and three app previews. Build 195 native captures were compared with the existing gallery. The current media still represents the interface and can stay in its existing order. The public website guide and policy are current. Apple retained the new two-page build-195 review guide after reloading the draft. [Reviewer guide](../qa/testflight-195/DaBin-0.4.108-195-Review-Guide.pdf) · [Full readiness report](../qa/testflight-195/REVIEW-READINESS.md) [Media review](../qa/testflight-195/media/REPORT.md) · [Website and privacy review](../qa/testflight-195/website-and-privacy.md)
+
+Apple completed processing build 195. The Personal Testing group shows **0.4.108 (195) · Testing** for two internal testers, with the build-specific What to Test instructions saved. A second existing group appeared through its automatic distribution setting. Build 195 replaced build 171 on the public draft and the selection was saved. Its status is **Prepare for Submission**, with manual release. No external beta or public review submission was made. [Binary delivery](../qa/testflight-195/delivery.json)
+
+### Before submitting to App Review
+
+- Resolve the owner-held privacy declaration for optional speech-model downloads. Apple’s published label remains Data Not Collected. Audio and transcripts stay on the Mac. The open question concerns information the model host may retain from the download.
+- Apple shows all 175 storefronts available at a zero price, including China mainland. Its App Compliance page shows **Missing Info** for both **Security Assessment** and **AI Generated or Synthetic Content**. Each asks the owner to determine whether it applies.
+- Apple still shows the existing 4+ age rating with regional variations. All seven questionnaire steps were inspected. Shared Location and Dating and Relationships did not appear, so saved answers for the new descriptors remain unverified.
+- Confirm the copyright holder. Apple currently displays **2026 AsterixDesign** and the owner’s supplied value is **2026 Roey Libfeld**. The live value was preserved.
+- Verify the review attachment against the current guide. The present update remains a draft.
+
+## Historical distribution records
+
+The records below describe earlier builds and their status on the dates shown.
+
+The November 16 English listing, beta description, tester instructions, screenshots and guided walkthrough were prepared for **DaBin 0.4.108 (189)**. The release packet includes the native Mac screens used in the guide and a printable two-page edition. [Listing fields](distribution-0.4.108-189/Metadata/Metadata-en-US.json) · [Distribution packet](distribution-0.4.108-189/README.md) · [Illustrated guide](../guide/index.html).
+
+Apple listed build 188 as Testing in the Personal Testing group on 16 November. [Build 188 in App Store Connect](https://appstoreconnect.apple.com/teams/baf209b8-bfea-402a-a04b-4f18387e96bc/apps/6815956446/testflight/macos/e920e33d-4061-4ad8-960b-1f061e78f82a).
 
 Build 171 was submitted for public review on 11 November. The release status above describes the separate internal TestFlight release.
 

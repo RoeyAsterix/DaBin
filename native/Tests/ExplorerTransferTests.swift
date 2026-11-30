@@ -409,6 +409,75 @@ private final class ExplorerLatePromiseFixture: InputFilePromise {
         try png.write(to: managedImage)
     }
 
+    @MainActor private static func aiFileFallbacks(_ root: URL) async throws {
+        let store = try CaptureStore(root: root)
+        defer { store.cancelArchiveRepair() }
+        let board = NSPasteboard(name: .init("DaBin.AIFileDrag.\(UUID())"))
+        defer { board.releaseGlobally() }
+        let bytes = Data("Retained deliverable, not the prompt".utf8)
+        let thread = "019abcd1-1c2d-73ef-8c1e-123456789abc"
+        let staging = root.appendingPathComponent("Outgoing")
+        for source in ["Codex", "Claude", "Figma Make"] {
+            let receipt = AIWorkReceipt(schemaVersion: 1, source: source,
+                workspace: source == "Codex" ? "/Example" : "/" + source,
+                threadID: source == "Figma Make" ? "A1b2C3" : thread,
+                threadTitle: "Export a document", parentThreadID: nil, turnID: "saved",
+                occurredAt: Date(timeIntervalSince1970: 1_795_000_000), prompt: "This prompt must not be dragged for a file",
+                outputs: [.init(id: "document", path: "Report.txt", operation: source == "Codex" ? "created" : "saved", content: bytes)])
+            guard let saved = try await store.importAIWork(receipt, projectName: nil).first,
+                  let managed = store.managedURL(for: saved), let original = saved.aiWork?.originalSourceURL else {
+                throw ExplorerTransferError.unavailableCapture
+            }
+            let writers = try ExplorerTransfer.pasteboardWriters(for: [saved], store: store, stagingRoot: staging)
+            board.clearContents()
+            try expect(board.writeObjects(writers), "A retained AI text document starts a native file drag")
+            guard let path = board.string(forType: .fileURL), let outgoing = URL(string: path) else {
+                throw ExplorerTransferError.invalidReference
+            }
+            try expect(try Data(contentsOf: outgoing) == bytes, "AI text deliverables drag their exact retained file rather than prompt text")
+            let provider = try ExplorerTransfer.itemProvider(for: saved, store: store, stagingRoot: staging)
+            let delivered = try await readFileBytes(provider, type: UTType.plainText.identifier)
+            try expect(delivered == bytes, "Item-provider AI file transfer uses the same exact retained version")
+
+            // Equal-length corruption exercises the digest check, not only a size check.
+            try Data(repeating: 88, count: bytes.count).write(to: managed)
+            let damaged = try ExplorerTransfer.pasteboardWriters(for: [saved], store: store, stagingRoot: staging)
+            board.clearContents(); try expect(board.writeObjects(damaged), "A damaged saved AI file still exposes its source link")
+            try expect(board.string(forType: .URL) == original.absoluteString && board.string(forType: .fileURL) == nil,
+                       "Corrupt bytes never leave DaBin as the recorded version")
+            let damagedProvider = try ExplorerTransfer.itemProvider(for: saved, store: store, stagingRoot: staging)
+            let fallback = try await load(damagedProvider, type: UTType.utf8PlainText.identifier)
+            try expect(String(decoding: fallback, as: UTF8.self) == original.absoluteString,
+                       "Both drag implementations fall back to the original provider link")
+            try FileManager.default.removeItem(at: managed)
+            board.clearContents()
+            try expect(board.writeObjects(try ExplorerTransfer.pasteboardWriters(for: [saved], store: store, stagingRoot: staging))
+                       && board.string(forType: .URL) == original.absoluteString,
+                       "A deleted retained file keeps an actionable original link")
+
+            var reference = receipt
+            reference.turnID = "reference"
+            reference.outputs = [.init(id: "document", path: "Report.txt", operation: source == "Codex" ? "referenced" : "saved", content: nil)]
+            guard let card = try await store.importAIWork(reference, projectName: nil).first else {
+                throw ExplorerTransferError.unavailableCapture
+            }
+            board.clearContents()
+            try expect(board.writeObjects(try ExplorerTransfer.pasteboardWriters(for: [card], store: store, stagingRoot: staging))
+                       && board.string(forType: .URL) == original.absoluteString,
+                       "A reference-only AI file drags the original link rather than its producing prompt")
+
+            var conversation = receipt
+            conversation.turnID = "prompt-only"; conversation.outputs = []
+            guard let prompt = try await store.importAIWork(conversation, projectName: nil).first else {
+                throw ExplorerTransferError.unavailableCapture
+            }
+            board.clearContents()
+            try expect(board.writeObjects(try ExplorerTransfer.pasteboardWriters(for: [prompt], store: store, stagingRoot: staging))
+                       && board.string(forType: .string) == receipt.prompt && board.string(forType: .URL) == nil,
+                       "A true prompt-only AI caption remains draggable as text")
+        }
+    }
+
     @MainActor static func main() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("DaBin-ExplorerTransferTests-\(UUID())", isDirectory: true)
@@ -467,6 +536,7 @@ private final class ExplorerLatePromiseFixture: InputFilePromise {
         let taskBytes = try await load(taskProvider, type: UTType.utf8PlainText.identifier)
         try expect(String(data: taskBytes, encoding: .utf8) == task.originalText, "A task has a readable text representation outside DaBin")
         try await delayedOutgoingRelocation(root.appendingPathComponent("Delayed outgoing relocation"))
+        try await aiFileFallbacks(root.appendingPathComponent("AI file fallbacks"))
         try await outgoingNativeSelection(store, root: root, note: note, link: link, file: file, task: task)
 
         let beforeMove = store.captures.count

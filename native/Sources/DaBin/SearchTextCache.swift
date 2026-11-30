@@ -7,7 +7,10 @@ import Darwin
 /// Bounded expanded text plus bounded compressed backing. Overflow backing is
 /// private, temporary derived data, so eviction never requires folding the full
 /// archive again. Neither cache membership nor disk availability affects hits.
-final class SearchTextCache {
+// Every entry/link/charge access is under lock; only immutable values and
+// Sendable callbacks escape it. Callbacks execute after unlocking, so their
+// compression and backing publication cannot nest another cache's lock.
+final class SearchTextCache: @unchecked Sendable {
     static let shared = SearchTextCache()
     static let expandedLimit = 8 * 1_024 * 1_024
     private let maximumCost: Int
@@ -21,11 +24,11 @@ final class SearchTextCache {
         let key: UUID
         let value: PreparedSearchText
         let cost: Int
-        let onEvict: ((PreparedSearchText) -> Void)?
+        let onEvict: (@Sendable (PreparedSearchText) -> Void)?
         weak var previous: Entry?
         var next: Entry?
         init(_ key: UUID, _ value: PreparedSearchText, cost: Int,
-             onEvict: ((PreparedSearchText) -> Void)?) {
+             onEvict: (@Sendable (PreparedSearchText) -> Void)?) {
             self.key = key; self.value = value; self.cost = cost; self.onEvict = onEvict
         }
     }
@@ -43,7 +46,7 @@ final class SearchTextCache {
 
     @discardableResult
     func insert(_ value: PreparedSearchText, for key: UUID,
-                onEvict: ((PreparedSearchText) -> Void)? = nil) -> Bool {
+                onEvict: (@Sendable (PreparedSearchText) -> Void)? = nil) -> Bool {
         let cost = value.cost
         guard cost <= maximumCost else { return false }
         var evicted: [Entry] = []
@@ -84,7 +87,8 @@ final class SearchTextCache {
     }
 }
 
-final class SearchTextBacking {
+/// Immutable after construction; budget registration/release is synchronized.
+final class SearchTextBacking: Sendable {
     private static let maximumSerializedBytes = 16 * 1_024 * 1_024
     private let data: Data?
     let file: URL?
@@ -130,7 +134,10 @@ final class SearchTextBacking {
     }
 }
 
-final class SearchTextBackingBudget {
+// All byte/file/directory bookkeeping is under lock. The immutable encryption
+// key is only read, and the notification token is assigned during init and
+// removed during deinit; its callback enters the same locked cleanup path.
+final class SearchTextBackingBudget: @unchecked Sendable {
     static let shared = SearchTextBackingBudget()
     private let limit: Int
     private let diskLimit: Int

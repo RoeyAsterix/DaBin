@@ -1,4 +1,6 @@
 import AppKit
+@preconcurrency import AVFoundation
+import CoreVideo
 
 @MainActor private final class AIWorkPresentationReminders: ReminderNotificationClient {
     func authorization() async -> ReminderAuthorization { .undetermined }
@@ -42,6 +44,19 @@ struct AIWorkPresentationTests {
         }
         try expect(receipt(threadID, "turn", noon, source: "Claude").aiWork?.codexConversationURL == nil,
                    "A matching ID from another tool cannot open a Codex conversation")
+        let claude = receipt(threadID.uppercased(), "turn", noon, "quote.pdf", folder: "/Claude", operation: "saved", source: "Claude")
+        try expect(claude.aiWork?.sourceConversationURL?.absoluteString == "https://claude.ai/chat/" + threadID
+                   && claude.aiWork?.originalSourceURL == claude.aiWork?.sourceConversationURL,
+                   "A Claude file without retained bytes still links to its exact original conversation")
+        for invalidID in ["legacy-thread", threadID + "?prompt=new", threadID + "/other", " " + threadID] {
+            try expect(receipt(invalidID, "turn", noon, folder: "/Claude", source: "Claude").aiWork?.sourceConversationURL == nil,
+                       "Untrusted Claude thread values never become an original link")
+        }
+        try expect(receipt(threadID, "turn", noon, source: "Claude").aiWork?.sourceConversationURL == nil,
+                   "Claude conversation links require the provider's workspace identity")
+        let restoredClaude = try JSONDecoder().decode(AIWorkMetadata.self, from: JSONEncoder().encode(claude.aiWork!))
+        try expect(restoredClaude.originalSourceURL == claude.aiWork?.originalSourceURL,
+                   "Original conversation access survives archive reload without a retained attachment")
         let old = receipt("A", "turn-1", yesterday, "drafts/quote.pdf")
         let current = receipt("A", "turn-2", earlier, "drafts/quote.pdf", prompt: "Shorten the pricing section")
         let attachment = receipt("A", "turn-2", earlier, "terms.pdf", prompt: "Shorten the pricing section",
@@ -171,7 +186,7 @@ struct AIWorkPresentationTests {
         try expect(filtered.count == 2 && Set(filtered.flatMap(\.captures).map(\.id)) == Set([current.id, attachment.id]),
                    "File filters preserve independent tasks and group only qualifying thread members")
         try await verifyExternalVersion()
-        print("PASS: AI work calendar grouping, filtered tasks, thread links, revision membership, prompt excerpts and file downloads")
+        print("PASS: AI work calendar grouping, filtered tasks, thread links, verified image/video previews, prompt excerpts and file downloads")
     }
     @MainActor private static func verifyReveal(receipt: (String, String) -> AIWorkMetadata) throws {
         let files = FileManager.default
@@ -322,6 +337,7 @@ struct AIWorkPresentationTests {
         guard unchanged.identical, referenceOnly.earlier == nil, referenceOnly.selected?.available == true,
               !referenceOnly.identical else { throw NSError(domain: "AIWorkUnavailableComparison", code: 1) }
         try await verifyImageComparison(store: store)
+        try await verifyVideoPreview(store: store, in: temp)
         try await verifyTextExcerpt(store: store)
         var opened: [URL] = []
         await state.openAIWorkVersion(reference, stagingRoot: staging) { opened.append($0); return true }
@@ -362,6 +378,11 @@ struct AIWorkPresentationTests {
         guard AIWorkFileRetention(capture: legacy) == .unavailable else {
             throw NSError(domain: "LegacyMissingBytesMustNotClaimSavedCopy", code: 1)
         }
+        guard AIWorkDownloadAvailability(capture: reference).currentFile?.lastPathComponent == "quote.txt",
+              AIWorkDownloadAvailability(capture: legacy).currentFile?.lastPathComponent == "quote.txt",
+              AIWorkFileRetention(capture: legacy) == .unavailable else {
+            throw NSError(domain: "MissingSavedCopyKeepsExplicitCurrentFileAccess", code: 1)
+        }
     }
 
     @MainActor private static func verifyReaderHistory(store: CaptureStore, anchor: Capture, receipt: AIWorkReceipt) async throws {
@@ -387,6 +408,77 @@ struct AIWorkPresentationTests {
               remaining.turns.map(\.id) == [work.turnID] else {
             throw NSError(domain: "Removing an exchange must release the previous reader snapshot", code: 1)
         }
+    }
+
+    @MainActor private static func verifyVideoPreview(store: CaptureStore, in directory: URL) async throws {
+        let inputURL = directory.appendingPathComponent("synthetic-preview.mov")
+        let bytes = try await makeMovie(at: inputURL)
+        let receipt = AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: "/Acme",
+            threadID: "preview-film", threadTitle: "Film", parentThreadID: nil, turnID: "first",
+            occurredAt: Date(timeIntervalSince1970: 4), prompt: "Create a red title frame",
+            outputs: [.init(id: "film", path: "film.mov", operation: "created", content: bytes)])
+        guard let capture = try await store.importAIWork(receipt, projectName: nil).first,
+              capture.thumbnailRelativePath == nil,
+              let video = AIWorkConversationFile(store: store, item: capture),
+              let saved = await CapturePreviewImageCache.shared.resolvedURL(for: video.reference) else {
+            throw NSError(domain: "AIWorkVideoPreviewFixture", code: 1)
+        }
+        let renderer = AIWorkConversationRenderer.shared
+        guard case .image(let frame, 1) = await renderer.render(video) else {
+            throw NSError(domain: "AIWorkVideoRequiresOriginalPoster", code: 1)
+        }
+        let bitmap = NSBitmapImageRep(cgImage: frame.image)
+        guard let color = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB),
+              color.redComponent > 0.75, color.blueComponent < 0.25 else {
+            throw NSError(domain: "AIWorkVideoPosterMustShowTheSavedFrame", code: 1)
+        }
+        // A cached poster must disappear if the original changes without changing its size.
+        try Data(repeating: 0, count: bytes.count).write(to: saved)
+        guard case .unavailable = await renderer.render(video) else {
+            throw NSError(domain: "AIWorkVideoCachedPosterMustStillVerifyOriginal", code: 1)
+        }
+    }
+
+    private static func makeMovie(at url: URL) async throws -> Data {
+        let width = 96, height = 64
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let track = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height
+        ])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: track,
+            sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                                         kCVPixelBufferWidthKey as String: width,
+                                         kCVPixelBufferHeightKey as String: height])
+        let failure = NSError(domain: "AIWorkSyntheticMovieCouldNotBeWritten", code: 1)
+        guard writer.canAdd(track) else { throw failure }
+        writer.add(track)
+        guard writer.startWriting() else { throw writer.error ?? failure }
+        defer { if writer.status == .writing { writer.cancelWriting() } }
+        writer.startSession(atSourceTime: .zero)
+        guard let pool = adaptor.pixelBufferPool else { throw failure }
+        var buffer: CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer) == kCVReturnSuccess,
+              let buffer else { throw failure }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        if let address = CVPixelBufferGetBaseAddress(buffer) {
+            let pixels = address.assumingMemoryBound(to: UInt32.self)
+            pixels.initialize(repeating: 0xFFFF0000, count: CVPixelBufferGetDataSize(buffer) / MemoryLayout<UInt32>.stride)
+        }
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        for frame in 0..<4 {
+            while !track.isReadyForMoreMediaData && writer.status == .writing && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            guard track.isReadyForMoreMediaData,
+                  adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(frame), timescale: 10)) else {
+                throw writer.error ?? failure
+            }
+        }
+        track.markAsFinished()
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? failure }
+        return try Data(contentsOf: url)
     }
 
     @MainActor private static func verifyTextExcerpt(store: CaptureStore) async throws {

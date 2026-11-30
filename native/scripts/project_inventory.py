@@ -42,16 +42,16 @@ def source_group(path):
         return "Interface" if name == "ReMarkableSettingsSection" else "Services"
     if name in {"DaBinMain", "AppDelegate", "AppComposition", "AppEnvironment", "AppDependencies", "StatusBarController"} or "Composition" in name or name.startswith("Application"):
         return "Application"
-    if name in {"Domain", "AppState", "CaptureDrafts", "CaptureZoom", "AutoCaptureSettings", "HourlyCaptureFeed", "DayExport", "TaskPlanning", "CardArchiveVisibility", "SearchTextIndex", "SearchTextCache", "VoiceCaptionMetadata", "VoiceTranscriptionTypes"}:
+    if name in {"Domain", "AppState", "CaptureDrafts", "CaptureZoom", "AutoCaptureSettings", "HourlyCaptureFeed", "DayExport", "TaskPlanning", "TaskPlanningPolicy", "NavigationHistory", "NavigationReconciliation", "CardArchiveVisibility", "SearchTextIndex", "SearchTextCache", "VoiceCaptionMetadata", "VoiceTranscriptionTypes"}:
         return "State and Domain"
-    if name in {"CaptureStore", "CaptureRepository", "CaptureRemoval", "DailyArchive", "OriginalFileStorage", "WorkspaceStore", "DraftArchive", "ArchiveBackup", "LocalMetadataReader", "ProjectManagement", "CardManagement", "ManagementTransaction", "VoicePendingArchive"}:
+    if name in {"CaptureStore", "CaptureRepository", "CaptureSnapshotPayload", "CaptureRemoval", "DailyArchive", "OriginalFileStorage", "WorkspaceStore", "DraftArchive", "ArchiveBackup", "LocalMetadataReader", "ProjectManagement", "CardManagement", "ManagementTransaction", "VoicePendingArchive"}:
         return "Storage"
     if name in {"InputService", "PreviewService", "ContentIndexService", "ReminderService", "ReminderLifecycle", "PreviewRequest",
                 "AutoCaptureService", "AutoCaptureFingerprint", "AppClipboard", "CaptureClipboard", "ScreenshotFolderMonitor", "ClipboardRetentionService"}:
         return "Services"
-    if name in {"VoiceAudioRecorder", "VoiceTranscriptionService", "VoiceRecordingCoordinator", "VoiceTranscriptionController"}:
+    if name in {"VoiceAudioRecorder", "VoiceTranscriptionService", "VoiceRecordingCoordinator", "VoiceTranscriptionController", "VoiceSessionTermination"}:
         return "Services"
-    if name in {"CornerController", "RobotView", "WindowDragHandle", "DailyCaptureView",
+    if name in {"CornerController", "CornerGeometry", "DesktopPresentation", "RobotView", "WindowDragHandle", "DailyCaptureView",
                 "AutoCaptureRobotPresenter", "AutoCaptureRobotCelebration", "RobotLifecycle", "RobotAppFrameView", "VoiceRecordingRobotView"}:
         return "Desktop"
     return "Interface"

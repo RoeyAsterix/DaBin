@@ -4,6 +4,14 @@ import Foundation
 /// The selected sessions folder is the only filesystem authority. Paths in a rollout
 /// describe Codex outputs and never enter this directory walker.
 enum CodexSessionFolder {
+    enum ReadError: LocalizedError {
+        case activityGrowing
+
+        var errorDescription: String? {
+            "Codex is still writing this conversation. DaBin will retry automatically."
+        }
+    }
+
     static func defaultLocation(
         configuredHome: String? = ProcessInfo.processInfo.environment["CODEX_HOME"],
         userHome: URL? = getpwuid(getuid())?.pointee.pw_dir.map { URL(fileURLWithPath: String(cString: $0), isDirectory: true) }
@@ -253,8 +261,15 @@ enum CodexSessionFolder {
         guard fstat(fd, &info) == 0 else { throw posixError() }
         // An append to this file while it is open is normal. An atomic replacement
         // gets a fresh inventory entry, keeping the read tied to the enumerated inode.
-        guard info.st_mode & S_IFMT == S_IFREG, info.st_dev == entry.device, info.st_ino == entry.inode,
-              !exact || Entry(path: entry.relativePath, info: info) == entry else {
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_dev == entry.device, info.st_ino == entry.inode else {
+            throw CaptureStoreError.invalidOriginal("The Codex activity file changed during import.")
+        }
+        if exact, Entry(path: entry.relativePath, info: info) != entry {
+            // Membership hints must still reject stale bytes. Growth of the
+            // same plain rollout is normal live activity, not a failed original.
+            // Replacements, same-size/shrinking writes and compressed revisions
+            // retain their errors. No stale membership result is accepted here.
+            if !entry.isCompressed, info.st_size > entry.size { throw ReadError.activityGrowing }
             throw CaptureStoreError.invalidOriginal("The Codex activity file changed during import.")
         }
         if entry.isCompressed { return try CodexZstdInput(file: file) }

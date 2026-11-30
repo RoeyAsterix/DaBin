@@ -149,11 +149,10 @@ import SwiftUI
         try expect(node.press(), "Native \(id) dispatches its action")
         try await settle(host)
     }
-    private static func clickTopPadding(_ id: String, in host: NSView) async throws {
-        let node = try await find(id, in: host)
+    private static func click(_ node: SelectionAX, in host: NSView, topPadding: Bool = false) async throws {
         guard let window = host.window else { throw NSError(domain: "CaptionSelectionInteractionTests", code: -2) }
         let frame = node.interactionFrame
-        let point = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.maxY - 2))
+        let point = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: topPadding ? frame.maxY - 2 : frame.midY))
         let timestamp = ProcessInfo.processInfo.systemUptime
         guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: timestamp,
             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
@@ -161,8 +160,8 @@ import SwiftUI
             windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0) else {
             throw NSError(domain: "CaptionSelectionInteractionTests", code: -3)
         }
-        // This point lies in the padded 32-point label, above its 16-point text glyph.
-        // Sending only to our offscreen window proves the actual hit region.
+        // Send events only to this process and its offscreen window.
+        // The optional padding point exercises the target above its text glyph.
         NSApp.postEvent(up, atStart: true)
         window.sendEvent(down)
         if let pending = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
@@ -269,6 +268,203 @@ import SwiftUI
         try expect(state.route == .daily, "The Bubble toolbar returns to Day")
     }
 
+    private static func checkBubbleCardActions(state: AppState, host: NSHostingView<AnyView>,
+                                               defaults: UserDefaults, board: NSPasteboard) async throws {
+        guard let window = host.window else { throw NSError(domain: "CaptionSelectionInteractionTests", code: 23) }
+        let originalSize = window.frame.size
+        defer { window.setContentSize(originalSize) }
+        window.setContentSize(NSSize(width: 400, height: 480))
+        let theme = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true)
+        theme.setWorkspaceStyle(.bubble)
+        let caption = try state.store.createNote(text: "A fictional drawing to approve")
+        try state.workspace.createProject(name: "Project Apricot", colorHex: "B56330")
+        state.openDaily()
+        try await mount(BoardView(state: state, theme: theme), in: host)
+
+        func clickControl(_ id: String) async throws {
+            try await click(find(id, in: host), in: host)
+        }
+        func clickChoice(_ title: String) async throws {
+            guard let node = nodes(host).first(where: { $0.role == "AXButton" && $0.label == title && $0.enabled }) else {
+                throw NSError(domain: "CaptionSelectionInteractionTests", code: 24,
+                    userInfo: [NSLocalizedDescriptionKey: "Missing enabled menu choice " + title])
+            }
+            try await click(node, in: host)
+        }
+
+        func scrollCommandsToEnd() async throws {
+            func scrollViews(_ view: NSView) -> [NSScrollView] {
+                ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+            }
+            guard let list = scrollViews(host).first(where: {
+                !$0.isHiddenOrHasHiddenAncestor && $0.enclosingScrollView != nil &&
+                    ($0.documentView?.bounds.height ?? 0) > $0.bounds.height + 1
+            }), let document = list.documentView, let outer = list.enclosingScrollView else {
+                throw NSError(domain: "CaptionSelectionInteractionTests", code: 25,
+                    userInfo: [NSLocalizedDescriptionKey: "Missing the card menu’s scrolling command list"])
+            }
+            let visible = outer.contentView.bounds
+            let commands = outer.contentView.convert(list.bounds, from: list)
+            try expect(commands.minY >= visible.minY - 1 && commands.maxY <= visible.maxY + 1,
+                       "The entire command viewport stays in reach above the footer")
+            list.contentView.scroll(to: NSPoint(x: 0, y: document.isFlipped ? document.bounds.height - list.bounds.height : 0))
+            list.reflectScrolledClipView(list.contentView)
+            try await settle(host)
+        }
+
+        let id = caption.id.uuidString
+        try await clickControl("shelf-pin-" + id)
+        try expect(state.workspace.shelfCaptureIDs.contains(caption.id), "The mouse pins the active card")
+        try await clickControl("shelf-pin-" + id)
+        try expect(!state.workspace.shelfCaptureIDs.contains(caption.id), "The same pin removes the card from the shelf")
+
+        try await clickControl("caption-select-" + id)
+        try await clickControl("caption-copy-selected")
+        try expect(board.string(forType: .string) == caption.originalText,
+                   "The production board sends the selected caption to the same clipboard as other app copies")
+        try await clickControl("caption-clear-selection")
+
+        try await clickControl("capture-more-" + id)
+        try await clickChoice("Choose a project")
+        // A live resize delivers several intermediate sizes before SwiftUI
+        // settles. Keep the same submenu throughout repeated breakpoint crossings.
+        for width in [870, 400, 680, 590, 870, 400] {
+            window.setContentSize(NSSize(width: width, height: width > 600 ? 670 : 480))
+            try await settle(host)
+            let controls = nodes(host)
+            try expect(controls.contains { $0.identifier == "bubble-action-menu" },
+                       "The open Daily card menu survives a change in grid column count")
+            try expect(controls.contains { $0.role == "AXButton" && $0.enabled && $0.label == "Project Apricot" },
+                       "The same project submenu stays open as the card moves into a different row")
+        }
+        try await clickChoice("Project Apricot")
+        try expect(caption.projectName == "Project Apricot", "A nested card action files the original capture")
+        try await clickControl("capture-more-" + id)
+        try await scrollCommandsToEnd()
+        try await clickChoice("More actions")
+        try await clickChoice("Back to previous menu")
+        try await scrollCommandsToEnd()
+        try await clickChoice("More actions")
+        try await scrollCommandsToEnd()
+        try await clickChoice("Move to Recently Deleted")
+        try expect(state.pendingRemoval?.id == caption.id && window.attachedSheet != nil,
+                   "The last command opens confirmation for the same card using a normal mouse click")
+        state.pendingRemoval = nil
+        try await settle(host)
+
+        let neighbor = try state.store.createNote(text: "A second proof", projectName: "Project Apricot")
+        let previousProject = state.libraryProject
+        state.openLibrary()
+        state.navigateProject("Project Apricot")
+        try await settle(host)
+        try await clickControl("project-more-capture:" + id)
+        for size in [NSSize(width: 1500, height: 670), NSSize(width: 400, height: 480)] {
+            window.setContentSize(size)
+            try await settle(host)
+            let controls = nodes(host)
+            try expect(controls.contains { $0.identifier == "bubble-action-menu" }
+                       && controls.contains { $0.role == "AXButton" && $0.enabled && $0.label == "Open details" },
+                       "The original project's card menu stays open through regrouping and an inspector resize")
+        }
+        try await clickChoice("Open details")
+        try expect(state.selectedCapture?.id == caption.id && state.route == .detail,
+                   "The resized project's menu opens the same card, even with a second card in the row")
+        _ = try state.store.remove(neighbor)
+        state.navigateProject(previousProject)
+        state.openDaily()
+        try await settle(host)
+
+        try await clickControl("capture-more-" + id)
+        try await clickControl("capture-convert-to-task-menu-" + id)
+        try expect(caption.isTask && caption.originalText == "A fictional drawing to approve",
+                   "Make task preserves the selected capture and its contents")
+        _ = try state.store.remove(caption)
+    }
+
+    /// Batch and hourly menus own deletion alerts on their SwiftUI card.
+    /// After regrouping, the menu must still present the live card's alert.
+    private static func checkCollectionMenuResize(state: AppState, host: NSHostingView<AnyView>, defaults: UserDefaults) async throws {
+        guard let window = host.window else { throw NSError(domain: "CollectionMenuResize", code: 1) }
+        let originalSize = window.frame.size, originalDay = state.selectedDay
+        defer { window.setContentSize(originalSize); state.selectedDay = originalDay }
+        let day = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_747_267_200)).addingTimeInterval(43_200)
+        let theme = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true)
+        theme.setWorkspaceStyle(.bubble)
+        state.openDaily()
+        state.selectedDay = day
+        for hour in [false, true] {
+            var captures: [Capture] = []
+            for i in 0..<(hour ? 4 : 2) {
+                let bytes = Data("Fictional proof \(i)".utf8)
+                let stamp = hour ? day.addingTimeInterval(Double(i * 10)) : day
+                captures.append(try await state.store.importData(bytes, filename: "Sample \(i).txt", at: stamp,
+                                                                 receipt: hour ? .automatic(.automaticClipboard) : .manual))
+            }
+            if !hour {
+                // Keep the fixture's input deliberately opposite Daily's equal-time UUID tie order.
+                captures.sort { $0.id.uuidString > $1.id.uuidString }
+            }
+            let receipts = state.projectReceiptCaptures(for: day)
+            let cards = HourlyCaptureFeed.cards(from: receipts, filter: state.filter)
+            guard cards.count == 1, let card = cards.first else {
+                throw NSError(domain: "CollectionMenuResize", code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "Expected one collection for the seeded day"])
+            }
+            try expect(Set(card.captures.map(\.id)) == Set(captures.map(\.id)),
+                       "The displayed collection contains exactly the imported fixtures")
+            let more: String, delete: String
+            switch card {
+            case .capture(let batch):
+                try expect(!hour && batch.isImportedBatch, "Simultaneous imports form one batch")
+                guard let firstID = captures.map({ $0.id.uuidString }).min() else {
+                    throw NSError(domain: "CollectionMenuResize", code: 6)
+                }
+                try expect(batch.primary.id.uuidString == firstID && captures.first?.id != batch.primary.id,
+                           "Daily anchors equal-time imports to the lowest UUID regardless of fixture input order")
+                more = "capture-more-batch-" + firstID
+                delete = "capture-trash-batch-" + firstID
+            case .automaticHour(let group):
+                try expect(hour && group.captures.count == captures.count, "Four separate automatic actions form one hour")
+                let key = "\(group.id.captureDay)-\(group.id.hour)-\(group.id.utcOffsetSeconds)"
+                more = "capture-more-hour-" + key
+                delete = "capture-delete-hour-" + key
+            }
+            window.setContentSize(NSSize(width: 400, height: 560))
+            try await mount(BoardView(state: state, theme: theme), in: host)
+            try await click(find(more, in: host), in: host)
+            try await press("collection-original-folders", in: host)
+            for size in [NSSize(width: 870, height: 670), NSSize(width: 400, height: 560)] {
+                window.setContentSize(size)
+                try await settle(host)
+                let titles = Set(nodes(host).filter { $0.role == "AXButton" && $0.enabled }.map(\.label))
+                try expect(titles.contains("Back to previous menu") && titles.contains("Sample 0.txt"),
+                           "The nested file list remains attached to the same collection after reflow")
+            }
+            guard let back = nodes(host).first(where: { $0.role == "AXButton" && $0.label == "Back to previous menu" }) else {
+                throw NSError(domain: "CollectionMenuResize", code: 3)
+            }
+            try expect(back.press(), "Return to collection actions")
+            try await settle(host)
+            try await press(delete, in: host)
+            guard let sheet = window.attachedSheet, let dialog = sheet.contentView else {
+                throw NSError(domain: "CollectionMenuResize", code: 4)
+            }
+            func buttons(_ view: NSView) -> [NSButton] {
+                ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
+            }
+            let actions = buttons(dialog)
+            try expect(actions.contains { $0.title == "Delete \(captures.count) visible captures" },
+                       "The remounted card shows confirmation for its original membership")
+            guard let cancel = actions.first(where: { $0.title == "Cancel" }) else { throw NSError(domain: "CollectionMenuResize", code: 5) }
+            cancel.performClick(nil)
+            try await settle(host)
+            let saved = Set(state.store.captures.map(\.id))
+            try expect(window.attachedSheet == nil && captures.allSatisfy { saved.contains($0.id) },
+                       "Cancel dismisses the sheet and retains all originals")
+            for capture in captures { _ = try state.store.remove(capture) }
+        }
+    }
+
     private static func run() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("DaBinSelectionQA-" + UUID().uuidString)
@@ -307,6 +503,8 @@ import SwiftUI
             _ = try store.remove(created)
         }
         #endif
+        try await checkBubbleCardActions(state: state, host: host, defaults: defaults, board: board)
+        try await checkCollectionMenuResize(state: state, host: host, defaults: defaults)
         let text = try store.capture(text: "Selected exact caption\nSecond line")[0]
         let link = try store.capture(text: "https://example.invalid/selection")[0]
         let bytes = Data("Selected original bytes".utf8)
@@ -316,17 +514,38 @@ import SwiftUI
         let captures = [text, file, task, link]
         try store.setOrganization(file, pinned: false, projectName: "Fictional Alpha")
         try store.setOrganization(task, pinned: false, projectName: "Fictional Beta")
-        let cancelled = CaptionSelectionTransfer(pasteboard: board, chooseDestination: { _ in nil })
+        let cancelled = CaptionSelectionTransfer(clipboard: state.captureClipboard, chooseDestination: { _ in nil }, reviewDocument: { $0 })
         let cancelledCount = try await cancelled.export([text], store: store)
         try expect(cancelledCount == nil && !cancelled.isExporting, "Cancel leaves no export busy state")
+        var reviewCancelledBeforeSave = true
+        let reviewCancelled = CaptionSelectionTransfer(clipboard: state.captureClipboard,
+            chooseDestination: { _ in reviewCancelledBeforeSave = false; return nil }, reviewDocument: { _ in nil })
+        let reviewCancelledCount = try await reviewCancelled.export([text], store: store)
+        try expect(reviewCancelledCount == nil && reviewCancelledBeforeSave && !reviewCancelled.isExporting,
+            "Cancelling the explicit review never opens Save or leaves export busy")
+        var pendingReviewStarted = false, cancelledSaveOpened = false
+        let pendingTransfer = CaptionSelectionTransfer(clipboard: state.captureClipboard,
+            chooseDestination: { _ in cancelledSaveOpened = true; return nil }, reviewDocument: { document in
+                pendingReviewStarted = true
+                try await Task.sleep(for: .seconds(30))
+                return document
+            })
+        let pendingExport = Task { @MainActor in try await pendingTransfer.export([text], store: store) }
+        for _ in 0..<40 where !pendingReviewStarted { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(pendingReviewStarted, "The fixture reaches an in-progress export review")
+        pendingExport.cancel()
+        var pendingCancelled = false
+        do { _ = try await pendingExport.value } catch is CancellationError { pendingCancelled = true }
+        try expect(pendingCancelled && !cancelledSaveOpened && !pendingTransfer.isExporting,
+            "Cancelling an in-progress review cannot open Save and releases the export busy state")
         let sentinel = "Private clipboard sentinel"
         try expect(board.setString(sentinel, forType: .string), "Private clipboard accepts sentinel")
         var duplicateRejected = false
         do { try cancelled.copy([text, text], store: store) } catch { duplicateRejected = true }
         try expect(duplicateRejected && board.string(forType: .string) == sentinel,
             "Invalid copy fails before replacing previous clipboard contents")
-        let failed = CaptionSelectionTransfer(pasteboard: board, chooseDestination: { _ in root.appendingPathComponent("never.zip") },
-            exportDocument: { _, _ in throw NSError(domain: "Synthetic export failure", code: 1) })
+        let failed = CaptionSelectionTransfer(clipboard: state.captureClipboard, chooseDestination: { _ in root.appendingPathComponent("never.zip") },
+            exportDocument: { _, _ in throw NSError(domain: "Synthetic export failure", code: 1) }, reviewDocument: { $0 })
         var exportRejected = false
         do { _ = try await failed.export([text], store: store) } catch { exportRejected = true }
         try expect(exportRejected && !failed.isExporting, "Failed ZIP export reports its error and releases its busy state")
@@ -345,9 +564,9 @@ import SwiftUI
             window.setContentSize(NSSize(width: width, height: 900))
             let destination = root.appendingPathComponent("Selected-\(Int(width)).zip")
             var requestedIDs: [UUID] = []
-            let transfer = CaptionSelectionTransfer(pasteboard: board, chooseDestination: {
+            let transfer = CaptionSelectionTransfer(clipboard: state.captureClipboard, chooseDestination: {
                 requestedIDs = $0.items.map(\.id); return destination
-            })
+            }, reviewDocument: { try await ProjectWorkspaceExport.prepareForReview($0).document })
             try await mount(CaptionSelectionScope(state: state, captures: captures, contextID: "fixture-\(width)", transfer: transfer) {
                 VStack(alignment: .leading) {
                     ForEach(captures) { capture in
@@ -367,7 +586,7 @@ import SwiftUI
                 try expect(action.interactionFrame.width >= 25 && action.interactionFrame.height >= 25,
                     "\(id) remains a usable action at \(Int(width)) points")
             }
-            try await clickTopPadding("caption-select-all", in: host)
+            try await click(find("caption-select-all", in: host), in: host, topPadding: true)
             let selectedCount = try await find("caption-selection-count", in: host)
             try expect(selectedCount.label == "4 selected" || selectedCount.valueText == "4 selected",
                 "Select all responds in its padded 32-point hit region above the text glyph")

@@ -14,26 +14,6 @@ private final class SearchWindowReminderClient: ReminderNotificationClient {
     func removeDelivered(_ identifiers: [String]) {}
 }
 
-@MainActor
-private final class SearchViewportProbeTable: NSTableView {
-    private(set) var rowGeometryReads = 0
-
-    override func rows(in rect: NSRect) -> NSRange {
-        rowGeometryReads += 1
-        return super.rows(in: rect)
-    }
-}
-
-@MainActor
-private final class SearchWindowTableDataSource: NSObject, NSTableViewDataSource {
-    let count: Int
-
-    init(count: Int) { self.count = count }
-
-    func numberOfRows(in tableView: NSTableView) -> Int { count }
-    func tableView(_ tableView: NSTableView, objectValueFor tableColumn: NSTableColumn?, row: Int) -> Any? { row }
-}
-
 /// SwiftUI's own-process accessibility objects expose AppKit selectors without
 /// necessarily conforming to NSAccessibility. Keep this adapter scoped to the
 /// isolated fixture window; the suite never inspects another application.
@@ -110,6 +90,8 @@ private struct SearchWindowAXNode {
         _ = object.perform(legacy, with: "AXPress" as NSString)
         return true
     }
+
+    var parent: NSObject? { (value("accessibilityParent") ?? attribute("AXParent")) as? NSObject }
 
     var children: [Any] {
         var result: [Any] = []
@@ -241,6 +223,35 @@ private enum SearchWindowTests {
         var sample: [String] = []
     }
 
+    /// Hit-test only an already materialized card, then walk upward to its
+    /// semantic AX container. Enumerating the entire lazy scroll area's AX
+    /// children would itself instantiate the archive and invalidate the test.
+    @MainActor private static func materializedAXCard(in view: NSView, rowID: String) -> SearchWindowAXNode? {
+        for viewport in nativeViewports(in: view) {
+            guard let scroll = viewport.scrollView, let document = scroll.documentView,
+                  let rowFrame = viewport.materializedRows[rowID], let window = scroll.window else { continue }
+            let visible = rowFrame.intersection(scroll.contentView.bounds)
+            guard !visible.isEmpty else { continue }
+            for vertical in [0.5, 0.3, 0.7] {
+                for horizontal in [0.15, 0.5, 0.85] {
+                    let point = NSPoint(x: visible.minX + visible.width * horizontal,
+                                        y: visible.minY + visible.height * vertical)
+                    let screen = window.convertPoint(toScreen: document.convert(point, to: nil))
+                    guard var object = view.accessibilityHitTest(screen) as? NSObject else { continue }
+                    var visited = Set<ObjectIdentifier>()
+                    for _ in 0..<25 {
+                        guard visited.insert(ObjectIdentifier(object)).inserted else { break }
+                        let node = SearchWindowAXNode(object: object)
+                        if node.identifier == "search-result-" + rowID { return node }
+                        guard let parent = node.parent else { break }
+                        object = parent
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
     @MainActor private static func lookupNode(in view: NSView, id: String,
                                                maximumDepth: Int = 45) -> (SearchWindowAXNode?, NodeLookupMetrics) {
         var metrics = NodeLookupMetrics()
@@ -273,13 +284,13 @@ private enum SearchWindowTests {
         }
 
         if id.hasPrefix("search-select-") {
-            for table in nativeTables(in: view) {
-                var match: SearchWindowAXNode?
-                table.enumerateAvailableRowViews { row, _ in
-                    if match == nil { match = visit(row, depth: 0) }
-                }
-                if let match { return (match, metrics) }
-            }
+            let contentID = String(id.dropFirst("search-select-".count))
+            let rowID = UUID(uuidString: contentID) == nil ? contentID : "capture:" + contentID
+            if let card = materializedAXCard(in: view, rowID: rowID),
+               let match = visit(card.object, depth: 0) { return (match, metrics) }
+            // No broad fallback: a missing card stays a failure instead of
+            // manufacturing offscreen rows through accessibility enumeration.
+            return (nil, metrics)
         }
         if let match = visit(view, depth: 0) { return (match, metrics) }
         for child in NSAccessibility.unignoredChildren(from: [view]) {
@@ -394,33 +405,43 @@ private enum SearchWindowTests {
         return result
     }
 
-    @MainActor private static func viewportGeometry(in hosting: NSView) -> String {
-        var values: [String] = []
-        func visit(_ view: NSView) {
-            let typeName = String(describing: type(of: view))
-            if let table = view as? NSTableView {
-                let frame = view.convert(view.bounds, to: hosting)
-                let clip = table.enclosingScrollView?.contentView
-                let clipDescription = clip.map {
-                    "clipBounds=\(NSStringFromRect($0.bounds)), clipFrame=\(NSStringFromRect($0.convert($0.bounds, to: hosting))), postsBounds=\($0.postsBoundsChangedNotifications)"
-                } ?? "clip=nil"
-                values.append("\(typeName)#\(ObjectIdentifier(table)):\(NSStringFromRect(frame)), \(clipDescription)")
-            } else if typeName == "Marker" {
-                let frame = view.convert(view.bounds, to: hosting)
-                let resolved = NativeListViewport.table(near: view).map { table -> String in
-                    let tableFrame = table.convert(table.bounds, to: hosting)
-                    let clip = table.enclosingScrollView?.contentView
-                    let clipDescription = clip.map {
-                        "clipBounds=\(NSStringFromRect($0.bounds)), clipFrame=\(NSStringFromRect($0.convert($0.bounds, to: hosting))), postsBounds=\($0.postsBoundsChangedNotifications)"
-                    } ?? "clip=nil"
-                    return "\(ObjectIdentifier(table)) frame=\(NSStringFromRect(tableFrame)), \(clipDescription)"
-                } ?? "nil"
-                values.append("\(typeName):\(NSStringFromRect(frame)) resolves=\(resolved)")
-            }
-            for child in view.subviews { visit(child) }
+    @MainActor private static func nativeViewports(in view: NSView) -> [WorkspaceLazyViewportView] {
+        var result: [WorkspaceLazyViewportView] = []
+        func visit(_ current: NSView) {
+            if let viewport = current as? WorkspaceLazyViewportView,
+               !viewport.isHiddenOrHasHiddenAncestor, let scroll = viewport.scrollView,
+               scroll.visibleRect.width > 0, scroll.visibleRect.height > 0 { result.append(viewport) }
+            for child in current.subviews { visit(child) }
         }
-        visit(hosting)
-        return values.joined(separator: "; ")
+        visit(view)
+        return result
+    }
+
+    @MainActor private static func viewportGeometry(in hosting: NSView) -> String {
+        nativeViewports(in: hosting).map { viewport in
+            let frame = viewport.convert(viewport.bounds, to: hosting)
+            let clip = viewport.scrollView?.contentView
+            return "column=\(NSStringFromRect(frame)), clip=\(clip.map { NSStringFromRect($0.bounds) } ?? "nil"), materialized=\(viewport.materializedRows.count), anchor=\(String(describing: WorkspaceZoomScrollAnchors.remember(near: viewport)))"
+        }.joined(separator: "; ")
+    }
+
+    /// Scroll the actual native clip inside a materialized row. Reading these
+    /// existing marker frames never asks SwiftUI to construct hidden rows.
+    @MainActor private static func scroll(_ viewport: WorkspaceLazyViewportView, to id: String,
+                                          offset: CGFloat = 37, announcesUserGesture: Bool = true) throws {
+        guard let scroll = viewport.scrollView, let frame = viewport.materializedRows[id] else {
+            throw NSError(domain: "SearchWindowTests", code: 15,
+                          userInfo: [NSLocalizedDescriptionKey: "The target row \(id) is not materialized in its native viewport"])
+        }
+        if announcesUserGesture {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        }
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: frame.minY + offset))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        if announcesUserGesture {
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        }
     }
 
     @MainActor private static func editableTextView(in view: NSView) -> NSTextView? {
@@ -649,8 +670,9 @@ private enum SearchWindowTests {
         resize(window, hosting: hosting, width: 736)
         phase("entry.step await Project workspace mount")
         try await waitForNativeUI(100)
-        phase("entry.step lookup project-workspace")
-        try expect((try node(in: hosting, id: "project-workspace")).frame.width > 0,
+        let workspaceID = fixture.theme.workspaceStyle == .orbit ? "orbit-project-board" : "project-workspace"
+        phase("entry.step lookup \(workspaceID)")
+        try expect((try node(in: hosting, id: workspaceID)).frame.width > 0,
                    "The Alpha project workspace is mounted for its native Search entry")
         try expect(!nodes(in: hosting).contains { ["project-search", "explorer-search"].contains($0.identifier ?? "") },
                    "Projects uses the shared header Search without a duplicate inner global Search control")
@@ -721,17 +743,17 @@ private enum SearchWindowTests {
         try expect(state.searchDateAnchor == pagedAnchor
                    && visibleColumnIDs(in: hosting, window: window) == Array(groups[1...2].map(\.day)),
                    "A 736-point resize keeps the exact anchor and presents two dates")
-        let twoTables = nativeTables(in: hosting)
-        try expect(twoTables.count == 2 && Set(twoTables.map { ObjectIdentifier($0) }).count == 2,
-                   "Each visible two-column date owns an independent native List")
+        let twoColumns = nativeViewports(in: hosting)
+        try expect(twoColumns.count == 2 && Set(twoColumns.compactMap { $0.scrollView.map(ObjectIdentifier.init) }).count == 2,
+                   "Each visible two-column date owns an independent native scroll viewport")
         resize(window, hosting: hosting, width: 1_060)
         try expectNativeHostingWidth(1_060, window: window, hosting: hosting, context: "Three-column Search")
         try expect(state.searchDateAnchor == pagedAnchor
                    && visibleColumnIDs(in: hosting, window: window) == Array(groups[1...3].map(\.day)),
                    "A 1060-point resize keeps the exact anchor and presents three dates")
-        let threeTables = nativeTables(in: hosting)
-        try expect(threeTables.count == 3 && Set(threeTables.map { ObjectIdentifier($0) }).count == 3,
-                   "All three visible date columns bind to distinct recycled Lists")
+        let threeColumns = nativeViewports(in: hosting)
+        try expect(threeColumns.count == 3 && Set(threeColumns.compactMap { $0.scrollView.map(ObjectIdentifier.init) }).count == 3,
+                   "All three visible date columns bind to distinct bounded scroll viewports")
         resize(window, hosting: hosting, width: 380)
         try expectNativeHostingWidth(380, window: window, hosting: hosting, context: "Shrunk Search")
         try expect(state.searchDateAnchor == pagedAnchor
@@ -802,110 +824,133 @@ private enum SearchWindowTests {
         state.searchDateAnchor = groups[0].day
         state.searchColumnScrollIDs.removeAll()
         try await waitForNativeUI(400)
-        let tables = nativeTables(in: hosting).sorted {
+        let columns = nativeViewports(in: hosting).sorted {
             $0.convert($0.bounds, to: hosting).minX < $1.convert($1.bounds, to: hosting).minX
         }
-        try expect(tables.count == 3, "Three date columns expose three native scroll tables")
+        try expect(columns.count == 3, "Three date columns expose three independent native clip views")
         var remembered: [String: String] = [:]
         for index in groups.indices {
-            let table = tables[index]
             let targetRows = [12, 25, 38]
-            table.scrollRowToVisible(targetRows[index])
-            try await waitForNativeUI(400)
-            let firstVisibleRow = table.rows(in: table.visibleRect).location
-            try expect(groups[index].items.indices.contains(firstVisibleRow),
-                       "Column \(index + 1) reports a valid first visible logical row")
-            let expectedID = groups[index].items[firstVisibleRow].id
-            var storedID = state.searchColumnScrollIDs[groups[index].day]
-            for _ in 0..<8 where storedID != expectedID {
-                try await waitForNativeUI(80)
-                storedID = state.searchColumnScrollIDs[groups[index].day]
+            let target = groups[index].items[targetRows[index]].id
+            state.searchColumnScrollIDs[groups[index].day] = target
+            try await waitForNativeUI(650)
+            try scroll(columns[index], to: target)
+            try await waitForNativeUI(180)
+            guard let actual = WorkspaceZoomScrollAnchors.remember(near: columns[index]) else {
+                throw NSError(domain: "SearchWindowTests", code: 16,
+                              userInfo: [NSLocalizedDescriptionKey: "The real date viewport has no visible row marker"])
             }
-            let storedBeforeManualPost = storedID
-            var storedAfterManualPost: String?
-            if storedBeforeManualPost != expectedID, let clip = table.enclosingScrollView?.contentView {
-                NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clip)
-                try await waitForNativeUI(180)
-                storedAfterManualPost = state.searchColumnScrollIDs[groups[index].day]
-            }
-            try expect(storedBeforeManualPost == expectedID,
-                       "Column \(index + 1) remembers the row visible in its own table; expected \(expectedID), stored before manual notification \(String(describing: storedBeforeManualPost)), stored after manual notification \(String(describing: storedAfterManualPost)), all stored IDs \(state.searchColumnScrollIDs), native geometry \(viewportGeometry(in: hosting))")
+            try expect(actual.itemID == target && abs(actual.offset - 37) < 2,
+                       "Column \(index + 1) reports the intended row \(target)+37; actual=\(actual), geometry=\(viewportGeometry(in: hosting))")
+            try expect(state.searchColumnScrollIDs[groups[index].day] == actual.itemID,
+                       "Column \(index + 1) remembers its actual first visible row; geometry \(viewportGeometry(in: hosting))")
             for (day, id) in remembered {
                 try expect(state.searchColumnScrollIDs[day] == id,
                            "Scrolling column \(index + 1) does not overwrite another date's viewport")
             }
-            remembered[groups[index].day] = expectedID
+            remembered[groups[index].day] = actual.itemID
         }
         try expect(Set(remembered.values).count == 3,
                    "Three date columns retain three independent presentation IDs")
     }
 
-    /// A bounds callback deliberately defers its AppState write until the next
-    /// main-queue turn. A query refinement in that gap must invalidate the
-    /// pending viewport generation instead of restoring stale Search position.
-    @MainActor private static func checkDeferredViewportResetRace(_ fixture: SearchWindowFixture) async throws {
+    /// Exercise the real mounted column's deferred native bounds callback.
+    /// Refining the query in that gap must invalidate the old binding, without
+    /// asking a variable-height native table to remeasure itself from layout.
+    @MainActor private static func checkDeferredViewportResetRace(_ fixture: SearchWindowFixture,
+                                                                  hosting: NSView, window: NSWindow) async throws {
         let state = fixture.state
-        state.updateGlobalSearch("viewport deferred reset seed")
-        let day = "2099-12-31"
-        let rowIDs = ["capture:viewport-race-0", "capture:viewport-race-1"]
-
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 240),
-                            styleMask: [.borderless], backing: .buffered, defer: false)
-        panel.isReleasedWhenClosed = false
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 240))
-        let dataSource = SearchWindowTableDataSource(count: rowIDs.count)
-        let table = SearchViewportProbeTable(frame: NSRect(x: 0, y: 0, width: 360, height: 240))
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("viewport-race-column"))
-        column.width = 360
-        table.addTableColumn(column)
-        table.headerView = nil
-        table.rowHeight = 44
-        table.dataSource = dataSource
-        table.reloadData()
-        let scroll = NSScrollView(frame: root.bounds)
-        scroll.documentView = table
-        root.addSubview(scroll)
-        let marker = SearchColumnViewport.Marker(frame: root.bounds)
-        root.addSubview(marker)
-        panel.contentView = root
-        panel.orderFront(nil)
-
-        let coordinator = SearchColumnViewport.Coordinator(state: state, day: day)
-        coordinator.rowIDs = rowIDs
-        defer {
-            coordinator.stop()
-            panel.orderOut(nil)
-            panel.contentView = nil
-            panel.close()
-            _ = dataSource // Keep the weak NSTableView data source alive through teardown.
+        resize(window, hosting: hosting, width: 380)
+        state.updateGlobalSearch(columnViewportQuery)
+        guard let group = state.searchDateGroups.first else { return }
+        state.searchDateAnchor = group.day
+        let target = group.items[12].id
+        state.searchColumnScrollIDs[group.day] = target
+        try await waitForNativeUI(650)
+        guard let viewport = nativeViewports(in: hosting).first, let clip = viewport.scrollView?.contentView else {
+            throw NSError(domain: "SearchWindowTests", code: 17,
+                          userInfo: [NSLocalizedDescriptionKey: "The deferred-race fixture has no real native Search viewport"])
         }
+        try scroll(viewport, to: target)
+        try await waitForNativeUI(120)
+        try expect(clip.postsBoundsChangedNotifications,
+                   "The real bounded viewport installs its native bounds observer")
 
-        root.layoutSubtreeIfNeeded()
-        scroll.layoutSubtreeIfNeeded()
-        coordinator.connect(from: marker)
-        try await waitForNativeUI(100)
-        try expect(scroll.contentView.postsBoundsChangedNotifications,
-                   "The isolated native viewport installs its bounds observer")
-
+        let changedRow = group.items[13].id
         state.searchColumnScrollIDs.removeAll()
-        let readsBeforeNotification = table.rowGeometryReads
-        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: scroll.contentView)
-        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: scroll.contentView)
-        try expect(table.rowGeometryReads == readsBeforeNotification,
-                   "Bounds notifications during layout never synchronously ask the search table to measure rows")
-        try await waitForNativeUI()
-        try expect(state.searchColumnScrollIDs[day] == rowIDs[0],
-                   "The viewport race fixture proves its deferred native row write is active")
+        try scroll(viewport, to: changedRow, offset: 0, announcesUserGesture: false)
+        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clip)
+        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clip)
+        try expect(state.searchColumnScrollIDs.isEmpty,
+                   "Native bounds notifications defer Search state writes beyond the current layout turn")
+        try await waitForNativeUI(120)
+        try expect(state.searchColumnScrollIDs[group.day] == changedRow,
+                   "The real deferred viewport callback remembers the changed first visible row")
 
         state.searchColumnScrollIDs.removeAll()
         let revision = state.searchPositionRevision
-        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        try scroll(viewport, to: target, offset: 0, announcesUserGesture: false)
+        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clip)
         state.query = "viewport deferred reset replacement"
         try expect(state.searchPositionRevision == revision &+ 1 && state.searchColumnScrollIDs.isEmpty,
                    "Changing Search words synchronously clears position and advances its generation")
-        try await waitForNativeUI()
+        try await waitForNativeUI(180)
         try expect(state.searchColumnScrollIDs.isEmpty,
-                   "A deferred native viewport callback cannot repopulate position after the query reset")
+                   "A deferred old-column callback cannot repopulate position after the query reset")
+    }
+
+    @MainActor private static func checkResultKeyboard(_ fixture: SearchWindowFixture,
+                                                        hosting: NSView, window: NSWindow,
+                                                        application: NSApplication) async throws {
+        guard !skipsKeyboardVerification else { return }
+        let state = fixture.state
+        resize(window, hosting: hosting, width: 380)
+        state.updateGlobalSearch(columnViewportQuery)
+        guard let group = state.searchDateGroups.first else { return }
+        state.searchDateAnchor = group.day
+        let index = 15 // Deliberately cross a lazy-group boundary in both directions.
+        let target = group.items[index]
+        state.searchColumnScrollIDs[group.day] = target.id
+        try await waitForNativeUI(650)
+        guard let capture = target.captureEntry?.capture,
+              let nextCapture = group.items[index + 1].captureEntry?.capture,
+              let viewport = nativeViewports(in: hosting).first else { return }
+        try scroll(viewport, to: target.id)
+        try await waitForNativeUI(120)
+        let control = try node(in: hosting, id: "search-select-\(nextCapture.id.uuidString)")
+        try expect(control.requestFocus(), "A real Search result accepts native keyboard focus")
+        try await waitForNativeUI(100)
+        let beforeUp = WorkspaceZoomScrollAnchors.remember(near: viewport)
+        try expect(state.searchColumnScrollIDs[group.day] == target.id && beforeUp?.itemID == target.id
+                   && abs((beforeUp?.offset ?? -100) - 37) < 2,
+                   "The following card has native focus while the preceding row remains clipped and is the observed position")
+        sendKey(application, window: window, code: 126, characters: "\u{f700}")
+        try await waitForNativeUI(650)
+        guard let targetFrame = viewport.materializedRows[target.id], let clip = viewport.scrollView?.contentView else {
+            throw NSError(domain: "SearchWindowTests", code: 18,
+                          userInfo: [NSLocalizedDescriptionKey: "Same-ID keyboard reveal lost its actual target row"])
+        }
+        try expect(state.searchSelectedResultID == target.id && state.searchColumnScrollIDs[group.day] == target.id
+                   && targetFrame.minY >= clip.bounds.minY - 0.5,
+                   "Up reveals the preceding card's heading even when its ID already equals the observed viewport position")
+        sendKey(application, window: window, code: 125, characters: "\u{f701}")
+        try await waitForNativeUI(650)
+        let next = group.items[index + 1]
+        try expect(state.route == .search && state.searchSelectedResultID == next.id
+                   && nativeViewports(in: hosting).first?.materializedRows[next.id] != nil,
+                   "Down moves focus and selection to a materialized result across a lazy-group boundary")
+        sendKey(application, window: window, code: 126, characters: "\u{f700}")
+        try await waitForNativeUI(450)
+        try expect(state.searchSelectedResultID == target.id,
+                   "Up returns keyboard selection to the preceding result across the group boundary")
+        sendKey(application, window: window, code: 36, characters: "\r")
+        try await waitForNativeUI(150)
+        try expect(state.route == .detail && state.selectedCapture?.id == capture.id,
+                   "Return opens the keyboard-selected Search result's actual capture")
+        try press(hosting, id: "board-back")
+        try await waitForNativeUI(650)
+        try expect(state.route == .search && state.searchSelectedResultID == target.id,
+                   "Back retains the keyboard-selected result after native Return activation")
     }
 
     @MainActor private static func checkNoteRouting(_ fixture: SearchWindowFixture,
@@ -971,6 +1016,22 @@ private enum SearchWindowTests {
         return responder
     }
 
+    @MainActor private static func openBubbleProjectMenu(in filterView: NSView) async throws {
+        try press(filterView, id: "search-project-picker")
+        // The popover mounts its nested SwiftUI menu on the main actor. Wait
+        // for a visible project choice, leaving that actor available between reads.
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        repeat {
+            try await waitForNativeUI(40)
+            if let menu = lookupNode(in: filterView, id: "bubble-action-menu").0,
+               menu.label == "Choose a project",
+               let first = lookupNode(in: filterView, id: "Choose a project-choice-all").0,
+               first.role == "AXButton", first.frame.width > 0, first.frame.height > 0 { return }
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        throw NSError(domain: "SearchWindowTests", code: 17,
+                      userInfo: [NSLocalizedDescriptionKey: "The Project button did not present its visible All projects choice in Search filters"])
+    }
+
     @MainActor private static func checkFilterKeyboard(_ filterPopover: (NSWindow, NSView),
                                                         hosting: NSView, state: AppState,
                                                         application: NSApplication) async throws {
@@ -988,11 +1049,6 @@ private enum SearchWindowTests {
                 application.postEvent(event, atStart: false)
                 try await waitForNativeUI(200)
             }
-            func openOptions() async throws {
-                try press(filterPopover.1, id: "search-project-picker")
-                try await waitForNativeUI(220)
-                _ = try node(in: filterPopover.1, id: "bubble-action-menu")
-            }
             func keyContext() -> String {
                 let key = application.keyWindow
                 return "target=\(filterPopover.0.windowNumber) key=\(key?.windowNumber.description ?? "nil")"
@@ -1000,14 +1056,14 @@ private enum SearchWindowTests {
                     + " menu=\(lookupNode(in: filterPopover.1, id: "bubble-action-menu").0 != nil)"
                     + " filters=\(popover(containing: "search-filters-popover")?.0.windowNumber.description ?? "nil")"
             }
-            try await openOptions()
+            try await openBubbleProjectMenu(in: filterPopover.1)
             let keyBefore = keyContext()
             try await sendMenuKey(125, "\u{f701}")
             try await sendMenuKey(36, "\r")
             try expect(lookupNode(in: filterPopover.1, id: "bubble-action-menu").0 == nil
                        && filterPopover.0.isVisible && state.searchUnfiledOnly,
                        "Down and Return choose a Bubble project while retaining the parent Search filters (before: \(keyBefore), after: \(keyContext()))")
-            try await openOptions()
+            try await openBubbleProjectMenu(in: filterPopover.1)
             try await sendMenuKey(53, "\u{1b}")
             try expect(lookupNode(in: filterPopover.1, id: "bubble-action-menu").0 == nil
                        && filterPopover.0.isVisible && state.searchUnfiledOnly,
@@ -1233,11 +1289,6 @@ private enum SearchWindowTests {
         }
         let presented = try await openFilters()
         if fixture.theme.workspaceStyle == .bubble {
-            func openProjectMenu(in view: NSView) async throws {
-                try press(view, id: "search-project-picker")
-                try await waitForNativeUI(250)
-                _ = try node(in: view, id: "bubble-action-menu")
-            }
             func optionID(_ value: String) -> String { "Choose a project-choice-" + value }
             func assertOptions(in view: NSView) throws {
                 let items = nodes(in: view).filter { $0.role == "AXButton" && $0.identifier?.hasPrefix(optionID("")) == true }
@@ -1246,7 +1297,7 @@ private enum SearchWindowTests {
                            "Bubble Project choices retain their sort order and unique identifiers for colliding titles")
             }
             func select(_ value: String, project: String?, unfiled: Bool, in view: NSView) async throws {
-                try await openProjectMenu(in: view)
+                try await openBubbleProjectMenu(in: view)
                 try press(view, id: optionID(value))
                 try await waitForNativeUI(200)
                 try expect(lookupNode(in: view, id: "bubble-action-menu").0 == nil
@@ -1255,7 +1306,7 @@ private enum SearchWindowTests {
                            && state.newNoteProject == noteProject && state.newTaskDraft.destination == taskDestination,
                            "An accessible Bubble Project action closes once and applies the exact scope " + value)
             }
-            try await openProjectMenu(in: presented.1)
+            try await openBubbleProjectMenu(in: presented.1)
             try assertOptions(in: presented.1)
             try expect(try node(in: presented.1, id: optionID("all")).label == node(in: presented.1, id: optionID("project:All projects")).label,
                        "The built-in All projects and same-named saved project have separate controls")
@@ -1274,7 +1325,7 @@ private enum SearchWindowTests {
             state.selectSearchProject("Beta Studio")
             let externalRevision = state.searchPositionRevision
             try state.workspace.createProject(name: insertedName, colorHex: "7568D8")
-            try await openProjectMenu(in: presented.1)
+            try await openBubbleProjectMenu(in: presented.1)
             try assertOptions(in: presented.1)
             var removed = state.workspace.snapshot
             for name in [insertedName, "All projects", "Beta Studio"] {
@@ -1300,7 +1351,7 @@ private enum SearchWindowTests {
                     let frame = try node(in: compact.1, id: "search-project-picker").frame
                     try expect(frame.width >= 80 && frame.height >= 16 && compact.0.frame.insetBy(dx: -1, dy: -1).contains(frame),
                                "The selected long project remains usable inside the compact Bubble filter")
-                    try await openProjectMenu(in: compact.1)
+                    try await openBubbleProjectMenu(in: compact.1)
                     let longOption = try node(in: compact.1, id: optionID("project:" + longName))
                     try expect(longOption.label == longName && longOption.frame.width <= compact.0.frame.width,
                                "The Bubble choice exposes the complete title without extending outside its menu")
@@ -1435,7 +1486,8 @@ private enum SearchWindowTests {
             throw NSError(domain: "SearchWindowTests", code: 10,
                           userInfo: [NSLocalizedDescriptionKey: "The production Search filter popover did not open"])
         }
-        for id in ["search-project-picker", "search-type-picker", "search-source-picker", "search-date-mode"] {
+        for id in ["search-project-picker", "search-type-picker", "search-source-picker", "search-ai-tool-picker",
+                   "search-mcp-server-picker", "search-date-mode"] {
             try expect((try node(in: filterPopover.1, id: id)).frame.width > 0,
                        "\(id) is present in the native Search filter popover")
         }
@@ -1446,10 +1498,12 @@ private enum SearchWindowTests {
         state.selectSearchProject("Alpha Project")
         state.filter = .tasks
         state.searchSource = "Fictional Editor"
+        state.searchAIWorkFilter = AIWorkFilter(tool: "Claude", mcpServer: "fictional-editor")
         state.setSearchDay(fixture.datedCaptures[2].capturedAt)
         state.showSearchContext = true
         try await waitForNativeUI()
-        for id in ["search-chip-project", "search-chip-type", "search-chip-source", "search-chip-date"] {
+        for id in ["search-chip-project", "search-chip-type", "search-chip-source", "search-chip-date",
+                   "search-chip-ai-tool", "search-chip-mcp-server"] {
             try expect((try node(in: hosting, id: id)).frame.width > 0, "\(id) is a visible removable refinement chip")
         }
         let query = state.query
@@ -1459,6 +1513,7 @@ private enum SearchWindowTests {
                    && state.filter == .all && state.searchSource == nil && state.searchScope == .all
                    && !state.showSearchContext,
                    "Clear filters retains the words and clears every visible refinement")
+        try expect(!state.searchAIWorkFilter.isActive, "Clear filters removes both AI refinements")
     }
 
     @MainActor private static func checkRecyclingAndLiveInsertion(_ fixture: SearchWindowFixture,
@@ -1472,58 +1527,53 @@ private enum SearchWindowTests {
                           userInfo: [NSLocalizedDescriptionKey: "The 2000-row viewport fixture did not match"])
         }
         state.searchDateAnchor = group.day
-        phase("recycling.step await initial List mount")
         try await waitForNativeUI(400)
-        phase("recycling.step inspect native table and realized rows")
-        let tables = nativeTables(in: hosting)
-        try expect(tables.count == 1 && tables[0].numberOfRows == 2_000,
-                   "A 2000-result day uses one native List with all logical rows")
-        let table = tables[0]
-        var realized: [(NSTableRowView, Int)] = []
-        table.enumerateAvailableRowViews { row, index in realized.append((row, index)) }
-        try expect(!realized.isEmpty && realized.count < 80,
-                   "The native List realizes a bounded set of rows (\(realized.count) of 2000)")
+        let columns = nativeViewports(in: hosting)
+        try expect(columns.count == 1 && group.items.count == 2_000,
+                   "A 2000-result day retains all logical results in one native scroll viewport")
+        let viewport = columns[0]
+        let realizedCount = viewport.materializedRows.count
+        try expect(realizedCount > 0 && realizedCount < 80,
+                   "The bounded lazy column realizes a limited set of real card surfaces (\(realizedCount) of 2000)")
+        let visibleIDs = viewport.materializedRows.filter { _, frame in
+            frame.intersects(viewport.scrollView?.contentView.bounds ?? .zero)
+        }.keys
         var visibleAXResults = 0
-        for (row, _) in realized where row.frame.intersects(table.visibleRect) {
-            visibleAXResults += nodes(in: row, maximumDepth: 25).filter { $0.identifier?.hasPrefix("search-result-") == true }.count
+        for id in visibleIDs {
+            if materializedAXCard(in: hosting, rowID: id) != nil { visibleAXResults += 1 }
         }
-        try expect(visibleAXResults < 80, "Visible-row accessibility remains bounded without materializing the archive")
+        try expect(visibleAXResults > 0 && visibleAXResults < 80 && viewport.materializedRows.count < 80,
+                   "Visible-card accessibility is reachable without materializing the archive")
 
-        phase("recycling.step scroll native table to row 1000")
-        table.scrollRowToVisible(1_000)
-        phase("recycling.step await scrolled viewport memory")
-        try await waitForNativeUI(550)
-        var remembered = state.searchColumnScrollIDs[group.day]
-        for _ in 0..<8 where remembered == nil {
-            try await waitForNativeUI(100)
-            remembered = state.searchColumnScrollIDs[group.day]
-        }
-        guard let remembered else {
+        phase("recycling.step materialize real row 1000 then scroll within the card")
+        let target = group.items[1_000].id
+        state.searchColumnScrollIDs[group.day] = target
+        try await waitForNativeUI(650)
+        try scroll(viewport, to: target)
+        try await waitForNativeUI(180)
+        guard let before = WorkspaceZoomScrollAnchors.remember(near: viewport) else {
             throw NSError(domain: "SearchWindowTests", code: 12,
-                          userInfo: [NSLocalizedDescriptionKey: "SearchColumnViewport did not remember the first visible recycled row"])
+                          userInfo: [NSLocalizedDescriptionKey: "The bounded Search viewport did not expose its actual visible row"])
         }
-        func viewportDiagnostic(_ phaseName: String) {
-            let visible = table.rows(in: table.visibleRect)
-            let current = state.searchDateGroups.first { $0.day == group.day }
-            let rememberedRow = current?.items.firstIndex { $0.id == remembered }
-            let viewport = state.searchColumnViewports[group.day]
-            phase("viewport diagnostic \(phaseName): visible=\(visible), rememberedRow=\(String(describing: rememberedRow)), bounds=\(table.visibleRect), stored=\(String(describing: viewport))")
-        }
-        viewportDiagnostic("before insertion")
+        let remembered = before.itemID
+        try expect(remembered == target && abs(before.offset - 37) < 2,
+                   "Deep row navigation reaches the requested real card and preserves an intra-card reading offset")
+        try expect(state.searchColumnScrollIDs[group.day] == remembered && viewport.materializedRows.count < 80,
+                   "Native scrolling remembers the deep visible row while keeping card realization bounded")
         state.searchSelectedResultID = remembered
-        let anchor = state.searchDateAnchor
+        let dateAnchor = state.searchDateAnchor
         phase("recycling.step save live matching capture")
         _ = try fixture.store.capture(text: "\(viewportQuery) live insertion", at: fixture.stressDay.addingTimeInterval(10_000),
                                       projectName: "Alpha Project")
-        phase("recycling.step live save returned; await List update")
         try await waitForNativeUI(650)
-        viewportDiagnostic("after insertion")
-        phase("recycling.step assert live List position and row count")
-        try expect(state.searchDateAnchor == anchor && state.searchSelectedResultID == remembered,
+        let afterInsertion = WorkspaceZoomScrollAnchors.remember(near: viewport)
+        phase("viewport diagnostic after insertion: \(viewportGeometry(in: hosting))")
+        try expect(state.searchDateAnchor == dateAnchor && state.searchSelectedResultID == remembered,
                    "A live matching save keeps the date anchor and selected presentation ID")
-        try expect(state.searchColumnScrollIDs[group.day] == remembered,
-                   "A live matching save keeps the visible recycled row anchor")
-        try expect(nativeTables(in: hosting).first?.numberOfRows == 2_001,
+        try expect(state.searchColumnScrollIDs[group.day] == remembered
+                   && afterInsertion?.itemID == remembered && abs((afterInsertion?.offset ?? -100) - before.offset) < 2,
+                   "A live matching save preserves the exact row and within-card reading offset")
+        try expect(state.searchDateGroups.first(where: { $0.day == group.day })?.items.count == 2_001,
                    "The held viewport receives the new matching result")
 
         let capturePrefix = "capture:"
@@ -1532,27 +1582,66 @@ private enum SearchWindowTests {
             throw NSError(domain: "SearchWindowTests", code: 13,
                           userInfo: [NSLocalizedDescriptionKey: "The remembered viewport row is not a capture presentation ID"])
         }
-        phase("recycling.step press deep visible Search result")
+        phase("recycling.step open deep visible Search result")
         try press(hosting, id: "search-select-\(rememberedID.uuidString)")
-        phase("recycling.step detail press returned; await detail route")
         try await waitForNativeUI()
-        try expect(state.route == .detail, "A visible card in the deep recycled viewport opens compact details")
+        try expect(state.route == .detail, "A visible card in the deep bounded viewport opens compact details")
         phase("recycling.step press Back from deep detail")
         try press(hosting, id: "board-back")
-        phase("recycling.step Back returned; await restored List")
-        try await waitForNativeUI(450)
-        phase("recycling.step inspect restored native viewport")
+        try await waitForNativeUI(800)
         try expect(state.route == .search && state.searchColumnScrollIDs[group.day] == remembered,
                    "Back from a deeply scrolled result preserves the exact stored row ID")
-        guard let restoredGroup = state.searchDateGroups.first(where: { $0.day == group.day }),
-              let restoredTable = nativeTables(in: hosting).first else {
+        guard let restoredViewport = nativeViewports(in: hosting).first,
+              let restored = WorkspaceZoomScrollAnchors.remember(near: restoredViewport) else {
             throw NSError(domain: "SearchWindowTests", code: 14,
-                          userInfo: [NSLocalizedDescriptionKey: "The recycled date column did not return after capture details"])
+                          userInfo: [NSLocalizedDescriptionKey: "The bounded date viewport did not return after capture details"])
         }
-        let restoredFirstRow = restoredTable.rows(in: restoredTable.visibleRect).location
-        try expect(restoredGroup.items.indices.contains(restoredFirstRow)
-                   && restoredGroup.items[restoredFirstRow].id == remembered,
-                   "The native List restores the remembered result as its first visible row")
+        try expect(restored.itemID == remembered && abs(restored.offset - before.offset) < 2,
+                   "Back restores the same native card and its exact within-card reading position")
+        try expect(restoredViewport.materializedRows.count < 80,
+                   "Deep Back restoration keeps the number of native card surfaces bounded")
+
+        // A user's first scroll takes priority over still-pending lazy reveal.
+        let pending = state.searchDateGroups.first(where: { $0.day == group.day })!.items[1_800].id
+        state.searchColumnScrollIDs[group.day] = pending
+        try await Task.sleep(for: .milliseconds(5))
+        guard let interruptedViewport = nativeViewports(in: hosting).first,
+              interruptedViewport.scrollView != nil,
+              let userRow = interruptedViewport.materializedRows.sorted(by: { $0.value.minY < $1.value.minY })
+                .first(where: { $0.key != pending && $0.value.width > 1 && $0.value.height > 20 }) else {
+            throw NSError(domain: "SearchWindowTests", code: 19,
+                          userInfo: [NSLocalizedDescriptionKey: "The navigation-interruption fixture has no actual materialized row"])
+        }
+        try scroll(interruptedViewport, to: userRow.key, offset: 11)
+        guard let userAnchor = WorkspaceZoomScrollAnchors.remember(near: interruptedViewport) else {
+            throw NSError(domain: "SearchWindowTests", code: 20,
+                          userInfo: [NSLocalizedDescriptionKey: "The user's interrupted native viewport has no readable anchor"])
+        }
+        try await waitForNativeUI(250)
+        let afterUserScroll = WorkspaceZoomScrollAnchors.remember(near: interruptedViewport)
+        try expect(afterUserScroll?.itemID == userAnchor.itemID
+                   && abs((afterUserScroll?.offset ?? -100) - userAnchor.offset) < 2,
+                   "Native user scrolling cancels a pending deep reveal and preserves its within-card offset; before=\(userAnchor), after=\(String(describing: afterUserScroll)), position=\(state.searchColumnScrollIDs), geometry=\(viewportGeometry(in: hosting))")
+
+        // Legacy wheel events can report didLive without willStart or didEnd.
+        let legacyPending = state.searchDateGroups.first(where: { $0.day == group.day })!.items[1_500].id
+        state.searchColumnScrollIDs[group.day] = legacyPending
+        try await Task.sleep(for: .milliseconds(5))
+        guard let legacyViewport = nativeViewports(in: hosting).first,
+              let legacyScroll = legacyViewport.scrollView,
+              let legacyRow = legacyViewport.materializedRows.sorted(by: { $0.value.minY < $1.value.minY })
+                .first(where: { $0.key != legacyPending && $0.value.width > 1 && $0.value.height > 20 }) else {
+            throw NSError(domain: "SearchWindowTests", code: 21,
+                          userInfo: [NSLocalizedDescriptionKey: "The legacy-wheel interruption fixture has no actual materialized row"])
+        }
+        try scroll(legacyViewport, to: legacyRow.key, offset: 13, announcesUserGesture: false)
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: legacyScroll)
+        let legacyAnchor = WorkspaceZoomScrollAnchors.remember(near: legacyViewport)
+        try await waitForNativeUI(250)
+        let afterLegacyScroll = WorkspaceZoomScrollAnchors.remember(near: legacyViewport)
+        try expect(legacyAnchor != nil && afterLegacyScroll?.itemID == legacyAnchor?.itemID
+                   && abs((afterLegacyScroll?.offset ?? -100) - (legacyAnchor?.offset ?? 100)) < 2,
+                   "An unbracketed legacy wheel event cancels pending navigation and preserves its within-card offset")
     }
 
     @MainActor private static func benchmarkSearch(root: URL, defaults: UserDefaults) throws -> [String: Any] {
@@ -1793,9 +1882,11 @@ private enum SearchWindowTests {
         phase("viewport: independent native date columns")
         try await checkIndependentColumnViewports(fixture, hosting: hosting, window: window)
         phase("viewport: stale deferred write invalidation")
-        try await checkDeferredViewportResetRace(fixture)
+        try await checkDeferredViewportResetRace(fixture, hosting: hosting, window: window)
         phase("routing: compact details and expanded preview")
         try await checkCaptureRouting(fixture, hosting: hosting, window: window)
+        phase("keyboard: result navigation across lazy groups and Return activation")
+        try await checkResultKeyboard(fixture, hosting: hosting, window: window, application: application)
         phase("routing: editable project note and Back")
         try await checkNoteRouting(fixture, hosting: hosting, window: window)
         phase("filters: controls, keyboard or explicit Done, chips and clear")

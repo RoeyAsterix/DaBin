@@ -360,7 +360,11 @@ private final class WorkspaceTestEvent: NSEvent {
         try expect(input.perform(.forward) && state.route == .reminders,
             "The disabled workspace still permits Forward after a fluid Back gesture")
 
-        let capture = try state.store.capture(text: "Fictional preview for independent workspace zoom preference.")[0]
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let png = bitmap.representation(using: .png, properties: [:])!
+        let capture = try await state.store.importData(png, filename: "Workspace zoom preference.png")
         state.openCapture(capture.id)
         let preview = state.captureZoomState(for: capture)
         preview.updateGeometry(viewport: CGSize(width: 200, height: 160), content: CGSize(width: 800, height: 600))
@@ -417,6 +421,24 @@ private final class WorkspaceTestEvent: NSEvent {
             "The explicit preview reset shortcut remains available while magnification is locked")
         zoom.isZoomEnabled = true
         try expect(preview.isEnabled && input.enabled(.zoomIn), "Cached preview input follows reenabling immediately")
+        let caption = try state.store.createNote(text: "Fixed-scale text caption")
+        state.openCapture(caption.id)
+        let captionZoom = state.captureZoomState(for: caption)
+        let fixedScale = captionZoom.scale
+        for command in ["+", "-", "0"] {
+            try expect(input.key(key(command, window: window)) && captionZoom.scale == fixedScale
+                && zoom.factor == workspaceFactor, "A native document responder cannot magnify a text caption using ⌘\(command)")
+        }
+        try expect(!input.enabled(.zoomIn) && !input.enabled(.zoomOut) && !input.enabled(.resetZoom),
+            "The automatic zoom commands are unavailable for a text caption")
+        for phase in [NSEvent.Phase.began, .changed, .ended] {
+            let pinch = WorkspaceTestEvent(.magnify, window: window, point: CGPoint(x: 50, y: 50),
+                phase: phase, magnification: 0.2)
+            try expect(input.admitPreviewGesture(pinch) == .consumed,
+                "The caption consumes a native pinch through its complete gesture lifecycle")
+        }
+        try expect(input.owner == nil && !captionZoom.isEnabled && zoom.factor == workspaceFactor,
+            "A blocked pinch leaves neither a workspace scale change nor a pending gesture")
         document.removeFromSuperview(); window.makeFirstResponder(host); input.cancel()
         state.openLibrary(); zoom.isEnabled = true
         let beforeQueuedMasterDisable = zoom.factor

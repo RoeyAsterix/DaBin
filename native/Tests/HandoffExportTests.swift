@@ -46,7 +46,28 @@ struct HandoffExportTests {
         try expect(reviewed.entries(selected: reviewed.defaultSelection, brief: "Brief", includeApproval: false)
                    .first?.text?.contains("Approved ") == false, "Export honors the approval privacy toggle")
         let savedURL = try require(store.managedURL(for: approved))
+        let expectedSaved = try OriginalFileStorage.verify(savedURL)
+        let downloaded = root.appendingPathComponent("Downloaded proposal.txt")
+        try AIWorkDownloadSource.saved(savedURL, expected: expectedSaved)
+            .writeCopy(filename: "proposal.txt", to: downloaded)
+        try expect(try Data(contentsOf: downloaded) == monday,
+                   "Download publishes the verified saved version to a previously empty destination")
+        do {
+            try AIWorkDownloadSource.saved(savedURL, expected: expectedSaved)
+                .writeCopy(filename: "proposal.txt", to: downloaded)
+            try expect(false, "A second download cannot replace an existing user file")
+        } catch AIWorkDownloadError.fileAlreadyExists { }
+        try expect(try Data(contentsOf: downloaded) == monday,
+                   "A download collision leaves the first file intact")
         try tuesday.write(to: savedURL)
+        let changedDownload = root.appendingPathComponent("Changed download.txt")
+        do {
+            try AIWorkDownloadSource.saved(savedURL, expected: expectedSaved)
+                .writeCopy(filename: "proposal.txt", to: changedDownload)
+            try expect(false, "A changed saved original cannot be downloaded as the approved version")
+        } catch AIWorkDownloadError.unavailableSavedFile { }
+        try expect(!FileManager.default.fileExists(atPath: changedDownload.path),
+                   "A failed verified download removes its empty destination placeholder")
         let zip = root.appendingPathComponent("Approved.zip")
         try ShelfExport.write(reviewed.entries(selected: reviewed.defaultSelection, brief: "Use the approved proposal."), to: zip)
         let out = try unpack(zip)
@@ -110,6 +131,39 @@ struct HandoffExportTests {
         let duplicate = try HandoffExportPlan.prepare([HandoffExportCandidate(capture: visible, store: store),
                                                        HandoffExportCandidate(capture: visible, store: store)])
         try expect(Set(duplicate.items.compactMap { $0.entry?.name }).count == 2, "Collision naming preserves both reviewed payloads")
+
+        // A valid native filename may exceed the archive's conservative stem
+        // limit. Export must retain its type so the reviewed copy still opens.
+        let longName = String(repeating: "é", count: 110) + ".pdf"
+        let longFirst = try await store.importData(Data("First PDF bytes".utf8), filename: longName)
+        let longSecond = try await store.importData(Data("Second PDF bytes".utf8), filename: longName)
+        let longText = try store.capture(text: String(repeating: "🧪", count: 70))[0]
+        let longCaptures = [longFirst, longSecond, longText]
+        let longReview = try HandoffExportPlan.prepare(longCaptures.map { HandoffExportCandidate(capture: $0, store: store) })
+        let longEntries = longReview.items.compactMap(\.entry)
+        try expect(longEntries.count == 3 && longEntries[0].name.hasSuffix(".pdf")
+                   && longEntries[1].name.hasSuffix(" (2).pdf") && longEntries[2].name.hasSuffix(".txt"),
+                   "Handoff review preserves file extensions for long Unicode filenames and text titles")
+        let directEntries = try ShelfExport.entries(for: longCaptures, store: store)
+        try expect(directEntries.map(\.name) == longEntries.map(\.name),
+                   "Direct Shelf export uses the same safe names as reviewed export")
+        try expect(ShelfExport.safeFilename("proposal.final.pdf") == "proposal.final.pdf"
+                   && ShelfExport.safeFilename("archive.tar.gz") == "archive.tar.gz"
+                   && ShelfExport.safeFilename(".draft.txt") == "draft.txt",
+                   "Ordinary multi-dot names and the existing hidden-name sanitization remain stable")
+        let unsafeNames = ["", ".", "..", "../../outside.pdf", "folder\\outside.pdf", "name:\u{0}.txt",
+                           String(repeating: "🧪", count: 100) + "." + String(repeating: "é", count: 100)]
+        try expect(unsafeNames.map(ShelfExport.safeFilename).allSatisfy { name in
+            !name.isEmpty && name != "." && name != ".." && name.utf8.count <= 255
+                && !name.contains("/") && !name.contains("\\") && !name.contains(":")
+                && name.rangeOfCharacter(from: .controlCharacters) == nil
+        }, "Export naming bounds both long components and never restores paths or control characters")
+        let longZIP = root.appendingPathComponent("Long-names.zip")
+        try ShelfExport.write(longReview.entries(selected: longReview.defaultSelection, brief: "Long names"), to: longZIP)
+        let longOut = try unpack(longZIP)
+        try expect(try Data(contentsOf: longOut.appendingPathComponent(longEntries[0].name)) == Data("First PDF bytes".utf8)
+                   && Data(contentsOf: longOut.appendingPathComponent(longEntries[1].name)) == Data("Second PDF bytes".utf8),
+                   "Long filename collision handling retains both distinct file payloads in the ZIP")
         if let snapshot = reviewed.items[0].snapshot {
             try tuesday.write(to: snapshot.url)
             let destination = root.appendingPathComponent("Changed.zip")

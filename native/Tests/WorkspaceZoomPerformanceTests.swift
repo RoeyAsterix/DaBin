@@ -81,9 +81,9 @@ import Foundation
         }
         return status == KERN_SUCCESS ? info.resident_size : 0
     }
-    private static func table(in view: NSView) -> NSTableView? {
-        if let table = view as? NSTableView { return table }
-        return view.subviews.lazy.compactMap { table(in: $0) }.first
+    private static func column(in view: NSView) -> WorkspaceLazyViewportView? {
+        if let column = view as? WorkspaceLazyViewportView { return column }
+        return view.subviews.lazy.compactMap { column(in: $0) }.first
     }
     private static func settle(_ host: NSView, milliseconds: Int = 150) async throws {
         host.layoutSubtreeIfNeeded()
@@ -200,6 +200,10 @@ import Foundation
             workspaceZoom: zoom, manualInput: input)
         defer { state.shutdownNotificationPresentation(); state.focusSessions.shutdown(); auto.shutdown(); previews.shutdown(); store.cancelArchiveRepair() }
         state.openLibrary(); state.navigateProject("North Studio")
+        // This cohort measures the recycled long list. Orbit exposes that same
+        // native list through Contents; its default Board has four cards per
+        // project and is covered separately by OrbitProjectBoardTests.
+        state.workspace.showsOrbitProjectBoard = false
         let selected = store.captures.first { $0.projectName == "North Studio" && $0.kind == .image }!.id
         state.workspace.selectedCaptureID = selected
         let theme = ThemeSettings(defaults: defaults, systemDarkMode: false)
@@ -207,7 +211,7 @@ import Foundation
         let frame = RobotAppFrameView(contentView: hosting)
         // The fixture mounts the native frame directly, outside CornerController.
         let chromeSubscription = theme.$workspaceStyle.removeDuplicates().sink { style in
-            frame.setBubbleChromeEnabled(style == .bubble)
+            frame.setBubbleChromeEnabled(style.usesRoundedSurfaces)
         }
         defer { chromeSubscription.cancel() }
         let original = CGRect(x: -10_000, y: -10_000, width: 940, height: 750)
@@ -232,13 +236,20 @@ import Foundation
         try await settle(frame, milliseconds: 350)
         try expect(store.captures.count == 5_000 && !window.isKeyWindow && !window.isMainWindow,
                    "5000 mixed records load in a nonactivating production board fixture")
-        guard let nativeTable = table(in: hosting), nativeTable.numberOfRows > 100 else {
+        guard let nativeColumn = column(in: hosting), nativeColumn.logicalRowIDs.count > 100 else {
             throw NSError(domain: "WorkspaceZoomPerformanceTests", code: 2,
-                userInfo: [NSLocalizedDescriptionKey: "Project fixture must create a recycled native table"])
+                userInfo: [NSLocalizedDescriptionKey: "Project fixture must create a bounded lazy native scroll column"])
         }
-        let middleRow = min(nativeTable.numberOfRows - 1, 250)
-        nativeTable.scrollRowToVisible(middleRow)
+        let middleRow = min(nativeColumn.logicalRowIDs.count - 1, 250)
+        nativeColumn.reveal(rowID: nativeColumn.logicalRowIDs[middleRow])
         try await settle(frame)
+        guard let deepFrame = nativeColumn.materializedRows[nativeColumn.logicalRowIDs[middleRow]],
+              let nativeScroll = nativeColumn.scrollView else {
+            throw NSError(domain: "WorkspaceZoomPerformanceTests", code: 4,
+                userInfo: [NSLocalizedDescriptionKey: "The deep semantic row was not materialized before the timing gate"])
+        }
+        try expect(deepFrame.intersects(nativeScroll.contentView.bounds),
+                   "The timing gate begins with an actual deep row visible in the native clip")
 
         var phase = "warm baseline"
         var nativeDisplayStages: [String: [Double]] = [:]
@@ -360,12 +371,14 @@ import Foundation
                                        : "A 100-item insertion and round-trip zoom preserve the visible item or its immediate neighbors")
                     }
                 }
-                if let table = table(in: hosting) {
-                    var count = 0; table.enumerateAvailableRowViews { _, _ in count += 1 }
-                    maximumAvailableRows = max(maximumAvailableRows, count)
-                    try expect(count < 100 && table.numberOfRows > 100,
-                               "Native project rows remain viewport-bounded in cycle \(cycle)")
+                guard let column = column(in: hosting) else {
+                    throw NSError(domain: "WorkspaceZoomPerformanceTests", code: 3,
+                        userInfo: [NSLocalizedDescriptionKey: "The production native scroll column disappeared"])
                 }
+                let count = Set(column.materializedRows.values.map { Int(($0.minY * 2).rounded()) }).count
+                maximumAvailableRows = max(maximumAvailableRows, count)
+                try expect(count > 0 && count < 100 && column.logicalRowIDs.count > 100,
+                           "Actual native project rows remain viewport-bounded in cycle \(cycle)")
                 try expect(state.workspace.selectedCaptureID == selected && state.libraryProject == "North Studio",
                            "Zoom and arrivals preserve selection and project in cycle \(cycle)")
                 let rss = residentBytes()
@@ -430,6 +443,8 @@ import Foundation
         let report: [String: Any] = [
             "percentileMethod": "nearest-rank: ceil(p * count) - 1",
             "workload": fixedData ? "fixed-data retention experiment" : "durable arrivals and burst stress",
+            "workspaceStyle": theme.workspaceStyle.rawValue,
+            "projectView": "Contents recycled list",
             "fixedData": fixedData, "retainedTimerCapacityBytes": timerCapacityBytes,
             "retainedInputStageCapacityBytes": inputStageCapacityBytes,
             "retainedNativeDisplayStageCapacityBytes": displayStageCapacityBytes,

@@ -176,12 +176,12 @@ private struct IslandRobotChoreographyTests {
             throw NSError(domain: "DaBinIslandRobotChoreographyTests", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "A measured physical housing must produce an Orbit layout"])
         }
-        try expect(QuietOrbitPerch.allCases.count == 7, "Orbit exposes all seven physical perches")
-        try expect(display.contains(layout.panelFrame) && near(layout.panelFrame.maxY, display.maxY),
-                   "The transparent stage reaches the physical screen top without leaving the display")
-        try expect(layout.panelFrame.minX < camera.minX && layout.panelFrame.maxX > camera.maxX
-                   && layout.panelFrame.minY < camera.minY,
-                   "The stage covers both sides and the underside, rather than only below the housing")
+        try expect(QuietOrbitPerch.allCases.count == 7, "Orbit retains all seven approach reactions")
+        try expect(display.contains(layout.panelFrame) && near(layout.panelFrame.maxY, camera.minY),
+                   "The complete native stage stays below the menu-bar band")
+        try expect(near(layout.panelFrame.midX, camera.midX)
+                   && layout.panelFrame.intersection(layout.menuBarFrame).isEmpty,
+                   "The stage is centered below the camera and cannot cover any menu-bar shortcut")
         try expect(layout.cameraFrameInPanel.offsetBy(dx: layout.panelFrame.minX, dy: layout.panelFrame.minY) == camera,
                    "The local hardware mask exactly maps back to the measured camera")
         for perch in QuietOrbitPerch.allCases {
@@ -195,6 +195,8 @@ private struct IslandRobotChoreographyTests {
                        "\(perch) local and native screen positions agree")
             let drawn = art.intersection(display)
             try expect(layout.panelFrame.contains(drawn), "\(perch) visible art fits the transparent stage")
+            try expect(art.maxY < camera.minY && art.minX >= camera.minX && art.maxX <= camera.maxX,
+                       "\(perch) reacts beneath the housing, never at either menu-bar side")
             let tucked = layout.visibleRobotFrame(for: perch, hidden: true).intersection(display)
             try expect(camera.contains(tucked), "\(perch) tucks completely behind hardware before relocation")
             let regions = layout.interactionRegions(for: perch)
@@ -202,6 +204,8 @@ private struct IslandRobotChoreographyTests {
                        "\(perch) keeps its reachable target inside the physical screen")
             try expect(regions.allSatisfy { $0.intersection(camera).isEmpty },
                        "\(perch) never accepts mouse or drops over the physical camera")
+            try expect(regions.allSatisfy { $0.intersection(layout.menuBarFrame).isEmpty },
+                       "\(perch) cannot intercept an app shortcut anywhere in the menu bar")
             let target = regions.reduce(CGRect.null) { $0.union($1) }
             try expect(target.width >= 43.99 || target.height >= 43.99,
                        "\(perch) supplies a generous logical hit target for tiny artwork")
@@ -221,7 +225,7 @@ private struct IslandRobotChoreographyTests {
             let first = layout.visibleRobotFrame(for: left)
             let second = layout.visibleRobotFrame(for: right)
             try expect(near(first.midX + second.midX, camera.midX * 2) && near(first.midY, second.midY),
-                       "Mirrored side artwork has symmetric housing attachment")
+                       "Mirrored approach reactions remain symmetric beneath the housing")
             try expect(left.isMirrored && !right.isMirrored, "Only the left artwork flips its connected arms")
         }
         func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
@@ -248,6 +252,27 @@ private struct IslandRobotChoreographyTests {
         let small = QuietOrbitLayout(cameraIsland: CGRect(x: 56, y: 88, width: 68, height: 32),
                                     displayFrame: CGRect(x: 0, y: 0, width: 180, height: 120))!
         try expect(small.displayFrame.contains(small.panelFrame), "Small display stages stay inside real screen bounds")
+
+        for menuHeight in [CGFloat(0), 24, 32, 48, 64] {
+            let visible = CGRect(x: display.minX + 12, y: display.minY + 40,
+                width: display.width - 12, height: display.height - menuHeight - 40)
+            let safe = QuietOrbitLayout(cameraIsland: camera, displayFrame: display, visibleFrame: visible)!
+            let menuBottom = min(camera.minY, visible.maxY)
+            let strip = CGRect(x: display.minX, y: menuBottom, width: display.width,
+                               height: display.maxY - menuBottom)
+            try expect(safe.panelFrame.maxY <= menuBottom && visible.contains(safe.panelFrame)
+                       && safe.panelFrame.intersection(strip).isEmpty,
+                       "An auto-hidden or \(menuHeight)-point menu bar excludes the entire native window")
+            let route = QuietOrbitEdgeRoute(layout: safe)
+            let last = route.distance(for: .upperRight)
+            for step in 0...48 {
+                let pose = route.pose(at: last * CGFloat(step) / 48)
+                try expect(pose.artwork.maxY < menuBottom
+                           && safe.interactionRegions(for: pose.artwork, local: false)
+                               .allSatisfy { $0.intersection(strip).isEmpty },
+                           "Every interpolated reaction and its target stay clear of the whole menu bar")
+            }
+        }
 
         var dwell = QuietOrbitPerchDwell()
         try expect(dwell.observe(.left, at: 1) == nil && dwell.pending == .left,

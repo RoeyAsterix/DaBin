@@ -125,8 +125,10 @@ import QuartzCore
     }
 
     private static func run() async throws {
-        let output = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("voice_recording_robot_qa_output", isDirectory: true)
+        let output = ProcessInfo.processInfo.environment["DABIN_VOICE_ROBOT_RENDER_DIR"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent("voice_recording_robot_qa_output", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         guard let screen = NSScreen.screens.first else { throw CocoaError(.featureUnsupported) }
         var reduced = false
@@ -162,6 +164,10 @@ import QuartzCore
         await settle()
         try expect(robot.recordingShowsVoiceRecorder && robot.recordingSignIsVisible,
                    "Voice recording replaces the plate with a held recorder on the same robot")
+        robot.digest(success: true, content: .file)
+        try expect(robot.recordingShowsVoiceRecorder && robot.recordingReelsAreSpinning
+                   && robot.recordingSignIsVisible && robot.currentReceiptReaction == nil,
+                   "A successful manual file drop leaves the visible voice recorder spinning in both hands")
         try expect(robot.recordingSignFrame.size == VoiceRecordingRobotView.preferredSize,
                    "The recorder fits the existing 24-point held-prop reservation")
         try expect(robot.recordingProjectName == "Fictional Atlas"

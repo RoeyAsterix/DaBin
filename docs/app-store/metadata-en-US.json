@@ -1,33 +1,33 @@
 {
   "schemaVersion": 1,
-  "status": "BUILD_180_INTERNAL_TESTING_CANDIDATE",
+  "status": "BUILD_218_INSTALLED_AND_INTERNAL_TESTING_KNOWN_ZOOM_PERFORMANCE_LIMITATION",
   "locale": "en-US",
   "candidate": {
     "bundleIdentifier": "com.dabin.mac",
     "version": "0.4.108",
-    "build": "180",
+    "build": "218",
     "minimumMacOS": "14.0",
     "architecture": "arm64"
   },
   "productPage": {
     "name": "DaBin",
-    "subtitle": "Project notes, tasks and audio",
+    "subtitle": "Projects, prompts and files",
     "primaryCategory": "PRODUCTIVITY",
-    "promotionalText": "Drop a reference on your desktop robot, turn it into a reminder, or bring a reMarkable sketchbook into your project. Free on Mac, with no ads or in-app purchases.",
-    "description": "Keep the reference, the decision and the next step together. DaBin is a little robot that lives by your Mac’s camera or in a screen corner. Drop something on it when inspiration strikes. Come back when it’s time to act.\n\nCatch it while it’s there\nDrop in text, a link, an image or a file. Open Captions to browse previews, read the discussion below a saved item, or look back by day and week. Pin a card to a project shelf to keep it handy. Drag a saved item into a message, document or another app that accepts it. Optional Auto Capture can save new clipboard items, screenshots from a folder you choose, or both.\n\nSet a shortcut in Manage projects to file a selected card or save copied text, images and files to that project. You choose which projects have a shortcut.\n\nGive it a next step\nTurn a capture into a task and keep the original preview. Attach another file, add a checklist or leave a comment beneath the description. Set a deadline or reminder and find the work again in Today or Upcoming. When the reminder is due, click DaBin or its little clock to open the task.\n\nBring your notebook to your desk\nConnect the reMarkable desktop companion’s local notebook folder, or choose a folder of exported PDFs. DaBin keeps its own PDF copies of supported notebooks with your projects. A changed notebook refreshes its existing card. Turn the notebook card into a task and keep its pages attached. DaBin’s import runs one way on your Mac. The companion handles its own tablet sync.\n\nCatch the words, too\nRecord Mac audio and optionally include your microphone. Save the recording as a dated voice caption, play it back or turn it into a task. After an optional model download, transcribe English on your Mac and search for the words you remember. An additional model can label different speakers on macOS 15 or later.\n\nFind what you meant to keep\nSearch from any tab. Find saved text, project notes, voice transcripts and words recognized in supported images and documents. Narrow results by project, date, source or type. Keep project notes with your references, with formatting, sketches and inline attachments.\n\nMake DaBin yours\nChoose the camera island, a screen corner or either location on approach. Pick a corner for external displays and set the window size you like. The guided walkthrough shows each move using a fictional project. Replay a gesture, turn on spoken explanations or use still examples with Reduce Motion.\n\nDaBin is free, with no ads, subscriptions or in-app purchases. No account is required. Captures, notebooks, recordings and search stay on your Mac unless you share or export them. Optional link previews contact the websites you save. Speech models download from Hugging Face when you choose to install them.\n\nFor Apple silicon Macs running macOS 14 or later.",
-    "keywords": "clipboard,screenshot,organizer,reminders,meeting,transcription,offline,checklist,reference,focus",
+    "promotionalText": "Find the version you approved, with the prompt that created it. Keep its saved copy, make a follow-up task and review the files you share. Free on your Mac.",
+    "description": "Find the file you approved last week, the prompt that led to it and the task you meant to finish. DaBin keeps them together in a project on your Mac.\n\nSave work as it happens\nDrop a file, screenshot, link or piece of text on the desktop robot. Each becomes a dated card. Pin it to the shelf, add a comment or turn it into a task with a checklist and reminder. Opt in to automatic capture when you want to save new clipboard items or screenshots.\n\nKeep AI files with their conversations\nConnect a local Codex history folder and choose a project, chats and a time frame. DaBin imports file deliverables while it’s open and groups related versions. Open a file card to read the prompt that produced it, see nearby exchanges or search the saved chat.\n\nKnow which version you have\nApproved records your decision about a version. Saved copy tells you DaBin retained its file. If the history only supplied a reference, or a saved copy is unavailable, DaBin tells you. Opening a retained version uses that copy, even if the working file later changes. Turning it into a task keeps the same version attached.\n\nBring other work into the same project. Choose conversations from a Claude chat export and attach the files you downloaded. Save a Figma Make editor link with a prompt and an optional exported file. Follow a source link when one is available.\n\nReview before you share\nOpen Handoff & export to check the chosen version, prompt excerpt, constraints and next action together. See which files are included and which are unavailable, then copy the brief or export the selected copies. A filtered Shelf starts with the cards shown in that view. Linked inputs are included only when you select them.\n\nFind a card and put it to work\nSearch by a phrase, filename or words recognized in a supported image, PDF or document. Browse by day or week, or narrow AI work by tool or recorded MCP server. The first-run robot guide starts with one job: find an approved proposal by its prompt, open its saved version and make a follow-up task. Explore the full feature tour whenever you like.\n\nKeep notes in reach\nWrite project notes, record Mac audio with an optional microphone, or import a local reMarkable notebook library or PDF exports. An optional model download enables English transcription on your Mac. Speaker labeling uses an additional model and requires macOS 15 or later.\n\nChoose Orbit, Classic or Bubble and adjust text size in Settings. Orbit keeps search and your project picker above the main tabs, with preview-focused project cards and a reader beside them when you expand the workspace. DaBin runs on Apple silicon Macs with macOS 14 or later. Your archive stays on your Mac. DaBin has no account, ads, subscriptions or in-app purchases.",
+    "keywords": "clipboard,screenshot,calendar,organizer,deliverables,transcript,checklist,notes,archive,search",
     "privacyPolicyURL": "https://dabin-support.asterixrl.chatgpt.site/privacy.html",
     "supportURL": "https://dabin-support.asterixrl.chatgpt.site",
     "copyright": "2026 Roey Libfeld",
     "marketingURL": null,
-    "whatsNew": "Pin cards to a project shelf with one click. Open a caption to see its preview and comments together, or jump to Reminder and Details. Set an optional keyboard shortcut in Manage projects to file a selected card or save copied files straight to that project. Find reMarkable notebook import at the bottom of Storage."
+    "whatsNew": "Approval and file retention now have separate labels. See whether an approved version has a saved copy, is a reference, or is unavailable. Tasks keep the exact saved version.\n\nReview a handoff and its files in one place before copying or exporting. Filtered Shelf exports start with the cards currently shown, and linked inputs require selection.\n\nA new first-run guide follows one real job: find last week’s approved file by its prompt, open the retained copy and make a follow-up task. The full feature tour remains available."
   },
   "review": {
     "contactName": null,
     "contactEmail": null,
     "contactPhone": null,
     "signInRequired": false,
-    "notes": "DaBin 0.4.108 (180) is free. It runs on Apple silicon Macs with macOS 14 or later. No DaBin account or review credentials are required. Click the menu bar robot or open the workspace at the island or screen corner.\n\nWalkthrough. Open Settings → Access → Run tutorial, or Start walkthrough in the footer while Auto Capture is off or paused. The 15 chapters use fictional data. Chapter 9 demonstrates the reMarkable import. Use the speaker button for narration, Replay to repeat a gesture, or Escape to return to the previous screen. Reduce Motion provides manually stepped still examples.\n\nreMarkable. No hardware or reMarkable account is needed to try the export-folder path. Create a folder containing a harmless PDF. At the bottom of Settings → Storage, under reMarkable notebooks, select the destination project, choose Connect local folder… and grant access to the test folder. Choose View notes. Open the imported PDF or convert its card into a task. Replace the source PDF with a revised PDF of the same name and click Sync now. The existing copy updates. Disconnect leaves the imported card available. For the companion path, first let the companion finish syncing, then choose its local library. Unsupported native page features may require a PDF export. DaBin reads the chosen folder locally. Companion-to-tablet sync is managed by reMarkable.\n\nCore flows. Create a project from the toolbar picker. Drop an image or text on the robot. In Captions, open More and choose Turn into task. Add a comment or reminder and then find the capture using the persistent search field or its capture day. Auto Capture starts off. Clipboard records eligible new copies from outside DaBin. Screenshots requires a folder chosen by the user.\n\nAudio. From + choose Voice recording. macOS prompts for the audio sources you use. Recording captures sound played by the Mac and can include the microphone. Stop & save creates a local audio caption. Download the optional English model from Hugging Face to transcribe. Speaker separation requires an additional model and macOS 15 or later. Audio and transcripts stay on the Mac. Optional link previews contact destination websites. App Store builds receive updates through Apple.\n\nTo try project shortcuts, assign a combination to a sample project in Manage projects. Select a saved caption and press the shortcut. Then copy a sample file in Finder and press the shortcut while Finder is active. Use the card pin to add or remove it from the shelf.",
+    "notes": "DaBin is a local menu-bar and desktop-robot app for Apple silicon Macs running macOS 14 or later. No account, purchase or external AI tool is required. Click the robot at the island or a screen corner. Use the gear in the workspace header to open Settings.\n\nA new empty installation opens a three-step fictional job guide on the first workspace opening. Existing users can choose Start walkthrough in the footer. Find last week’s approved proposal by “keep the proposal to two pages”, open Monday’s retained £1,200 PDF despite Tuesday’s £1,600 change, then make a follow-up task. Next advances the demonstration; Finish returns to the workspace; Explore all features opens the remaining tour. These read-only examples do not create user records.\n\nTo test the importer with fictional data, extract DaBin-Review-Sample-197.zip in Finder. Open Settings → Capture → AI work → Import from Codex… and select the sample sessions folder. If the Import from Codex window opens with a history folder already selected, use Change… next to that folder and choose the sample sessions folder. Choose Alpine review under Codex project and All dates under Date range. Turn off All chats and select the sample chat. Under Save to DaBin, create a project named Alpine review and click Connect project.\n\nOpen Trail-brief.md or View chat. The saved file mentions Birch Gate; the prompt asks for a ridge-walk meeting point and packing checklist. The sample contains two retained versions, with Monday’s £1,200 fee and Tuesday’s £1,600 fee. Open the earlier version and approve it yourself; the importer never supplies approval. Inspect the separate Approved and Saved copy signals. Approval is a user decision; it does not create a historical file that an import did not retain. Missing or unverifiable retained files are unavailable, and reference-only items do not open the current workspace file as the earlier version.\n\nOpen Handoff & export on an imported file. Review the chosen saved copy, edit Prompt excerpt / brief, Constraints to keep and Next action, and inspect Preview. File rows show what is included and unavailable. Copy brief copies text. Export files creates a ZIP with Handoff.txt and only the selected review copies. On a filtered Shelf, review membership is frozen from the shown cards. Linked input files start unchecked.\n\nFor Claude, choose Import Claude chats and the sample Claude/conversations.json. Select Ridge meeting note, attach Meeting-note.txt and import. Figma Make accepts an editor link, prompt and optional local export. Source accounts are separate. Only the Codex folder connection watches new work; fictional sample source links are not live conversations.\n\nTry Font size at 120% or 140% in Appearance, Classic and Bubble, and compact or expanded windows. Turn a file into a task, add a comment and reminder, then relaunch to verify persistence. Optional audio recording requests the selected macOS permissions. Playback works without speech models. Optional English transcription downloads a Hugging Face model and processes audio locally. The local reMarkable import is one-way and does not require a tablet when testing a folder of PDFs.",
     "contactStatus": "Name, email and phone present in App Store Connect App Review Information. Private details are retained there."
   },
   "ownerDecisions": {
@@ -42,19 +42,27 @@
   },
   "privacyDraft": {
     "tracking": false,
-    "developerDataCollection": "Published Apple label: Data Not Collected. Audio, transcripts and archive stay local. Reconcile optional model-host request logs with Apple data types, purposes and linkage before certifying the label for either build.",
+    "developerDataCollection": "Apple’s published label remains Data Not Collected. Voice, transcripts and the archive stay local. The owner has held certification pending resolution of the optional model host’s retained request information, purpose and linkage.",
     "thirdPartySDKs": "The bundled DaBinVoiceHelper integrates FluidAudio for opt-in model downloads from Hugging Face and local inference. No developer analytics or advertising integration was identified.",
     "accounts": false,
     "usesNonExemptEncryption": false,
     "ageRating": "Published 4+ in 172 storefronts with regional ratings in the other three.",
     "accessibilityLabels": "Evaluate common workflows in exact signed build against Apple criteria before declaring support; Larger Text label is not offered for Mac.",
-    "encryptionBasis": "Info.plist declares ITSAppUsesNonExemptEncryption=false. Uses Apple HTTPS and CryptoKit AES-GCM for a temporary local search cache; do not answer that the app has no encryption. Owner must confirm export-compliance exemption against the exact build."
+    "encryptionBasis": "Info.plist declares ITSAppUsesNonExemptEncryption=false. Uses Apple HTTPS and CryptoKit AES-GCM for a temporary local search cache; do not answer that the app has no encryption. Owner must confirm export-compliance exemption against the exact build.",
+    "ageRatingContentDescriptors20261116": {
+      "sharedLocation": false,
+      "datingAndRelationships": false,
+      "status": "Recommended answers for the current feature set. On 2026-11-17 the reviewer inspected all seven questionnaire steps. Neither new descriptor was displayed. Their saved values are unverified."
+    }
   },
   "pendingGates": [
-    "Owner retained the public review draft pending a decision on optional model-host request logging and Apple privacy answers.",
-    "Publish the bundled reMarkable privacy section on the public policy page. On November 13 the live page described speech model downloads and email support but did not include notebook import. The owner-requested support form is a separate pending project."
+    "Improve large-archive zoom: measured input p95 was 383.692 ms against a 50 ms budget, and steady p95 was 175.014 ms against 33 ms. Qualify the lowest supported Mac, macOS 14, physical mixed-scale displays, sleep/wake and battery operation before a production-performance claim.",
+    "Recheck the public policy and downloadable Markdown against the current optional model, website and reMarkable behavior; the dated published-policy observation below remains historical evidence.",
+    "Confirm and certify the Apple privacy label against optional model-host retention, website requests and current integrated dependencies; owner approval for the revised declaration remains pending.",
+    "Inspect any current App Store Connect agreements, age-rating and applicable China mainland compliance declarations before public submission.",
+    "Verify current private review contacts, copyright, gallery processing and matching reviewer materials before public submission."
   ],
-  "updatedAt": "2026-11-13",
+  "updatedAt": "2026-11-29",
   "businessModel": {
     "appPrice": "FREE",
     "paidFeatures": false,
@@ -88,9 +96,15 @@
     "appStoreApproved": false
   },
   "localVerification": {
-    "candidateVersion": "0.4.108",
-    "candidateBuild": "180",
-    "scope": "Internal testing candidate. Qualification and delivery receipts are stored in docs/qa/testflight-180."
+    "candidateBuild": 218,
+    "installedBuild": 218,
+    "sourceFingerprint": "8e819e735b965da63a8087f92ecd357be612cd30ed2fdc12cfcd6e804eb6999a",
+    "installedExecutableSHA256": "fa7d322ecbb370e51e17752b2ff66fc9ed6cc13ab9629c3fcbb2ac09c5a5641b",
+    "scope": "Native Search passed 1,873 checks in App Store and direct Release; 10 affected suites and 92 quiet Explorer checks passed. Installed Search/Clear/retype/Back/Projects/Tasks/Captions/Settings smoke passed. The startup resource sample is not launch-readiness or battery qualification.",
+    "report": "docs/qa/release-218/REPORT.md",
+    "evidence": "output/qa/release-218/delivery-01",
+    "userArchiveModifiedByInstaller": false,
+    "backup": "~/Applications/.DaBinBackups/20261129-222631-38b571f3.app"
   },
   "ownerConfirmations": {
     "EUTraderStatus": {
@@ -118,16 +132,17 @@
     }
   },
   "appStoreConnectDraftObservation": {
-    "date": "2026-11-11",
-    "version": "0.4.107",
-    "build": "171",
-    "state": "Waiting for Review",
+    "date": "2026-11-17",
+    "version": "0.4.108",
+    "build": "195",
+    "state": "Prepare for Submission",
     "releaseMethod": "Manual release",
     "screenshots": 10,
-    "reviewAttachmentBuild": 171,
-    "submissionID": "5033cc30-53c4-41e2-82a9-d5abd69dc2fd",
-    "submissionURL": "https://appstoreconnect.apple.com/apps/6815956446/distribution/reviewsubmissions/details/5033cc30-53c4-41e2-82a9-d5abd69dc2fd",
-    "observationScope": "Last verified public review state for build 171. Internal TestFlight delivery of build 172 is recorded separately."
+    "macPreviews": 3,
+    "reviewAttachmentBuild": 195,
+    "submissionID": null,
+    "submissionURL": null,
+    "observationScope": "Build 195 replaced build 171 and was saved on the public version. The English listing, public and beta review instructions and existing media were retained on the draft. The build-195 review PDF and build selection were present after reloading the draft."
   },
   "materialsRefresh150": {
     "date": "2026-11-03",
@@ -532,7 +547,7 @@
       "finalValidation": "../qa/remaining-issues-2026-11-10/current-validation.json",
       "exportError": "Last actual export: Xcode No Accounts; no Mac App Distribution certificate visible",
       "historicalEvidenceNote": "Earlier 96 nonfocus suites, 64 window compilations and archive03 qualify source1b only. Current tooling was rerun successfully (185 tests); selected native reruns do not constitute a full current-source pass.",
-      "unsignedArchive": "/Users/roeylibfeld/Documents/ChatGPT/DaBin/git-restore-2026-10-12/source/native/build/testflight-161-prepared-04/DaBin-0.4.105-161-unsigned.xcarchive",
+      "unsignedArchive": "native/build/testflight-161-prepared-04/DaBin-0.4.105-161-unsigned.xcarchive",
       "unsignedPackagingChecksPassed": 57,
       "matchingDebugSymbols": true,
       "executableSHA256": "7cd542606bff50d8bf5662ca17662b3260fab67c89be9039d8033d1c912b451f",
@@ -561,7 +576,7 @@
       "scope": "Historical authenticated browser verification for build 153; not a publication claim for the current local candidate."
     }
   },
-  "storeBuildInfo": "testflight-180/Store-Info.plist",
+  "storeBuildInfo": "docs/qa/release-218/Store-Info.plist",
   "materialsRefresh163": {
     "date": "2026-11-11",
     "publicCopy": "distribution-0.4.107-163-2026-11-11/Copy/en-US.json",
@@ -640,7 +655,7 @@
     "report": "docs/qa/workspace-172-2026-11-12/REPORT.md",
     "deliveryReport": "docs/qa/testflight-172-2026-11-12/delivery.json"
   },
-  "draftDeliveryScope": "Prepared for internal TestFlight. Public review status is tracked separately.",
+  "draftDeliveryScope": "Build 218 is installed locally and independently verified as Testing in Personal Testing for two testers. Cloud export, package validation, upload and exact keychain restoration passed. Public App Store review and revised privacy certification remain pending. Large-archive zoom still exceeds the unchanged 50/33 ms targets.",
   "historicalLocalVerification173": {
     "candidateVersion": "0.4.107",
     "candidateBuild": "173",
@@ -652,5 +667,260 @@
     "installedReceipt": "docs/qa/full-qa-172-2026-11-12/installed-173.json",
     "installedSignatureAndHelperHashesVerified": true,
     "installedLaunchVerified": true
+  },
+  "testFlight": {
+    "whatToTest": "This internal build adds preview-focused Projects lobby cards and a usability polish pass. Larger previews lead the card, with authored titles beside upper-left selection and prompts below. Pin, More, approval and saved-copy controls remain independent. Image/PDF reader controls remain available. Approved AI tasks open the exact retained copy, or clearly report when that copy is unavailable.\n\nReadability: reference-only files consistently say Reference only. Capture-history text reports visibly state that they include all projects and types, even those hidden by filters, and that original files are not included. Filtered Shelf file exports remain limited to the reviewed shown items. Comment actions open Comments, walkthrough directions match the selected workspace style, and voice setup puts Start recording before optional model setup.\n\nSearch: switch from arrow-key card browsing to the Search field or Command-K, then type without losing the first character. Type after Clear or Backspace, change projects and dates, use Up/Down and Return, open a result, then go Back. Check the same card and reading position return. Try interrupting a deep jump with your own scroll.\n\nKeyboard and resizing: type in Search, then click a card and navigate with the arrow keys. Return should open the selected card. New captures and delayed rows should not steal your typing. Resize the window during incoming captures, then scroll to a new position; the browser should stay where you put it.\n\nProjects and Captions: read partway down a long list while new captures arrive. Check selection, pin/unpin, folder actions, exact approved-copy tasks, reviewed filtered Shelf exports, and compact/expanded layouts. Try Day and Week history, including empty filtered dates.\n\nTasks: add/edit comments, change reminders and deadlines, complete/restore a task, open image/PDF attachments full screen, and record/transcribe a fictional voice memo. Test the optional reMarkable import without changing its source notebooks.\n\nFor any issue, include the tab, window size, approximate archive size, and steps to reproduce. Cross-display behavior and live audio also need testing on other Macs.\n\nKnown performance work: intensive zooming in very large project archives is still being optimized. Please report any pauses and whether disabling zoom in Settings helps. Other Macs, external displays, sleep/wake and battery operation need additional testing.\n",
+    "description": "DaBin keeps saved references, project files, prompts and follow-up tasks together on your Mac. Drop text, links, images or files onto the desktop robot; browse by day or week; search saved content; and review the exact files before a handoff. Keep approval separate from file availability, add notes, reminders and local voice memos, and import reMarkable notebooks one way. Free, with no account, ads, subscriptions or in-app purchases.",
+    "reviewNotes": "Use an Apple silicon Mac running macOS 14 or later. DaBin is free, with no account, ads, subscriptions or in-app purchases. Click the robot at the camera island or a screen corner to open the workspace. Settings is the gear in the workspace header.\n\nA new empty installation opens a three-step fictional job guide. Existing users can choose Start walkthrough in the footer. Find last week’s approved proposal by its prompt, open Monday’s retained copy despite a later file change, then make a follow-up task. Next advances the demonstration; Finish returns to the workspace; Explore all features opens the remaining tour. These examples do not create user records.\n\nChoose a project from the header or create one. Paste text or drop an image, PDF or file onto DaBin. Projects cards show supported previews; selection, Shelf pin and More are separate controls. Search from Projects, Tasks or Captions, including Day and Week. Open a result and go Back to check the project, filters and reading position. Try both Classic and Bubble in compact and expanded windows.\n\nTurn a capture into a task, add a comment, checklist, reminder and deadline, then relaunch to verify persistence. Image and PDF attachments have a full-screen reader. Approval and saved-copy availability are separate signals. An approved AI task opens its exact retained copy or reports that it is unavailable; a reference-only item does not substitute the current workspace file for an earlier version. Handoff & export lets users review files and brief text before export. Filtered Shelf exports use the reviewed shown items.\n\nOptional Auto Capture starts off. Use the record control to choose clipboard monitoring, a screenshot folder or both. An eye on a red control indicates active Auto Capture; copies made inside DaBin are skipped. This is not live screen-video recording.\n\nFor audio, choose + → Voice recording, select Mac audio and optionally the microphone, and grant only the permissions for those sources. A red ear indicates audio recording. Stop & save creates a dated voice caption. Recording and playback work without speech models. Optional English transcription downloads a Hugging Face model, then processes audio locally. Audio and transcripts remain on the Mac.\n\nFor one-way reMarkable import without a tablet, use a local folder containing a sample PDF. Open Settings → Storage → reMarkable notebooks, choose a destination project and connect the local folder. Replace the source PDF and choose Sync now to update the imported copy. Disconnect leaves the imported copy in DaBin; DaBin does not modify the source notebook.\n\nAlso check opening and closing from the robot, project selection, window resizing, task comments and the themed date picker. The internal tester notes identify remaining performance and other-Mac checks.",
+    "feedbackEmail": "dabinsupport@gmail.com",
+    "privacyPolicyURL": "https://dabin-support.asterixrl.chatgpt.site/privacy",
+    "whatToTestScope": "Build 218 tester notes were saved to App Store Connect and matched exactly after reload. Includes passed Search regressions and known large-archive zoom timing limits.",
+    "deliveryStatus": "BUILD_218_INSTALLED_AND_VERIFIED_TESTING_IN_PERSONAL_TESTING"
+  },
+  "publicPolicyObservation": {
+    "verified": "2026-11-17",
+    "websiteVersion": 6,
+    "published": true,
+    "receipt": "docs/qa/testflight-195/website-verification.json"
+  },
+  "liveDistributionObservation20261116": {
+    "observedIn": "Signed-in App Store Connect in Chrome",
+    "publicVersion": "0.4.107",
+    "publicBuild": "171",
+    "publicStatus": "Developer Rejected",
+    "macScreenshots": 10,
+    "macPreviews": 3,
+    "internalVersion": "0.4.108",
+    "internalBuild": "191",
+    "internalStatus": "Testing",
+    "assignedGroup": "Personal Testing",
+    "publishedAgeRating": "4+ in 172 countries or regions with regional ratings in the others",
+    "publishedPrivacyLabel": "Data Not Collected",
+    "publishedPrivacyPolicyURL": "https://dabin-support.asterixrl.chatgpt.site/privacy.html",
+    "action": "Read-only verification"
+  },
+  "historicalPublicPolicyObservation20261116": {
+    "verified": "2026-11-16",
+    "websiteVersion": 5,
+    "published": true,
+    "receipt": "docs/qa/task-calendar-193/website-published.json"
+  },
+  "historicalAppStoreConnectDraftObservation171": {
+    "date": "2026-11-11",
+    "version": "0.4.107",
+    "build": "171",
+    "state": "Waiting for Review",
+    "releaseMethod": "Manual release",
+    "screenshots": 10,
+    "reviewAttachmentBuild": 171,
+    "submissionID": "5033cc30-53c4-41e2-82a9-d5abd69dc2fd",
+    "submissionURL": "https://appstoreconnect.apple.com/apps/6815956446/distribution/reviewsubmissions/details/5033cc30-53c4-41e2-82a9-d5abd69dc2fd",
+    "observationScope": "Last verified public review state for build 171. Internal TestFlight delivery of build 172 is recorded separately."
+  },
+  "liveDistributionObservation20261117": {
+    "observedIn": "Signed-in App Store Connect in Chrome",
+    "publicVersion": "0.4.108",
+    "previousBuildDetached": "171",
+    "macScreenshots": 10,
+    "macPreviews": 3,
+    "territoriesAvailable": 175,
+    "chinaMainlandAvailable": true,
+    "price": "0.00",
+    "chinaMainlandCompliance": {
+      "Security Assessment": "Missing Info",
+      "AI Generated or Synthetic Content": "Missing Info"
+    },
+    "publishedAgeRating": "4+ with regional variations",
+    "questionnaireStepsInspected": 7,
+    "newAgeDescriptorsDisplayed": false,
+    "savedNewAgeDescriptorAnswersVerified": false,
+    "publishedPrivacyLabel": "Data Not Collected",
+    "publicReviewSubmitted": false,
+    "copyrightOnApple": "2026 AsterixDesign",
+    "ownerSuppliedCopyright": "2026 Roey Libfeld",
+    "betaPolicyURL": "https://dabin-support.asterixrl.chatgpt.site/privacy",
+    "filesEntitlementExplanation": "Updated the live explanation to include persistent read-only reMarkable source access and separate project copies.",
+    "publicBuild": "195",
+    "publicDraftState": "Prepare for Submission",
+    "releaseMethod": "Manual release",
+    "internalVersion": "0.4.108",
+    "internalBuild": "195",
+    "internalBuildProcessingStatus": "Complete",
+    "internalGroup": "Personal Testing",
+    "internalGroupStatus": "Testing",
+    "internalTestersInGroup": 2,
+    "buildSpecificWhatToTestSaved": true,
+    "uploadID": "0464fd4f-9c9e-45a6-9ab0-2875c3171613",
+    "otherInternalGroup": "An existing group with automatic distribution was observed on arrival. No changes were made to that group.",
+    "externalBetaSubmitted": false,
+    "reviewAttachmentName": "DaBin-0.4.108-195-Review-Guide.pdf",
+    "reviewAttachmentReloadVerified": true,
+    "reviewAttachmentLocalSHA256": "d056b22b29af7a8ff087a7b1fc02f0a9313a168f1ccee1c672e9ab00caf16eef",
+    "freeAppsAgreement": "Active"
+  },
+  "historicalLocalDraft195": {
+    "candidate": {
+      "bundleIdentifier": "com.dabin.mac",
+      "version": "0.4.108",
+      "build": "195",
+      "minimumMacOS": "14.0",
+      "architecture": "arm64"
+    },
+    "productPage": {
+      "name": "DaBin",
+      "subtitle": "Clipboard, tasks & voice notes",
+      "primaryCategory": "PRODUCTIVITY",
+      "promotionalText": "Drop a reference on your desktop robot, turn it into a task, and find it again by a word you remember. Free on Mac, with no ads or in-app purchases.",
+      "description": "A client sends a new proof. You still need last week’s comments and the deadline you promised. Drop the proof on DaBin, the little robot at the edge of your Mac. The file, the conversation and your next step can share one project.\n\nKeep what comes across your desk\nDrop a screenshot, PDF, link, file or bit of text on the robot. DaBin saves it as a card in Captions. Name it, add a comment or pin it to your project shelf. Drag the original into an email or another app when you’re ready to use it.\n\nGive a reference a deadline\nTurn a capture into a task. Its image or document stays attached, so you can check the proof while you work. Add a checklist, a deadline or a reminder. Pick a date in DaBin’s calendar. Use Today and Upcoming to plan your work, or start a focus timer for one task.\n\nFind it by what you remember\nSearch for a phrase in a saved caption, project note or voice transcript, or for words recognized in supported images, PDFs and documents. Narrow the results by project, date, source or type. If you remember when you saved it, browse your captures by day or week.\n\nKeep meeting notes in reach\nRecord sound playing on your Mac and include your microphone if you choose. Save the audio as a dated voice caption. An optional model lets you transcribe English on your Mac. On macOS 15 or later, a second model can label different speakers. You can record and play audio without installing either model.\n\nBring the rest of the project together\nKeep formatted notes, images, files and sketches alongside your captures and tasks. Import PDF copies from a local reMarkable companion library or a folder of exported PDFs. When a supported notebook changes, DaBin can refresh its existing card. The import is one way.\n\nSet up your workspace\nClick the colored project name to switch projects. In Manage Projects, you can give a project its own keyboard shortcut for saving the current clipboard. Choose Classic or Bubble, keep DaBin compact or expand it across your display. Optional Auto Capture saves new clipboard items from other apps, images added to a screenshot folder you choose, or both. The record button turns red while capture is running. Pause it whenever you like.\n\nDaBin is free, with no ads, subscriptions or in-app purchases. You can use it without an account. Your captures, notes, audio and transcripts are stored on your Mac. Optional link previews contact the websites you save. Speech models download from Hugging Face when you choose to install them. After the download, transcription runs offline.\n\nFor Apple silicon Macs with macOS 14 or later.",
+      "keywords": "screenshot,organizer,reminder,meeting,transcription,offline,checklist,reference,focus,history,pdf",
+      "privacyPolicyURL": "https://dabin-support.asterixrl.chatgpt.site/privacy.html",
+      "supportURL": "https://dabin-support.asterixrl.chatgpt.site",
+      "copyright": "2026 Roey Libfeld",
+      "marketingURL": null,
+      "whatsNew": "Open DaBin faster from Finder and the camera island. Switch between Projects, Tasks and Captions more quickly in large archives. The compact Tasks window follows your selected project and task view. Day, Week and document search also open faster."
+    },
+    "status": "BUILD_195_INTERNAL_TESTING_PUBLIC_DRAFT_SAVED",
+    "storeBuildInfo": "open-tabs-195/Store-Info.plist",
+    "updatedAt": "2026-11-17",
+    "reviewNotes": "Use an Apple silicon Mac running macOS 14 or later. There is no sign-in, paid content or account setup.\n\nOpen the robot at the island or a screen corner. With Auto Capture off or paused, choose Start walkthrough in the footer. Settings → Access → Run tutorial also opens it. Follow the robot through the sample project. Try Back, Replay and the speaker. Exit to return to your workspace. The tour uses fictional examples.\n\nChoose a project from the header or create one. The entire project name opens the picker, and its background uses the project color. Paste a sample into Captions or drop a file on the robot. Pin its card to the shelf. Open the capture, add a comment, turn it into a task and set a reminder. Search for a word you saved. In Settings → Appearance, choose Bubble and expand or restore the board with a menu open. Settings is the gear beside Search.\n\nThe ring with a dot in the header opens Auto Capture setup on first use. Enable clipboard capture or select a screenshot folder, then copy harmless text in another app. An eye on a red button indicates active Auto Capture. Use the control to pause and resume. Copies made inside DaBin are skipped.\n\nTo try audio, open + → Voice recording. Record Mac audio, optionally include the microphone, and grant the macOS permissions for your chosen sources. A red ear indicates recording. Stop & save creates a dated voice caption. Recording and playback work without speech models. An optional Hugging Face model download enables on-device English transcription. Speaker labeling requires an additional model and macOS 15 or later. Audio and transcripts stay on the Mac.\n\nTo test reMarkable import without a tablet, create a local folder with a sample PDF. Open Settings → Storage → reMarkable notebooks, choose a destination project, then Connect local folder. Open the imported copy, replace the source PDF and choose Sync now. The same card updates. Disconnect leaves the imported copy in DaBin. For a companion library, allow the companion to finish syncing first. Unsupported pages can be exported to PDF.\n\nFor build 195, open and close the workspace using the island or corner, then switch repeatedly between Projects, Tasks and Captions with a search active. Open a task and use its themed date picker to save a deadline. Quit and reopen DaBin to verify the saved date and comment.",
+    "pendingGates": [
+      "Resolve the owner-held App Privacy decision for retained optional model-host download data. Reconcile the Apple label and bundled manifest before certification.",
+      "Apple reports Missing Info for China mainland Security Assessment and AI Generated or Synthetic Content. The owner must determine both applicability answers for the 175-storefront configuration.",
+      "Verify the new Shared Location and Dating and Relationships declarations. Neither appeared during the seven-step live questionnaire check.",
+      "Resolve the 2026 copyright discrepancy. Apple currently displays AsterixDesign, while the owner supplied Roey Libfeld. Verify before changing the live value."
+    ],
+    "localVerification": {
+      "candidateVersion": "0.4.108",
+      "candidateBuild": "195",
+      "sourceFingerprint": "f3fc77a1d57ee8346cf4a667fb006362d539617804b68032fc8d82316e3a113b",
+      "scope": "Build 195 installed locally. All 18 targeted direct Release suites passed. See docs/qa/open-tabs-195/REPORT.md for the controlled opening and tab tests."
+    },
+    "draftDeliveryScope": "Apple processed build 195 and verified Testing in the two-tester Personal Testing group. Build 195 is selected and saved on the 0.4.108 public draft in Prepare for Submission with manual release. No external beta or public review submission occurred."
+  },
+  "historicalLocalDraft196": {
+    "candidate": {
+      "bundleIdentifier": "com.dabin.mac",
+      "version": "0.4.108",
+      "build": "196",
+      "minimumMacOS": "14.0",
+      "architecture": "arm64"
+    },
+    "status": "BUILD_196_LOCAL_STORE_REVIEW_PACKET",
+    "productPage": {
+      "name": "DaBin",
+      "subtitle": "Projects, prompts and files",
+      "primaryCategory": "PRODUCTIVITY",
+      "promotionalText": "Find the file, the prompt that created it and the next task in one project. Choose which Codex chats to import or bring in work from Claude and Figma Make.",
+      "description": "Find the file you made yesterday, the prompt that led to it and the task you meant to finish. DaBin keeps them together in a project on your Mac.\n\nSave work as it happens\nDrop a file, screenshot, link or piece of text on the desktop robot. Each becomes a dated card. Pin it to the shelf, add a comment or turn it into a task with a checklist and reminder. Opt in to automatic capture when you want to save new clipboard items or screenshots.\n\nKeep AI files with their conversations\nConnect a local Codex history folder and choose a project, chats and a time frame. DaBin imports file deliverables while it’s open and groups related versions. Open a file card to read the prompt that produced it, see nearby exchanges or search the saved chat. When the history contains a copy of the file, the card keeps that version. When it contains a reference, the prompt gives you something to recognize.\n\nBring other work into the same project. Choose conversations from a Claude chat export and attach the files you downloaded. Save a Figma Make editor link with a prompt and an optional exported file. Follow a source link when one is available.\n\nFind a card and put it to work\nSearch by a phrase, filename or words recognized in a supported image, PDF or document. Browse by day or week, or narrow AI work by tool or recorded MCP server. Turn a deliverable into a task from its card. Export a project or selected cards as a ZIP, including available saved files and their context.\n\nKeep notes in reach\nWrite project notes, record Mac audio with an optional microphone, or import a local reMarkable notebook library or PDF exports. An optional model download enables English transcription on your Mac. Speaker labeling uses an additional model and requires macOS 15 or later.\n\nChoose Classic or Bubble and adjust text size in Settings. DaBin runs on Apple silicon Macs with macOS 14 or later. Your archive stays on your Mac. DaBin has no account, ads or in-app purchases.",
+      "keywords": "clipboard,screenshot,calendar,organizer,deliverables,transcript,checklist,notes,archive,search",
+      "privacyPolicyURL": "https://dabin-support.asterixrl.chatgpt.site/privacy.html",
+      "supportURL": "https://dabin-support.asterixrl.chatgpt.site",
+      "copyright": "2026 Roey Libfeld",
+      "marketingURL": null,
+      "whatsNew": "Keep AI files with the conversations that created them. Choose Codex projects, chats, dates and file types. Save work from Claude chat exports and Figma Make. Search a saved conversation, find related versions, and turn a file into a task directly from its card. You can also change the font size in Settings → Appearance."
+    },
+    "review": {
+      "contactName": null,
+      "contactEmail": null,
+      "contactPhone": null,
+      "signInRequired": false,
+      "notes": "DaBin is a menu-bar and desktop-robot app for Apple silicon Macs running macOS 14 or later. No account, payment, or external AI tool is required. Click the robot at a screen corner or by the camera area to open the workspace. The gear beside Search opens Settings.\n\nTo try AI work with fictional data, extract DaBin-Review-Sample.zip in Finder. In Settings → Capture → AI work, click Connect Codex and choose the extracted sessions folder. If an existing history is detected, choose Choose Codex history folder in the picker. In Codex project choose Alpine review. Select All dates, open Choose chats, select the one chat (or All chats), then Done. Create a DaBin project named Alpine review and click Import project.\n\nThe four sample turns produce one file card, Trail-brief.md. Click its preview or View chat. The saved file mentions Birch Gate. The producing prompt asks for a ridge-walk meeting point and packing checklist. Show earlier exchanges or search the saved chat. Make task converts this file on the project board. Open task shows its details. To export, select the card and choose Export Selected, or use Project actions → Export project as ZIP.\n\nFor Claude, use Settings → Capture → AI work → Import Claude chats. Choose the sample Claude/conversations.json. Select Ridge meeting note, expand the exchange, attach Meeting-note.txt and import. Figma Make accepts a user-supplied editor link, prompt and optional local exported file. Codex, Claude and Figma accounts are separate from DaBin. Only the Codex folder connection watches for new work.\n\nTry Settings → Appearance → Font size at 120% or 140%, then resize the window. Classic and Bubble are available. Start walkthrough in the workspace footer opens a separate fictional tour. Optional voice recording asks for permission for the audio sources you select. Playback and the AI file review above work without speech models. Optional transcription downloads an English model from Hugging Face and processes audio on the Mac.\n\nThe sample has fictional source identifiers. Use the saved chat to inspect its complete local exchange. Opening a live Codex conversation or a Figma editor link requires the corresponding real source and access.",
+      "contactStatus": "Name, email and phone present in App Store Connect App Review Information. Private details are retained there."
+    },
+    "localVerification": {
+      "candidateBuild": 196,
+      "scope": "Local field limits and native reviewer sample importer. Package QA, binary, media and signing evidence are delivered separately with candidate 196."
+    },
+    "draftDeliveryScope": "Local preparation of build 196. App Store Connect and TestFlight observations below are historical snapshots for the builds and dates they specify.",
+    "pendingGates": [
+      "Confirm build 196 availability and sign in to inspect the current Apple draft and unresolved agreements or declarations.",
+      "Publish the updated privacy article and downloadable Markdown to the existing support site and verify them anonymously.",
+      "Confirm the privacy label against optional model-host retention, website requests and current integrated dependencies.",
+      "Complete age-rating and applicable China mainland compliance fields in App Store Connect.",
+      "Reconcile the owner-supplied copyright with the account display and verify current private review contacts.",
+      "At release, validate/upload the approved distribution build, select it after processing, attach refreshed reviewer materials and confirm gallery processing before submission."
+    ],
+    "storeBuildInfo": "app-review-196/Store-Info.plist"
+  },
+  "historicalActiveHeaderBefore218Review": {
+    "status": "BUILD_203_INTERNAL_TESTING_AND_DRAFT_SAVED",
+    "candidate": {
+      "bundleIdentifier": "com.dabin.mac",
+      "version": "0.4.108",
+      "build": "215",
+      "minimumMacOS": "14.0",
+      "architecture": "arm64"
+    },
+    "updatedAt": "2026-11-21",
+    "localVerification": {
+      "candidateBuild": 197,
+      "scope": "Local copy validation and production-view fictional screenshots. Source, binary, signing and acceptance evidence are recorded separately by the build 197 QA report."
+    },
+    "draftDeliveryScope": "Build 203 is available in internal TestFlight and saved on the 0.4.108 macOS draft. The draft is in Prepare for Submission with manual release selected.",
+    "pendingGates": [
+      "Inspect unresolved App Store Connect agreements or declarations before submitting for review.",
+      "Publish the updated privacy article and downloadable Markdown to the existing support site and verify them anonymously.",
+      "Confirm the privacy label against optional model-host retention, website requests and current integrated dependencies.",
+      "Complete age-rating and applicable China mainland compliance fields in App Store Connect.",
+      "Reconcile the owner-supplied copyright with the account display and verify current private review contacts.",
+      "Confirm gallery processing and reviewer materials before submitting for review."
+    ]
+  },
+  "historicalTestFlightBefore218UsabilityRefresh": {
+    "whatToTest": "Try Settings → Capture → AI work → Import from Codex… with a project that has delivered files. Switch projects and refresh history to check that DaBin remembers your chat, date and destination choices. Try changing the history folder, then test Cancel and Connect project separately.\n\nOpen Tasks in a wide window. Select a task to open its full details alongside the list. Open a task with subtasks and check that they appear expanded below the description. Captions shows captures, and tasks are in the Tasks workspace.",
+    "description": "DaBin keeps project files, their prompts and follow-up tasks together on your Mac. Build 197 separates approval from saved-copy availability, adds a shared handoff/export review, and introduces a three-step first-run job guide. Clipboard capture, project notes, local voice memos and one-way reMarkable import remain available. Free, with no account, ads or in-app purchases.",
+    "reviewNotes": "DaBin is a local menu-bar and desktop-robot app for Apple silicon Macs running macOS 14 or later. No account, purchase or external AI tool is required. Click the robot at the island or a screen corner. The gear beside Search opens Settings.\n\nA new empty installation opens a three-step fictional job guide on the first workspace opening. Existing users can choose Start walkthrough in the footer. Find last week’s approved proposal by “keep the proposal to two pages”, open Monday’s retained £1,200 PDF despite Tuesday’s £1,600 change, then make a follow-up task. Next advances the demonstration; Finish returns to the workspace; Explore all features opens the remaining tour. These read-only examples do not create user records.\n\nFor a real importer test with fictional data, extract DaBin-Review-Sample-197.zip in Finder. In Settings → Capture → AI work, choose Connect Codex and select the sample sessions folder. If a history is already detected, use Choose Codex history folder. Choose Alpine review, All dates, then Choose chats and select the sample chat. Create a DaBin project named Alpine review and click Import project.\n\nOpen Trail-brief.md or View chat. The saved file mentions Birch Gate; the prompt asks for a ridge-walk meeting point and packing checklist. The sample contains two retained versions, with Monday’s £1,200 fee and Tuesday’s £1,600 fee. Open the earlier version and approve it yourself; the importer never supplies approval. Inspect the separate Approved and Saved copy signals. Approval is a user decision; it does not create a historical file that an import did not retain. Missing or unverifiable retained files are unavailable, and reference-only items do not open the current workspace file as the earlier version.\n\nOpen Handoff & export on an imported file. Review the chosen saved copy, edit Prompt excerpt / brief, Constraints to keep and Next action, and inspect Preview. File rows show what is included and unavailable. Copy brief copies text. Export files creates a ZIP with Handoff.txt and only the selected review copies. On a filtered Shelf, review membership is frozen from the shown cards. Linked input files start unchecked.\n\nFor Claude, choose Import Claude chats and the sample Claude/conversations.json. Select Ridge meeting note, attach Meeting-note.txt and import. Figma Make accepts an editor link, prompt and optional local export. Source accounts are separate. Only the Codex folder connection watches new work; fictional sample source links are not live conversations.\n\nTry Font size at 120% or 140% in Appearance, Classic and Bubble, and compact or expanded windows. Turn a file into a task, add a comment and reminder, then relaunch to verify persistence. Optional audio recording requests the selected macOS permissions. Playback works without speech models. Optional English transcription downloads a Hugging Face model and processes audio locally. The local reMarkable import is one-way and does not require a tablet when testing a folder of PDFs.",
+    "feedbackEmail": "dabinsupport@gmail.com",
+    "privacyPolicyURL": "https://dabin-support.asterixrl.chatgpt.site/privacy",
+    "whatToTestScope": "Saved for build 203 on Nov 22, 2026. Personal Testing showed build 203 in Testing."
+  },
+  "historicalStoreBuildInfoBefore218UsabilityRefresh": "full-qa-215/Store-Info.plist",
+  "storeBuildInfoStatus": "Verified build 218 internal-only Store Info and source fingerprint 8e819e; package payload and symbol validation passed. This is not a public review submission.",
+  "historicalTestFlightReviewNotesBefore218BetaRefresh": "DaBin is a local menu-bar and desktop-robot app for Apple silicon Macs running macOS 14 or later. No account, purchase or external AI tool is required. Click the robot at the island or a screen corner. Use the gear in the workspace header to open Settings.\n\nA new empty installation opens a three-step fictional job guide on the first workspace opening. Existing users can choose Start walkthrough in the footer. Find last week’s approved proposal by “keep the proposal to two pages”, open Monday’s retained £1,200 PDF despite Tuesday’s £1,600 change, then make a follow-up task. Next advances the demonstration; Finish returns to the workspace; Explore all features opens the remaining tour. These read-only examples do not create user records.\n\nTo test the importer with fictional data, extract DaBin-Review-Sample-197.zip in Finder. Open Settings → Capture → AI work → Import from Codex… and select the sample sessions folder. If the Import from Codex window opens with a history folder already selected, use Change… next to that folder and choose the sample sessions folder. Choose Alpine review under Codex project and All dates under Date range. Turn off All chats and select the sample chat. Under Save to DaBin, create a project named Alpine review and click Connect project.\n\nOpen Trail-brief.md or View chat. The saved file mentions Birch Gate; the prompt asks for a ridge-walk meeting point and packing checklist. The sample contains two retained versions, with Monday’s £1,200 fee and Tuesday’s £1,600 fee. Open the earlier version and approve it yourself; the importer never supplies approval. Inspect the separate Approved and Saved copy signals. Approval is a user decision; it does not create a historical file that an import did not retain. Missing or unverifiable retained files are unavailable, and reference-only items do not open the current workspace file as the earlier version.\n\nOpen Handoff & export on an imported file. Review the chosen saved copy, edit Prompt excerpt / brief, Constraints to keep and Next action, and inspect Preview. File rows show what is included and unavailable. Copy brief copies text. Export files creates a ZIP with Handoff.txt and only the selected review copies. On a filtered Shelf, review membership is frozen from the shown cards. Linked input files start unchecked.\n\nFor Claude, choose Import Claude chats and the sample Claude/conversations.json. Select Ridge meeting note, attach Meeting-note.txt and import. Figma Make accepts an editor link, prompt and optional local export. Source accounts are separate. Only the Codex folder connection watches new work; fictional sample source links are not live conversations.\n\nTry Font size at 120% or 140% in Appearance, Classic and Bubble, and compact or expanded windows. Turn a file into a task, add a comment and reminder, then relaunch to verify persistence. Optional audio recording requests the selected macOS permissions. Playback works without speech models. Optional English transcription downloads a Hugging Face model and processes audio locally. The local reMarkable import is one-way and does not require a tablet when testing a folder of PDFs.",
+  "testFlight218MetadataObservation": {
+    "observedUTC": "2026-11-29T19:14:15.585064+00:00",
+    "method": "NativeChromeUI_CUA",
+    "field": "Beta App Review Notes",
+    "characters": 2814,
+    "textSHA256": "67082e06412a81d9cfdb425d152db69130fa49d161ceccbee79fd395d0b521c5",
+    "saveAndReloadExactVerified": true,
+    "descriptionRetained": true,
+    "signInRequired": false,
+    "privateContactFieldsChanged": false,
+    "licenseChanged": false,
+    "privacyCertificationChanged": false,
+    "candidateUploaded": false
+  },
+  "historicalWhatToTestBefore218SearchQualification": "This internal build adds preview-focused Projects lobby cards and a usability polish pass. Larger previews lead the card, with authored titles beside upper-left selection and prompts below. Pin, More, approval and saved-copy controls remain independent. Image/PDF reader controls remain available. Approved AI tasks open the exact retained copy, or clearly report when that copy is unavailable.\n\nReadability: reference-only files consistently say Reference only. Capture-history text reports visibly state that they include all projects and types, even those hidden by filters, and that original files are not included. Filtered Shelf file exports remain limited to the reviewed shown items. Comment actions open Comments, walkthrough directions match the selected workspace style, and voice setup puts Start recording before optional model setup.\n\nSearch: type after Clear, change projects and dates, use Up/Down and Return, open a result, then go Back. Check the same card and reading position return. Try interrupting a deep jump with your own scroll.\n\nKeyboard and resizing: type in Search, then click a card and navigate with the arrow keys. Return should open the selected card. New captures and delayed rows should not steal your typing. Resize the window during incoming captures, then scroll to a new position; the browser should stay where you put it.\n\nProjects and Captions: read partway down a long list while new captures arrive. Check selection, pin/unpin, folder actions, exact approved-copy tasks, reviewed filtered Shelf exports, and compact/expanded layouts. Try Day and Week history, including empty filtered dates.\n\nTasks: add/edit comments, change reminders and deadlines, complete/restore a task, open image/PDF attachments full screen, and record/transcribe a fictional voice memo. Test the optional reMarkable import without changing its source notebooks.\n\nFor any issue, include the tab, window size, approximate archive size, and steps to reproduce. Cross-display behavior and live audio also need testing on other Macs.\n\nKnown performance work: intensive zooming in very large project archives is still being optimized. Please report any pauses and whether disabling zoom in Settings helps. Other Macs, external displays, sleep/wake and battery operation need additional testing.\n",
+  "historical218PreDeliveryStatus": {
+    "status": "BUILD_218_LOCAL_USABILITY_CANDIDATE_PENDING_QUALIFICATION",
+    "draftDeliveryScope": "Build218 is the local candidate for the preview-focused Projects cards and usability review. The last independently verified internal TestFlight build is216;218 is not yet uploaded. Public App Store review and privacy certification remain pending. Dated historical Apple observations below are not current verification.",
+    "localVerification": {
+      "candidateBuild": 218,
+      "scope": "Working-source usability review, isolated native fixtures and fictional screenshots. Final source-matching qualification, installation, signing and delivery remain pending.",
+      "report": "docs/qa/release-218/REPORT.md"
+    },
+    "storeBuildInfo": null,
+    "storeBuildInfoStatus": "Build218 final Store Info is not yet generated or validated. The earlier build215 reference is preserved under historicalStoreBuildInfoBefore218UsabilityRefresh. Fill this field only with the actual verified final218 Store Info path."
+  },
+  "testFlight218Observation": {
+    "observedUTC": "2026-11-29T20:26:16.700135+00:00",
+    "method": "NativeChromeUI_CUA",
+    "appID": "6815956446",
+    "version": "0.4.108",
+    "build": "218",
+    "buildID": "ec2ca0d2-201a-4ffc-b6de-ff148731fb96",
+    "group": "Personal Testing",
+    "groupID": "88bf737b-ecd4-48ed-b084-73cee2f3a93c",
+    "testerCount": 2,
+    "groupBuildCount": 28,
+    "status": "Testing",
+    "internalOnly": true,
+    "statusVerifiedAfterReload": true,
+    "whatToTestCharacters": 2436,
+    "whatToTestSHA256": "8596a0ce9993bf850d4c0ce5981a4a2d231e8cf00eb1a55e4efcb07fe17a2895",
+    "whatToTestSavedAndReloadVerified": true,
+    "publicSubmissionPerformed": false,
+    "privacyCertificationChanged": false
   }
 }

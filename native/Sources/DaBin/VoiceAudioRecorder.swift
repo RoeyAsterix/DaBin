@@ -4,14 +4,14 @@ import Combine
 import CoreMedia
 import ScreenCaptureKit
 
-struct VoiceAudioRecordingConfiguration {
+struct VoiceAudioRecordingConfiguration: Sendable {
     var captureSystemAudio = true
     var captureMicrophone = true
     var maximumDuration: TimeInterval = 3_600
     var maximumBytes: Int64 = 1_073_741_824
 }
 
-struct VoiceAudioRecording {
+struct VoiceAudioRecording: Sendable {
     let url: URL
     let directoryURL: URL
     let systemAudioURL: URL?
@@ -414,11 +414,12 @@ private final class VoiceAudioStreamOutput: NSObject, SCStreamOutput, SCStreamDe
 }
 
 /// This non-UI writer also provides the synthetic-input seam used by engine QA.
-/// The lock covers admission and the active-time clock only. All file I/O is on
+/// The lock covers admission, the active-time clock and failure callbacks. All file I/O is on
 /// one serial queue; at most eight <=1 MiB copied PCM blocks can be pending.
+/// An injected queue is only a scheduling target, never the I/O owner itself.
 final class VoiceAudioFileWriter: @unchecked Sendable {
-    enum Source: String, Codable { case system, microphone }
-    struct Tracks {
+    enum Source: String, Codable, Sendable { case system, microphone }
+    struct Tracks: Sendable {
         let directory: URL
         let urls: [Source: URL]
         let duration: TimeInterval
@@ -432,13 +433,43 @@ final class VoiceAudioFileWriter: @unchecked Sendable {
         var file: AVAudioFile?
         var frames: AVAudioFramePosition = 0
     }
+    /// One producer-owned deep copy transfers to the serial file queue. The
+    /// private buffer is never returned or shared with the producer; its only
+    /// consumer is a synchronous, nonescaping write on that queue. AVFAudio's
+    /// mutable buffer type itself is deliberately not declared Sendable.
+    private final class OwnedPCMChunk: @unchecked Sendable {
+        private let buffer: AVAudioPCMBuffer
+
+        init?(copying source: AVAudioPCMBuffer) {
+            guard source.frameLength > 0,
+                  let copy = AVAudioPCMBuffer(pcmFormat: source.format, frameCapacity: source.frameLength) else { return nil }
+            copy.frameLength = source.frameLength
+            let from = UnsafeMutableAudioBufferListPointer(source.mutableAudioBufferList)
+            let to = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+            guard from.count == to.count else { return nil }
+            for index in from.indices {
+                guard let input = from[index].mData, let output = to[index].mData,
+                      from[index].mDataByteSize <= to[index].mDataByteSize else { return nil }
+                memcpy(output, input, Int(from[index].mDataByteSize))
+            }
+            buffer = copy
+        }
+
+        func withBuffer(_ operation: (AVAudioPCMBuffer) throws -> Void) rethrows {
+            try operation(buffer)
+        }
+    }
     let directory: URL
     let startDate = Date()
     let timeZone = TimeZone.current.identifier
-    var onFailure: ((Error) -> Void)?
+    var onFailure: (@Sendable (Error) -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return failureHandler }
+        set { lock.lock(); failureHandler = newValue; lock.unlock() }
+    }
     private let configuration: VoiceAudioRecordingConfiguration
     private let queue: DispatchQueue
     private let lock = NSLock()
+    private var failureHandler: (@Sendable (Error) -> Void)?
     private var started: TimeInterval?
     private var pausedAt: TimeInterval?
     private var pausedDuration: TimeInterval = 0
@@ -458,12 +489,12 @@ final class VoiceAudioFileWriter: @unchecked Sendable {
     }
 
     init(parent: URL, configuration: VoiceAudioRecordingConfiguration = .init(),
-         fileQueue: DispatchQueue = DispatchQueue(label: "com.dabin.voice.files", qos: .utility)) throws {
+         fileQueue: DispatchQueue? = nil) throws {
         guard configuration.maximumDuration.isFinite, configuration.maximumDuration > 0,
               configuration.maximumDuration <= 7_200, configuration.maximumBytes > 0,
               configuration.maximumBytes <= 2_147_483_648 else { throw VoiceAudioRecorderError.invalidAudio }
         self.configuration = configuration
-        queue = fileQueue
+        queue = DispatchQueue(label: "com.dabin.voice.files", qos: .utility, target: fileQueue)
         directory = parent.appendingPathComponent("Voice-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
@@ -494,8 +525,9 @@ final class VoiceAudioFileWriter: @unchecked Sendable {
         lock.lock()
         let first = firstFailure == nil
         if first { firstFailure = error; accepting = false; pausedAt = pausedAt ?? Self.hostTime }
+        let callback = first ? failureHandler : nil
         lock.unlock()
-        if first { onFailure?(error) }
+        callback?(error)
     }
     func append(_ buffer: AVAudioPCMBuffer, source: Source, hostTime: TimeInterval) {
         lock.lock()
@@ -508,30 +540,27 @@ final class VoiceAudioFileWriter: @unchecked Sendable {
             lock.unlock(); fail(VoiceAudioRecorderError.durationLimit); return
         }
         pending += 1
-        guard let copy = Self.copy(buffer) else {
+        guard let chunk = OwnedPCMChunk(copying: buffer) else {
             pending -= 1; lock.unlock()
             fail(VoiceAudioRecorderError.invalidAudio)
             return
         }
         queue.async { [self] in
             defer { lock.lock(); pending -= 1; lock.unlock() }
-            do { try write(copy, source: source, offset: offset) }
+            do { try chunk.withBuffer { try write($0, source: source, offset: offset) } }
             catch { fail(error) }
         }
         lock.unlock()
     }
-    private static func copy(_ source: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
-        guard source.frameLength > 0, let copy = AVAudioPCMBuffer(pcmFormat: source.format, frameCapacity: source.frameLength) else { return nil }
-        copy.frameLength = source.frameLength
-        let from = UnsafeMutableAudioBufferListPointer(source.mutableAudioBufferList)
-        let to = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
-        guard from.count == to.count else { return nil }
-        for index in from.indices {
-            guard let input = from[index].mData, let output = to[index].mData,
-                  from[index].mDataByteSize <= to[index].mDataByteSize else { return nil }
-            memcpy(output, input, Int(from[index].mDataByteSize))
+    /// Wait for the prefix admitted at this lock-linearization point without
+    /// stopping capture, closing CAF handles or starting an export. A target
+    /// queue's own fence cannot establish order on this private serial owner.
+    func waitForPendingWrites() async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            queue.async { continuation.resume() }
+            lock.unlock()
         }
-        return copy
     }
     private func write(_ buffer: AVAudioPCMBuffer, source: Source, offset: TimeInterval) throws {
         guard finished == nil, buffer.format.channelCount > 0, buffer.format.channelCount <= 2,

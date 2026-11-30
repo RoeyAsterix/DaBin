@@ -173,6 +173,41 @@ private final class ReadingPerformancePinch: NSEvent {
             ReadingAnchor(character: $0.0, relativeY: $0.1)
         }
     }
+    private static func selectVisibleReadingSample(in reader: NSTextView) async -> Bool {
+        guard let scroll = reader.enclosingScrollView,
+              let storage = reader.textContentStorage?.textStorage, storage.length >= 24 else { return false }
+        let clip = scroll.contentView
+        var target = clip.bounds
+        target.origin.y = max(0, (reader.bounds.height - target.height) * 0.5)
+        clip.scroll(to: clip.constrainBoundsRect(target).origin)
+        scroll.reflectScrolledClipView(clip)
+        let point = CGPoint(x: reader.textContainerInset.width + 12, y: reader.visibleRect.midY)
+        let index = reader.characterIndexForInsertion(at: point)
+        guard index != NSNotFound, index > 0, index < storage.length else { return false }
+        let selection = NSRange(location: index, length: min(24, storage.length - index))
+        reader.setSelectedRange(selection)
+
+        // TextKit estimates the full height until it has laid out this region.
+        // Allow the native viewport to settle before timing the input, including
+        // after navigation and changes to the coupled window preference.
+        var previous: ReadingAnchor?
+        var stableSamples = 0
+        for _ in 0..<50 {
+            await pause(20)
+            scroll.layoutSubtreeIfNeeded()
+            guard let current = anchor(in: reader) else { return false }
+            if let previous, previous.character == current.character,
+               abs(previous.relativeY - current.relativeY) <= 0.5 {
+                stableSamples += 1
+                if stableSamples >= 3 { return reader.selectedRange() == selection && clip.bounds.minY > 0 }
+            } else {
+                stableSamples = 0
+            }
+            previous = current
+        }
+        return false
+    }
+
     private static func png(_ index: Int) throws -> Data {
         guard let context = CGContext(data: nil, width: 800, height: 600, bitsPerComponent: 8,
             bytesPerRow: 3_200, space: CGColorSpaceCreateDeviceRGB(),
@@ -234,6 +269,7 @@ private final class ReadingPerformancePinch: NSEvent {
         let controller = CornerController(state: state, input: manualInput, placementDefaults: defaults,
             theme: ThemeSettings(defaults: defaults, systemDarkMode: false),
             animateRobotTransitions: false, robotReduceMotion: { true })
+        controller.startWindowObservation()
         defer { controller.shutdown() }
         let resizePreview = state.onCapturePreviewZoomChanged
         var ownerRequests = 0
@@ -303,7 +339,6 @@ private final class ReadingPerformancePinch: NSEvent {
         var imageInputDiagnostics: [[String: Any]] = []
         var inputTimes: [Double] = [], navigationTimes: [Double] = []
         var expectedPreviewSession: CapturePreviewWindowSession?
-        let selection = NSRange(location: (text as NSString).length / 2, length: 24)
         func measure(_ label: String, zoom: CaptureZoomState, change: () -> Void) async {
             let reader = textReader(in: controller.captureHostingView)
             let oldAnchor = reader.flatMap { anchor(in: $0) }
@@ -315,14 +350,16 @@ private final class ReadingPerformancePinch: NSEvent {
             let beforeOwner = ownerRequests, factor = workspace.factor
             // Own the expected baseline independently of the controller's
             // pending queue. Clamped growth must still reverse to this frame.
-            if workspace.resizeWindowWithZoom, let id = state.selectedCapture?.id {
+            if zoom.isEnabled && workspace.resizeWindowWithZoom, let id = state.selectedCapture?.id {
                 if expectedPreviewSession?.captureID != id || zoom.mode == .fit {
                     expectedPreviewSession = CapturePreviewWindowSession(captureID: id, frame: controller.board.frame,
                                                                           relativeScale: zoom.relativeWindowScale)
                 }
             } else { expectedPreviewSession = nil }
             let beforeFrameApplications = controller.boardFrameApplicationCount
-            phase = "zoom " + label
+            let phasePrefix = zoom.isEnabled ? "zoom " : "fixed text "
+            let oldScale = zoom.scale
+            phase = phasePrefix + label
             let before = ProcessInfo.processInfo.systemUptime
             change()
             let changed = ProcessInfo.processInfo.systemUptime
@@ -334,7 +371,7 @@ private final class ReadingPerformancePinch: NSEvent {
             let completed = ProcessInfo.processInfo.systemUptime
             check(!WorkspaceZoomWindowRendering.hasPendingFrame(for: controller.board),
                 "\(label) input-to-layout measurement includes its completed native preview frame")
-            let continuousFrameExpected = workspace.resizeWindowWithZoom && lastOwnerChange?.isContinuous == true
+            let continuousFrameExpected = zoom.isEnabled && workspace.resizeWindowWithZoom && lastOwnerChange?.isContinuous == true
             let expectedFrame = continuousFrameExpected
                 ? expectedPreviewSession?.frame(relativeScale: zoom.relativeWindowScale, visible: screen.visibleFrame) : nil
             func frameMatches(_ expected: CGRect) -> Bool {
@@ -349,7 +386,7 @@ private final class ReadingPerformancePinch: NSEvent {
                     "\(label) reaches its independently predicted native frame before the input stopwatch ends, not merely a drained queue")
             }
             let milliseconds = (completed - before) * 1_000
-            inputTimes.append(milliseconds)
+            if zoom.isEnabled { inputTimes.append(milliseconds) }
             let currentRSS = rss()
             peakRSS = max(peakRSS, currentRSS)
             var entry: [String: Any] = ["operation": label, "milliseconds": milliseconds,
@@ -364,8 +401,13 @@ private final class ReadingPerformancePinch: NSEvent {
             entry["nativeFrameAtCompletion"] = NSStringFromRect(controller.board.frame)
             entry["nativeFrameApplications"] = controller.boardFrameApplicationCount - beforeFrameApplications
             if let expectedFrame { entry["expectedNativeFrame"] = NSStringFromRect(expectedFrame) }
-            check(ownerRequests == beforeOwner + 1 && workspace.factor == factor,
-                "\(label) has exactly one preview owner and never changes workspace scale")
+            if zoom.isEnabled {
+                check(ownerRequests == beforeOwner + 1 && workspace.factor == factor,
+                    "\(label) has exactly one preview owner and never changes workspace scale")
+            } else {
+                check(ownerRequests == beforeOwner && workspace.factor == factor && zoom.scale == oldScale,
+                    "\(label) leaves the fixed text reader and the workspace at the original scale")
+            }
             if let oldAnchor, let oldSelection, let oldIdentity {
                 let current = textReader(in: controller.captureHostingView)
                 let newAnchor = current.flatMap { anchor(in: $0, character: oldAnchor.character) }
@@ -381,7 +423,7 @@ private final class ReadingPerformancePinch: NSEvent {
             }
             // Deferred coupled layout belongs to this zoom too. Retain its
             // timer intervals without extending the input-to-layout stopwatch.
-            phase = "zoom settling " + label
+            phase = phasePrefix + "settling " + label
             let settlingStarted = ProcessInfo.processInfo.systemUptime
             await pause(100)
             controller.board.contentView?.layoutSubtreeIfNeeded()
@@ -418,14 +460,14 @@ private final class ReadingPerformancePinch: NSEvent {
                 navigationTimes.append((ProcessInfo.processInfo.systemUptime - navigationStarted) * 1_000)
                 workspace.resizeWindowWithZoom = cycle >= 5
                 if let reader = textReader(in: controller.captureHostingView) {
-                    reader.setSelectedRange(selection); reader.scrollRangeToVisible(NSRange(location: selection.location, length: 1))
-                    await pause(30)
+                    let selectionReady = await selectVisibleReadingSample(in: reader)
+                    check(selectionReady, "The native reader has a settled mid-document selection before cycle \(cycle)")
                 } else { check(false, "Text cycle \(cycle) has its actual native reading view") }
                 let zoom = state.captureZoomState(for: textCapture)
                 let point = CGPoint(x: zoom.viewportSize.width * 0.5, y: zoom.viewportSize.height * 0.5)
                 await measure("text-in-\(cycle)", zoom: zoom) { zoom.zoom(by: 1.25, anchor: point) }
                 await measure("text-out-\(cycle)", zoom: zoom) { zoom.zoom(by: 0.8, anchor: point) }
-                zoom.fitToScreen(); await pause(Int((CornerController.filterResizeDuration + 0.1) * 1_000))
+
                 if cycle.isMultiple(of: 2) {
                     phase = "navigation"
                     let beforeImage = ProcessInfo.processInfo.systemUptime
@@ -450,18 +492,22 @@ private final class ReadingPerformancePinch: NSEvent {
                         "Image cycle \(imageCycles) has an active application and actual own-process key window")
                     if NSApp.isActive && controller.board.isKeyWindow && NSApp.keyWindow === controller.board,
                        let surface = imageInput(in: controller.captureHostingView, window: controller.board, zoom: imageZoom) {
-                        let center = imageRecipient(surface, in: controller.board).0
-                        let beforePinch = imageZoom.scale
-                        await measure("image-pinch-\(imageCycles)", zoom: imageZoom) {
-                            surface.magnify(with: ReadingPerformancePinch(window: controller.board, point: center,
-                                phase: .began, magnification: 0.25))
-                            surface.magnify(with: ReadingPerformancePinch(window: controller.board, point: center,
-                                phase: .ended, magnification: 0))
+                        // Thirty actual scale changes keep the performance budget comparable.
+                        // The blocked text attempts are measured separately.
+                        for attempt in 0..<3 {
+                            let center = imageRecipient(surface, in: controller.board).0
+                            let beforePinch = imageZoom.scale
+                            await measure("image-pinch-\(imageCycles)-\(attempt)", zoom: imageZoom) {
+                                surface.magnify(with: ReadingPerformancePinch(window: controller.board, point: center,
+                                    phase: .began, magnification: 0.25))
+                                surface.magnify(with: ReadingPerformancePinch(window: controller.board, point: center,
+                                    phase: .ended, magnification: 0))
+                            }
+                            check(imageZoom.scale > beforePinch && controller.captureHostingView.workspaceInput.owner == nil,
+                                "Image cycle \(imageCycles) changes the real preview scale and releases its native child owner")
+                            await measure("image-fit-\(imageCycles)-\(attempt)", zoom: imageZoom) { imageZoom.fitToScreen() }
+                            await pause(Int((CornerController.filterResizeDuration + 0.1) * 1_000))
                         }
-                        check(imageZoom.scale > beforePinch && controller.captureHostingView.workspaceInput.owner == nil,
-                            "Image cycle \(imageCycles) changes the real preview scale and releases its native child owner")
-                        await measure("image-fit-\(imageCycles)", zoom: imageZoom) { imageZoom.fitToScreen() }
-                        await pause(Int((CornerController.filterResizeDuration + 0.1) * 1_000))
                     } else { check(false, "Image cycle \(imageCycles) mounts its real native pinch surface") }
                     state.back(); await pause(80)
                     check(state.selectedCapture?.id == textCapture.id && state.route == .detail,
@@ -503,7 +549,7 @@ private final class ReadingPerformancePinch: NSEvent {
             "workload": "128KiB complete native text, real controller, private-pasteboard AutoCaptureService, generated image",
             "durationSeconds": runSeconds, "requestedDurationSeconds": 30, "textUTF8Bytes": text.utf8.count,
             "textUTF16Length": (text as NSString).length, "warmTextOpenMilliseconds": warmMilliseconds,
-            "textCycles": cycle, "imageCycles": imageCycles, "inputSamples": inputTimes.count,
+            "textCycles": cycle, "imageCycles": imageCycles, "inputSamples": inputTimes.count, "blockedTextSamples": measurements.count - inputTimes.count,
             "inputToLayoutP95Milliseconds": p95Input, "inputToLayoutMaximumMilliseconds": inputTimes.max() ?? 0,
             "steadyZoomTimerP95Milliseconds": p95Zoom, "wholeRunTimerP95Milliseconds": percentile(intervals, 0.95),
             "activeZoomTimerSamples": zoomIntervals.count,

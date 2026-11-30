@@ -51,9 +51,9 @@ import Combine
         let removed = try store.createNote(text: "Recently Deleted", at: receivedAt)
         try state.workspace.markInboxProcessed([kept, task, child, filed, scheduled, completed, removed].map(\.id))
         try store.moveToTrash(removed)
-        try expect(state.canReturnCaptureToInbox(kept) && state.canReturnCaptureToInbox(task),
-                   "Kept unfiled originals and unplanned tasks can return to Inbox")
-        for (capture, reason) in [(child, "task attachment"), (filed, "filed capture"),
+        try expect(state.canReturnCaptureToInbox(kept) && !state.canReturnCaptureToInbox(task),
+                   "A kept unfiled caption can return, while an unplanned task stays in Tasks")
+        for (capture, reason) in [(task, "unplanned task"), (child, "task attachment"), (filed, "filed capture"),
                                   (scheduled, "scheduled task"), (completed, "completed task"),
                                   (fresh, "already-unprocessed capture"), (removed, "deleted capture"),
                                   (Capture(snapshot: CaptureSnapshot(kept)), "stale matching UUID")] {
@@ -102,17 +102,19 @@ import Combine
                    "Returning to Inbox preserves the exact pending comment draft")
         state.back()
         let taskBefore = try bytes(task), childBefore = try bytes(child)
-        try expect(state.returnCaptureToInbox(task), "A previously kept unplanned task can return")
-        try expect(try bytes(task) == taskBefore && bytes(child) == childBefore && store.attachments(for: task).map(\.id) == [child.id],
-                   "Returning a task preserves its task planning and attachment family")
+        try expect(!state.returnCaptureToInbox(task) && state.workspace.processedInboxIDs.contains(task.id),
+                   "A kept task cannot be returned to Captions")
+        try expect(try bytes(task) == taskBefore && bytes(child) == childBefore && store.attachments(for: task).map(\.id) == [child.id]
+                   && state.taskPageSections.today.flatMap(\.items).contains { $0.id == task.id },
+                   "The task and its attachment stay unchanged and the task remains available in Tasks")
         let restarted = try CaptureStore(root: root)
         let workspace = WorkspaceStore(root: root)
         let visible = restarted.captures.filter {
-            $0.parentTaskID == nil && $0.projectName == nil && !$0.isCompleted
-                && !workspace.processedInboxIDs.contains($0.id) && (!$0.isTask || $0.taskPlanning?.plannedDay == nil)
+            $0.parentTaskID == nil && $0.projectName == nil && !$0.isTask && !$0.isCompleted
+                && !workspace.processedInboxIDs.contains($0.id)
         }
-        try expect(Set(visible.map(\.id)) == Set([kept.id, task.id, fresh.id]),
-                   "The actual Inbox eligibility contract survives restart without exposing filed, scheduled, completed or attached captures")
+        try expect(Set(visible.map(\.id)) == Set([kept.id, fresh.id]),
+                   "The Captions eligibility contract survives restart without exposing tasks, filed, scheduled, completed or attached captures")
         return checks
     }
 

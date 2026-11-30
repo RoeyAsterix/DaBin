@@ -37,32 +37,121 @@ enum AIWorkDownloadSource: Sendable {
     func writeCopy(filename: String, to destination: URL) throws {
         try Task.checkCancellation()
         try checkCurrentSelection()
-        let files = FileManager.default
-        // The Save panel grants the selected file. Use its volume's replacement
-        // directory to verify a private copy before publishing it atomically.
-        let publication = try files.url(for: .itemReplacementDirectory, in: .userDomainMask,
-                                        appropriateFor: destination, create: true)
-        defer { try? files.removeItem(at: publication) }
-        let snapshot: OutgoingFileSnapshot
-        switch self {
-        case .saved(let source, let expected):
-            do {
-                snapshot = try OutgoingFileSnapshot.prepare(source: source, filename: filename,
-                                                            stagingRoot: publication, expected: expected)
-            } catch {
-                throw AIWorkDownloadError.unavailableSavedFile
-            }
-        case .current(_, let selection):
-            // Read via the selected URL so the user-granted sandbox access
-            // stays attached to the file throughout the copy.
-            snapshot = try OutgoingFileSnapshot.prepare(source: selection, filename: filename, stagingRoot: publication)
-        }
-        try Task.checkCancellation()
         do {
-            try files.moveItem(at: snapshot.url, to: destination)
+            try ExportPublication.publish(to: destination) { publication in
+                let snapshot: OutgoingFileSnapshot
+                switch self {
+                case .saved(let source, let expected):
+                    do {
+                        snapshot = try OutgoingFileSnapshot.prepare(source: source, filename: filename,
+                                                                    stagingRoot: publication, expected: expected)
+                    } catch {
+                        throw AIWorkDownloadError.unavailableSavedFile
+                    }
+                case .current(_, let selection):
+                    // Keep the selected URL's sandbox access attached to the read.
+                    snapshot = try OutgoingFileSnapshot.prepare(source: selection, filename: filename,
+                                                                stagingRoot: publication)
+                }
+                return snapshot.url
+            }
+        } catch ShelfExportError.existingDestination {
+            throw AIWorkDownloadError.fileAlreadyExists
         } catch let error as CocoaError where error.code == .fileWriteFileExists {
             throw AIWorkDownloadError.fileAlreadyExists
         }
+    }
+}
+
+/// The source link remains useful when the export contains no historical file bytes.
+/// A local path is a fallback only: selecting it never upgrades a reference to a saved version.
+@MainActor
+struct AIWorkOriginalAction: View {
+    enum Presentation { case full, card }
+
+    let state: AppState
+    @ObservedObject var capture: Capture
+    var presentation: Presentation = .full
+    @Environment(\.openURL) private var openURL
+
+    /// Mark explicit source-link copies so Auto Capture cannot create a duplicate
+    /// card after the user switches to another app. Tests use a private board.
+    @discardableResult
+    static func copyOriginalLink(_ url: URL, to pasteboard: NSPasteboard = .general) -> Bool {
+        AppClipboard.writeObjects([url as NSURL], to: pasteboard)
+    }
+
+    var body: some View {
+        if let work = capture.aiWork {
+            if let url = work.originalSourceURL {
+                Button {
+                    openURL(url) { accepted in
+                        if !accepted {
+                            state.reportFailure("The original link could not be opened. Use Copy original link to open it in " + work.source + ".")
+                        }
+                    }
+                } label: {
+                    if presentation == .card {
+                        Label {
+                            HStack(spacing: 3) {
+                                Text(Self.shortSource(work.source))
+                                Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold))
+                            }
+                        } icon: {
+                            AIWorkSourceIcon(source: work.source, size: 13)
+                        }
+                    } else {
+                        Label("Open original", systemImage: "arrow.up.forward.square")
+                    }
+                }
+                .accessibilityLabel(presentation == .card ? "Open in " + work.source : "Open original")
+                .accessibilityIdentifier("ai-original-file-" + capture.id.uuidString)
+                .accessibilityHint(work.source == "Figma Make" ? "Open the original file in Figma Make." : "Open the original conversation in " + work.source + ".")
+                .buddyHelp(work.source == "Figma Make" ? "Open the original Figma Make file." : "Open the conversation that produced this file in " + work.source + ".")
+                .contextMenu {
+                    Button("Copy original link") {
+                        if !Self.copyOriginalLink(url) {
+                            state.reportFailure("The original link could not be copied. Please try again.")
+                        }
+                    }
+                    CodexCurrentFileAction(state: state, capture: capture)
+                }
+            } else if CodexCurrentFile.recordedURL(work) != nil {
+                CodexCurrentFileAction(state: state, capture: capture, title: presentation == .card ? "Find file" : "Open original",
+                    identifier: "ai-original-file-" + capture.id.uuidString)
+                .accessibilityLabel(presentation == .card ? "Find current file" : "Open original")
+                .buddyHelp("Open or locate the current file in its original project folder. It may have changed since this exchange.")
+            }
+        }
+    }
+
+    static func shortSource(_ source: String) -> String {
+        switch source {
+        case "Figma Make": return "Figma"
+        case "Claude Chat": return "Claude"
+        default: return source
+        }
+    }
+}
+
+enum AIWorkDownloadAvailability: Equatable {
+    case saved, current(URL), unavailable
+
+    @MainActor init(capture: Capture) {
+        let retention = AIWorkFileRetention(capture: capture)
+        if retention.hasSavedCopy {
+            self = .saved
+        } else if let work = capture.aiWork, work.isCodexDeliverable,
+                  let recorded = CodexCurrentFile.recordedURL(work) {
+            self = .current(recorded)
+        } else {
+            self = .unavailable
+        }
+    }
+
+    var currentFile: URL? {
+        if case .current(let url) = self { return url }
+        return nil
     }
 }
 
@@ -70,14 +159,16 @@ enum AIWorkDownloadSource: Sendable {
 struct AIWorkDownloadButton: View {
     let state: AppState
     @ObservedObject var capture: Capture
+    var showsShortTitle = false
     @State private var downloading = false
 
     var body: some View {
-        if let work = capture.aiWork, work.source == "Codex", work.path != nil {
+        if let work = capture.aiWork, work.path != nil {
             let retention = AIWorkFileRetention(capture: capture)
-            let currentFile = retention == .referenceOnly && work.isCodexDeliverable
-                ? CodexCurrentFile.recordedURL(work) : nil
-            let title = currentFile == nil ? "Download file" : "Download current file…"
+            let availability = AIWorkDownloadAvailability(capture: capture)
+            let currentFile = availability.currentFile
+            let title = currentFile == nil ? (showsShortTitle ? "Save copy" : "Download file")
+                : (showsShortTitle ? "Save current…" : "Download current file…")
             let detail = currentFile != nil ? "Save a copy of the current file in the Codex project."
                 : retention.hasSavedCopy ? "Save a verified copy of the file from this exchange." : retention.detail
             Button {
@@ -85,7 +176,7 @@ struct AIWorkDownloadButton: View {
             } label: {
                 Label(title, systemImage: "arrow.down.to.line")
             }
-            .disabled(downloading || (!retention.hasSavedCopy && currentFile == nil))
+            .disabled(downloading || availability == .unavailable)
             .accessibilityLabel(title)
             .accessibilityHint(detail)
             .accessibilityIdentifier("ai-download-file-" + capture.id.uuidString)

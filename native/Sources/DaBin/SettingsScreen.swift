@@ -35,7 +35,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("Nitty Gritty mode", isOn: Binding(get: { sync.nittyGrittyEnabled },
+            Toggle("Filter imported Codex file types", isOn: Binding(get: { sync.nittyGrittyEnabled },
                                                      set: { sync.setNittyGrittyEnabled($0) }))
                 .toggleStyle(.switch)
                 .accessibilityIdentifier("settings-nitty-gritty-mode")
@@ -84,6 +84,7 @@ struct SettingsScreen: View {
     @State private var showAutoCaptureExplanation = false
     @State private var pendingCaptureChannel: AutoCaptureChannel = .clipboard
     @State private var showExcludedApplications = false
+    @State private var codexImport: CodexImportPresentation?
 
     init(state: AppState, theme: ThemeSettings,
          quitApplication: @escaping @MainActor () -> Void = { NSApplication.shared.terminate(nil) },
@@ -147,6 +148,19 @@ struct SettingsScreen: View {
                 }
             }
         }
+        .disabled(codexImport != nil)
+        .allowsHitTesting(codexImport == nil)
+        .accessibilityHidden(codexImport != nil)
+        .overlay {
+            if let codexImport {
+                CodexImportPane(sync: state.aiWorkSync, projects: state.projectNames, request: codexImport) { destination in
+                    closeCodexImport(codexImport, destination: destination)
+                }
+                .id(codexImport.id)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Palette.background)
+            }
+        }
         .sheet(isPresented: $showPrivacyPolicy) {
             PrivacyPolicySheet(dataFolder: state.store.root)
                 .environment(\.daBinAccent, accent)
@@ -176,6 +190,25 @@ struct SettingsScreen: View {
         .onAppear { beginRequestedAutoCaptureSetup() }
         .onChange(of: state.autoCaptureSetupRequested) { _, requested in
             if requested { beginRequestedAutoCaptureSetup() }
+        }
+    }
+
+    private func closeCodexImport(_ request: CodexImportPresentation, destination: String?) {
+        guard codexImport?.id == request.id else { return }
+        codexImport = nil
+        guard let destination else {
+            if request.returnsToPreviousView { state.back() }
+            return
+        }
+        state.beginNavigation()
+        defer { state.endNavigation() }
+        guard state.navigateProject(destination) else { return }
+        state.navigateWorkspaceMode(.collection)
+        state.openLibrary()
+        if state.aiWorkSync.syncing {
+            state.status = AppStatusMessage(text: "Importing Codex files into \(destination)…", severity: .success)
+        } else if state.aiWorkSync.connection?.paused == true {
+            state.status = AppStatusMessage(text: "Project saved. Automatic Codex imports are paused.", severity: .success)
         }
     }
 
@@ -222,15 +255,15 @@ struct SettingsScreen: View {
                             .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundStyle(selected ? Palette.foreground : Palette.muted)
-                    .padding(.horizontal, theme.workspaceStyle == .bubble ? 7 : 2)
-                    .padding(.vertical, theme.workspaceStyle == .bubble ? 4 : 0)
+                    .padding(.horizontal, theme.workspaceStyle.usesRoundedSurfaces ? 7 : 2)
+                    .padding(.vertical, theme.workspaceStyle.usesRoundedSurfaces ? 4 : 0)
                     .background {
-                        if theme.workspaceStyle == .bubble {
+                        if theme.workspaceStyle.usesRoundedSurfaces {
                             DaBinBubbleSurface(tint: accent, role: .control, highlighted: selected)
                                 .opacity(selected ? 1 : 0.65)
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: theme.workspaceStyle == .bubble ? 32 : 42)
+                    .frame(maxWidth: .infinity, minHeight: theme.workspaceStyle.usesRoundedSurfaces ? 32 : 42)
                     .background {
                         if theme.workspaceStyle == .classic, selected {
                             RoundedRectangle(cornerRadius: 11).fill(Palette.surface)
@@ -256,19 +289,8 @@ struct SettingsScreen: View {
             case .capture:
                 settingsCard { automaticCaptureSection }.id("settings-capture-content")
                 settingsCard {
-                    AIWorkSettingsSection(sync: state.aiWorkSync, projects: state.projectNames, openProject: { name in
-                        state.beginNavigation()
-                        defer { state.endNavigation() }
-                        if state.navigateProject(name) {
-                            state.navigateWorkspaceMode(.collection)
-                            state.openLibrary()
-                            if state.aiWorkSync.syncing {
-                                state.status = AppStatusMessage(text: "Importing Codex files into \(name)…", severity: .success)
-                            } else if state.aiWorkSync.connection?.paused == true {
-                                state.status = AppStatusMessage(text: "Project saved. Automatic Codex imports are paused.", severity: .success)
-                            }
-                        }
-                    }) { source in
+                    AIWorkSettingsSection(sync: state.aiWorkSync, projects: state.projectNames,
+                        presentCodex: { codexImport = $0 }, returnFromFolderPicker: { state.back() }) { source in
                         state.searchEverything()
                         state.query = ""
                         state.searchAIWorkFilter.tool = source
@@ -305,7 +327,7 @@ struct SettingsScreen: View {
             case .storage:
                 settingsCard {
                     CodexFileStorageSettings(sync: state.aiWorkSync) {
-                        state.aiWorkSync.projectPickerRequested = true
+                        state.aiWorkSync.projectPickerRequest = .settings
                         selectedCategory = .capture
                     }
                 }.disabled(state.isNavigationBlocked)
@@ -334,7 +356,7 @@ struct SettingsScreen: View {
 
     private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content().frame(maxWidth: .infinity, alignment: .leading)
-            .padding(theme.workspaceStyle == .bubble ? 8 : 18)
+            .padding(theme.workspaceStyle.usesRoundedSurfaces ? 8 : 18)
             .background {
                 if theme.workspaceStyle == .classic {
                     RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.surface)
@@ -352,9 +374,9 @@ struct SettingsScreen: View {
             Image(systemName: "shield.lefthalf.filled").font(.system(size: 17)).accessibilityHidden(true)
             Text(text).daBinFont(14).fixedSize(horizontal: false, vertical: true)
         }.foregroundStyle(Palette.muted).frame(maxWidth: .infinity, alignment: .leading)
-            .padding(theme.workspaceStyle == .bubble ? 9 : 14)
+            .padding(theme.workspaceStyle.usesRoundedSurfaces ? 9 : 14)
             .background {
-                if theme.workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+                if theme.workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .card) }
                 else { RoundedRectangle(cornerRadius: 12).fill(Palette.soft) }
             }
     }
@@ -390,6 +412,8 @@ struct SettingsScreen: View {
                 Divider()
             }
             if exportContextAllowsTimelineActions {
+                Text("Capture history · text reports").daBinFont(14, weight: .semibold)
+                TimelineTextReportScopeDisclosure()
                 settingsAction("Copy day · \(effectiveExportDay.formatted(.dateTime.month(.abbreviated).day()))", symbol: "doc.on.doc", id: "settings-copy-day", disabled: !hasDay) { dayExportController.copy(dayDocument) }
                 settingsAction("Export day · \(effectiveExportDay.formatted(.dateTime.month(.abbreviated).day()))…", symbol: "doc.badge.arrow.up", id: "settings-export-day", disabled: !hasDay) { reportExport(dayExportController.save(dayDocument)) }
                 settingsAction("Copy selected week", symbol: "doc.on.doc.fill", id: "settings-copy-week", disabled: !hasWeek) { dayExportController.copy(weekDocument) }
@@ -579,17 +603,15 @@ struct SettingsScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Appearance").daBinFont(22, weight: .semibold, design: .rounded)
                 .daBinTutorialAnchor(.appearance)
-            if theme.offersBubbleStyle {
-                SettingsControlRowLayout {
-                    Text("Workspace style").daBinFont(14).accessibilityHidden(true)
-                    Picker("Workspace style", selection: Binding(get: { theme.workspaceStyle }, set: { theme.setWorkspaceStyle($0) })) {
-                        ForEach(WorkspaceStyle.allCases) { style in Text(style.title).tag(style) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden()
-                    .accessibilityLabel("Workspace style")
-                    .accessibilityIdentifier("settings-workspace-style")
-                }.frame(minHeight: 28)
-            }
+            SettingsControlRowLayout {
+                Text("Workspace style").daBinFont(14).accessibilityHidden(true)
+                Picker("Workspace style", selection: Binding(get: { theme.workspaceStyle }, set: { theme.setWorkspaceStyle($0) })) {
+                    ForEach(theme.availableWorkspaceStyles) { style in Text(style.title).tag(style) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .accessibilityLabel("Workspace style")
+                .accessibilityIdentifier("settings-workspace-style")
+            }.frame(minHeight: 28)
             SettingsControlRowLayout {
                 Text("Font size").daBinFont(14).accessibilityHidden(true)
                 Picker("Font size", selection: Binding(get: { theme.textSize }, set: { theme.setTextSize($0) })) {
@@ -1062,7 +1084,7 @@ private struct SettingsTutorialSection: View {
         }
         .buttonStyle(.plain)
         .background {
-            if style == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+            if style.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .card) }
             else {
                 RoundedRectangle(cornerRadius: 12).fill(Palette.background)
                     .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.75) }
@@ -1137,7 +1159,7 @@ struct SettingsSoftwareUpdateSection: View {
         }
         .padding(11)
         .background {
-            if style == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+            if style.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .card) }
             else {
                 RoundedRectangle(cornerRadius: 12).fill(Palette.background)
                     .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.75) }

@@ -38,6 +38,146 @@ import Foundation
         Set(state.searchGroups.flatMap(\.entries).map { $0.capture.id })
     }
 
+    @MainActor private static func selectedCaptureCases(_ state: AppState) throws {
+        let previous = state.searchSelectedResultID
+        defer { state.searchSelectedResultID = previous }
+        let selected = try state.store.capture(text: "Fictional selected search preview")[0]
+        let invalidIdentities: [String?] = [nil, "note:project:Alpha", selected.id.uuidString,
+                                           "capture:", "capture:invalid", "capture:" + UUID().uuidString]
+        for identity in invalidIdentities {
+            state.searchSelectedResultID = identity
+            try expect(state.selectedSearchCapture == nil,
+                       "Absent, note, malformed and unknown search identities have no capture preview")
+        }
+        state.searchSelectedResultID = ProjectWorkspaceIdentity.capture(selected.id)
+        try expect(state.selectedSearchCapture === selected,
+                   "Search resolves the canonical live capture rather than a detached result snapshot")
+        selected.deletedAt = Date()
+        let deletedPreview = state.selectedSearchCapture
+        selected.deletedAt = nil
+        try expect(deletedPreview == nil, "An in-place deletion cannot leave a visible stale search preview")
+
+        // Warm the index before membership changes, then exercise actual store
+        // operations. Restoration creates a different live model with the same ID.
+        try expect(state.selectedSearchCapture === selected, "A restored in-place flag is visible without rebuilding the index")
+        try state.store.moveToTrash(selected)
+        try expect(state.selectedSearchCapture == nil, "Moving a selected result to Trash invalidates its indexed preview")
+        let trashed = state.store.trashedCaptures.first { $0.id == selected.id }!
+        try state.store.restoreFromTrash(trashed)
+        let restored = state.store.currentCapture(id: selected.id)!
+        try expect(restored !== selected && state.selectedSearchCapture === restored,
+                   "Restoration resolves the new canonical model instead of retaining a removed result")
+        let inserted = try state.store.capture(text: "Fictional later search preview")[0]
+        state.searchSelectedResultID = ProjectWorkspaceIdentity.capture(inserted.id)
+        try expect(state.selectedSearchCapture === inserted, "A new capture enters the preview index immediately")
+
+        let external = Capture(kind: .text, originalText: "Fictional refreshed search preview", title: "Refreshed preview")
+        state.searchSelectedResultID = ProjectWorkspaceIdentity.capture(external.id)
+        try expect(state.selectedSearchCapture == nil, "A not-yet-loaded capture cannot resolve through the current index")
+        try CaptureRepository(root: state.store.root).save([external])
+        try state.store.refresh()
+        let refreshed = state.store.currentCapture(id: external.id)
+        try expect(refreshed != nil && state.selectedSearchCapture === refreshed && refreshed !== external,
+                   "Refresh invalidates the index and resolves the store-owned model for a newly loaded capture")
+    }
+
+    // Retain the exact previous live-view lookup only for the paired benchmark.
+    // The optimized side below calls the actual accessor used by SearchScreen.
+    @MainActor @inline(never) private static func legacySelectedCapture(_ state: AppState) -> Capture? {
+        guard let id = state.searchSelectedResultID else { return nil }
+        return state.store.captures.first { $0.deletedAt == nil && "capture:" + $0.id.uuidString == id }
+    }
+
+    @MainActor private static func timedLookup(_ resolve: () -> Capture?) -> (milliseconds: Double, id: UUID?) {
+        let started = DispatchTime.now().uptimeNanoseconds
+        let capture = resolve()
+        let elapsed = DispatchTime.now().uptimeNanoseconds - started
+        return (Double(elapsed) / 1_000_000, capture?.id)
+    }
+
+    private static func percentile(_ values: [Double], _ fraction: Double) -> Double {
+        let sorted = values.sorted()
+        return sorted[max(0, Int(ceil(Double(sorted.count) * fraction)) - 1)]
+    }
+
+    /// Opt-in, paired CPU lookup measurement. Fixture I/O and selection changes
+    /// stay outside timings; alternating order and consumed IDs prevent a
+    /// constant-selection shortcut from masquerading as the live lookup cost.
+    @MainActor private static func selectionBenchmark(root: URL, preferences: UserDefaults,
+                                                      pasteboard: NSPasteboard, output: URL) throws {
+        var results: [[String: Any]] = []
+        let sampleCount = 240
+        for count in [5_000, 10_000] {
+            let archiveRoot = root.appendingPathComponent("SelectionBenchmark-\(count)")
+            try FileManager.default.createDirectory(at: archiveRoot, withIntermediateDirectories: true)
+            let base = Date(timeIntervalSince1970: 1_700_000_000)
+            let records = (0..<count).map { index in
+                Capture(capturedAt: base.addingTimeInterval(Double(index)), kind: .text,
+                        originalText: "Fictional search benchmark record \(index)", title: "Record \(index)")
+            }
+            try CaptureRepository(root: archiveRoot).save(records)
+            let store = try CaptureStore(root: archiveRoot, repairArchiveOnOpen: false)
+            let previews = PreviewService(store: store, defaults: preferences)
+            let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: preferences), input: InputService(store: store),
+                pasteboardProvider: { fatalError("Selection benchmark must not read a clipboard") }, sourceApplicationProvider: { nil })
+            let state = AppState(store: store, previews: previews,
+                reminders: ReminderService(store: store, client: ScopedSearchNotifications()), autoCapture: auto,
+                captureClipboard: CaptureClipboardService(pasteboard: pasteboard))
+            defer {
+                auto.shutdown(); state.focusSessions.shutdown(); state.shutdownNotificationPresentation()
+                previews.shutdown(); store.cancelArchiveRepair()
+            }
+            let finalTwo = Array(store.captures.suffix(2))
+            state.searchSelectedResultID = ProjectWorkspaceIdentity.capture(finalTwo[1].id)
+            try store.refresh() // Explicitly clear any index touched during setup.
+            let cold = timedLookup { state.selectedSearchCapture }
+            try expect(cold.id == finalTwo[1].id, "The cold production lookup resolves the last stored record")
+            var indexed: [Double] = [], legacy: [Double] = []
+            var consumedMatches = 0
+            indexed.reserveCapacity(sampleCount); legacy.reserveCapacity(sampleCount)
+            for sample in 0..<sampleCount {
+                let expected = finalTwo[sample % finalTwo.count].id
+                state.searchSelectedResultID = ProjectWorkspaceIdentity.capture(expected)
+                let pair = autoreleasepool { () -> ((Double, UUID?), (Double, UUID?)) in
+                    if sample.isMultiple(of: 2) {
+                        let old = timedLookup { legacySelectedCapture(state) }
+                        let new = timedLookup { state.selectedSearchCapture }
+                        return (old, new)
+                    }
+                    let new = timedLookup { state.selectedSearchCapture }
+                    let old = timedLookup { legacySelectedCapture(state) }
+                    return (old, new)
+                }
+                legacy.append(pair.0.0); indexed.append(pair.1.0)
+                if pair.0.1 == expected { consumedMatches += 1 }
+                if pair.1.1 == expected { consumedMatches += 1 }
+            }
+            try expect(consumedMatches == sampleCount * 2,
+                       "Both benchmark paths resolve every changing selected identity")
+            let oldMedian = percentile(legacy, 0.5), newMedian = percentile(indexed, 0.5)
+            results.append([
+                "recordCount": count, "samplesPerPath": sampleCount,
+                "selectedPositionsFromEnd": [1, 2], "consumedMatchingResults": consumedMatches,
+                "coldIndexedLookupIncludingMapBuildMilliseconds": cold.milliseconds,
+                "legacyMilliseconds": ["median": oldMedian, "p95": percentile(legacy, 0.95), "samples": legacy],
+                "indexedMilliseconds": ["median": newMedian, "p95": percentile(indexed, 0.95), "samples": indexed],
+                "medianSpeedup": oldMedian / max(newMedian, 0.000_001)
+            ])
+        }
+        let report: [String: Any] = [
+            "measurement": "Paired selected-search capture lookup; actual production accessor versus prior view algorithm",
+            "os": ProcessInfo.processInfo.operatingSystemVersionString,
+            "processorCount": ProcessInfo.processInfo.processorCount,
+            "limitations": ["Synthetic lookup CPU time, not end-to-end UI latency or physical input-to-display.",
+                            "Allocation counts are not measured. Fixture I/O and published selection updates are excluded.",
+                            "Cold map construction is reported separately; warm timing alternates the final two archive records and execution order."],
+            "results": results
+        ]
+        try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: output)
+        print("Selected-search lookup benchmark: \(output.path)")
+    }
+
     // Keep both arrays alive so an unchanged buffer identifies a genuine cache hit.
     private static func sharesStorage<T>(_ first: [T], _ second: [T]) -> Bool {
         guard !first.isEmpty, first.count == second.count else { return false }
@@ -838,6 +978,11 @@ import Foundation
         try captureDayJumpCases(state)
         try workspaceSearchChanges(state)
         try await aiFilterCases(state)
+        try selectedCaptureCases(state)
+        if let output = ProcessInfo.processInfo.environment["DABIN_SEARCH_SELECTION_BENCHMARK_OUTPUT"] {
+            try selectionBenchmark(root: root, preferences: preferences, pasteboard: pasteboard,
+                                   output: URL(fileURLWithPath: output))
+        }
         print("PASS: \(checks) scoped-search checks; project/type/source intersection, live attachment inheritance, capture-day ranges, scratchpads, DST and Back restoration")
     }
 }

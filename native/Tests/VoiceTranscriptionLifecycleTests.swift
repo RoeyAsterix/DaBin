@@ -1,4 +1,5 @@
 import Darwin
+import Combine
 import Foundation
 
 /// Real controller/store/process boundaries with a deliberately SIGTERM-resistant
@@ -37,6 +38,9 @@ import Foundation
         try await partialModelSetup(root: root.appendingPathComponent("PartialModels"))
         try await queuedModelSetup(root: root.appendingPathComponent("QueuedStatus"))
         try await statusShutdown(root: root.appendingPathComponent("StatusShutdown"))
+        try await queuedStatusShutdown(root: root.appendingPathComponent("QueuedStatusShutdown"))
+        try await reentrantCompletion(root: root.appendingPathComponent("InstallCompletion"), oldTranscription: false)
+        try await reentrantCompletion(root: root.appendingPathComponent("TranscriptCompletion"), oldTranscription: true)
         print("PASS: \(checks) voice shutdown, exact-child cancellation, cleanup, durable interrupted-state and partial-model checks")
     }
 
@@ -150,7 +154,10 @@ import Foundation
         unrelated.standardOutput = FileHandle.nullDevice; unrelated.standardError = FileHandle.nullDevice
         try unrelated.run()
         defer { if unrelated.isRunning { unrelated.terminate(); unrelated.waitUntilExit() } }
-        controller.transcribe(capture)
+        guard let identity = controller.transcribe(capture) else {
+            throw NSError(domain: "VoiceTranscriptionLifecycleTests", code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "The synthetic transcription was not admitted"])
+        }
         try expect(controller.isBusy && capture.voiceMetadata?.transcriptState == .transcribing,
                    "Starting transcription immediately publishes its durable running state")
         let receiptURL = root.appendingPathComponent("child.json")
@@ -165,9 +172,19 @@ import Foundation
         try expect(receipt.ignoresTermination && Darwin.kill(receipt.pid, 0) == 0, "The owned fixture process is live and ignores SIGTERM")
         try expect(URL(fileURLWithPath: receipt.temporaryDirectory).lastPathComponent.hasPrefix("DaBinVoiceJob-"),
                    "The child receives an isolated production job directory")
+        try expect(controller.activeWork == [identity] && identity.kind == .transcribing(capture.id),
+                   "The live transcription exposes its exact capture and helper generation")
+        let emptyAdmission = await controller.shutdown(allowing: [])
+        let wrongIdentity = VoiceTranscriptionController.WorkIdentity(id: UUID(), kind: .transcribing(capture.id))
+        let wrongAdmission = await controller.shutdown(allowing: [wrongIdentity])
+        try expect(!emptyAdmission && !wrongAdmission && controller.activeWork == [identity]
+                   && controller.isBusy && Darwin.kill(receipt.pid, 0) == 0,
+                   "Empty or same-capture wrong-generation admission refuses cancellation of a real transcription child")
         let started = Date()
-        await controller.shutdown()
+        let shutdownCompleted = await controller.shutdown(allowing: [identity])
         let elapsed = Date().timeIntervalSince(started)
+        try expect(shutdownCompleted && controller.activeWork.isEmpty,
+                   "Exact generation admission awaits the real transcription controller's cleanup")
         try expect(elapsed < 8.5, "Shutdown waits for bounded forced exit rather than leaving a worker running")
         errno = 0
         let childExists = Darwin.kill(receipt.pid, 0)
@@ -191,6 +208,39 @@ import Foundation
         await controller.shutdown()
         await controller.refreshAvailability()
         try expect(controller.availability?.speechModelsReady == true, "Repeated shutdown is harmless and the real service can be reused")
+        if !priorTranscript {
+            try FileManager.default.removeItem(at: receiptURL)
+            guard let retry = controller.transcribe(capture) else {
+                throw NSError(domain: "VoiceTranscriptionLifecycleTests", code: -2,
+                    userInfo: [NSLocalizedDescriptionKey: "The same-capture retry was not admitted"])
+            }
+            try expect(retry != identity && retry.kind == identity.kind,
+                       "Retrying the same capture allocates a different helper generation")
+            var retryChild: ChildReceipt?
+            try await waitUntil("A real new child is active for the same-capture retry") {
+                guard let data = try? Data(contentsOf: receiptURL),
+                      let value = try? JSONDecoder().decode(ChildReceipt.self, from: data) else { return false }
+                retryChild = value
+                return true
+            }
+            let refused = await controller.shutdown(allowing: [identity])
+            try expect(!refused && controller.activeWork == [retry]
+                       && Darwin.kill(retryChild!.pid, 0) == 0,
+                       "An old generation cannot cancel the real helper for a later retry of the same capture")
+            let retryStarted = Date()
+            let retryCompleted = await controller.shutdown(allowing: [retry])
+            try expect(retryCompleted && Date().timeIntervalSince(retryStarted) < 8.5
+                       && controller.activeWork.isEmpty && !controller.isBusy,
+                       "The retry's exact generation still supports bounded owned cleanup")
+            errno = 0
+            let retryExists = Darwin.kill(retryChild!.pid, 0), retryErrno = errno
+            try expect(retryExists == -1 && retryErrno == ESRCH
+                       && !FileManager.default.fileExists(atPath: retryChild!.temporaryDirectory),
+                       "The retried helper and its exact temporary directory are gone before strict shutdown returns")
+            try expect(try Data(contentsOf: store.managedURL(for: capture)!) == original
+                       && capture.voiceMetadata?.transcriptState == .notTranscribed,
+                       "Refusal and exact retry cleanup preserve the retained audio and retryable metadata")
+        }
         print("shutdown priorTranscript=\(priorTranscript) seconds=\(elapsed)")
     }
 
@@ -263,6 +313,14 @@ import Foundation
         await Task.yield()
         controller.installModels()
         try expect(controller.activity == .installing, "An explicit setup action is admitted while its initial status is pending")
+        let coexisting = controller.activeWork
+        let installationOnly = Set(coexisting.filter { $0.kind == .installing })
+        try expect(coexisting.count == 2 && installationOnly.count == 1
+                   && coexisting.contains(where: { $0.kind == .availability }),
+                   "Queued installation retains distinct identities for its job and the live availability request")
+        let partialAdmission = await controller.shutdown(allowing: installationOnly)
+        try expect(!partialAdmission && controller.activeWork == coexisting && controller.activity == .installing,
+                   "Omitting the real availability request refuses shutdown without partially cancelling installation")
         // Keep status blocked long enough for an incorrectly concurrent install
         // to hit the production service's busy guard before releasing the fixture.
         try await Task.sleep(nanoseconds: 150_000_000)
@@ -295,9 +353,19 @@ import Foundation
             return true
         }
         try expect(controller.isBusy, "A status-only operation keeps quit aware of its owned helper")
+        let statusWork = controller.activeWork
+        try expect(statusWork.count == 1 && statusWork.first?.kind == .availability,
+                   "Status-only work exposes a distinct availability generation")
+        let emptyAdmission = await controller.shutdown(allowing: [])
+        let wrongAdmission = await controller.shutdown(allowing: [.init(id: UUID(), kind: .availability)])
+        try expect(!emptyAdmission && !wrongAdmission && controller.activeWork == statusWork
+                   && Darwin.kill(child!.pid, 0) == 0,
+                   "Empty or wrong admission cannot cancel a real status helper")
         let started = Date()
-        await controller.shutdown()
+        let completed = await controller.shutdown(allowing: statusWork)
         await refresh.value
+        try expect(completed && controller.activeWork.isEmpty,
+                   "The admitted status identity is retired only after its cleanup finishes")
         try expect(Date().timeIntervalSince(started) < 8.5, "Status-only shutdown also awaits bounded forced exit")
         errno = 0
         let status = Darwin.kill(child!.pid, 0), childErrno = errno
@@ -305,5 +373,110 @@ import Foundation
         try expect(!FileManager.default.fileExists(atPath: child!.temporaryDirectory), "Status shutdown clears its exact temporary directory")
         try expect(!controller.isBusy && controller.availability == nil,
                    "Cancelled status settles idle without publishing a false missing-model response")
+    }
+
+    private static func reentrantCompletion(root: URL, oldTranscription: Bool) async throws {
+        let helperURL = try helper(in: root)
+        let store = try CaptureStore(root: root.appendingPathComponent("Archive"))
+        let capture = try await fixture(store: store, root: root, priorTranscript: false)
+        let controller = VoiceTranscriptionController(store: store,
+            service: VoiceTranscriptionService(helperURL: helperURL), modelsDirectory: root.appendingPathComponent("Models"))
+        let delayed = root.appendingPathComponent("delay-next-status")
+        let started = root.appendingPathComponent("status-started")
+        let release = root.appendingPathComponent("release-status")
+        let child = root.appendingPathComponent("child.json")
+        if oldTranscription { _ = controller.transcribe(capture) }
+        else {
+            try Data().write(to: delayed)
+            controller.installModels()
+        }
+        let oldAdmission = controller.activeWork
+        try expect(oldAdmission.count == 1, "The completion fixture admits one exact original helper owner")
+        try await waitUntil("The original helper is suspended before its completion publication") {
+            FileManager.default.fileExists(atPath: oldTranscription ? child.path : started.path)
+        }
+        var completionRequests = 0
+        var replacement: VoiceTranscriptionController.WorkIdentity?
+        var observerError: Error?
+        func startReplacementIfIdle() {
+            guard controller.activity == .idle, replacement == nil else { return }
+            if oldTranscription {
+                do { try Data().write(to: delayed) } catch { observerError = error; return }
+                controller.installModels()
+                replacement = controller.activeWork.first { $0.kind == .installing }
+            } else { replacement = controller.transcribe(capture) }
+        }
+        let observation = controller.$progress.dropFirst().sink { value in
+            guard value == nil, completionRequests == 0 else { return }
+            completionRequests += 1
+            // Former cleanup published idle before this nil, admitting a new
+            // job synchronously and then erasing its handles. Correct cleanup
+            // keeps the old activity busy until its final idle publication.
+            startReplacementIfIdle()
+        }
+        defer {
+            observation.cancel()
+            controller.cancel()
+            try? Data().write(to: release, options: .atomic)
+        }
+        if oldTranscription { _ = await controller.shutdown(allowing: oldAdmission) }
+        else { try Data().write(to: release, options: .atomic) }
+        try await waitUntil("Original completion reaches its synchronous observer") { completionRequests == 1 }
+        if let observerError { throw observerError }
+        // @Published emits in willSet. If the observer correctly still saw
+        // busy storage, honor its request now that the final idle write settled.
+        startReplacementIfIdle()
+        if let observerError { throw observerError }
+        guard let replacement else {
+            throw NSError(domain: "VoiceTranscriptionLifecycleTests", code: -3,
+                userInfo: [NSLocalizedDescriptionKey: "The completion observer's new work was not admitted"])
+        }
+        try await waitUntil("The replacement helper starts while preserving its new identity") {
+            oldTranscription ? FileManager.default.fileExists(atPath: started.path)
+                : FileManager.default.fileExists(atPath: child.path)
+        }
+        try expect(controller.isBusy && controller.activeWork == [replacement]
+                   && !oldAdmission.contains(replacement),
+                   "Old completion cannot erase the job handle or exact identity of observer-requested new work")
+        let refused = await controller.shutdown(allowing: oldAdmission)
+        try expect(!refused && controller.isBusy && controller.activeWork == [replacement],
+                   "The original helper admission cannot cancel the new owner requested at completion")
+        let completed = await controller.shutdown(allowing: [replacement])
+        try expect(completed && controller.activeWork.isEmpty && !controller.isBusy,
+                   "The retained replacement handle still permits exact owned cleanup")
+    }
+
+    private static func queuedStatusShutdown(root: URL) async throws {
+        let helperURL = try helper(in: root)
+        try Data().write(to: root.appendingPathComponent("resist-status"))
+        let store = try CaptureStore(root: root.appendingPathComponent("Archive"))
+        let controller = VoiceTranscriptionController(store: store,
+            service: VoiceTranscriptionService(helperURL: helperURL), modelsDirectory: root.appendingPathComponent("Models"))
+        let refresh = Task { await controller.refreshAvailability() }
+        var child: ChildReceipt?
+        try await waitUntil("The queued-shutdown status child is live") {
+            guard let data = try? Data(contentsOf: root.appendingPathComponent("child.json")),
+                  let value = try? JSONDecoder().decode(ChildReceipt.self, from: data) else { return false }
+            child = value
+            return true
+        }
+        controller.installModels()
+        let admitted = controller.activeWork
+        try expect(admitted.count == 2 && admitted.contains(where: { $0.kind == .availability })
+                   && admitted.contains(where: { $0.kind == .installing }),
+                   "Exact queued shutdown admits both status and installation tasks")
+        let started = Date()
+        let completed = await controller.shutdown(allowing: admitted)
+        await refresh.value
+        try expect(completed && Date().timeIntervalSince(started) < 8.5
+                   && controller.activeWork.isEmpty && !controller.isBusy,
+                   "Exact simultaneous admission cancels and awaits both owned tasks within the existing cleanup bound")
+        errno = 0
+        let exists = Darwin.kill(child!.pid, 0), childErrno = errno
+        try expect(exists == -1 && childErrno == ESRCH
+                   && !FileManager.default.fileExists(atPath: child!.temporaryDirectory),
+                   "Simultaneous shutdown removes its real status child and private process directory")
+        try expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("speaker-models-ready").path),
+                   "A cancelled queued installation never starts its fixture model-setup operation")
     }
 }

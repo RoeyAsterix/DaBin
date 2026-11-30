@@ -117,6 +117,20 @@ import SwiftUI
         try expect(node.press(), "Accessible action for \(id)")
         await settle()
     }
+    private static func postCalendarKey(_ code: UInt16, _ text: String, modifiers: NSEvent.ModifierFlags = [],
+                                        owning window: NSWindow) async throws {
+        guard let key = NSApp.keyWindow, key === window || key.parent === window else {
+            throw NSError(domain: "TimelineCalendarTests", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "The calendar fixture must own the key window"])
+        }
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: key.windowNumber,
+                context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+            NSApp.postEvent(event, atStart: false)
+        }
+        await settle()
+    }
     private static func render(_ view: NSView, _ name: String) throws {
         let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent("build/qa/week-calendar")
@@ -145,6 +159,105 @@ import SwiftUI
         let repeatedMidnightWeek = WeeklyDateSelection.trailingWeek(ending: november, calendar: calendar, now: november)
         try expect(repeatedMidnightWeek.allSatisfy { $0 == calendar.startOfDay(for: $0) },
                    "A repeated midnight has one identity in both picker and board")
+    }
+
+    private static func checkAIWorkFilters(state: AppState, defaults: UserDefaults, window: NSWindow) async throws {
+        let date = Calendar.current.startOfDay(for: Date())
+        guard let plain = try state.store.capture(text: "Claude mentioned figma here", at: date).first else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        func save(_ source: String, _ thread: String, server: String?, filename: String? = nil) async throws -> UUID {
+            var receipt = AIWorkReceipt(schemaVersion: 1, source: source, workspace: "/" + source,
+                threadID: thread.replacingOccurrences(of: " ", with: "-"), threadTitle: thread, parentThreadID: nil, turnID: "a",
+                occurredAt: date, prompt: thread, outputs: filename.map {
+                    [.init(id: "board", path: $0, operation: "referenced", content: nil)]
+                } ?? [])
+            receipt.mcpServers = server.map { [$0] }
+            let saved = try await state.store.importAIWork(receipt, projectName: nil)
+            guard let id = saved.first?.id else { throw CocoaError(.fileReadCorruptFile) }
+            return id
+        }
+        let combined = try await save("Claude", "Board with drawings", server: "figma")
+        let claudeOnly = try await save("Claude", "Review plan", server: nil)
+        let serverOnly = try await save("Codex", "Build board", server: "figma", filename: "Exports/board.png")
+        let historyOnly = try await save("Codex", "Discuss board", server: "figma")
+        defaults.set("bubble", forKey: ThemeSettings.workspaceStyleKey)
+        let theme = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true)
+        state.selectedDay = date
+        state.setWeekEndingDay(date)
+        state.isBoardVisible = true
+        for (route, width) in [(BoardRoute.daily, CGFloat(380)), (.weekly, 1060)] {
+            state.route = route
+            let host = NSHostingView(rootView: BoardView(state: state, theme: theme)
+                .environment(\.daBinWorkspaceStyle, .bubble))
+            host.sizingOptions = []
+            host.autoresizingMask = [.width, .height]
+            window.setContentSize(NSSize(width: width, height: 640))
+            window.contentView = host
+            window.makeKeyAndOrderFront(nil)
+            await settle()
+            try expect(abs(host.bounds.width - width) < 1, "Calendar uses the requested \(width)-point width")
+            func shown() -> Set<UUID> {
+                Set((route == .daily ? state.dailyCaptureSnapshot.captures : state.weeklyCaptureSnapshot.visibleCaptures).map(\.id))
+            }
+            func choose(_ title: String, in id: String) async throws {
+                let trigger = try await find(host, id)
+                if trigger.role != "AXPopUpButton" {
+                    try await press(host, id)
+                    try expect(nodes(host).contains {
+                        $0.identifier?.contains("-choice-") == true && $0.label == title && $0.press()
+                    }, "Choose \(title) in the calendar")
+                    await settle()
+                    return
+                }
+
+                // Native picker rows live in an AppKit tracking loop outside the view hierarchy.
+                @MainActor final class Tracking { var menu: NSMenu? }
+                let tracking = Tracking()
+                let center = NotificationCenter.default
+                let token = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+                    MainActor.assumeIsolated { tracking.menu = note.object as? NSMenu }
+                }
+                let timer = Timer(timeInterval: 0.04, repeats: true) { _ in
+                    MainActor.assumeIsolated { tracking.menu?.cancelTrackingWithoutAnimation() }
+                }
+                RunLoop.main.add(timer, forMode: .common)
+                RunLoop.main.add(timer, forMode: .eventTracking)
+                defer { timer.invalidate(); center.removeObserver(token) }
+                try expect(trigger.press(), "Open the calendar picker for \(title)")
+                for _ in 0..<10 where tracking.menu == nil { await settle() }
+                guard let menu = tracking.menu, let item = menu.item(withTitle: title) else {
+                    throw NSError(domain: "TimelineCalendarTests", code: 5,
+                        userInfo: [NSLocalizedDescriptionKey: "Missing menu choice \(title) in \(tracking.menu?.items.map(\.title) ?? [])"])
+                }
+                try expect(item.isEnabled && !item.isHidden && item.action != nil, "\(title) is an actionable menu row")
+                menu.performActionForItem(at: menu.index(of: item))
+                await settle()
+            }
+            let start = shown()
+            try expect(start.isSuperset(of: [combined, claudeOnly, serverOnly, plain.id]) && !start.contains(historyOnly),
+                       "The calendar includes deliverables, saved provider exchanges and notes while hiding plain Codex turns")
+            try await press(host, "timeline-ai-filters")
+            try await press(host, "timeline-ai-work-only")
+            try expect(shown() == [combined, claudeOnly, serverOnly],
+                       "One AI work filter shows all imported providers while excluding ordinary captures")
+            try await press(host, "timeline-ai-work-only")
+            try expect(shown() == start, "Disabling the AI work filter restores the same calendar cards")
+            try await choose("Claude", in: "timeline-ai-tool-picker")
+            try expect(shown() == [combined, claudeOnly], "Tool excludes Codex and an ordinary note mentioning Claude")
+            try await choose("figma", in: "timeline-mcp-server-picker")
+            try expect(shown() == [combined], "Tool and MCP server intersect in the \(route) calendar")
+            let tool = try await find(host, "timeline-ai-tool-picker")
+            let server = try await find(host, "timeline-mcp-server-picker")
+            try expect(tool.textValue == "Claude" && server.textValue == "figma",
+                       "The open calendar shows both active filter values")
+            try expect(nodes(host).contains { $0.label == "Clear AI filters" && $0.press() },
+                       "Clear AI filters is available in the open calendar popover")
+            await settle()
+            try expect(!state.timelineAIWorkFilter.isActive && shown() == start,
+                       "Clear restores every previous calendar card at \(width) points")
+            window.contentView = nil
+        }
     }
 
     private static func run() async throws {
@@ -225,6 +338,22 @@ import SwiftUI
         try expect(stillCapped.textValue == "7 of 7 days selected", "An eighth date cannot enter the selection")
         try await press(view, "calendar-cancel")
         try expect(state.weeklyDays == [day(1), day(3), day(5)], "Cancel preserves the previously applied week")
+        let pickerSize = view.frame
+        for (style, expectedHint) in [
+            (WorkspaceStyle.bubble, "3 days selected · 2 with saved captures"),
+            (.classic, "2 days have activity · empty days stay hidden")
+        ] {
+            let picker = NSHostingView(rootView: TimelineCalendarPicker(state: state, weekly: true) {}
+                .environment(\.daBinWorkspaceStyle, style))
+            window.contentView = picker
+            picker.frame = pickerSize
+            await settle()
+            try expect(nodes(picker).contains { $0.textValue == expectedHint || $0.label == expectedHint },
+                       "The \(style.title) calendar explains its own behavior for an empty selected day")
+        }
+        window.contentView = view
+        view.frame = pickerSize
+        await settle()
         try await press(view, "calendar-previous-month")
         _ = try await find(view, "calendar-day-2025-02-28")
         try await press(view, "calendar-next-month")
@@ -240,26 +369,55 @@ import SwiftUI
         try render(daily, "calendar-daily-light")
         try await press(daily, "calendar-today")
         try expect(state.route == .daily && local.isDateInToday(state.selectedDay), "Daily Today opens the date immediately")
-        var deadline = local.date(bySettingHour: 16, minute: 35, second: 0, of: day(30))!
-        let input = NSHostingView(rootView: DaBinDateField(title: "Finish by", selection: Binding(
-            get: { deadline }, set: { deadline = $0 }), id: "test-deadline", includesTime: true))
-        window.contentView = input
-        input.frame = daily.frame
-        await settle()
-        _ = try await find(input, "test-deadline")
-        try await press(input, "test-deadline-calendar")
-        let popup = NSApp.windows.filter { $0 !== window && $0.isVisible }.compactMap(\.contentView).first { view in
-            nodes(view).contains { $0.identifier == "field-date-picker" }
+        let keyboardWindow = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 460, height: 570),
+                                      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        keyboardWindow.title = "DaBin calendar keyboard QA"
+        keyboardWindow.isReleasedWhenClosed = false
+        defer { keyboardWindow.orderOut(nil); keyboardWindow.close() }
+        NSApp.activate(ignoringOtherApps: true)
+        for style in [WorkspaceStyle.classic, .bubble] {
+            var deadline = local.date(bySettingHour: 16, minute: 35, second: 0, of: day(30))!
+            let input = NSHostingView(rootView: DaBinDateField(title: "Finish by", selection: Binding(
+                get: { deadline }, set: { deadline = $0 }), id: "test-deadline", includesTime: true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .daBinBubbleMenuHost().environment(\.daBinWorkspaceStyle, style))
+            keyboardWindow.contentView = input
+            keyboardWindow.makeKeyAndOrderFront(nil)
+            await settle()
+            let controls = nodes(input)
+            let triggers = controls.filter { $0.identifier == "test-deadline" && $0.role == "AXButton" }
+            try expect(triggers.count == 1 && triggers[0].label == "Choose date for Finish by" && !triggers[0].textValue.isEmpty,
+                       "\(style.title) exposes one date action with its current value for VoiceOver")
+            let nativeTimes = controls.compactMap { $0.object as? NSDatePicker }.filter { !$0.isHiddenOrHasHiddenAncestor }
+            try expect(nativeTimes.count == 1 && nativeTimes[0].datePickerElements.intersection(.yearMonthDay).isEmpty,
+                       "\(style.title) keeps the editable deadline time and removes all system date segments")
+            try await press(input, "test-deadline")
+            let roots: [NSView] = [input] + NSApp.windows.filter { $0 !== keyboardWindow && $0.isVisible }.compactMap(\.contentView)
+            guard let popup = roots.first(where: { nodes($0).contains { $0.identifier == "field-date-picker" } }) else {
+                throw NSError(domain: "TimelineCalendarTests", code: 3,
+                              userInfo: [NSLocalizedDescriptionKey: "\(style.title) did not present the themed calendar"])
+            }
+            try expect(!nodes(popup).contains { $0.identifier == "project-date-mode-week" || $0.identifier == "project-date-any" },
+                       "A deadline calendar offers single-day actions")
+            try await press(popup, "project-calendar-next")
+            try await press(popup, "project-calendar-day-2025-04-02")
+            try expect(local.component(.day, from: deadline) == 2 && local.component(.month, from: deadline) == 4
+                       && local.component(.hour, from: deadline) == 16 && local.component(.minute, from: deadline) == 35,
+                       "Choosing a deadline in the next month retains its local time")
+            let nextDay = local.date(byAdding: .day, value: 1, to: deadline)!
+            try await press(input, "test-deadline")
+            try await postCalendarKey(124, String(UnicodeScalar(0xF703)!), modifiers: [.function, .numericPad], owning: keyboardWindow)
+            try await postCalendarKey(49, " ", owning: keyboardWindow)
+            try expect(deadline == nextDay, "\(style.title) Right and Space choose the next day with its existing time")
+            try await press(input, "test-deadline")
+            try await postCalendarKey(53, "\u{1b}", owning: keyboardWindow)
+            let calendarRemains = NSApp.windows.filter(\.isVisible).compactMap(\.contentView).contains {
+                nodes($0).contains { $0.identifier == "field-date-picker" }
+            }
+            try expect(!calendarRemains && deadline == nextDay && keyboardWindow.isVisible,
+                       "\(style.title) Escape closes just the calendar without committing a date")
         }
-        guard let popup else { throw NSError(domain: "TimelineCalendarTests", code: 3,
-            userInfo: [NSLocalizedDescriptionKey: "The native date field did not present the themed calendar"]) }
-        try expect(!nodes(popup).contains { $0.identifier == "project-date-mode-week" || $0.identifier == "project-date-any" },
-                   "A deadline calendar only offers actions valid for a single date")
-        try await press(popup, "project-calendar-next")
-        try await press(popup, "project-calendar-day-2025-04-02")
-        try expect(local.component(.day, from: deadline) == 2 && local.component(.month, from: deadline) == 4
-                   && local.component(.hour, from: deadline) == 16 && local.component(.minute, from: deadline) == 35,
-                   "Picking a day in the next month updates the bound date and retains its time")
+        try await checkAIWorkFilters(state: state, defaults: defaults, window: keyboardWindow)
         print("PASS: Timeline calendar \(checks) checks passed")
     }
 }

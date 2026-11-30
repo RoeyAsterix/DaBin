@@ -148,10 +148,25 @@ struct CodexSessionMembershipTests {
         do {
             _ = try await membership.additionalWorkspaces(for: first, in: history)
             throw NSError(domain: "WrongStampAccepted", code: 1)
-        } catch CaptureStoreError.invalidOriginal {}
+        } catch CodexSessionFolder.ReadError.activityGrowing {}
         let grown = try entry()
         let changed = try await restored.additionalWorkspaces(for: grown, in: history)
         try expect(changed == [expectedNext, expectedThird] && calls.total == 2, "An append invalidates the old result")
+
+        let stable = try entry()
+        let rewrite = try FileHandle(forWritingTo: file)
+        try rewrite.write(contentsOf: Data([0x5b]))
+        try rewrite.close()
+        do {
+            _ = try await membership.additionalWorkspaces(for: stable, in: history)
+            throw NSError(domain: "SameSizeRewriteAccepted", code: 1)
+        } catch CaptureStoreError.invalidOriginal {}
+        let rewritten = try entry()
+        try lines([header(), event("task_started", "a"), context(next, "a")]).write(to: file, options: .atomic)
+        do {
+            _ = try await membership.additionalWorkspaces(for: rewritten, in: history)
+            throw NSError(domain: "ReplacementTreatedAsAppend", code: 1)
+        } catch CaptureStoreError.invalidOriginal {}
 
         for blocked in [header(["source": ["subagent": "review"]]), header(["parent_thread_id": "parent"]),
                         header(["forked_from_id": "parent", "timestamp": "2026-11-20T12:00:00Z"])] {

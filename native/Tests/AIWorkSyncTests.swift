@@ -1,4 +1,14 @@
 import Foundation
+import Combine
+
+@MainActor private final class AIWorkSyncReminderClient: ReminderNotificationClient {
+    func authorization() async -> ReminderAuthorization { .allowed }
+    func requestAuthorization() async throws -> Bool { false }
+    func pending() async -> [ScheduledReminder] { [] }
+    func add(_ reminder: ScheduledReminder) async throws {}
+    func removePending(_ identifiers: [String]) {}
+    func removeDelivered(_ identifiers: [String]) {}
+}
 
 @main @MainActor
 struct AIWorkSyncTests {
@@ -104,6 +114,8 @@ struct AIWorkSyncTests {
         await sync.waitForSync()
         try expect(sync.connection == nil && store.captures.count == 3, "Disconnect revokes automatic import.")
         try await checkInterruptedImport(base: base, workspace: workspace, path: path)
+        try await checkManualImportLifecycle(base: base)
+        try await checkManualImportPreparation(base: base)
         if let fixture = ProcessInfo.processInfo.environment["DABIN_AI_WORK_TEST_EXPORT"] {
             try await checkCodexExport(URL(fileURLWithPath: fixture), archive: base.appendingPathComponent("CodexArchive"))
         }
@@ -137,6 +149,154 @@ struct AIWorkSyncTests {
                        "Recovery after a mid-import \(mode) change should finish automatically. \(sync.error ?? "")")
             try expect(store.captures.first?.projectName == (pause ? "First" : "Second"),
                        "A retried file must use the intended project.")
+        }
+    }
+
+    /// Provider views call saveSelectedWork, not the folder watcher. Exercise
+    /// the actual async original-copy path and the app-wide management/quit
+    /// guard; a sheet-local spinner alone cannot protect a pending import.
+    private static func checkManualImportLifecycle(base: URL) async throws {
+        for provider in ["Figma Make", "Claude"] {
+            for outcome in ["success", "failure", "cancel", "disconnect"] {
+                let label = provider + "-" + outcome
+                let archive = base.appendingPathComponent("manual-" + label)
+                let suite = "DaBin.AIWorkManualLifecycle.\(UUID())"
+                let defaults = UserDefaults(suiteName: suite)!
+                defaults.set(false, forKey: PreviewService.linkPreviewPreference)
+                defer { defaults.removePersistentDomain(forName: suite) }
+                let store = try CaptureStore(root: archive, repairArchiveOnOpen: false)
+                defer { store.cancelArchiveRepair() }
+                let sync = AIWorkSyncController(store: store, defaults: defaults)
+                defer { sync.stop() }
+                sync.selectedProject = "Fictional Atlas"
+                let previews = PreviewService(store: store, defaults: defaults)
+                defer { previews.shutdown() }
+                let state = AppState(store: store, previews: previews,
+                    reminders: ReminderService(store: store, client: AIWorkSyncReminderClient()), aiWorkSync: sync)
+                defer { state.focusSessions.shutdown(); state.shutdownNotificationPresentation(); state.autoCapture.shutdown() }
+                let bytes = Data("Fictional \(label) exported original".utf8)
+                let receipt = AIWorkReceipt(schemaVersion: 1, source: provider,
+                    workspace: provider == "Claude" ? "/Claude" : "/Figma Make",
+                    threadID: "ManualLifecycle", threadTitle: "Fictional imported work", parentThreadID: nil,
+                    turnID: outcome, occurredAt: Date(timeIntervalSince1970: 1_790_000_000),
+                    prompt: "Create the fictional delivered file",
+                    outputs: [AIWorkReceipt.Output(id: "file", path: "deliverable.txt", operation: "saved", content: bytes)],
+                    assistantReply: "The file is ready.")
+                var busyAtCheckpoints: [Bool] = []
+                var copied = false
+                var importedIDs: [UUID] = []
+                sync.onImport = { importedIDs.append(contentsOf: $0.map(\.id)) }
+                var operation: Task<Void, Error>?
+                store.failureInjector = { point in
+                    if point == .beforeCopy || point == .beforeMetadataSave {
+                        busyAtCheckpoints.append(state.isImporting)
+                    }
+                    if point == .afterCopy { copied = true }
+                    guard point == .beforeCopy else { return }
+                    switch outcome {
+                    case "failure": throw NSError(domain: "AIWorkManualFixture", code: 7)
+                    case "cancel": operation?.cancel()
+                    // Codex folder ownership is separate from a file that the
+                    // user has explicitly selected for Figma or Claude.
+                    case "disconnect": sync.disconnect()
+                    default: break
+                    }
+                }
+                defer { store.failureInjector = nil }
+                try expect(!state.isImporting, "\(label): idle provider does not block app termination")
+                operation = Task { try await sync.saveSelectedWork(receipt, project: "Fictional Atlas") }
+                var failure: Error?
+                do { try await operation!.value } catch { failure = error }
+                try expect(!busyAtCheckpoints.isEmpty && busyAtCheckpoints.allSatisfy { $0 },
+                           "\(label): selected AI work must hold AppState's management and quit guard during file copying and commit")
+                try expect(!state.isImporting, "\(label): provider success, failure or cancellation releases its busy hold")
+                if outcome == "disconnect" {
+                    try expect(sync.selectedProject == nil,
+                               "Disconnect clears the legacy picker while the accepted manual destination remains frozen")
+                }
+                if outcome == "success" || outcome == "disconnect" {
+                    guard let capture = store.captures.first, let original = store.managedURL(for: capture) else {
+                        throw CocoaError(.fileNoSuchFile)
+                    }
+                    let originalBytes = try Data(contentsOf: original)
+                    try expect(failure == nil && copied && store.captures.count == 1 && importedIDs == [capture.id]
+                        && capture.projectName == "Fictional Atlas" && originalBytes == bytes,
+                        "\(label): the guarded provider saves one exact original and reports it once")
+                    let reopened = try CaptureStore(root: archive, repairArchiveOnOpen: false)
+                    defer { reopened.cancelArchiveRepair() }
+                    try expect(reopened.captures.map(\.id) == [capture.id], "\(label): the provider save survives reopening")
+                } else {
+                    try expect(failure != nil && store.captures.isEmpty && importedIDs.isEmpty,
+                               "\(label): failed or revoked provider work cannot publish a late capture")
+                    let journals = try FileManager.default.contentsOfDirectory(atPath: archive.appendingPathComponent("Imports").path)
+                    try expect(journals.isEmpty, "\(label): rollback retires the owned import journal")
+                    let reopened = try CaptureStore(root: archive, repairArchiveOnOpen: false)
+                    defer { reopened.cancelArchiveRepair() }
+                    try expect(reopened.captures.isEmpty, "\(label): reopening cannot resurrect a cancelled provider import")
+                }
+            }
+        }
+    }
+
+    /// The provider's whole Submit action owns a hold, including file preparation
+    /// before its first receipt and the gaps between selected Claude exchanges.
+    private static func checkManualImportPreparation(base: URL) async throws {
+        for outcome in ["success", "preparation-failure", "cancel"] {
+            let archive = base.appendingPathComponent("manual-preparation-" + outcome)
+            let suite = "DaBin.AIWorkPreparation.\(UUID())"
+            let defaults = UserDefaults(suiteName: suite)!
+            defaults.set(false, forKey: PreviewService.linkPreviewPreference)
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = try CaptureStore(root: archive, repairArchiveOnOpen: false)
+            defer { store.cancelArchiveRepair() }
+            let sync = AIWorkSyncController(store: store, defaults: defaults)
+            defer { sync.stop() }
+            let previews = PreviewService(store: store, defaults: defaults)
+            defer { previews.shutdown() }
+            let state = AppState(store: store, previews: previews,
+                reminders: ReminderService(store: store, client: AIWorkSyncReminderClient()), aiWorkSync: sync)
+            defer { state.focusSessions.shutdown(); state.shutdownNotificationPresentation(); state.autoCapture.shutdown() }
+            try state.workspace.createProject(name: "Fictional Atlas", colorHex: "665588")
+            let file = base.appendingPathComponent("selected-" + outcome + ".txt")
+            try Data("Fictional selected export".utf8).write(to: file)
+            let draft = FigmaMakeImport(link: "https://www.figma.com/make/ManualLifecycle/Fixture",
+                prompt: "Create the selected export", file: file)
+            var stateNotifications = 0
+            let observation = state.objectWillChange.sink { stateNotifications += 1 }
+            defer { observation.cancel() }
+            var operation: Task<Void, Error>?
+            operation = Task {
+                try await sync.withSelectedWorkImport {
+                    try expect(state.isImporting && sync.isImportingSelectedWork,
+                               "Provider preparation holds the app guard before any receipt exists")
+                    var managementRejected = false
+                    do { _ = try await state.manageProject(name: "Fictional Atlas", action: .rename("Too early")) }
+                    catch { managementRejected = true }
+                    try expect(managementRejected && !state.allProjectNames.contains("Too early"),
+                               "Project management cannot move a provider destination during preparation")
+                    await Task.yield()
+                    if outcome == "preparation-failure" { throw NSError(domain: "AIWorkPreparationFixture", code: 1) }
+                    if outcome == "cancel" { operation?.cancel() }
+                    try Task.checkCancellation()
+                    let receipt = try await Task.detached(priority: .utility) { try draft.receipt() }.value
+                    try await sync.saveSelectedWork(receipt, project: "Fictional Atlas")
+                    await Task.yield()
+                    try expect(store.captures.count == 1 && state.isImporting && sync.isImportingSelectedWork,
+                               "Completing a nested receipt cannot release the selected batch during its next-file gap")
+                    sync.disconnect()
+                    try expect(state.isImporting, "Disconnecting the Codex watcher cannot release the provider batch")
+                    var next = receipt
+                    next.turnID = "second-exchange"
+                    try await sync.saveSelectedWork(next, project: "Fictional Atlas")
+                }
+            }
+            var failure: Error?
+            do { try await operation!.value } catch { failure = error }
+            try expect(!state.isImporting && !sync.isImportingSelectedWork && stateNotifications >= 2,
+                       "Provider completion, preparation failure and cancellation notify and release the app-wide guard")
+            try expect(outcome == "success" ? failure == nil && store.captures.count == 2
+                       : failure != nil && store.captures.isEmpty,
+                       "Preparation failures and cancellation leave no phantom cards; a successful batch retains both receipts")
         }
     }
 

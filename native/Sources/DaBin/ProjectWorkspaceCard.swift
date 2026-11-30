@@ -50,10 +50,12 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
     let content: Content
     var compact = false
     let fallbackAspect: CGFloat
+    var previewFocused = false
 
     var body: some View {
         CaptureCardMediaLayout(compact: compact, factor: zoom.factor,
-            bubbleAspect: workspaceStyle == .bubble ? loadedAspect ?? fallbackAspect : nil) { content }
+            bubbleAspect: workspaceStyle.usesRoundedSurfaces ? loadedAspect ?? fallbackAspect : nil,
+            previewFocused: previewFocused) { content }
             .onPreferenceChange(CaptureThumbnailAspect.self) { loadedAspect = $0 }
     }
 }
@@ -69,8 +71,14 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
     let compact: Bool
     let color: Color
     var focus: FocusState<String?>.Binding
+    /// The project lobby leads with saved content; dense Contents rows keep
+    /// their existing typography, packing and controls.
+    var previewFocused = false
     var previewed = false
     var relatedApproval: Capture? = nil
+    var inlineThreadExpanded = false
+    var onToggleInlineThread: (() -> Void)? = nil
+    var showsProducingPrompt = true
     let open: () -> Void
     let select: () -> Void
     let details: () -> Void
@@ -116,7 +124,7 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
     }
 
     fileprivate var content: some View {
-        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble && item.capture?.aiWork == nil) { cardContent }
+        CaptureCardWidthLayout(fitsContent: !previewFocused && workspaceStyle.usesRoundedSurfaces && item.capture?.aiWork == nil) { cardContent }
     }
 
     private var cardContent: some View {
@@ -144,20 +152,72 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
                 actionsMenu
             }
         return Group {
-            if let capture = item.capture, let work {
-                VStack(alignment: .leading, spacing: 8) {
-                    if let title = CaptureCardPreviewPolicy.cardTitle(capture), title != work.cardHeading {
+            if let capture = item.capture, let work, workspaceStyle == .orbit {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(alignment: previewFocused ? .top : .center, spacing: 4) {
+                        selectionButton
                         header.identityLabel
+                        Spacer(minLength: 0)
+                        header.shelfPin
+                        actionsMenu
                     }
+                    OrbitReceiptNodes(state: state, capture: capture, work: work, tint: color, previewFirst: previewFocused,
+                                      showsPrompt: showsProducingPrompt && onToggleInlineThread == nil) {
+                        preview(media: capture)
+                    }
+                    if previewFocused && !showsProducingPrompt || onToggleInlineThread != nil {
+                        if let filename = capture.originalFilename ?? work.path.map({ ($0 as NSString).lastPathComponent }) {
+                            Button { CaptureCardInteraction.perform(select: select, open: open) } label: {
+                                Text(verbatim: filename).daBinFont(14, weight: .semibold)
+                                    .lineLimit(2).truncationMode(.middle)
+                                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .buddyHelp("Preview this saved file · Drag to copy the file")
+                                .nativeContentDrag(identity: item.id, label: filename, items: drag,
+                                    onError: { state.reportFailure($0.localizedDescription) }, onEnd: dragEnded)
+                                .accessibilityIdentifier("orbit-file-name-" + capture.id.uuidString)
+                        }
+                    }
+                    if let approved = capture.aiApproval != nil ? capture : relatedApproval {
+                        AIWorkApprovalBadge(state: state, displayed: capture, approved: approved)
+                    }
+                    AIWorkCardActions(state: state, capture: capture,
+                                      conversationTitle: onToggleInlineThread == nil ? "Chat" : "Full conversation")
+                    BuddyActionFlow(spacing: 6) {
+                        receiptLabel(dateText, category: category)
+                        aiTaskAction(capture, work: work)
+                        AIWorkInputsButton(state: state, item: capture, openInput: { state.openCapture($0.id) })
+                    }
+                    if let onToggleInlineThread {
+                        Button(action: onToggleInlineThread) {
+                            Label(inlineThreadExpanded ? "Close thread" : "Open thread",
+                                  systemImage: inlineThreadExpanded ? "chevron.up" : "chevron.down")
+                                .daBinFont(13, weight: .medium)
+                                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).foregroundStyle(color)
+                        .accessibilityLabel(inlineThreadExpanded ? "Close thread" : "Open thread")
+                        .accessibilityValue(inlineThreadExpanded ? "Expanded" : "Collapsed")
+                        .accessibilityIdentifier("orbit-file-thread-toggle-" + capture.id.uuidString)
+                    }
+                    if capture.isTask {
+                        cardDetails(dateText: dateText, category: category, attachments: attachments, media: media,
+                                    text: text, heading: heading, primaryText: primaryText)
+                    }
+                }
+            } else if let capture = item.capture, let work {
+                VStack(alignment: .leading, spacing: 8) {
+                    header
                     preview(media: capture)
-                    AIWorkCardDownload(state: state, capture: capture)
+                    AIWorkCardActions(state: state, capture: capture)
                     if let approved = capture.aiApproval != nil ? capture : relatedApproval {
                         AIWorkApprovalBadge(state: state, displayed: capture, approved: approved)
                     }
                     cardDetails(dateText: dateText, category: category, attachments: attachments, media: media,
                                 text: text, heading: heading, primaryText: primaryText)
                     HStack(spacing: 2) {
-                        selectionButton
                         ViewThatFits(in: .horizontal) {
                             receiptLabel(dateText, category: category).fixedSize()
                             Text(verbatim: compactAIReceipt(capture))
@@ -169,14 +229,23 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
                         }
                         .buddyHelp(dateText)
                         Spacer(minLength: 0)
-                        AIWorkSourceAction(state: state, work: work)
-                            .labelStyle(ProjectSourceLinkStyle(accent: accent)).buttonStyle(.plain)
-                            .accessibilityIdentifier("project-source-" + capture.id.uuidString)
                         aiTaskAction(capture, work: work)
-                        actionsMenu
                     }
                 }
-            } else if workspaceStyle == .bubble {
+            } else if previewFocused {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .top, spacing: 4) {
+                        selectionButton
+                        header.identityLabel
+                        Spacer(minLength: 0)
+                        header.shelfPin
+                        actionsMenu
+                    }
+                    if let media { preview(media: media) }
+                    cardDetails(dateText: dateText, category: category, attachments: attachments, media: media,
+                                text: text, heading: heading, primaryText: primaryText)
+                }
+            } else if workspaceStyle.usesRoundedSurfaces {
                 BubbleCardFace(header: header) {
                     if let media { preview(media: media) }
                 } details: {
@@ -197,14 +266,14 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
             // Padding is a pointer target; the visible content and selection
             // controls already provide keyboard and accessibility actions.
             Button { CaptureCardInteraction.perform(select: select, open: open) } label: {
-                Color.clear.contentShape(workspaceStyle == .bubble
+                Color.clear.contentShape(workspaceStyle.usesRoundedSurfaces
                     ? AnyShape(DaBinBubbleShape(role: role == .task ? .task : .card)) : AnyShape(Rectangle()))
             }.buttonStyle(.plain).focusable(false).accessibilityHidden(true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(role == .task ? "project-task-content-\(item.id)" : "project-content-\(item.id)")
         .background {
-            if workspaceStyle == .bubble {
+            if workspaceStyle.usesRoundedSurfaces {
                 DaBinBubbleSurface(tint: color, role: role == .task ? .task : .card, highlighted: selected || previewed)
                     .modifier(BubbleCardMotionModifier(completed: completed, task: role == .task, tint: color))
             }
@@ -213,7 +282,7 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
         .overlay(alignment: .leading) {
             if workspaceStyle == .classic, role == .task { Rectangle().fill(roleAccent).frame(width: 3).allowsHitTesting(false).accessibilityHidden(true) }
         }
-        .clipShape(RoundedRectangle(cornerRadius: workspaceStyle == .bubble ? 0 : 12))
+        .clipShape(RoundedRectangle(cornerRadius: workspaceStyle.usesRoundedSurfaces ? 0 : 12))
         .overlay {
             if workspaceStyle == .classic {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(color.opacity(selected ? 0.9 : 0.22), lineWidth: selected ? 2 : 0.8)
@@ -227,7 +296,8 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
                                           media: Capture?, text: String, heading: String?, primaryText: String) -> some View {
             let hasCopy = item.capture.flatMap(CaptureCardPreviewPolicy.cardTitle) == nil
                 || (media == nil && (!text.isEmpty && text != heading || role == .task && !checklist.isEmpty))
-                if item.capture?.aiWork == nil && (workspaceStyle == .classic || hasCopy) {
+                if item.capture?.aiWork == nil && (workspaceStyle == .classic || hasCopy)
+                    && (!previewFocused || media == nil) {
                     Button { CaptureCardInteraction.perform(select: select, open: open) } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             if case .note(let note) = item, note.richTextRTFD != nil {
@@ -237,7 +307,7 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
                                 Text(primaryText)
                                     .modifier(ProjectWorkspaceZoomFont(size: media == nil ? 15 : 13,
                                         weight: role == .task || item.capture?.hasCustomTitle == true ? .semibold : .regular))
-                                    .modifier(ProjectWorkspaceZoomLineSpacing(points: workspaceStyle == .bubble && role == .note ? 1 : 2))
+                                    .modifier(ProjectWorkspaceZoomLineSpacing(points: workspaceStyle.usesRoundedSurfaces && role == .note ? 1 : 2))
                                     .lineLimit(compact ? 4 : 6).strikethrough(completed)
                                     .foregroundStyle(completed ? Palette.muted : Palette.foreground)
                             }
@@ -250,7 +320,7 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
                                         .modifier(ProjectWorkspaceZoomFont(size: 12)).foregroundStyle(Palette.muted).lineLimit(2)
                                 }
                             }
-                        }.frame(minWidth: workspaceStyle == .bubble ? 32 : nil, maxWidth: workspaceStyle == .bubble ? nil : .infinity, minHeight: 32, alignment: .leading)
+                        }.frame(minWidth: workspaceStyle.usesRoundedSurfaces ? 32 : nil, maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, minHeight: 32, alignment: .leading)
                             .multilineTextAlignment(.leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel("Open \(item.title)")
                         .accessibilityValue(text)
@@ -295,21 +365,26 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
                     if item.capture?.aiWork == nil { roleBadge }
                 }
             }
+            if previewFocused, item.capture?.aiWork == nil, let media {
+                CaptureOriginalFolderButton(state: state, capture: media)
+            }
     }
 
     private func projectLabel(_ name: String) -> some View {
         Group {
-            if workspaceStyle == .bubble { Text(name) }
+            if workspaceStyle.usesRoundedSurfaces { Text(name) }
             else { Label(name, systemImage: "folder.fill") }
         }
         .modifier(ProjectWorkspaceZoomFont(size: 11, weight: .medium))
-        .foregroundStyle(workspaceStyle == .bubble ? Palette.foreground : color)
+        .foregroundStyle(workspaceStyle.usesRoundedSurfaces ? Palette.foreground : color)
         .lineLimit(1).truncationMode(.middle).buddyHelp(name)
         .accessibilityIdentifier("project-task-project-\(item.id)")
     }
 
     private func aiTaskAction(_ capture: Capture, work: AIWorkMetadata) -> some View {
-        let title = capture.isTask ? "Open task" : "Make task"
+        let promotesAttachment = !capture.isTask && capture.parentTaskID != nil
+        let title = capture.isTask ? "Open task" : promotesAttachment ? "Make standalone task" : "Make task"
+        let help = promotesAttachment ? "Make a standalone task. Moves this attachment out of its current task." : title
         let symbol = capture.isTask ? "checklist" : "checkmark.square"
         return Button(action: capture.isTask ? details : makeTask) {
             ViewThatFits(in: .horizontal) {
@@ -321,9 +396,10 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).foregroundStyle(accent)
-        .accessibilityLabel(capture.isTask ? "Open task" : "Turn " + work.cardHeading + " into a task")
+        .accessibilityLabel(capture.isTask ? "Open task" : "Turn " + work.cardHeading + " into " + (promotesAttachment ? "a standalone task" : "a task"))
+        .accessibilityHint(promotesAttachment ? "Moves this attachment out of its current task." : "")
         .accessibilityIdentifier((capture.isTask ? "project-ai-open-task-" : "project-ai-make-task-") + capture.id.uuidString)
-        .buddyHelp(title)
+        .buddyHelp(help)
     }
 
     private func compactAIReceipt(_ capture: Capture) -> String {
@@ -336,7 +412,7 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
 
     private func receiptLabel(_ dateText: String, category: String) -> some View {
         let fullReceipt = dateText + " · " + category
-        let visibleDate = workspaceStyle == .bubble
+        let visibleDate = workspaceStyle.usesRoundedSurfaces
             ? item.date.formatted(date: item.capture?.aiWork == nil ? .omitted : .abbreviated, time: .shortened)
             : dateText
         return Text(visibleDate).modifier(ProjectWorkspaceZoomFont(size: item.capture?.aiWork == nil ? 10 : 11)).foregroundStyle(Palette.muted)
@@ -347,7 +423,7 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
 
     private var selectionButton: some View {
         Button(action: select) {
-            if workspaceStyle == .bubble {
+            if workspaceStyle.usesRoundedSurfaces {
                 CaptionSelectionMark(selected: selected)
             } else {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -367,37 +443,49 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
 
     private func preview(media: Capture) -> some View {
         let activate = { CaptureCardInteraction.perform(select: select, open: open) }
-        return Group {
+        let previewsFile = previewFocused && workspaceStyle == .orbit && OrbitFileThreadContents.supports(media)
+        let visualPreview = CaptureCardPreviewPolicy.canPreviewOriginal(media) || media.kind == .video || media.thumbnailRelativePath != nil
+        let content = Group {
             if media.aiWork != nil {
                 AIWorkCardButton(action: {
-                    if item.capture?.id == media.id && media.isTask {
+                    if workspaceStyle != .orbit && item.capture?.id == media.id && media.isTask {
                         CaptureCardInteraction.perform(select: select, open: { state.openAIWorkThread(media.id) })
                     } else {
                         activate()
                     }
                 }) {
-                    AIWorkCardTile(store: state.store, capture: media, compact: compact)
+                    AIWorkCardTile(store: state.store, capture: media, compact: compact,
+                                   showsFallbackPrompt: workspaceStyle != .orbit, showsRetentionStatus: workspaceStyle == .orbit,
+                                   previewFocused: previewFocused)
                 }
-                .accessibilityHint("Open the conversation that produced this file")
+                .accessibilityHint(previewsFile ? "Preview this saved file in DaBin" : "Open the conversation that produced this file")
             } else {
                 Button(action: activate) {
                     ProjectWorkspaceZoomPreview(content: CaptureCardThumbnail(store: state.store, capture: media,
-                        compactFallback: compact), compact: compact, fallbackAspect: media.kind == .pdf ? 0.75 : 1.32)
-                        .clipShape(RoundedRectangle(cornerRadius: workspaceStyle == .bubble ? 14 : 8)).contentShape(Rectangle())
+                        compactFallback: compact, fitsMedia: previewFocused), compact: compact,
+                        fallbackAspect: media.kind == .pdf ? 0.75 : 1.32, previewFocused: previewFocused && visualPreview)
+                        .clipShape(RoundedRectangle(cornerRadius: workspaceStyle.usesRoundedSurfaces ? 14 : 8)).contentShape(Rectangle())
                 }.buttonStyle(.plain).modifier(CaptureCardPreviewAccessibility(activate: activate))
             }
         }
             .accessibilityLabel("Open \(role.title.lowercased()), \(item.title)\(completed ? ", completed" : "")")
             .accessibilityIdentifier("project-preview-\(item.id)")
-            .buddyHelp(media.aiWork != nil ? "Open conversation" : "Open content in DaBin")
+            .buddyHelp(previewsFile ? "Preview saved file" : media.aiWork != nil ? "Open conversation" : "Open content in DaBin")
             .nativeContentDrag(identity: item.id, label: item.title, items: drag,
                 onError: { state.reportFailure($0.localizedDescription) }, onEnd: dragEnded)
+        return Group {
+            if previewFocused && media.aiWork == nil {
+                ProjectLobbyMediaSurface(state: state, capture: media, ownerID: item.id) { content }
+                    .id(media.id)
+            }
+            else { content }
+        }
     }
 
     private var roleBadge: some View {
         let label = Label(completed ? "Task · Done" : role.title, systemImage: completed ? "checkmark.square.fill" : role.symbol)
         return Group {
-            if workspaceStyle == .bubble && role == .capture { label.labelStyle(.iconOnly) }
+            if workspaceStyle.usesRoundedSurfaces && role == .capture { label.labelStyle(.iconOnly) }
             else { label }
         }.modifier(ProjectWorkspaceZoomFont(size: 10, weight: .medium)).foregroundStyle(roleAccent)
             .lineLimit(1).fixedSize(horizontal: false, vertical: true)
@@ -444,16 +532,4 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
     @ObservedObject var capture: Capture
     let card: ProjectWorkspaceCard
     var body: some View { card.content }
-}
-
-private struct ProjectSourceLinkStyle: LabelStyle {
-    let accent: Color
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.icon
-            .font(.system(size: 13, weight: .medium))
-            .frame(minWidth: 28, minHeight: 28)
-            .foregroundStyle(accent)
-            .contentShape(Rectangle())
-    }
 }

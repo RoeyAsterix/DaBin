@@ -44,6 +44,64 @@ import QuartzCore
         try data.write(to: directory.appendingPathComponent(name + "@\(scale)x.png"), options: .atomic)
     }
 
+    @MainActor private static func checkHeldSignReceipts() throws {
+        var reduced = false
+        let robot = RobotView(frame: CGRect(x: 0, y: 0, width: 144, height: 112), reduceMotion: { reduced })
+        robot.cornerCharacterFrame = CGRect(x: 36, y: 20, width: 72, height: 88)
+        host(robot)
+        defer { robot.stopFeedback() }
+        robot.present(from: .right)
+        robot.setProjectRecording(projectName: "Fictional studio", color: .systemTeal, isEnabled: true)
+        guard let sign = robot.subviews.compactMap({ $0 as? RobotProjectSignView }).first,
+              let parts = sign.layer?.sublayers,
+              let plate = sign.subviews.first?.layer else {
+            throw NSError(domain: "RobotProjectSignRenderTests", code: 30)
+        }
+        let key = "projectRecording.savedReaction"
+        let grips = parts.filter { ["projectRecording.arms", "projectRecording.armHighlights", "projectRecording.hands"].contains($0.name ?? "") }
+        func assertGesture(_ content: RobotReceiptContent) throws -> [NSValue] {
+            robot.digest(success: true, content: content)
+            guard let plateTrack = plate.animation(forKey: key) as? CAKeyframeAnimation,
+                  let positions = plateTrack.values as? [NSValue], let baseline = positions.first else {
+                throw NSError(domain: "RobotProjectSignRenderTests", code: 31,
+                              userInfo: [NSLocalizedDescriptionKey: "The held project sign did not receive the committed manual save."])
+            }
+            try expect(positions.count > 2 && positions.last == baseline && positions.contains { $0 != baseline }
+                       && grips.count == 3 && grips.allSatisfy { part in
+                           guard let track = part.animation(forKey: key) as? CAKeyframeAnimation else { return false }
+                           return track.values?.count == positions.count && track.keyTimes == plateTrack.keyTimes
+                       }, "The project board and both grips move together and return to the original pose")
+            try expect(robot.recordingProjectName == "Fictional studio" && robot.recordingSignIsVisible
+                       && robot.currentReceiptReaction == nil, "A committed save keeps the project in the robot's hands")
+            return positions
+        }
+        let caption = try assertGesture(.caption)
+        robot.digest(success: true, partial: true, content: .file)
+        try expect(plate.animation(forKey: key) == nil && grips.allSatisfy { $0.animation(forKey: key) == nil }
+                   && robot.motionState.result == .partialSuccess, "A partial batch cancels the preceding held-sign gesture")
+        let file = try assertGesture(.file)
+        try expect(caption != file, "Captions and files use distinct gestures on the held project sign")
+        reduced = true
+        robot.refreshMotionPreference()
+        robot.digest(success: true, content: .file)
+        try expect(plate.animation(forKey: key) == nil && robot.currentReceiptReaction == nil
+                   && robot.recordingSignIsVisible, "Reducing motion preserves a still project sign on success")
+        reduced = false
+        robot.setProjectRecording(projectName: "Fictional studio", color: .systemTeal, isEnabled: true, isVoiceRecording: true)
+        let previousReelState = robot.recordingReelsAreSpinning
+        robot.digest(success: true, content: .caption)
+        try expect(robot.recordingShowsVoiceRecorder && robot.recordingReelsAreSpinning == previousReelState
+                   && robot.recordingStatusLabel == "Recording audio for"
+                   && robot.currentReceiptReaction == nil && plate.animation(forKey: key) == nil,
+                   "A save keeps the offscreen recorder in the robot's hands and preserves its visibility-dependent motion")
+        robot.setProjectRecording(projectName: "Fictional studio", color: .systemTeal, isEnabled: true,
+                                  isPaused: true, isVoiceRecording: true)
+        robot.digest(success: false, content: .file)
+        try expect(robot.recordingShowsVoiceRecorder && !robot.recordingReelsAreSpinning
+                   && robot.currentReceiptReaction == nil && plate.animation(forKey: key) == nil,
+                   "A failed save during a paused memo leaves the recorder visible with its reels still")
+    }
+
     @MainActor static func main() async throws {
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
@@ -55,6 +113,7 @@ import QuartzCore
             .map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? URL(fileURLWithPath: "../docs/qa/project-recording-sign-compact-2026-10-03/renders", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try checkHeldSignReceipts()
 
         let corner = RobotView(frame: CGRect(x: 0, y: 0, width: 144, height: 112), reduceMotion: { true })
         corner.cornerCharacterFrame = CGRect(x: 36, y: 20, width: 72, height: 88)

@@ -141,7 +141,7 @@ struct WalkthroughApprovedJobView: View {
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+            if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .card) }
             else { RoundedRectangle(cornerRadius: 14).fill(Palette.soft) }
         }
         .accessibilityElement(children: .contain)

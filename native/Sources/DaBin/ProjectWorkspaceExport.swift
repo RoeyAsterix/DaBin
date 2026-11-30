@@ -437,7 +437,7 @@ enum ProjectWorkspaceExport {
         guard document.itemCount > 0 else { throw WorkspaceError.emptyCollection }
         guard destination.isFileURL else { throw ShelfExportError.failed("Choose a local ZIP destination.") }
         let files = FileManager.default
-        guard !files.fileExists(atPath: destination.path) else { throw ShelfExportError.existingDestination }
+        try ExportPublication.ensureVacant(destination)
         let access = destination.startAccessingSecurityScopedResource()
         defer { if access { destination.stopAccessingSecurityScopedResource() } }
         let directory = files.temporaryDirectory.appendingPathComponent("DaBin-ProjectExport-\(UUID().uuidString)", isDirectory: true)
@@ -500,8 +500,12 @@ enum ProjectWorkspaceExport {
         try Task.checkCancellation()
         let zip = directory.appendingPathComponent("Project.zip")
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        process.arguments = ["-c", "-k", "--norsrc", "--keepParent", contents.path, zip.path]
+        // Explicit UTF-8 ZIP headers keep names readable in non-Apple readers.
+        // These native bsdtar options are present in macOS 14's libarchive-121.
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        process.arguments = ["--format=zip", "--options", "zip:hdrcharset=UTF-8",
+            "--no-xattrs", "--no-acls", "--no-mac-metadata", "-cf", zip.path,
+            "-C", directory.path, "--", contents.lastPathComponent]
         let errorPipe = Pipe()
         process.standardError = errorPipe
         try process.run()
@@ -511,20 +515,7 @@ enum ProjectWorkspaceExport {
             throw ShelfExportError.failed(String(data: errorData, encoding: .utf8) ?? "Archive creation failed.")
         }
         try Task.checkCancellation()
-        // Same-volume staging provides atomic, non-overwriting publication and
-        // works with the file access granted by NSSavePanel in a sandbox.
-        let publication = try files.url(for: .itemReplacementDirectory, in: .userDomainMask,
-                                        appropriateFor: destination, create: true)
-        defer { try? files.removeItem(at: publication) }
-        let pending = publication.appendingPathComponent("Project.zip")
-        let expected = try OriginalFileStorage.verify(zip)
-        try files.copyItem(at: zip, to: pending)
-        let copied = try OriginalFileStorage.verify(pending)
-        guard expected.sha256 == copied.sha256, expected.byteCount == copied.byteCount else { throw ShelfExportError.changedOriginal }
-        try Task.checkCancellation()
-        try checkpoint?(.beforePublish)
-        try Task.checkCancellation()
-        try files.moveItem(at: pending, to: destination)
+        try ExportPublication.publish(zip, to: destination) { try checkpoint?(.beforePublish) }
     }
 
     fileprivate static func safeName(_ value: String, byteLimit: Int) -> String {

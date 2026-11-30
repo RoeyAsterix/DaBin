@@ -224,8 +224,18 @@ struct AIWorkMetadata: Codable, Hashable, Sendable {
 
     static let maximumReplyBytes = 128 * 1024
 
-    var sourceConversationURL: URL? { codexConversationURL }
+    var sourceConversationURL: URL? { codexConversationURL ?? claudeConversationURL }
     var sourceDeliverableURL: URL? { figmaDeliverableURL }
+
+    /// Navigation never depends on whether a historical file was retained locally.
+    /// Use the provider's recorded identity rather than parsing arbitrary links from a prompt.
+    var originalSourceURL: URL? { sourceDeliverableURL ?? sourceConversationURL }
+
+    var claudeConversationURL: URL? {
+        guard source == "Claude", workspace == "/Claude", threadID.utf8.count == 36,
+              let id = UUID(uuidString: threadID) else { return nil }
+        return URL(string: "https://claude.ai/chat/" + id.uuidString.lowercased())
+    }
 
     var figmaDeliverableURL: URL? {
         guard source == "Figma Make" else { return nil }

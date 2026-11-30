@@ -2,6 +2,15 @@ import AppKit
 import ApplicationServices
 import SwiftUI
 
+@MainActor private struct NotebookFixtureNotifications: ReminderNotificationClient {
+    func authorization() async -> ReminderAuthorization { .denied }
+    func requestAuthorization() async throws -> Bool { false }
+    func pending() async -> [ScheduledReminder] { [] }
+    func add(_ reminder: ScheduledReminder) async throws {}
+    func removePending(_ identifiers: [String]) {}
+    func removeDelivered(_ identifiers: [String]) {}
+}
+
 /// Exercises the real settings card with synthetic PDFs and own-window AX
 /// actions. No personal library, folder picker, clipboard or network is used.
 @main @MainActor
@@ -63,6 +72,7 @@ private final class ReMarkableSettingsTests: NSObject, NSApplicationDelegate {
                 queue += (attribute(object, key) as? [NSObject]) ?? []
             }
             queue += (legacy(object, "AXChildren") as? [NSObject]) ?? []
+            queue += (object as? NSView)?.subviews ?? []
         }
         if id == "remarkable-connect" {
             print("Settings AX diagnostics: \(queue.count) objects, \((root as? NSView)?.frame ?? .zero), identifiers: \(queue.compactMap { attribute($0, "accessibilityIdentifier") as? String ?? legacy($0, "AXIdentifier") as? String })")
@@ -148,6 +158,111 @@ private final class ReMarkableSettingsTests: NSObject, NSApplicationDelegate {
         context.endPDFPage(); context.closePDF()
     }
 
+    private static func checkNotebookInProjects(store: CaptureStore, capture: Capture, project: String) async throws {
+        func projectScrollView(in view: NSView) -> NSScrollView? {
+            // The card column may use native lazy rows instead of NSTableView.
+            // Read its real clip/scroller; do not infer behavior from a missing
+            // table or from unrelated nested document readers.
+            func contentsColumn(in current: NSView) -> NSScrollView? {
+                if let viewport = current as? WorkspaceLazyViewportView,
+                   viewport.logicalRowIDs.contains("capture:" + capture.id.uuidString) {
+                    return viewport.scrollView
+                }
+                if let table = current as? NSTableView { return table.enclosingScrollView }
+                return current.subviews.lazy.compactMap { contentsColumn(in: $0) }.first
+            }
+            if let column = contentsColumn(in: view) { return column }
+
+            // Orbit's lobby is a plain SwiftUI ScrollView. Match its actual
+            // mounted viewport to the semantic board containing this notebook,
+            // rather than requiring a bounded Contents-column marker there.
+            guard let window = view.window,
+                  let board = find(view, id: "orbit-project-board"),
+                  find(view, id: "project-card-capture:" + capture.id.uuidString) != nil else { return nil }
+            let boardFrame = frame(board)
+            guard !boardFrame.isEmpty else { return nil }
+            var candidates: [NSScrollView] = []
+            func visit(_ current: NSView) {
+                if let scroll = current as? NSScrollView, scroll.window === window,
+                   scroll.isDescendant(of: view), !scroll.isHiddenOrHasHiddenAncestor {
+                    let screenFrame = window.convertToScreen(scroll.convert(scroll.bounds, to: nil))
+                    if !screenFrame.isEmpty && boardFrame.insetBy(dx: -1, dy: -1).contains(screenFrame) {
+                        candidates.append(scroll)
+                    }
+                }
+                current.subviews.forEach(visit)
+            }
+            visit(view)
+            // Ambiguous nested readers must fail the lookup, not accidentally
+            // satisfy a scrollbar assertion using another document's viewport.
+            return candidates.count == 1 ? candidates[0] : nil
+        }
+        let suite = "DaBin.QA.NotebookProject." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = ApplicationCoordinator(store: store, defaults: defaults, notificationClient: NotebookFixtureNotifications())
+        defer { app.shutdown() }
+        let state = app.state, panel = app.corners.board, host = app.corners.captureHostingView
+        app.theme.setWorkspaceStyle(.classic)
+        state.isBoardVisible = true
+        panel.ignoresMouseEvents = true
+        panel.orderBack(nil)
+        app.corners.appFrame.setVisible(true)
+        defer { panel.orderOut(nil) }
+
+        state.openCapture(capture.id)
+        let size = CGSize(width: 760, height: 604)
+        try expect(app.corners.setDefaultWorkspaceSize(size) == size, "Appearance applies a 760 × 604 workspace to the real panel")
+        for pass in 0..<3 {
+            await settle(host)
+            try expect(press(find(host, id: "primary-workspace")), "The Projects tab accepts the return from notebook detail")
+            try expect(state.navigateProject(project), "The imported notebook's project can be opened")
+            state.navigateWorkspaceMode(.collection)
+            await settle(host)
+            try expect(panel.frame.size == size && state.route == .library, "The project grid settles at its saved size")
+            let scroller = projectScrollView(in: host)
+            try expect(scroller?.window === panel && (scroller?.scrollerStyle != .legacy || scroller?.autohidesScrollers == false),
+                "A legacy scrollbar keeps its gutter as media cards approach the viewport height")
+            if pass == 0, let scroller {
+                scroller.scrollerStyle = .overlay
+                try expect(scroller.scrollerStyle == .overlay && scroller.autohidesScrollers,
+                    "Switching to overlay scrollbars restores automatic hiding immediately")
+                // A SwiftUI update may now reapply this Mac's preferred style.
+                // Exercise that transition without changing the user's preference.
+                await settle(host)
+                try expect(scroller.autohidesScrollers == (scroller.scrollerStyle == .overlay),
+                    "After layout, scrollbar behavior matches the effective native style")
+                scroller.scrollerStyle = .legacy
+                await settle(host)
+                try expect(!scroller.autohidesScrollers, "Switching back to legacy scrollbars reserves their gutter")
+                app.theme.setWorkspaceStyle(.orbit)
+                await settle(host)
+                let orbitScroller = projectScrollView(in: host)
+                try expect(scroller.autohidesScrollers && orbitScroller?.window === panel
+                           && orbitScroller?.autohidesScrollers == true,
+                    "Orbit releases the Classic gutter without overriding native scrollbar behavior")
+                app.theme.setWorkspaceStyle(.classic)
+                await settle(host)
+                if app.theme.offersBubbleStyle {
+                    app.theme.setWorkspaceStyle(.bubble)
+                    await settle(host)
+                    try expect(scroller.autohidesScrollers, "Bubble releases the Classic gutter")
+                    app.theme.setWorkspaceStyle(.classic)
+                    await settle(host)
+                }
+            }
+            let itemID = "capture:" + capture.id.uuidString
+            var presentation = state.projectPresentation[project] ?? ProjectNavigationPresentation()
+            presentation.previewedItemID = itemID
+            state.projectPresentation[project] = presentation
+            await settle(host)
+            try expect(press(find(host, id: "project-details-" + itemID)), "The notebook card opens from the native project grid")
+            await settle(host)
+            try expect(state.route == .detail && state.selectedCapture?.id == capture.id, "The saved PDF opens in the full reader")
+            try expect(scroller?.autohidesScrollers == true, "Closing Projects restores native scrollbar behavior")
+        }
+    }
+
     private static func run() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinReMarkableUI-\(UUID())")
         let library = root.appendingPathComponent("Exports")
@@ -190,6 +305,9 @@ private final class ReMarkableSettingsTests: NSObject, NSApplicationDelegate {
         try expect(!sync.isConnected && store.captures.isEmpty, "Displaying settings never reads or imports a library")
         let source = library.appendingPathComponent("Meeting notes.pdf")
         try pdf(source, text: "Initial fictional notes")
+        let project = "Print studio"
+        try workspace.createProject(name: project, colorHex: "397969")
+        sync.selectedProject = project
         try sync.connect(folder: library)
         await sync.waitForSync()
         await settle(host)
@@ -270,6 +388,9 @@ private final class ReMarkableSettingsTests: NSObject, NSApplicationDelegate {
         try expect(warningExpanded(host) == false, "Collapsing diagnostics returns the native disclosure to its closed state")
         sync.disconnect()
         try expect(store.captures.map(\.id) == [originalID], "An unsupported source and its diagnostics preserve previously imported notebooks")
-        print("PASS: \(checks) reMarkable settings, refresh, layout and disconnect checks")
+        window.orderOut(nil)
+        guard let notebook = store.captures.first else { throw NSError(domain: "Missing imported notebook", code: checks) }
+        try await checkNotebookInProjects(store: store, capture: notebook, project: project)
+        print("PASS: \(checks) reMarkable settings, project navigation, refresh, layout and disconnect checks")
     }
 }

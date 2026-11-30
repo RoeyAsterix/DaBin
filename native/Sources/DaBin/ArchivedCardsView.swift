@@ -18,7 +18,7 @@ import SwiftUI
     }
 
     @ViewBuilder private func archiveSurface(project: String?) -> some View {
-        if workspaceStyle == .bubble {
+        if workspaceStyle.usesRoundedSurfaces {
             let tint = project.flatMap { workspace.projectColorHex(for: $0) }.map(ProjectColorChoice.color(for:)) ?? accent
             DaBinBubbleSurface(tint: tint, role: .card)
         } else { RoundedRectangle(cornerRadius: 11).fill(Palette.surface) }
@@ -90,7 +90,7 @@ import SwiftUI
                                         catch { self.error = error.localizedDescription }
                                     }
                                 }.readerButtonStyle(.automatic).accessibilityIdentifier("archived-project-restore-" + project)
-                            }.padding(workspaceStyle == .bubble ? 8 : 12).background { archiveSurface(project: project) }
+                            }.padding(workspaceStyle.usesRoundedSurfaces ? 8 : 12).background { archiveSurface(project: project) }
                         }
                         ForEach(captures) { capture in
                             VStack(alignment: .leading, spacing: 6) {
@@ -114,7 +114,7 @@ import SwiftUI
                                     }
                                     Spacer(minLength: 0)
                                 }
-                            }.padding(workspaceStyle == .bubble ? 8 : 12).background { archiveSurface(project: ExplorerQuery.project(of: capture, in: store.captures)) }
+                            }.padding(workspaceStyle.usesRoundedSurfaces ? 8 : 12).background { archiveSurface(project: ExplorerQuery.project(of: capture, in: store.captures)) }
                         }
                         ForEach(notes, id: \.projectName) { note in
                             HStack(spacing: 12) {
@@ -125,7 +125,7 @@ import SwiftUI
                                 Spacer(minLength: 0)
                                 Button("Restore") { Task { await restore(captures: [], notes: [note]) } }
                                     .readerButtonStyle(.automatic).accessibilityIdentifier("archived-note-restore-" + WorkspaceSnapshot.projectKey(note.projectName))
-                            }.padding(workspaceStyle == .bubble ? 8 : 12).background { archiveSurface(project: note.projectName) }
+                            }.padding(workspaceStyle.usesRoundedSurfaces ? 8 : 12).background { archiveSurface(project: note.projectName) }
                         }
                     }
                 }
@@ -137,7 +137,7 @@ import SwiftUI
             }
             if let error { Text(error).font(.system(size: 12)).foregroundStyle(Palette.task) }
         }.padding(18).frame(minWidth: 360, idealWidth: 440, maxWidth: 520, minHeight: 400, idealHeight: 550, maxHeight: 700)
-            .foregroundStyle(Palette.foreground).background(workspaceStyle == .bubble ? Color.clear : Palette.background).tint(accent)
+            .foregroundStyle(Palette.foreground).background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.background).tint(accent)
             .disabled(state.isArchiveOperationRunning).interactiveDismissDisabled(state.isArchiveOperationRunning)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("archived-cards-sheet")

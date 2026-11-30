@@ -1,6 +1,28 @@
 import Combine
 import Foundation
 
+/// Append after a membership scan but before its final stamp verification,
+/// making the live-writer race deterministic without touching real history.
+private final class GrowingCodexFixture: @unchecked Sendable {
+    private let lock = NSLock()
+    private let file: URL
+    private let bytes: Data
+    private var appended = false
+
+    init(file: URL, bytes: Data) { self.file = file; self.bytes = bytes }
+
+    func appendOnce() throws {
+        try lock.withLock {
+            guard !appended else { return }
+            let handle = try FileHandle(forWritingTo: file)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: bytes)
+            appended = true
+        }
+    }
+}
+
 /// Exercises the default native connection, in-place appends, restart and migration with
 /// disposable session files. It never discovers the user's actual Codex folders.
 @main @MainActor
@@ -23,6 +45,7 @@ struct CodexAutomaticCaptureTests {
         try await exerciseDateWindow(base: base)
         try await exerciseCompressedHistory(base: base)
         try await exerciseMovedChat(base: base)
+        try await exerciseGrowingMembership(base: base)
         try await exerciseFileTypes(base: base)
         try await exerciseProjectChoices(base: base)
         try await exerciseChatSyncSwitches(base: base)
@@ -289,6 +312,60 @@ struct CodexAutomaticCaptureTests {
         try expect(store.captures.contains { $0.aiWork?.turnID == id },
                    "Expected automatic append import without manual refresh. \(sync.error ?? sync.status)")
         await sync.waitForSync()
+    }
+
+    private static func exerciseGrowingMembership(base: URL) async throws {
+        let history = base.appendingPathComponent("growing-membership-history")
+        let origin = base.appendingPathComponent("Growing origin")
+        let destination = base.appendingPathComponent("Growing destination")
+        for folder in [history, origin, destination] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let a = try AIWorkExportFolder.workspacePath(origin)
+        let b = try AIWorkExportFolder.workspacePath(destination)
+        let thread = "active-moving-chat", epoch = 1_760_000_000
+        func movedTurn(_ id: String, offset: Int) throws -> Data {
+            let bytes = try turn(id, "Prompt " + id, time: epoch + offset)
+            let boundary = bytes.firstIndex(of: 10)! + 1
+            let context = try line(["type": "turn_context", "payload": ["turn_id": id, "cwd": b]])
+            return bytes.prefix(boundary) + context + bytes.suffix(from: boundary)
+        }
+        let file = history.appendingPathComponent("rollout-active.jsonl")
+        let initial = try header(thread, workspace: a, time: epoch)
+            + turn("origin-delivery", "Keep this original", time: epoch + 1)
+            + movedTurn("moved-first", offset: 2)
+        try initial.write(to: file)
+        let growth = GrowingCodexFixture(file: file, bytes: try movedTurn("moved-later", offset: 3))
+        let membership = CodexSessionMembership { entry, root in
+            let workspaces = try CodexSessionFolder.additionalWorkspaces(of: entry, in: root)
+            try growth.appendOnce()
+            return workspaces
+        }
+        let store = try CaptureStore(root: base.appendingPathComponent("growing-membership-archive"))
+        let sync = AIWorkSyncController(store: store, sessionMembership: membership)
+        var errors: [String] = [], statuses: [String] = []
+        let errorObserver = sync.$error.compactMap { $0 }.sink { errors.append($0) }
+        let statusObserver = sync.$status.sink { statuses.append($0) }
+        defer { errorObserver.cancel(); statusObserver.cancel(); sync.disconnect() }
+        try sync.connectProjectHistory(folder: history, workspace: a, threadIDs: [thread],
+                                       destination: "Growing originals", since: nil)
+        await sync.waitForSync()
+        let retained = store.captures.map(\.id)
+        try expect(retained.count == 1, "The origin deliverable is committed before membership changes")
+        try sync.connectProjectHistory(folder: history, workspace: b, threadIDs: [thread],
+                                       destination: "Growing moved work", since: nil)
+        await sync.waitForSync()
+        try expect(errors.isEmpty && statuses.contains("Codex is still writing · Sync will retry automatically"),
+                   "A same-inode append during membership verification remains retryable without a failed-original alert")
+        // No Check now call: the existing watcher must converge after the append.
+        try await waitForAutomaticImport("moved-later", store, sync)
+        try expect(errors.isEmpty && sync.error == nil && sync.status == "Watching Codex activity"
+                   && sync.connection?.paused == false && store.captures.count == 3
+                   && retained.allSatisfy({ id in store.captures.contains { $0.id == id } }),
+                   "Automatic retry returns to watching, retains committed originals and creates no duplicate cards")
+        let moved = store.captures.filter { $0.projectName == "Growing moved work" }
+        try expect(Set(moved.compactMap { $0.aiWork?.turnID }) == ["moved-first", "moved-later"],
+                   "Fresh membership routes both completed deliverables to the selected project")
     }
 
     private static func exerciseHistory(base: URL) async throws {
@@ -663,8 +740,14 @@ struct CodexAutomaticCaptureTests {
                    "Only in-range files, preceding prompts and following prompts are attached")
         if let work = first.aiWork {
             let messages = try await sync.readOriginalChat(work)
-            try expect(messages.map(\.text) == ["Prompt first", "Prompt inside"],
-                       "Visible original chat respects the same inclusive start and exclusive end")
+            try expect(messages.map(\.text) == ["Prompt before", "Prompt first", "Prompt inside", "Prompt end"],
+                       "Full Codex chat shows the connected thread outside the import date range")
+            let outside = AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: workspace,
+                                        threadID: "range", threadTitle: "Range", parentThreadID: nil,
+                                        turnID: "before", occurredAt: instant(-1), prompt: "Prompt before",
+                                        outputs: []).provenance(for: nil)
+            try expect(!sync.canReadOriginalChat(outside),
+                       "An exchange outside the import remains ineligible to open the reader itself")
         }
         do { try select(until: instant(0)); throw Failure(message: "Accepted an empty date interval") }
         catch CaptureStoreError.invalidOriginal {}

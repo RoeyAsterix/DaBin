@@ -120,7 +120,7 @@ struct TimelineCalendarPicker: View {
                         Text(selection.count == 1 ? "Show day" : "Show \(selection.count) days")
                             .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 12).frame(height: 32)
                             .background {
-                                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
+                                if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .control) }
                                 else {
                                     RoundedRectangle(cornerRadius: 8).fill(accent.opacity(selection.isEmpty ? 0.05 : 0.18))
                                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(accent.opacity(0.35), lineWidth: 1))
@@ -133,7 +133,7 @@ struct TimelineCalendarPicker: View {
             }
         }
         .padding(16).frame(width: 308).background {
-            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+            if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .card) }
             else { Palette.surface }
         }.foregroundStyle(Palette.foreground)
         .accessibilityElement(children: .contain).accessibilityLabel(weekly ? "Choose up to seven days" : "Choose date")
@@ -144,7 +144,7 @@ struct TimelineCalendarPicker: View {
     private func selectionHint(daysWithActivity: Int) -> String {
         if selection.count == 7 { return "7 days selected. Uncheck a day to choose another." }
         if selection.isEmpty { return "Choose up to seven dates." }
-        if workspaceStyle == .bubble {
+        if workspaceStyle.usesRoundedSurfaces {
             return "\(selection.count) \(selection.count == 1 ? "day" : "days") selected · \(daysWithActivity) with saved captures"
         }
         return "\(daysWithActivity) \(daysWithActivity == 1 ? "day has" : "days have") activity · empty days stay hidden"

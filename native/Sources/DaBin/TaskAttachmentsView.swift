@@ -66,9 +66,9 @@ struct TaskAttachmentsView: View {
                                 Spacer(minLength: 0)
                                 CaptureTrashButton(state: state, capture: item)
                             }
-                        }.padding(workspaceStyle == .bubble ? 6 : 8)
+                        }.padding(workspaceStyle.usesRoundedSurfaces ? 6 : 8)
                             .background {
-                                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+                                if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .card) }
                                 else { RoundedRectangle(cornerRadius: 11).fill(Palette.surface) }
                             }
                             .accessibilityElement(children: .contain)
@@ -76,7 +76,7 @@ struct TaskAttachmentsView: View {
                     }
                 }
             }
-        }.padding(workspaceStyle == .bubble ? 3 : 12).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(workspaceStyle.usesRoundedSurfaces ? 3 : 12).frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if workspaceStyle == .classic {
                     RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.035))

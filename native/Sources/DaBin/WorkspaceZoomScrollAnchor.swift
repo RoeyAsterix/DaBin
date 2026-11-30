@@ -115,6 +115,18 @@ extension View {
         return NavigationViewportAnchor(itemID: first.itemID,
             offset: Double((scroll.contentView.bounds.minY - rect.minY) / first.factor), neighbors: neighbors)
     }
+    /// Frames of the currently materialized semantic rows, in document coordinates.
+    /// The bounded scroll container uses this same registry for native viewport
+    /// diagnostics; this never instantiates an offscreen card or preview.
+    static func materializedFrames(near marker: NSView) -> [String: NSRect] {
+        var frames: [String: NSRect] = [:]
+        for row in historyMarkers(near: marker) {
+            guard let document = row.workspaceScroll?.documentView else { continue }
+            frames[row.itemID] = row.convert(row.bounds, to: document)
+        }
+        return frames
+    }
+
     static func restore(_ anchor: NavigationViewportAnchor, near marker: NSView) -> Bool {
         let candidates = historyMarkers(near: marker)
         let identifiers = [anchor.itemID] + anchor.neighbors

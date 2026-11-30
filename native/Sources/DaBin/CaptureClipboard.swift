@@ -30,7 +30,8 @@ enum CaptureClipboardError: LocalizedError, Equatable {
 }
 
 /// Reconstructs an action's captured content without reading its source app or
-/// original external location. File payloads always use DaBin's managed copy.
+/// original external location. AI deliverables use a verified outgoing snapshot
+/// or their original tool link; ordinary files retain their managed-copy behavior.
 @MainActor
 final class CaptureClipboardService {
     typealias ManagedURLResolver = (Capture) -> URL?
@@ -50,8 +51,31 @@ final class CaptureClipboardService {
         self.init(writer: Self.writer(for: pasteboard))
     }
 
-    func payload(for captures: [Capture], managedURL: ManagedURLResolver) throws -> CaptureClipboardPayload {
+    func payload(for captures: [Capture], managedURL: ManagedURLResolver,
+                 stagingRoot: URL? = nil) throws -> CaptureClipboardPayload {
+        var usedNames = Set<String>()
+        // Ordinary file URLs retain their existing names. Reserve those first so
+        // an AI snapshot cannot collide with them, regardless of selection order.
+        for capture in captures where !AIWorkFileTransfer.representsFile(capture) {
+            switch capture.kind {
+            case .image, .video, .pdf, .document, .ai, .file:
+                if let source = managedURL(capture) {
+                    _ = AIWorkFileTransfer.uniqueFilename(source.lastPathComponent, used: &usedNames)
+                }
+            case .link, .text, .task: break
+            }
+        }
         let items = try captures.map { capture -> CaptureClipboardItem in
+            if let transfer = try AIWorkFileTransfer.prepare(capture, source: managedURL(capture),
+                                                            stagingRoot: stagingRoot, usedNames: &usedNames) {
+                switch transfer {
+                case .saved(let snapshot):
+                    // The snapshot stays on disk after this scope for delayed
+                    // pasteboard consumers, independently of archive changes.
+                    return .file(snapshot.url)
+                case .original(let url): return .webURL(url.absoluteString)
+                }
+            }
             switch capture.kind {
             case .link:
                 guard let value = firstNonempty(capture.originalURL, capture.originalText, capture.title) else {
@@ -75,8 +99,9 @@ final class CaptureClipboardService {
     }
 
     @discardableResult
-    func copy(_ captures: [Capture], managedURL: ManagedURLResolver) throws -> CaptureClipboardPayload {
-        let payload = try payload(for: captures, managedURL: managedURL)
+    func copy(_ captures: [Capture], managedURL: ManagedURLResolver,
+              stagingRoot: URL? = nil) throws -> CaptureClipboardPayload {
+        let payload = try payload(for: captures, managedURL: managedURL, stagingRoot: stagingRoot)
         guard writer(payload) else { throw CaptureClipboardError.writeFailed }
         return payload
     }

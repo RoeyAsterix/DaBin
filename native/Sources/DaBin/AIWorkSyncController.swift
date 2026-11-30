@@ -93,6 +93,11 @@ enum AIWorkExportFolder {
     }
 }
 
+/// Provider sheets keep one operation alive while preparing files and saving
+/// multiple exchanges. The same runner also works for one already-built receipt.
+typealias AIWorkManualImportOperation = @MainActor () async throws -> Void
+typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOperation) async throws -> Void
+
 @MainActor final class AIWorkSyncController: ObservableObject {
     struct ProjectSelection: Codable, Equatable, Sendable {
         let workspace: String
@@ -126,11 +131,13 @@ enum AIWorkExportFolder {
     }
 
     @Published private(set) var nittyGrittyEnabled: Bool
-    @Published var projectPickerRequested = false
+    enum ProjectPickerRequest: Equatable { case projects, settings }
+    @Published var projectPickerRequest: ProjectPickerRequest?
     @Published private(set) var connection: Connection?
     @Published private(set) var folderURL: URL?
     var needsHistoryAccess: Bool { connection?.usesHistory == true && folderURL == nil }
     @Published private(set) var syncing = false
+    @Published private(set) var isImportingSelectedWork = false
     @Published private(set) var status = ""
     @Published private(set) var error: String?
     @Published var selectedProject: String? {
@@ -143,6 +150,7 @@ enum AIWorkExportFolder {
 
     private let store: CaptureStore
     private let defaults: UserDefaults?
+    private let sessionMembership: CodexSessionMembership
     private static let connectionKey = "DaBin.aiWork.connection.v1"
     private static let nittyGrittyKey = "DaBin.aiWork.nittyGritty.v1"
     private static let projectKey = "DaBin.aiWork.project.v1"
@@ -213,10 +221,13 @@ enum AIWorkExportFolder {
     private var checkAgain = false
     private var scopeURL: URL?
     private var processedReceipts: [String: AIWorkExportFolder.Revision] = [:]
+    private var manualImportCount = 0
 
-    init(store: CaptureStore, defaults: UserDefaults? = nil) {
+    init(store: CaptureStore, defaults: UserDefaults? = nil,
+         sessionMembership: CodexSessionMembership = .shared) {
         self.store = store
         self.defaults = defaults
+        self.sessionMembership = sessionMembership
         selectedProject = defaults?.string(forKey: Self.projectKey)
         nittyGrittyEnabled = defaults?.bool(forKey: Self.nittyGrittyKey) ?? false
     }
@@ -388,15 +399,17 @@ enum AIWorkExportFolder {
         if let active = connection, active.usesHistory, let folder = folderURL {
             _ = recoverChangedHistory(folder, config: active)
         }
-        guard let selection = originalChatSelection(for: work), let folder = folderURL else {
+        guard originalChatSelection(for: work) != nil, let folder = folderURL else {
             throw CaptureStoreError.invalidOriginal("Connect this Codex project and chat to read its original history.")
         }
         let token = generation
         let granted = folder.startAccessingSecurityScopedResource()
         defer { if granted { folder.stopAccessingSecurityScopedResource() } }
         let messages = try await Self.inBackground {
+            // The date range chooses which deliveries become cards. Once a user opens
+            // a connected, selected chat, show its full context in the read-only reader.
             try await CodexSessionFolder.visibleMessages(in: folder, workspace: work.workspace,
-                                                        threadID: work.threadID, since: selection.since, until: selection.until)
+                                                        threadID: work.threadID, since: nil)
         }
         try checkCurrent(token)
         return messages
@@ -633,14 +646,30 @@ enum AIWorkExportFolder {
         }
     }
 
+    /// Keep the quit/management guard across provider preparation, gaps between
+    /// exchanges and rollback. Nested receipt saves cannot release their batch's
+    /// hold. Codex pause/disconnect affects its watcher, not user-picked work.
+    func withSelectedWorkImport(_ operation: AIWorkManualImportOperation) async throws {
+        try Task.checkCancellation()
+        manualImportCount += 1
+        if manualImportCount == 1 { isImportingSelectedWork = true }
+        defer {
+            manualImportCount -= 1
+            if manualImportCount == 0 { isImportingSelectedWork = false }
+        }
+        try await operation()
+    }
+
     /// User-picked exports use the same archive, search indexing and preview pipeline as watched Codex turns.
     func saveSelectedWork(_ receipt: AIWorkReceipt, project: String?, commitGuard: @escaping () -> Bool = { true }) async throws {
-        guard receipt.source == "Claude" || receipt.source == "Figma Make" else {
-            throw CaptureStoreError.invalidOriginal("Choose a Claude chat or Figma Make export.")
+        try await withSelectedWorkImport {
+            guard receipt.source == "Claude" || receipt.source == "Figma Make" else {
+                throw CaptureStoreError.invalidOriginal("Choose a Claude chat or Figma Make export.")
+            }
+            _ = try await store.importAIWork(receipt, projectName: project,
+                didImport: { [weak self] capture in self?.onImport?([capture]) },
+                commitGuard: { !Task.isCancelled && commitGuard() })
         }
-        _ = try await store.importAIWork(receipt, projectName: project,
-            didImport: { [weak self] capture in self?.onImport?([capture]) },
-            commitGuard: { !Task.isCancelled && commitGuard() })
     }
 
     private func readFolder(_ folder: URL, config: Connection, token: UInt) async {
@@ -650,10 +679,11 @@ enum AIWorkExportFolder {
             let ledger = store.root.appendingPathComponent("AIWorkImported", isDirectory: true)
             try OriginalFileStorage.ensurePrivateDirectory(ledger)
             if config.usesHistory {
-                let foundSessions = try await readHistory(in: folder, config: config, ledger: ledger, token: token)
+                let history = try await readHistory(in: folder, config: config, ledger: ledger, token: token)
                 try checkCurrent(token)
                 if error != nil { status = "Some Codex activity needs attention" }
-                else { status = foundSessions ? "Watching Codex activity" : "Waiting for Codex activity in this folder" }
+                else if history.activityGrowing { status = "Codex is still writing · Sync will retry automatically" }
+                else { status = history.foundSessions ? "Watching Codex activity" : "Waiting for Codex activity in this folder" }
             } else {
                 try await readExports(in: folder, config: config, ledger: ledger, token: token)
                 try checkCurrent(token)
@@ -666,7 +696,12 @@ enum AIWorkExportFolder {
         }
     }
 
-    private func readHistory(in folder: URL, config: Connection, ledger: URL, token: UInt) async throws -> Bool {
+    private struct HistoryScanResult {
+        let foundSessions: Bool
+        let activityGrowing: Bool
+    }
+
+    private func readHistory(in folder: URL, config: Connection, ledger: URL, token: UInt) async throws -> HistoryScanResult {
         let configured = config.projects ?? [ProjectSelection(workspace: config.workspace, threadIDs: nil,
                                                              destination: selectedProject, since: config.since)]
         // Disabled projects retain their settings for catch-up but need no history on this pass.
@@ -687,6 +722,7 @@ enum AIWorkExportFolder {
         let names = Set(entries.map(\.relativePath))
         scannedSessions = scannedSessions.filter { names.contains($0.key) }
         var firstError: Error?
+        var activityGrowing = false
         // Import primary projects first. Checking older chats for a project move
         // happens afterwards, so small and newly completed files appear promptly.
         for entry in entries {
@@ -726,7 +762,7 @@ enum AIWorkExportFolder {
             do {
                 let candidates = selections.filter { $0.workspace != owner.workspace && $0.threadIDs?.contains(owner.thread) != false }
                 if !candidates.isEmpty {
-                    let additional = try await CodexSessionMembership.shared.additionalWorkspaces(for: entry, in: folder)
+                    let additional = try await sessionMembership.additionalWorkspaces(for: entry, in: folder)
                     for selection in candidates where additional.contains(selection.workspace) {
                         try checkCurrent(token)
                         scan.checkpoints[selection.workspace] = try await readSelectedSession(entry, in: folder, selection: selection,
@@ -737,6 +773,11 @@ enum AIWorkExportFolder {
                 try checkCurrent(token)
                 scan.checkedMoves = true
                 scannedSessions[entry.relativePath] = scan
+            } catch CodexSessionFolder.ReadError.activityGrowing {
+                try checkCurrent(token)
+                // Keep checkedMoves false. The existing filesystem watcher and
+                // fallback timer retry with a fresh entry after the writer settles.
+                activityGrowing = true
             } catch {
                 try checkCurrent(token)
                 if firstError == nil { firstError = error }
@@ -745,7 +786,7 @@ enum AIWorkExportFolder {
         if let message = firstError?.localizedDescription ?? scannedSessions.values.compactMap(\.headerIssue).first {
             error = "Some Codex activity could not be read. " + message
         }
-        return !entries.isEmpty
+        return HistoryScanResult(foundSessions: !entries.isEmpty, activityGrowing: activityGrowing)
     }
 
     private func readSelectedSession(_ entry: CodexSessionFolder.Entry, in folder: URL, selection: ProjectSelection,

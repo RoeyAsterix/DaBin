@@ -49,6 +49,12 @@ import SwiftUI
             .compactMap { Self.plainText($0) }.first { !$0.isEmpty } ?? ""
     }
     var role: String { (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String) ?? "" }
+    var enabled: Bool {
+        let selector = NSSelectorFromString("isAccessibilityEnabled")
+        guard object.responds(to: selector) else { return attribute("AXEnabled") as? Bool ?? false }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(object.method(for: selector), to: Getter.self)(object, selector)
+    }
     var accessibleValue: String? { (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String) }
     /// Native static-text nodes put their displayed text in AXValue. Labels
     /// may instead expose the phrase on a contained text child.
@@ -113,6 +119,9 @@ import SwiftUI
 /// tracking; Copy is routed to a private payload writer. No personal data,
 /// general clipboard, notification authorization, network or global pointer events.
 @main @MainActor private final class TodayTaskCardTests: NSObject, NSApplicationDelegate {
+    // The legacy geometry matrix explicitly covers Classic/Bubble. Orbit has
+    // its own disclosure/inline-detail matrix below and a dedicated run mode.
+    private static let fixtureStyle: WorkspaceStyle = EnvironmentValues().daBinWorkspaceStyle == .bubble ? .bubble : .classic
     private static var checks = 0
     private static var geometry: [[String: Any]] = []
     private var result: Int32 = 1
@@ -155,7 +164,7 @@ import SwiftUI
         checks += 1
         guard try condition() else { throw failure(message) }
     }
-    private static func nodes(_ view: NSView) -> [TodayCardAX] {
+    private static func nodes(_ root: NSObject) -> [TodayCardAX] {
         var seen = Set<ObjectIdentifier>(), result: [TodayCardAX] = []
         func visit(_ candidate: Any, depth: Int) {
             guard depth < 50, let object = candidate as? NSObject,
@@ -163,8 +172,10 @@ import SwiftUI
             let node = TodayCardAX(object: object); result.append(node)
             node.children.forEach { visit($0, depth: depth + 1) }
         }
-        visit(view, depth: 0)
-        NSAccessibility.unignoredChildren(from: [view]).forEach { visit($0, depth: 0) }
+        visit(root, depth: 0)
+        if let view = root as? NSView {
+            NSAccessibility.unignoredChildren(from: [view]).forEach { visit($0, depth: 0) }
+        }
         return result
     }
     private static func settle(_ view: NSView) async {
@@ -178,7 +189,7 @@ import SwiftUI
         throw failure("Missing Today card control \(id): \(nodes(view).map { $0.identifier ?? $0.label }.joined(separator: "; "))")
     }
     private static func chooseNewTaskFromPlus(_ fixture: Fixture, entryMessage: String) async throws {
-        if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+        if fixtureStyle == .bubble {
             let plus = try await find(fixture.hosting, id: "timeline-action-add")
             try expect(plus.press(), entryMessage)
             let newTask = try await find(fixture.hosting, id: "new-menu-task")
@@ -244,6 +255,7 @@ import SwiftUI
     private static func fixture<V: View>(_ root: V, size: NSSize, dark: Bool = false, liveMotion: Bool = false) async throws -> Fixture {
         let selection = CaptionSelection()
         let content = root.frame(width: size.width, height: size.height, alignment: .topLeading)
+            .environment(\.daBinWorkspaceStyle, fixtureStyle)
             .background(Palette.background).environment(\.displayScale, 2)
             .environment(\.captionSelection, selection)
             .environment(\.daBinTooltipsEnabled, false).preferredColorScheme(dark ? .dark : .light)
@@ -389,13 +401,60 @@ import SwiftUI
         try expect(!tracking.timedOut && tracking.ended.contains(ObjectIdentifier(menu)), "More menu closes before item dispatch")
         return menu
     }
-    private static func selectMenu(_ fixture: Fixture, id: String, title: String) async throws {
-        let menu = try await nativeMenu(fixture, id: id, containing: title)
-        guard let item = menuItems(menu).first(where: { $0.title == title }), let owner = item.menu else {
-            throw failure("Native More menu is missing \(title)")
+    private struct MenuEntry {
+        let title: String
+        let enabled: Bool
+        let activate: () -> Bool
+    }
+
+    // Standalone task cards get the same floating menu host that BoardView
+    // supplies in the app. Classic still uses its actual AppKit menu tracking.
+    private static func menuFixture<V: View>(_ content: V, size: NSSize, dark: Bool = false) async throws -> Fixture {
+        try await fixture(content.frame(width: size.width, height: size.height, alignment: .topLeading)
+            .daBinBubbleMenuHost(), size: size, dark: dark)
+    }
+
+    private static func openMenu(_ fixture: Fixture, id: String, containing title: String) async throws -> [MenuEntry] {
+        if fixtureStyle == .classic {
+            let menu = try await nativeMenu(fixture, id: id, containing: title)
+            return menuItems(menu).map { item in
+                MenuEntry(title: item.title, enabled: item.isEnabled && !item.isHidden) { [owner = item.menu] in
+                    guard let owner, item.isEnabled && !item.isHidden && item.action != nil else { return false }
+                    owner.performActionForItem(at: owner.index(of: item))
+                    return true
+                }
+            }
         }
-        try expect(item.isEnabled && !item.isHidden && item.action != nil, "Native \(title) menu item remains actionable")
-        owner.performActionForItem(at: owner.index(of: item)); await settle(fixture.hosting)
+        let trigger = try await find(fixture.hosting, id: id)
+        try expect(trigger.press(), "The Bubble menu opens from its actual card control")
+        let root = try await find(fixture.hosting, id: "bubble-action-menu")
+        var entries = nodes(root.object)
+        if !entries.contains(where: { $0.role == "AXButton" && $0.label == title }),
+           let submenu = entries.first(where: { $0.role == "AXButton" && $0.label == "More actions" }) {
+            try expect(submenu.press(), "The Bubble task menu opens its More actions page")
+            await settle(fixture.hosting)
+            let nested = try await find(fixture.hosting, id: "bubble-action-menu")
+            try expect(nested.label == "More actions", "Task commands come from the requested menu page")
+            entries = nodes(nested.object)
+        }
+        return entries.compactMap { entry in
+            guard entry.role == "AXButton" || entry.role == "AXStaticText" else { return nil }
+            return MenuEntry(title: entry.label.isEmpty ? entry.accessibleValue ?? "" : entry.label,
+                             enabled: entry.role == "AXButton" && entry.enabled, activate: entry.press)
+        }
+    }
+
+    private static func select(_ title: String, from entries: [MenuEntry], in fixture: Fixture) async throws {
+        guard let command = entries.first(where: { $0.title == title && $0.enabled }) else {
+            throw failure("Missing enabled menu command " + title + ": " + entries.map(\.title).joined(separator: ", "))
+        }
+        try expect(command.activate(), "The menu dispatches " + title)
+        await settle(fixture.hosting)
+    }
+
+    private static func selectMenu(_ fixture: Fixture, id: String, title: String) async throws {
+        let entries = try await openMenu(fixture, id: id, containing: title)
+        try await select(title, from: entries, in: fixture)
     }
     private static func assertGeometry(_ task: Capture, fixture: Fixture, width: CGFloat, factor: CGFloat) async throws {
         let ids = ["capture-task-status", "today-plan-task", "capture-more", "caption-select"].map { $0 + "-" + task.id.uuidString }
@@ -414,12 +473,22 @@ import SwiftUI
                        "Visible task targets never overlap: \(ids[index]), \(ids[other]), \(overlap)")
         } }
         let title = controls[1]
-        try expect(controls[0].interactionFrame.maxX <= title.interactionFrame.minX
-            && abs(controls[0].interactionFrame.maxY - title.interactionFrame.maxY) <= 1,
-            "Completion sits beside the task content's first line with an independent target")
+        let isBubble = fixtureStyle == .bubble
+        let complete = controls[0].interactionFrame
+        if isBubble {
+            let focus = try await find(fixture.hosting, id: "task-focus-play-\(task.id.uuidString)").interactionFrame
+            let sharesRow = abs(focus.midY - complete.midY) <= 1
+            try expect(complete.maxY <= title.interactionFrame.minY
+                && (sharesRow ? focus.maxX <= complete.minX : complete.maxY <= focus.minY),
+                "Bubble completion follows the focus control beside it or on the next row below the content")
+        } else {
+            try expect(complete.maxX <= title.interactionFrame.minX
+                && abs(complete.maxY - title.interactionFrame.maxY) <= 1,
+                "Classic completion sits beside the task content's first line with an independent target")
+        }
         try expect(title.readableText.contains(task.title), "The clickable title retains its complete accessible text")
         try expect(title.interactionFrame.height <= 220,
-                   "Task title and actual checklist share a bounded readable content surface")
+                   "The task title and description retain a bounded readable open target")
         let visible = nodes(fixture.hosting)
         for id in ["today-move-up-", "today-move-down-", "capture-collapse-", "capture-trash-"].map({ $0 + task.id.uuidString })
             + [CaptureCopyButton.accessibilityIdentifier(for: [task])] {
@@ -447,14 +516,17 @@ import SwiftUI
                    "Open content retains the original receipt time in accessibility")
         let container = try await find(fixture.hosting, id: "today-task-card-\(task.id.uuidString)")
         let choose = controls[3]
-        let isBubble = EnvironmentValues().daBinWorkspaceStyle == .bubble
-        let heading = try await find(fixture.hosting, id: (isBubble ? "capture-open-title-" : "capture-card-title-") + task.id.uuidString)
-        try expect(heading.readableText.contains(task.title)
-            && container.frame.insetBy(dx: -1, dy: -1).contains(heading.frame)
-            && heading.frame.width > 0 && choose.frame.maxX <= heading.frame.minX + 1
-            && heading.frame.minY < choose.frame.maxY && choose.frame.minY < heading.frame.maxY
-            && choose.frame.minY >= title.interactionFrame.maxY - 1,
-            "Task selection occupies the upper-left corner before the saved title and above the content")
+        let disclosure = try await find(fixture.hosting, id: "today-task-checklist-summary-" + task.id.uuidString)
+        let selectionAboveContent = choose.frame.minY >= title.interactionFrame.maxY - 1
+        // Bubble keeps the selection in its upper-left rail when the reading
+        // column fits beside it; narrower proposals move the content below.
+        // Classic retains a dedicated header row above the description.
+        let selectionBesideContent = choose.frame.maxX <= title.interactionFrame.minX
+            && abs(choose.frame.maxY - title.interactionFrame.maxY) <= 1
+        try expect((selectionAboveContent || (isBubble && selectionBesideContent)) &&
+                   disclosure.frame.maxY <= title.interactionFrame.minY + 1 &&
+                   container.frame.insetBy(dx: -1, dy: -1).contains(disclosure.frame),
+                   "Selection remains at the upper left without covering the description, with subtasks directly below at \(width) / \(factor): selection \(choose.frame), title \(title.interactionFrame), subtasks \(disclosure.frame), card \(container.frame)")
         try expect(abs(choose.frame.midY - controls[2].interactionFrame.midY) <= 1
             && choose.frame.maxX <= controls[2].interactionFrame.minX,
             "Task selection and overflow retain distinct targets in the top row")
@@ -465,7 +537,11 @@ import SwiftUI
         try expect(deselect.press(), "A selected Task remains directly deselectable")
         await settle(fixture.hosting)
         try expect(fixture.selection.selectedIDs.isEmpty, "Task deselection clears its bulk-action scope")
-        let budget: CGFloat = factor <= 1 ? 310 : 420
+        // Bubble exposes its timer and completion below the reading column,
+        // unlike Classic's inline completion. The populated normal-size Bubble
+        // fixture reaches 315 pt; 320 keeps those controls while still rejecting
+        // an extra 32-point row. Classic and enlarged-text caps stay unchanged.
+        let budget: CGFloat = factor <= 1 ? (isBubble ? 320 : 310) : 420
         try expect(container.frame.height > 0 && container.frame.height <= budget,
                    "Populated task card stays within its \(Int(budget))-point density budget: \(container.frame)")
         geometry.append(["width": width, "zoom": factor, "card": NSStringFromRect(container.frame),
@@ -496,17 +572,17 @@ import SwiftUI
         try expect(tabs.allSatisfy { abs($0.frame.midY - tabs[0].frame.midY) <= 2 },
                    "The three visibly named task tabs share one row at \(Int(fixture.hosting.bounds.width)) points")
         let horizontal = tabs.map(\.interactionFrame).sorted { $0.minX < $1.minX }
-        if EnvironmentValues().daBinWorkspaceStyle == .bubble {
-            for tab in tabs {
-                let text = tab.label as NSString
-                let width = text.size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width
-                try expect(tab.interactionFrame.width >= width && tab.interactionFrame.width <= width + 22,
-                           "The \(tab.label) Bubble fits its full tab label and horizontal padding")
-            }
-        } else {
-            try expect((horizontal.map(\.width).max()! - horizontal.map(\.width).min()!) <= 2,
-                       "The Classic segmented tabs retain equal widths")
+        for tab in tabs {
+            let labelWidth = (tab.label as NSString).size(withAttributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .semibold)
+            ]).width
+            try expect(tab.interactionFrame.width >= labelWidth + 11,
+                       "Each task tab fits its complete label and horizontal padding")
         }
+        try expect(horizontal.count == tabIDs.count && horizontal.allSatisfy { abs($0.width - horizontal[0].width) <= 2 }
+            && abs(horizontal[0].minX - toolbar.frame.minX) <= 3
+            && abs(horizontal[horizontal.count - 1].maxX - toolbar.frame.maxX) <= 3,
+                   "Today, Upcoming and Completed fill their toolbar with equal-width targets")
         try expect(zip(horizontal, horizontal.dropFirst()).allSatisfy { $0.0.maxX <= $0.1.minX + 1 },
                    "Labeled task tabs remain distinct without overlap")
         try expect(toolbar.frame.height >= 32 && toolbar.frame.height <= 42
@@ -537,12 +613,65 @@ import SwiftUI
                          "controls": Dictionary(uniqueKeysWithValues: controls.map { ($0.identifier!, NSStringFromRect($0.frame)) })])
     }
 
+    private static func checkInlineSteps(state: AppState, root: URL) async throws {
+        let steps = [
+            TaskChecklistItem(text: "Compare the two map legends", isCompleted: true),
+            TaskChecklistItem(text: "Confirm the trail names"),
+            TaskChecklistItem(text: "Add the date"),
+            TaskChecklistItem(text: "Review the map scale"),
+            TaskChecklistItem(text: "Send the approved map")
+        ]
+        let description = "Use the revised field notes for the published map."
+        let task = try state.store.createTask(text: description, planning: TaskPlanning(checklist: steps))
+        try state.store.renameCaption(task, to: "Publish the field map")
+        state.showReminders()
+        let host = try await fixture(TodayTaskCard(state: state, capture: task).padding(14),
+                                     size: NSSize(width: 380, height: 840), dark: true)
+        defer { host.close() }
+        let suffix = task.id.uuidString
+        let summaryID = "today-task-checklist-summary-" + suffix
+        let prefix = "today-task-step-" + suffix + "-"
+        let content = try await find(host.hosting, id: "today-plan-task-" + suffix)
+        let summary = try await find(host.hosting, id: summaryID)
+        try expect(content.readableText.contains(description) && summary.frame.maxY <= content.frame.minY + 1,
+                   "The subtask disclosure sits below the task's own description")
+        var top = summary.frame.minY
+        for step in steps {
+            let row = try await find(host.hosting, id: prefix + step.id.uuidString)
+            try expect(row.readableText.contains(step.text) && row.frame.height > 0 && row.frame.maxY <= top + 1 &&
+                       host.window.frame.insetBy(dx: -1, dy: -1).contains(row.frame),
+                       "All five subtasks are visible in their saved order, including " + step.text)
+            top = row.frame.minY
+        }
+        let last = try await find(host.hosting, id: prefix + steps[4].id.uuidString)
+        try expect(last.press(), "The last subtask can be checked directly on its card")
+        await settle(host.hosting)
+        var expected = steps
+        expected[4].isCompleted = true
+        try expect(task.taskPlanning?.checklist == expected && !task.isCompleted && state.route == .reminders &&
+                   host.selection.selectedIDs.isEmpty, "Checking one subtask leaves the parent open and unselected")
+        let expanded = try await find(host.hosting, id: summaryID)
+        try expect(expanded.press(), "The user can collapse the inline checklist")
+        await settle(host.hosting)
+        try expect(!nodes(host.hosting).contains { $0.identifier?.hasPrefix(prefix) == true },
+                   "Collapsing the checklist hides every row")
+        let collapsed = try await find(host.hosting, id: summaryID)
+        try expect(collapsed.press(), "The user can reopen the checklist from its summary")
+        await settle(host.hosting)
+        _ = try await find(host.hosting, id: prefix + steps[4].id.uuidString)
+        let reopened = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { reopened.cancelArchiveRepair() }
+        try expect(reopened.currentCapture(id: task.id)?.taskPlanning?.checklist == expected,
+                   "Checking a subtask preserves its order, siblings and completion after reopening the archive")
+    }
+
     private static func checkToolbar(state: AppState, todayTask: Capture, unfiledTask: Capture,
                                      evidence: URL, captured: Date, tomorrow: String) async throws {
         let suite = "DaBinTodaySharedToolbar.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let theme = ThemeSettings(defaults: defaults, systemDarkMode: false)
+        theme.setWorkspaceStyle(.classic)
         theme.setShowTooltips(false)
         let project = todayTask.projectName!
         let future = try state.store.createTask(text: "Fictional future project review", at: captured,
@@ -644,7 +773,7 @@ import SwiftUI
     private static func selectSharedProject(_ fixture: Fixture, title: String) async throws {
         let picker = try await find(fixture.hosting, id: "workspace-project-picker")
         try expect(picker.press(), "The shared project picker supports native activation")
-        if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+        if fixtureStyle == .bubble {
             _ = try await find(fixture.hosting, id: "project-picker-search")
             guard let choice = nodes(fixture.hosting).first(where: { $0.label == "Project " + title && $0.role == "AXButton" }) else {
                 throw failure("The in-board project picker did not present Project \(title)")
@@ -695,6 +824,7 @@ import SwiftUI
             store.cancelArchiveRepair(); defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root)
         }
         let theme = ThemeSettings(defaults: defaults, systemDarkMode: false)
+        theme.setWorkspaceStyle(.classic)
         theme.setShowTooltips(false)
         let project = "Fictional Scope Client"
         let today = CaptureCalendar.dayString(Date())
@@ -793,6 +923,11 @@ import SwiftUI
         let long = try state.store.createNote(text: "Check the contrast on uncoated stock before sending the final colour proof to the printer.", projectName: "Studio")
         try state.workspace.setProjectColor(hex: "368865", for: project)
         try state.workspace.setProjectColor(hex: "9068BD", for: "Studio")
+        // A populated destination list must remain usable beside a compact card.
+        for name in ["Tide Almanac", "Vista Brochure", "Wayfinding", "Web Portfolio",
+                     "Wedding Stationery", "West Pier", "Winter Catalogue", "Workshop Notes"] {
+            try state.workspace.createProject(name: name, colorHex: "5A8691")
+        }
 
         let file = original.appendingPathComponent("Print proof.pdf")
         let paper = NSImage(size: .init(width: 240, height: 160), flipped: false) { bounds in
@@ -871,6 +1006,11 @@ import SwiftUI
                     }
                 }
                 if isTaskPage {
+                    let preview = try await find(hosting, id: "card-media-open-" + fileTask.id.uuidString)
+                    let title = try await find(hosting, id: "capture-open-title-" + fileTask.id.uuidString)
+                    try expect(preview.interactionFrame.maxX <= title.interactionFrame.minX + 1
+                               && preview.interactionFrame.maxY >= title.interactionFrame.minY,
+                               "The compact PDF preview and its title occupy separate adjacent reading areas")
                     let complete = try await find(hosting, id: "capture-task-status-" + fileTask.id.uuidString)
                     try expect(complete.press(), "The file task completion control is operable")
                     await settle(hosting)
@@ -884,10 +1024,22 @@ import SwiftUI
                 }
                 try expect(measured[0].width < measured[1].width || measured[0].height < measured[1].height,
                            "The short caption occupies less space than the long caption")
+                let closedCard = try await find(hosting, id: "capture-card-" + short.id.uuidString).frame
                 let trigger = try await find(hosting, id: "capture-more-" + short.id.uuidString)
                 try click(trigger, in: view)
                 let menu = try await find(hosting, id: "bubble-action-menu")
+                let rename = try await find(hosting, id: "capture-edit-title-" + short.id.uuidString)
                 try snapshot(hosting, at: evidence.appendingPathComponent("bubbles-menu-400-\(mode)@2x.png"))
+                // A narrow row attaches the menu below the card when its
+                // remaining side lane cannot fit the commands. Capture the
+                // closed bounds because the open AX container includes both.
+                let beside = menu.frame.minX >= closedCard.maxX - 1
+                let below = menu.frame.maxY <= closedCard.minY + 1
+                try expect((beside || below) && screenBounds.insetBy(dx: -1, dy: -1).contains(menu.frame),
+                           "The caption menu fits beside or below its source without covering it or leaving the viewport")
+                try rename.assertUsable(in: menu.frame.intersection(screenBounds))
+                try expect(rename.enabled && rename.interactionFrame.height >= 32,
+                           "The first caption command remains fully visible and actionable")
                 guard let projectChoice = nodes(hosting).first(where: {
                     $0.role == "AXButton" && $0.label == DaBinMenuHeading.projectChoice.rawValue
                 }) else { throw failure("The nested project choice needs an accessible button label") }
@@ -896,6 +1048,9 @@ import SwiftUI
                 guard let back = nodes(hosting).first(where: { $0.label == "Back to previous menu" }) else {
                     throw failure("The nested project menu needs a back action")
                 }
+                let nested = try await find(hosting, id: "bubble-action-menu")
+                try expect(nested.frame.height <= 180 && screenBounds.insetBy(dx: -1, dy: -1).contains(nested.frame),
+                           "The project submenu stays compact with eleven destinations in a 400 pt window")
                 try snapshot(hosting, at: evidence.appendingPathComponent("bubbles-nested-menu-400-\(mode)@2x.png"))
                 try click(back, in: view)
                 await settle(hosting)
@@ -911,6 +1066,25 @@ import SwiftUI
                 let menusRemaining = nodes(hosting).filter { $0.identifier == "bubble-action-menu" }.count
                 try expect(copiedCount() == start + 1 && menusRemaining == 0,
                            "Bubble menu Copy wrote \(copiedCount() - start) payload(s) and left \(menusRemaining) menu(s) open")
+                if dark {
+                    let receipt = (short.originalText, short.capturedAt, short.captureDay)
+                    try click(try await find(hosting, id: "capture-more-" + short.id.uuidString), in: view)
+                    await settle(hosting)
+                    guard let file = nodes(hosting).first(where: {
+                        $0.role == "AXButton" && $0.label == DaBinMenuHeading.projectChoice.rawValue
+                    }) else { throw failure("Reopened Bubble menu is missing its filing action") }
+                    try click(file, in: view)
+                    await settle(hosting)
+                    let branch = try await find(hosting, id: "bubble-action-menu")
+                    guard let destination = nodes(hosting).first(where: {
+                        $0.role == "AXButton" && $0.label == "Studio" && branch.frame.contains($0.interactionFrame)
+                    }) else { throw failure("The filing submenu is missing the Studio project") }
+                    try click(destination, in: view)
+                    await settle(hosting)
+                    try expect(short.projectName == "Studio" && receipt == (short.originalText, short.capturedAt, short.captureDay)
+                               && !nodes(hosting).contains { $0.identifier == "bubble-action-menu" },
+                               "Filing from the nested Bubble menu moves the original caption and closes the menu")
+                }
                 let open = try await find(hosting, id: "capture-open-" + long.id.uuidString)
                 try click(open, in: view)
                 await settle(hosting)
@@ -1005,19 +1179,32 @@ import SwiftUI
         try expect(state.route == .detail && state.selectedCapture?.id == note.id, "Settled caption detail remains usable")
         let backToBoard = try await find(h, id: "board-back")
         try await action("Return to captions", requiresIntermediate: false) { try click(backToBoard, in: view) }
+        let taskStatusID = "capture-task-status-" + task.id.uuidString
+        try expect(!nodes(h).contains { $0.identifier == taskStatusID }, "The Captions board excludes task controls")
+        let tasksTab = try await find(h, id: "primary-today")
+        try await action("Open Tasks", requiresIntermediate: false) { try click(tasksTab, in: view) }
         let complete = try await find(h, id: "capture-task-status-" + task.id.uuidString)
         try await action("Complete the task", requiresIntermediate: false) { try click(complete, in: view) }
-        try expect(task.isCompleted && state.route == .inbox, "Completing the visible task updates the real archive")
+        try expect(task.isCompleted && state.route == .reminders, "Completing the visible task updates the real archive in Tasks")
 
         let recording = frames
         // Compare the same persistent card in a stable feed. Completing a task
-        // on the full Captions board filters it out immediately.
-        func compareCard(_ style: WorkspaceStyle, reduced: Bool = false) async throws -> Int {
+        // removes it from the Today list immediately.
+        func compareCard(_ style: WorkspaceStyle, dark: Bool = false, reduced: Bool = false,
+                         today: Bool = false, runningFocus: Bool = false) async throws -> Int {
             if task.isCompleted { state.toggleTaskCompletion(task) }
-            let row = CaptureRow(state: state, capture: task, featured: false).padding(12)
-                .frame(width: 350, height: 220, alignment: .topLeading)
+            if runningFocus {
+                try expect(state.configureTaskFocus(task, hours: 0, minutes: 25, start: true),
+                           "The timing fixture starts the real task focus session")
+            }
+            let width: CGFloat = runningFocus ? 470 : 350
+            let row = Group {
+                if today { TodayTaskCard(state: state, capture: task) }
+                else { CaptureRow(state: state, capture: task, featured: false) }
+            }.padding(12)
+                .frame(width: width, height: 220, alignment: .topLeading)
                 .environment(\.daBinWorkspaceStyle, style)
-            let window = try await fixture(row, size: NSSize(width: 350, height: 220), liveMotion: true)
+            let window = try await fixture(row, size: NSSize(width: width, height: 220), dark: dark, liveMotion: true)
             defer { window.close() }
             captureHost = window.hosting
             frames.removeAll()
@@ -1030,11 +1217,19 @@ import SwiftUI
                 try click(control, in: window)
             }
             let after = try await find(captureHost, id: id)
-            try expect(task.isCompleted && before.equalTo(after.interactionFrame), "The completion target stays fixed during the task wave")
+            try expect(task.isCompleted && before.equalTo(after.interactionFrame),
+                       "The completion target stays fixed: \(before) → \(after.interactionFrame)")
+            try click(after, in: window)
+            await settle(captureHost)
+            let reopened = try await find(captureHost, id: id)
+            try expect(!task.isCompleted && reopened.interactionFrame == before,
+                       "A second click at the same location reopens the saved task")
             return movement
         }
         let classic = try await compareCard(.classic)
         let bubble = try await compareCard(.bubble)
+        _ = try await compareCard(.bubble, dark: true)
+        for dark in [false, true] { _ = try await compareCard(.bubble, dark: dark, today: true) }
         let systemReduces = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if !systemReduces {
             // SwiftUI exposes Reduce Motion as a read-only environment. Limit
@@ -1044,11 +1239,23 @@ import SwiftUI
             let enabled: @convention(block) (AnyObject) -> Bool = { _ in true }
             let implementation = imp_implementationWithBlock(enabled)
             let previous = method_setImplementation(method, implementation)
-            defer { method_setImplementation(method, previous); imp_removeBlock(implementation) }
-            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+            let center = NSWorkspace.shared.notificationCenter
+            let changed = NSWorkspace.accessibilityDisplayOptionsDidChangeNotification
+            defer {
+                method_setImplementation(method, previous)
+                imp_removeBlock(implementation)
+                // SwiftUI refreshes its cached preference on the AppKit notification.
+                center.post(name: changed, object: nil)
+            }
+            center.post(name: changed, object: nil)
             let reduced = try await compareCard(.bubble, reduced: true)
+            _ = try await compareCard(.bubble, dark: true, reduced: true)
+            for dark in [false, true] { _ = try await compareCard(.bubble, dark: dark, reduced: true, today: true) }
             try expect(bubble > max(classic, reduced) + 10, "The project colour wave is visible in Bubble and settles under Reduce Motion")
         }
+
+        // Completing a running timer changes its neighbour from Pause to Resume.
+        _ = try await compareCard(.bubble, runningFocus: true)
 
         let url = evidence.appendingPathComponent("dabin-bubble-motion.gif")
         guard let gif = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, recording.count, nil)
@@ -1062,6 +1269,61 @@ import SwiftUI
             CGImageDestinationAddImage(gif, frame.image, properties as CFDictionary)
         }
         try expect(CGImageDestinationFinalize(gif), "The native Bubble motion recording was finalized")
+    }
+
+    private static func checkOrbitProjectTasks(state: AppState, evidence: URL) async throws {
+        let cover = try state.store.createTask(text: "Send the cover proof", projectName: "Print")
+        let site = try state.store.createTask(text: "Review the home page", projectName: "Web")
+        let tomorrow = CaptureCalendar.dayString(Calendar.current.date(byAdding: .day, value: 1, to: Date())!)
+        let launch = try state.store.createTask(text: "Publish the home page", planning: TaskPlanning(plannedDay: tomorrow), projectName: "Web")
+        state.navigate(to: .reminders)
+        func render(width: CGFloat) async throws -> Fixture {
+            try await fixture(TodayPlanningScreen(state: state).environment(\.daBinWorkspaceStyle, .orbit),
+                              size: NSSize(width: width, height: 760))
+        }
+        func press(_ view: NSView, _ id: String) async throws {
+            let button = try await find(view, id: id)
+            try expect(button.press(), "\(id) activates through its native accessibility action")
+            await settle(view)
+        }
+        func present(_ view: NSView, _ id: String) -> Bool { nodes(view).contains { $0.identifier == id } }
+        let group = "orbit-task-group-" + WorkspaceSnapshot.projectKey("Print")
+        let card = "today-task-card-" + cover.id.uuidString
+        let compact = try await render(width: 400)
+        defer { compact.close() }
+        let content = compact.hosting
+        _ = try await find(content, id: card)
+        _ = try await find(content, id: "today-task-card-" + site.id.uuidString)
+        try expect(!present(content, "today-toolbar"), "The shared header owns the Orbit task scope")
+        try await press(content, "caption-select-" + cover.id.uuidString)
+        _ = try await find(content, id: "caption-delete-selected")
+        try await press(content, group)
+        try expect(!present(content, card) && !present(content, "caption-delete-selected"),
+                   "Folding removes a project's task from layout and the destructive selection")
+        _ = try await find(content, id: "today-task-card-" + site.id.uuidString)
+        try await press(content, group)
+        try await press(content, "today-plan-task-" + cover.id.uuidString)
+        _ = try await find(content, id: "orbit-task-detail-" + cover.id.uuidString)
+        try expect(state.route == .reminders && state.taskPaneSelectionID == cover.id,
+                   "Compact task activation reveals that exact task inline")
+        try snapshot(content, at: evidence.appendingPathComponent("orbit-tasks-compact@2x.png"))
+        try await press(content, "capture-task-status-" + cover.id.uuidString)
+        try expect(cover.isCompleted && !present(content, card), "Completing the task removes only that row from Today")
+        state.todayPlanningScope = "done"; await settle(content)
+        _ = try await find(content, id: card)
+        try expect(!present(content, "today-task-card-" + site.id.uuidString), "Completed excludes open tasks")
+        state.todayPlanningScope = "later"; await settle(content)
+        _ = try await find(content, id: "today-task-card-" + launch.id.uuidString)
+        try expect(!present(content, card), "Upcoming shows the project containing the future work")
+        state.todayPlanningScope = "today"
+        let wide = try await render(width: 1000)
+        defer { wide.close() }
+        try await press(wide.hosting, "today-plan-task-" + site.id.uuidString)
+        _ = try await find(wide.hosting, id: "tasks-detail-pane")
+        try expect(state.taskPaneSelectionID == site.id && !present(wide.hosting, "orbit-task-detail-" + site.id.uuidString),
+                   "Expanded Tasks shows the same selected record in one native detail pane")
+        try snapshot(wide.hosting, at: evidence.appendingPathComponent("orbit-tasks-expanded@2x.png"))
+        print("PASS: \(checks) Orbit project task membership, disclosure, selection, inline reading and inspector checks.")
     }
 
     private static func run() async throws {
@@ -1087,6 +1349,10 @@ import SwiftUI
         let evidence = ProcessInfo.processInfo.environment["DABIN_TODAY_CARD_QA_OUTPUT"].map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? root.appendingPathComponent("renders", isDirectory: true)
         try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: true)
+        if ProcessInfo.processInfo.environment["DABIN_ORBIT_TASKS_ONLY"] == "1" {
+            try await checkOrbitProjectTasks(state: state, evidence: evidence)
+            return
+        }
         if ProcessInfo.processInfo.environment["DABIN_BUBBLE_MOTION_ONLY"] == "1" {
             try await checkBubbleMotion(state, defaults: defaults, evidence: evidence)
             return
@@ -1129,21 +1395,28 @@ import SwiftUI
             } catch { rendered.close(); throw error }
         } } }
 
-        let unknown = try await fixture(TodayTaskCard(state: state, capture: second).padding(14)
+        let unknown = try await menuFixture(TodayTaskCard(state: state, capture: second).padding(14)
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: 2)), size: NSSize(width: 320, height: 380), dark: true)
         do {
-            let menu = try await nativeMenu(unknown, id: "capture-more-\(second.id.uuidString)", containing: "Set focus time")
-            try expect(menuItems(menu).contains { $0.title == "Set focus time" && $0.isEnabled },
+            let menu = try await openMenu(unknown, id: "capture-more-\(second.id.uuidString)", containing: "Set focus time")
+            try expect(menu.contains { $0.title == "Set focus time" && $0.enabled },
                        "Unconfigured focus remains explicitly accessible through overflow")
+            try expect(!nodes(unknown.hosting).contains { $0.identifier == "today-task-checklist-summary-" + second.id.uuidString },
+                       "An empty checklist adds no disclosure to the task")
             try expect(!nodes(unknown.hosting).contains { $0.identifier == "task-focus-play-\(second.id.uuidString)" },
                        "A task with no duration does not add a redundant play control above its content")
             try expect(second.taskPlanning?.effortMinutes == nil && second.taskPlanning?.focusSession == nil,
                        "Rendering and opening overflow never configure or start a focus session")
+            try await select("Set focus time", from: menu, in: unknown)
+            try expect(state.selectedCapture?.id == second.id && state.detailFocus == "task",
+                       "Set focus time opens planning for the selected unconfigured task")
+            state.back()
+            await settle(unknown.hosting)
             try snapshot(unknown.hosting, at: evidence.appendingPathComponent("task-card-unconfigured-320-zoom200-dark@2x.png"))
             unknown.close()
         } catch { unknown.close(); throw error }
 
-        let actions = try await fixture(TodayTaskCard(state: state, capture: task).padding(14), size: NSSize(width: 380, height: 640))
+        let actions = try await menuFixture(TodayTaskCard(state: state, capture: task).padding(14), size: NSSize(width: 380, height: 640))
         defer { actions.close() }
         let moreID = "capture-more-\(task.id.uuidString)"
         try await selectMenu(actions, id: moreID, title: "Move to tomorrow")
@@ -1161,19 +1434,17 @@ import SwiftUI
         try await selectMenu(actions, id: moreID, title: "Focus and schedule task")
         try expect(state.selectedCapture?.id == task.id && state.detailFocus == "task",
                    "The explicit planning action still focuses this same task's inspector")
-        let archiveMenu = try await nativeMenu(actions, id: moreID, containing: "Copy task")
+        let archiveMenu = try await openMenu(actions, id: moreID, containing: "Copy task")
         let receiptText = "Captured \(captureReceiptText(task)) · Task"
-        try expect(menuItems(archiveMenu).contains { $0.title == receiptText }, "More preserves the immutable capture receipt and Task category")
-        guard let copy = menuItems(archiveMenu).first(where: { $0.title == "Copy task" }), let copyOwner = copy.menu else {
-            throw failure("Copy task must be present in the actual native menu")
-        }
-        try expect(copy.isEnabled && !copy.isHidden && copy.action != nil, "Copy task stays actionable in More")
-        copyOwner.performActionForItem(at: copyOwner.index(of: copy)); await settle(actions.hosting)
+        try expect(archiveMenu.contains { $0.title == receiptText }, "More preserves the immutable capture receipt and Task category")
+        try await select("Copy task", from: archiveMenu, in: actions)
         try expect(copied.count == 1 && copied[0].items == [.text(task.originalText!)], "More copies the saved task through the private writer exactly once")
         try await selectMenu(actions, id: moreID, title: "Start focus")
         try expect(task.taskPlanning?.focusSession?.isRunning == true && !task.isCompleted, "Starting focus through overflow keeps the task open")
         try await selectMenu(actions, id: moreID, title: "Minimize capture")
-        try expect(task.isMinimized, "More preserves saved capture minimization")
+        try expect(task.isMinimized && !nodes(actions.hosting).contains {
+            $0.identifier?.hasPrefix("today-task-step-" + task.id.uuidString + "-") == true
+        }, "Minimizing the card hides its subtask rows and preserves the saved minimized state")
         for prefix in ["today-plan-task", "capture-more", "capture-project-picker"] {
             let node = try await find(actions.hosting, id: prefix + "-" + task.id.uuidString)
             try expect(node.interactionFrame.width > 0 && node.interactionFrame.height > 0, "Minimized running task retains \(prefix)")
@@ -1228,11 +1499,19 @@ import SwiftUI
                            "A real pasted screenshot renders as a preview-first task without repeating its generated filename")
                 try expect(!nodes(imageFixture.hosting).contains { $0.identifier == "card-filename-\(imageTask.id.uuidString)" },
                            "The ready image contains no unavailable-file fallback")
-                try expect(complete.interactionFrame.maxX <= open.interactionFrame.minX
-                    && abs(complete.interactionFrame.maxY - open.interactionFrame.maxY) <= 1,
-                    "Screenshot task completion belongs to its visible task title, below the image")
-                try expect(progress.readableText.contains("0 of 1 steps"),
-                           "A preview-first task keeps its checklist progress visible")
+                if fixtureStyle == .bubble {
+                    try expect(complete.interactionFrame.maxY <= open.interactionFrame.minY,
+                               "Bubble screenshot completion stays in the action row below the task content")
+                } else {
+                    try expect(complete.interactionFrame.maxX <= open.interactionFrame.minX
+                        && abs(complete.interactionFrame.maxY - open.interactionFrame.maxY) <= 1,
+                        "Classic screenshot completion belongs to its title below the image")
+                }
+                let step = imageTask.taskPlanning!.checklist[0]
+                let row = try await find(imageFixture.hosting, id: "today-task-step-" + imageTask.id.uuidString + "-" + step.id.uuidString)
+                try expect(row.readableText.contains(step.text) && progress.frame.maxY <= open.frame.minY + 1 &&
+                           row.frame.maxY <= progress.frame.minY + 1,
+                           "A preview-first task shows the saved subtask beneath its description and checklist summary")
                 try snapshot(imageFixture.hosting, at: evidence.appendingPathComponent("task-card-pasted-image-\(Int(width))@2x.png"))
                 imageFixture.close()
             } catch { imageFixture.close(); throw error }
@@ -1243,14 +1522,14 @@ import SwiftUI
         let attachmentParent = try store.createTask(text: "Review both fictional source attachments", at: captured)
         let firstAttachment = try await store.importData(Data("First exact attachment".utf8), filename: "first-source.bin", at: captured, parentTask: attachmentParent)
         let secondAttachment = try await store.importData(Data("Second exact attachment".utf8), filename: "second-source.bin", at: captured, parentTask: attachmentParent)
-        let attached = try await fixture(TodayTaskCard(state: state, capture: attachmentParent).padding(14),
+        let attached = try await menuFixture(TodayTaskCard(state: state, capture: attachmentParent).padding(14),
                                          size: NSSize(width: 380, height: 700))
         do {
             let attachmentID = "card-attachments-\(attachmentParent.id.uuidString)"
-            let menu = try await nativeMenu(attached, id: attachmentID, containing: "second-source.bin")
-            try expect(menuItems(menu).filter { ["first-source.bin", "second-source.bin"].contains($0.title) }.count == 2,
+            let menu = try await openMenu(attached, id: attachmentID, containing: "second-source.bin")
+            try expect(menu.filter { $0.enabled && ["first-source.bin", "second-source.bin"].contains($0.title) }.count == 2,
                        "The real attachment menu retains every child, including the non-primary one")
-            try await selectMenu(attached, id: attachmentID, title: "second-source.bin")
+            try await select("second-source.bin", from: menu, in: attached)
             try expect(state.selectedCapture?.id == secondAttachment.id && state.detailFocus == nil,
                        "An explicit non-primary attachment opens its own in-app content page")
             try await selectMenu(attached, id: attachmentID, title: "first-source.bin")
@@ -1266,15 +1545,14 @@ import SwiftUI
 
         // Remove today's receipt duplicates from this fixture by anchoring these
         // synthetic tasks to yesterday; planning remains today's explicit date.
-        let screen = try await fixture(TodayPlanningScreen(state: state), size: NSSize(width: 380, height: 1400))
+        let screen = try await menuFixture(TodayPlanningScreen(state: state), size: NSSize(width: 380, height: 1400))
         defer { screen.close() }
         state.showReminders(); try store.reorderTasks([task, second], on: today); await settle(screen.hosting)
-        let firstMenu = try await nativeMenu(screen, id: moreID, containing: "Move down")
-        let up = menuItems(firstMenu).first { $0.title == "Move up" }
-        let down = menuItems(firstMenu).first { $0.title == "Move down" }
-        try expect(up?.isEnabled == false && down?.isEnabled == true, "Native reorder menu preserves the first-task boundary")
-        guard let down, let owner = down.menu else { throw failure("Native Move down item is missing") }
-        owner.performActionForItem(at: owner.index(of: down)); await settle(screen.hosting)
+        let firstMenu = try await openMenu(screen, id: moreID, containing: "Move down")
+        try expect(firstMenu.first { $0.title == "Move up" }?.enabled == false
+                   && firstMenu.first { $0.title == "Move down" }?.enabled == true,
+                   "The actual reorder menu preserves the first-task boundary")
+        try await select("Move down", from: firstMenu, in: screen)
         try expect(TaskPlanningPolicy.today(store.captures).map(\.id) == [second.id, task.id], "Actual Today More callback durably reorders tasks")
         try await selectMenu(screen, id: moreID, title: "Move up")
         try expect(TaskPlanningPolicy.today(store.captures).map(\.id) == [task.id, second.id], "Move up restores the actual Today order")
@@ -1288,7 +1566,7 @@ import SwiftUI
                          reminderTimeZoneID: TimeZone.current.identifier)
         try store.setMinimized(followup, minimized: true)
         let followupReceipt = (followup.capturedAt, followup.captureDay, followup.originalText)
-        let followupFixture = try await fixture(TodayTaskCard(state: state, capture: followup).padding(14),
+        let followupFixture = try await menuFixture(TodayTaskCard(state: state, capture: followup).padding(14),
                                                size: NSSize(width: 320, height: 280), dark: true)
         defer { followupFixture.close() }
         let doneID = "today-follow-up-done-\(followup.id.uuidString)"
@@ -1317,6 +1595,7 @@ import SwiftUI
         try await checkToolbar(state: state, todayTask: task, unfiledTask: second,
                                evidence: evidence, captured: captured, tomorrow: tomorrow)
         try await checkSharedUnfiledTaskScopes()
+        try await checkInlineSteps(state: state, root: root)
         try JSONSerialization.data(withJSONObject: ["checks": checks, "fixtures": geometry,
             "scope": "Fictional own-process native task cards; private copy writer; bounded owned More menu tracking; no general clipboard, global input or notifications"], options: [.prettyPrinted, .sortedKeys])
             .write(to: evidence.appendingPathComponent("today-card-geometry.json"), options: .atomic)

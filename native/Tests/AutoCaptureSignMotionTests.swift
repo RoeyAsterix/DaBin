@@ -72,7 +72,7 @@ private struct AutoCaptureSignMotionTests {
 
     private static func checkReactionLibraryAndDeck() throws {
         let reactions = AutoCaptureSignReaction.allCases
-        try expect(reactions.count == 15, "The sign library preserves twelve historical and three companion gestures")
+        try expect(reactions.count == 18, "The sign library preserves twelve historical and six companion gestures")
         try expect(Set(reactions.map(\.rawValue)).count == reactions.count
                    && Set(reactions.map(\.testIdentifier)).count == reactions.count,
                    "Every reaction has stable unique identifiers")
@@ -106,7 +106,7 @@ private struct AutoCaptureSignMotionTests {
         for _ in 0..<100 {
             let reaction = burstDeck.next(captureCount: 4)
             try expect(burstHistory.last != reaction,
-                       "The three live gestures avoid an immediate repeat")
+                       "Grouped saves avoid an immediate repeat")
             burstHistory.append(reaction)
         }
 
@@ -326,6 +326,25 @@ private struct AutoCaptureSignMotionTests {
             performance.frames.first { near($0.normalizedTime, time) }
         }
         switch performance.reaction {
+        case .signSeesaw:
+            let tilts = performance.frames.map(\.signRotationDegrees)
+            return (tilts.min() ?? 0) <= -5 && (tilts.max() ?? 0) >= 5 &&
+                performance.frame(atNormalizedTime: 0.48).signRotationDegrees == 0
+        case .rimDrumroll:
+            let beats = performance.frames.compactMap { frame -> String? in
+                if frame.leftArmPose == .rimTapReady || frame.leftArmPose == .rimTap {
+                    return frame.rightArmPose == .signHold ? "left-\(frame.leftArmPose.rawValue)" : "unheld"
+                }
+                if frame.rightArmPose == .rimTapReady || frame.rightArmPose == .rimTap {
+                    return frame.leftArmPose == .signHold ? "right-\(frame.rightArmPose.rawValue)" : "unheld"
+                }
+                return nil
+            }
+            return beats == ["left-rimTapReady", "left-rimTap", "right-rimTapReady", "right-rimTap"]
+        case .peekOverSign:
+            guard let hide = authored(0.36), let pop = authored(0.52) else { return false }
+            return hide.robotTranslationY < -8 && hide.signTranslationY > 16 &&
+                pop.robotTranslationY > 3 && pop.signTranslationY < 5 && pop.eyeBrightness > hide.eyeBrightness
         case .proudRaise:
             guard let peak = authored(0.38), let hold = authored(0.68) else { return false }
             return peak.robotTranslationY <= -30 && peak.signTranslationY >= 54
@@ -412,9 +431,10 @@ private struct AutoCaptureSignMotionTests {
                    "Live save reactions rotate only the small companion gestures")
         try expect(zip(rotation, rotation.dropFirst()).allSatisfy { $0 != $1 },
                    "Consecutive celebrations always alternate gestures")
-        for start in stride(from: 0, to: rotation.count, by: 3) {
-            try expect(Set(rotation[start..<(start + 3)]) == Set(AutoCaptureSignReaction.companionReactions),
-                       "Every live bag includes a nod, wiggle and triumphant raise")
+        let bagSize = AutoCaptureSignReaction.companionReactions.count
+        for start in stride(from: 0, to: rotation.count, by: bagSize) {
+            try expect(Set(rotation[start..<(start + bagSize)]) == Set(AutoCaptureSignReaction.companionReactions),
+                       "Each live rotation uses every companion reaction")
         }
 
         for reaction in AutoCaptureSignReaction.companionReactions {
@@ -436,8 +456,10 @@ private struct AutoCaptureSignMotionTests {
                            "Every gesture gently settles before slipping behind its edge")
                 for step in 8...86 {
                     let frame = performance.frame(atNormalizedTime: Double(step) / 100)
+                    let isRocking = reaction == .signSeesaw && step < 48
                     try expect(frame.signScaleX == 1 && frame.signScaleY == 1
-                               && frame.signRotationDegrees == 0 && frame.signYRotationDegrees == 0
+                               && abs(frame.signRotationDegrees) <= (isRocking ? 6 : 0)
+                               && frame.signYRotationDegrees == 0
                                && frame.signOpacity == 1,
                                "The acknowledgement stays upright and readable throughout the acting")
                 }

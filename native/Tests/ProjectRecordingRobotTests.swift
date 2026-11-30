@@ -137,6 +137,7 @@ private final class RecordingDeferredPromise: InputFilePromise {
         let input = InputService(store: store, promiseTimeout: 30, promiseReader: { _ in [promise] })
         let controller = CornerController(state: state, input: input, placementDefaults: defaults,
                                           theme: theme, animateRobotTransitions: false, robotReduceMotion: { true })
+        controller.startWindowObservation()
         let capture = AutoCaptureRobotPresenter(dismissDelay: 60, reduceMotion: { true }, announce: { _ in })
         let reminder = TaskTimerRobotPresenter(reduceMotion: { true })
         defer { capture.shutdown(); reminder.shutdown(); controller.shutdown() }
@@ -207,6 +208,8 @@ private final class RecordingDeferredPromise: InputFilePromise {
         controller.pollPointer(at: away, pressedMouseButtons: 0)
         try expect(controller.bin.frame == originalFrame && !reminder.panel.isVisible && !capture.panel.isVisible,
                    "Ending native dragging does not release an asynchronous promised-file save")
+        try expect(controller.robot.currentReceiptReaction == nil && controller.robot.motionState.result == nil,
+                   "An undelivered file promise cannot trigger a positive robot reaction")
         var busyEndedBeforeResult = false
         let existingBusy = input.onBusy
         input.onBusy = { busy in
@@ -223,6 +226,8 @@ private final class RecordingDeferredPromise: InputFilePromise {
         try expect(!input.isBusy && store.captures.count == countBefore + 1 && busyEndedBeforeResult
                    && controller.robot.motionState.result == .success,
                    "Busy=false before onResult cannot release ownership or discard durable success feedback")
+        try expect(controller.robot.currentReceiptReaction == nil && controller.robot.recordingProjectName == "Fictional Atlas",
+                   "The committed promise leaves the reduced-motion robot holding the recording destination")
         controller.pollPointer(at: away, pressedMouseButtons: 0)
         try expect(controller.bin.frame == originalFrame && controller.robot.motionState.result == .success
                    && !reminder.panel.isVisible && !capture.panel.isVisible,
@@ -380,6 +385,72 @@ private final class RecordingDeferredPromise: InputFilePromise {
                    "Disabled capture leaves reminders usable without reading the clipboard, importing files or requesting notifications")
     }
 
+    /// Failed startup is a completed attempt, not a persistent presentation
+    /// owner. These real coordinators select no clipboard and have no bookmark,
+    /// so startup cannot read user content or request any folder permission.
+    private static func unavailableScreenshotStartupReleasesReminders(screen: NSScreen) async throws {
+        for restoredEnabled in [true, false] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinUnavailableRecord-\(UUID())")
+            let suite = "DaBinUnavailableRecord.\(UUID())"
+            let defaults = UserDefaults(suiteName: suite)!
+            defaults.set(false, forKey: PreviewService.linkPreviewPreference)
+            defaults.set(true, forKey: QuickAccessSettings.quietKey)
+            defaults.set(false, forKey: AutoCaptureSettings.clipboardEnabledKey)
+            defaults.set(restoredEnabled, forKey: AutoCaptureSettings.screenshotsEnabledKey)
+            defaults.set(restoredEnabled, forKey: AutoCaptureSettings.enabledKey)
+            defaults.set(false, forKey: AutoCaptureSettings.pausedKey)
+            let store = try CaptureStore(root: root.appendingPathComponent("Archive"))
+            let notifications = ProjectRecordingFixtureNotifications()
+            let offscreen = AutoCaptureRobotScreen(displayID: 94,
+                frame: CGRect(x: -10_000, y: -10_000, width: 1_200, height: 900),
+                visibleFrame: CGRect(x: -10_000, y: -10_000, width: 1_200, height: 875),
+                safeAreaTop: 0, isBuiltIn: false)
+            let coordinator = ApplicationCoordinator(store: store, defaults: defaults, notificationClient: notifications,
+                applicationEvents: NotificationCenter(), workspaceEvents: NotificationCenter(),
+                taskTimerPrimaryScreen: { offscreen })
+            defer {
+                coordinator.shutdown()
+                defaults.removePersistentDomain(forName: suite)
+                try? FileManager.default.removeItem(at: root)
+            }
+            try coordinator.state.workspace.createProject(name: "Fictional unavailable source", colorHex: "318C9C")
+            coordinator.state.libraryProject = "Fictional unavailable source"
+            let due = try store.createNote(text: "Keep this overdue reminder available after a failed capture start")
+            due.reminderAt = Date().addingTimeInterval(-120)
+            try store.save(captures: [due])
+            let away = CGPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY)
+            coordinator.start(installMenu: false, installStatusItem: false, pointerPosition: { away })
+            await settle()
+            let service = coordinator.autoCapture
+            let reminder = coordinator.taskTimerRobot
+            if restoredEnabled {
+                try expect(service.settings.status == .permissionRequired && !service.isRunning
+                           && !reminder.isCapturePaused && reminder.panel.isVisible
+                           && !reminder.isSuspendedForProjectRecording && reminder.current?.taskID == due.id,
+                           "A restored screenshot-only source without a bookmark releases its completed startup hold")
+            } else {
+                try expect(!service.settings.isEnabled && reminder.panel.isVisible && reminder.current?.taskID == due.id,
+                           "The external-setting fixture begins with a usable overdue reminder")
+                service.settings.setScreenshotsEnabled(true)
+                await settle()
+                try expect(service.settings.isEnabled && !service.isRunning
+                           && !reminder.isCapturePaused && reminder.panel.isVisible,
+                           "An external enable with no runtime cannot keep the transient startup hold indefinitely")
+                service.start()
+                await settle()
+                try expect(service.settings.status == .permissionRequired && !service.isRunning
+                           && !reminder.isCapturePaused && reminder.panel.isVisible
+                           && reminder.current?.taskID == due.id,
+                           "A later failed runtime start settles the same hold after its published state finishes")
+            }
+            try expect(!service.isClipboardRunning && !service.isScreenshotsRunning
+                       && !coordinator.corners.hasPersistentProjectRecording && !coordinator.corners.robot.recordingSignIsVisible
+                       && !due.isReminderAcknowledged && store.captures.count == 1
+                       && notifications.permissionRequests == 0,
+                       "Unavailable capture preserves the exact unacknowledged reminder without inventing a sign, capture or permission")
+        }
+    }
+
     /// Only this process's own plate layer moves. A frozen animation midpoint
     /// makes the result independent of compositor speed and elapsed wall time.
     private static func recordingSignHitGeometry() async throws {
@@ -458,7 +529,122 @@ private final class RecordingDeferredPromise: InputFilePromise {
                    "Removing the sign also removes its native input region")
     }
 
+    /// Runs the real screenshot watcher, save callback and coordinator while the pointer stays
+    /// parked on the island. On multi-display Macs it repeats on a second display's corner.
+    private static func savedCaptionAtRobotHome() async throws {
+        let screens = NSScreen.screens
+        guard let first = screens.first(where: { CornerGeometry.cameraIslandRect(on: $0) != nil }) ?? screens.first else {
+            throw NSError(domain: "ProjectRecordingRobotTests", code: 7,
+                          userInfo: [NSLocalizedDescriptionKey: "A display is required for the recording fixture"])
+        }
+        var homes = [first]
+        if let other = screens.first(where: { $0 != first }) { homes.append(other) }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinIslandReceipt-\(UUID())")
+        let folder = root.appendingPathComponent("Fixture Screenshots", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "DaBinIslandReceipt.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: AutoCaptureSettings.clipboardEnabledKey)
+        defaults.set(true, forKey: AutoCaptureSettings.screenshotsEnabledKey)
+        defaults.set(true, forKey: AutoCaptureSettings.enabledKey)
+        defaults.set(true, forKey: AutoCaptureSettings.pausedKey)
+        let store = try CaptureStore(root: root.appendingPathComponent("Archive"))
+        let coordinator = ApplicationCoordinator(store: store, defaults: defaults,
+            notificationClient: ProjectRecordingFixtureNotifications(), applicationEvents: NotificationCenter(),
+            workspaceEvents: NotificationCenter())
+        defer { coordinator.shutdown() }
+        let project = "Fictional Paper Crane"
+        try coordinator.state.workspace.createProject(name: project, colorHex: "318C9C")
+        coordinator.state.robotPlacement.setHome(.cameraIsland)
+        try coordinator.autoCapture.authorizeScreenshotFolder(folder)
+        @MainActor final class FixturePointer {
+            var location: CGPoint
+            init(_ location: CGPoint) { self.location = location }
+        }
+        let pointer = FixturePointer(CGPoint(x: first.frame.midX, y: first.frame.midY))
+        coordinator.start(installMenu: false, installStatusItem: false, pointerPosition: { pointer.location })
+        let presenter = coordinator.autoCaptureRobot
+        let corners = coordinator.corners
+        let scenarios: [(NSScreen, String?)] = [(first, nil)] + homes.map { ($0, project) }
+
+        for (index, scenario) in scenarios.enumerated() {
+            let (screen, destination) = scenario
+            coordinator.state.libraryProject = destination
+            let trigger = CornerGeometry.cameraIslandTriggerFrame(on: screen)
+            let target: RobotRevealTarget = trigger == nil ? .corner(.topRight) : .cameraIsland
+            pointer.location = trigger.map { CGPoint(x: $0.midX, y: $0.midY) }
+                ?? CGPoint(x: screen.frame.maxX - 1, y: screen.frame.maxY - 1)
+            corners.pollPointer(at: pointer.location, pressedMouseButtons: 0)
+            if index == 0 {
+                try expect(coordinator.autoCapture.settings.isPaused && !coordinator.autoCapture.isRunning,
+                           "The pointer arrives at the Unfiled robot before recording starts")
+                coordinator.state.toggleAutoCaptureFromHeader()
+            }
+            await settle()
+            try expect(coordinator.autoCapture.isScreenshotsRunning && !coordinator.autoCapture.isClipboardRunning,
+                       "The header monitors only the isolated screenshot folder")
+            let binVisible = corners.bin.isVisible
+            let actualDestination = corners.robot.recordingProjectName
+            let binFrame = corners.bin.frame
+            let centerOnScreen = screen.frame.contains(CGPoint(x: binFrame.midX, y: binFrame.midY))
+            try expect(binVisible && actualDestination == destination && centerOnScreen,
+                       "The active display shows the robot for the selected destination before the save; "
+                           + "scenario=\(index), expectedDestination=\(String(describing: destination)), "
+                           + "actualDestination=\(String(describing: actualDestination)), "
+                           + "binVisible=\(binVisible), centerOnScreen=\(centerOnScreen), "
+                           + "binFrame=\(binFrame), screenFrame=\(screen.frame), target=\(target), pointer=\(pointer.location), "
+                           + "boardVisible=\(corners.board.isVisible), appHidden=\(NSApp.isHidden), "
+                           + "paused=\(coordinator.autoCapture.settings.isPaused), running=\(coordinator.autoCapture.isRunning)")
+
+            let image = NSImage(size: NSSize(width: 8, height: 8), flipped: false) { rect in
+                (index == 0 ? NSColor.systemPurple : NSColor.systemOrange).setFill()
+                rect.fill()
+                return true
+            }
+            guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+                  let png = bitmap.representation(using: .png, properties: [:]) else {
+                throw NSError(domain: "ProjectRecordingRobotTests", code: 8)
+            }
+            let priorIDs = Set(store.captures.map(\.id))
+            try png.write(to: folder.appendingPathComponent("Fictional sample \(index).png"), options: .atomic)
+            let deadline = Date().addingTimeInterval(5)
+            while store.captures.count == index && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let saved = store.captures.filter { !priorIDs.contains($0.id) }
+            try expect(saved.count == 1 && saved.first?.captureOrigin == .automaticScreenshot
+                       && saved.first?.projectName == destination,
+                       "Each screenshot creates one new caption in the selected destination, including Unfiled")
+            try expect(presenter.currentSignReceipt == AutoCaptureSignReceipt(kind: .screenshot)
+                       && presenter.panel.isVisible && presenter.performanceStartCount == index + 1
+                       && presenter.presentationTarget == target && presenter.presentationScreen?.frame == screen.frame,
+                       "A saved \(destination ?? "Unfiled") caption plays immediately on the recording robot's display with the pointer parked over its trigger")
+            try expect(presenter.currentSignPerformance?.reduceMotion == true || presenter.signHasActiveAnimations,
+                       "Normal motion installs the animated sign performance for the saved caption")
+            for _ in 0..<4 {
+                corners.pollPointer(at: pointer.location, pressedMouseButtons: 0)
+                try await Task.sleep(for: .milliseconds(35))
+                try expect(presenter.panel.isVisible && presenter.currentSignReceipt?.kind == .screenshot
+                           && !corners.bin.isVisible && !presenter.isSuspendedForInteraction,
+                           "Pointer samples over the home trigger keep the one active receipt uninterrupted")
+            }
+            let end = Date().addingTimeInterval(8)
+            while presenter.panel.isVisible && Date() < end { try await Task.sleep(for: .milliseconds(50)) }
+            await settle()
+            try expect(!presenter.panel.isVisible && corners.robot.recordingProjectName == destination,
+                       "Finishing the receipt restores the named sign or clears it for Unfiled")
+            if destination != nil {
+                try expect(corners.bin.isVisible && screen.frame.contains(CGPoint(x: corners.bin.frame.midX, y: corners.bin.frame.midY)),
+                           "The held project sign returns to the same display")
+            }
+        }
+    }
+
     private static func runChecks() async throws {
+        try await savedCaptionAtRobotHome()
         try await recordingSignHitGeometry()
         guard let screen = NSScreen.screens.first else {
             throw NSError(domain: "ProjectRecordingRobotTests", code: 2,
@@ -982,6 +1168,7 @@ private final class RecordingDeferredPromise: InputFilePromise {
         try await recordingTransferOwnership(state: state, service: service, store: store,
                                              screen: screen, defaults: defaults, theme: theme)
         try await headerRecordingKeepsProjectSign(screen: screen)
+        try await unavailableScreenshotStartupReleasesReminders(screen: screen)
         print("PASS: \(checks) project recording robot checks passed")
     }
 }

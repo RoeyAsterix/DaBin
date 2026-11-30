@@ -12,6 +12,11 @@ import Foundation
 }
 
 @MainActor private final class CoalescedZoomFrameWindow: NSWindow {
+    var onSetFrame: (() -> Void)?
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        onSetFrame?()
+        super.setFrame(frameRect, display: flag)
+    }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
@@ -228,6 +233,7 @@ import Foundation
         let controller = CornerController(state: state, input: input, placementDefaults: defaults,
             theme: ThemeSettings(defaults: defaults, systemDarkMode: false),
             animateRobotTransitions: false, robotReduceMotion: { true })
+        controller.startWindowObservation()
         defer { controller.shutdown(); previews.shutdown() }
         controller.reveal(on: screen, corner: .topRight); state.openDaily(); controller.showBoard(immediate: true); settle()
         let automatic = controller.board.frame
@@ -326,11 +332,15 @@ import Foundation
         window.isReleasedWhenClosed = false
         let layoutView = NSView(frame: CGRect(origin: .zero, size: original.size))
         window.contentView = layoutView
-        defer { WorkspaceZoomViewport.end(in: window); window.close() }
+        defer { window.onSetFrame = nil; WorkspaceZoomViewport.end(in: window); window.close() }
         try expect(!WorkspaceZoomWindowRendering.deferLayoutIfResizing(layoutView),
             "Ordinary content layout is never deferred without a pending native resize")
         WorkspaceZoomViewport.begin(in: window)
         var applications = 0
+        var synchronousLayoutDeferrals: [Bool] = []
+        window.onSetFrame = {
+            synchronousLayoutDeferrals.append(WorkspaceZoomWindowRendering.deferLayoutIfResizing(layoutView))
+        }
         for step in 1...30 {
             let target = original.insetBy(dx: -CGFloat(step), dy: -CGFloat(step))
             WorkspaceZoomWindowRendering.apply(frame: target, to: window, didApply: { applications += 1 })
@@ -345,6 +355,9 @@ import Foundation
         try expect(window.frame == original.insetBy(dx: -30, dy: -30) && applications == 1
             && !WorkspaceZoomWindowRendering.hasPendingFrame(for: window),
             "The next main turn applies exactly the latest frame once")
+        try expect(synchronousLayoutDeferrals == [true],
+            "The native frame setter retains ownership while deferring intermediate host layout")
+        window.onSetFrame = nil
         WorkspaceZoomWindowRendering.apply(frame: original, to: window, didApply: { applications += 1 })
         WorkspaceZoomViewport.end(in: window)
         try expect(window.frame == original && applications == 2
@@ -370,6 +383,24 @@ import Foundation
         settle()
         try expect(window.frame == manual && !WorkspaceZoomWindowRendering.hasPendingFrame(for: window),
             "Reversing to the current frame cancels an unapplied intermediate target")
+
+        var queuedDuringFrame = false
+        var layoutDeferredDuringFrame = false
+        let intermediate = manual.insetBy(dx: -10, dy: -10)
+        let latest = manual.insetBy(dx: -20, dy: -20)
+        window.onSetFrame = {
+            guard !queuedDuringFrame else { return }
+            queuedDuringFrame = true
+            layoutDeferredDuringFrame = WorkspaceZoomWindowRendering.deferLayoutIfResizing(layoutView)
+            WorkspaceZoomWindowRendering.apply(frame: latest, to: window, coalescing: true)
+        }
+        WorkspaceZoomWindowRendering.apply(frame: intermediate, to: window, coalescing: true)
+        settle()
+        try expect(layoutDeferredDuringFrame && window.frame == latest
+            && !WorkspaceZoomWindowRendering.hasPendingFrame(for: window),
+            "A frame queued reentrantly during native layout survives the previous commit and applies its final geometry")
+        try expect(!WorkspaceZoomWindowRendering.deferLayoutIfResizing(layoutView),
+            "Reentrant native commits release their layout ownership after the latest frame")
     }
 
     @MainActor private static func checkMasterZoomAvailability() throws {

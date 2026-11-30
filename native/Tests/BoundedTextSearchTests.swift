@@ -1,4 +1,5 @@
 import Foundation
+import Dispatch
 import Darwin
 
 @main @MainActor struct BoundedTextSearchTests {
@@ -11,6 +12,129 @@ import Darwin
     }
     private static func normalized(_ text: String) -> String {
         text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: locale)
+    }
+
+    /// Worker closures never call the MainActor assertion counter. The only
+    /// shared test result state is protected by this lock.
+    private final class ConcurrentResults: @unchecked Sendable {
+        private let lock = NSLock()
+        private var failures: [String] = []
+        private var successes = 0
+        func fail(_ message: String) { lock.lock(); failures.append(message); lock.unlock() }
+        func succeeded() { lock.lock(); successes += 1; lock.unlock() }
+        var result: (failures: [String], successes: Int) {
+            lock.lock(); defer { lock.unlock() }
+            return (failures, successes)
+        }
+    }
+
+    private static func concurrentCacheAndBacking() throws {
+        let value = PreparedSearchText(source: "Exact Café shared immutable content")
+        let cache = SearchTextCache(maximumCost: value.cost * 4)
+        let keys = (0..<16).map { _ in UUID() }
+        let cacheResults = ConcurrentResults()
+        DispatchQueue.concurrentPerform(iterations: 256) { iteration in
+            let key = keys[iteration % keys.count]
+            cache.insert(value, for: key) { _ in
+                // Re-entry proves eviction invokes callbacks outside its lock.
+                if cache.retainedBytes > value.cost * 4 { cacheResults.fail("Expanded quota exceeded") }
+            }
+            if let found = cache.value(for: key), found.text != value.text { cacheResults.fail("Wrong cached text") }
+            if iteration.isMultiple(of: 3) { cache.remove(key) }
+            if cache.retainedBytes > value.cost * 4 { cacheResults.fail("Expanded quota exceeded") }
+        }
+        for key in keys { cache.remove(key) }
+        try expect(cacheResults.result.failures.isEmpty && cache.retainedBytes == 0,
+            "Concurrent insert/read/remove and reentrant eviction preserve exact values and expanded quota")
+
+        let payload = Data(String(repeating: "Private encrypted test payload. ", count: 20).utf8)
+        let budget = SearchTextBackingBudget(limit: 128, diskLimit: 16_384, fileLimit: 8)
+        let results = ConcurrentResults()
+        DispatchQueue.concurrentPerform(iterations: 128) { iteration in
+            if budget.reserve(64) {
+                if budget.retainedBytes > 128 { results.fail("Compressed memory quota exceeded") }
+                budget.release(64, file: nil)
+            }
+            if let stored = budget.write(payload) {
+                if let decoded = budget.read(stored.url, expectedBytes: stored.bytes), decoded != payload {
+                    results.fail("Authenticated spill returned different bytes")
+                }
+                if budget.retainedDiskBytes > 16_384 || budget.retainedFileCount > 8 { results.fail("Spill quota exceeded") }
+                budget.release(0, file: stored.url)
+                results.succeeded()
+            }
+            if iteration.isMultiple(of: 16) { budget.removeOwnedFiles() }
+        }
+        budget.removeOwnedFiles()
+        try expect(results.result.failures.isEmpty && results.result.successes > 0
+            && budget.retainedBytes == 0 && budget.retainedDiskBytes == 0 && budget.retainedFileCount == 0,
+            "Concurrent reserve/write/read/release and owned cleanup retain exact bytes without double charging")
+    }
+
+    private static func concurrentIndexEviction() throws {
+        let tail = "Needle Alpha Café"
+        let source = String(repeating: "Repeated fictional content held locally.\n", count: 16_000) + tail
+        try expect(source.utf8.count > SearchTextIndex.directExcerptByteLimit,
+            "Concurrent excerpt fixture exercises the cached snippet path")
+        let fullCost = PreparedSearchText(source: source).cost
+        let cache = SearchTextCache(maximumCost: fullCost * 2)
+        let budget = SearchTextBackingBudget(limit: 4_096, diskLimit: 65_536, fileLimit: 32)
+        let indices = (0..<12).map { _ in SearchTextIndex(source, cache: cache, backingBudget: budget) }
+        let results = ConcurrentResults()
+        DispatchQueue.concurrentPerform(iterations: 96) { iteration in
+            let index = indices[iteration % indices.count]
+            if !index.contains("alpha") || index.contains("not-present") { results.fail("Body membership changed") }
+            if index.bestLine(matching: ["cafe"]) != tail { results.fail("Original snippet spelling changed") }
+            if cache.retainedBytes > fullCost * 2 { results.fail("Expanded quota exceeded") }
+            results.succeeded()
+        }
+        try expect(results.result.failures.isEmpty && results.result.successes == 96,
+            "Concurrent body/snippet preparation and cross-index eviction finish without deadlock or content loss")
+        try expect(budget.retainedBytes <= 4_096 && budget.retainedDiskBytes <= 65_536
+            && budget.retainedFileCount <= 32,
+            "Concurrent index backing obeys existing memory, disk and file-count quotas")
+    }
+
+    private static func delayedBodyEvictionCannotReplaceSnippets() throws {
+        let tail = "Needle Alpha Café"
+        let source = String(repeating: "Repeated fictional content held locally.\n", count: 16_000) + tail
+        let body = PreparedSearchText(source: source, includeSnippetRows: false)
+        let full = PreparedSearchText(source: source)
+        let barrier = PreparedSearchText(source: "barrier", includeSnippetRows: false)
+        let capacity = max(body.cost + barrier.cost, full.cost)
+        let cache = SearchTextCache(maximumCost: capacity)
+        let index = SearchTextIndex(source, cache: cache, backingBudget: SearchTextBackingBudget(limit: 4_096))
+        let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        let finished = DispatchGroup()
+        cache.insert(barrier, for: UUID()) { _ in
+            entered.signal()
+            _ = release.wait(timeout: .now() + 10)
+        }
+        try expect(index.contains("alpha") && index.preparationCount == 1, "Warm the body-only cache entry")
+        let filler = PreparedSearchText(source: String(repeating: "x", count: capacity - 256), includeSnippetRows: false)
+        try expect(filler.cost == capacity, "The owned eviction fixture exactly fills its private cache")
+        finished.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            cache.insert(filler, for: UUID())
+            finished.leave()
+        }
+        guard entered.wait(timeout: .now() + 10) == .success else {
+            release.signal()
+            _ = finished.wait(timeout: .now() + 10)
+            try expect(false, "Eviction reaches its explicit callback barrier")
+            return
+        }
+        // Both old entries are removed and the cache lock is free, but the
+        // old body's callback cannot run until after this complete upgrade.
+        let upgradedLine = index.bestLine(matching: ["cafe"])
+        let upgradedCount = index.preparationCount
+        release.signal()
+        let completed = finished.wait(timeout: .now() + 10) == .success
+        try expect(completed && upgradedLine == tail && upgradedCount == 2,
+            "A full snippet upgrade completes while an older body's eviction callback is delayed")
+        cache.insert(filler, for: UUID())
+        try expect(index.bestLine(matching: ["cafe"]) == tail && index.preparationCount == 2,
+            "A late body-only eviction cannot replace full snippet backing or force a third preparation")
     }
     private static func compare(_ text: String, words: [String]) throws {
         let index = SearchTextIndex(text)
@@ -211,6 +335,9 @@ import Darwin
     }
 
     static func main() throws {
+        try concurrentCacheAndBacking()
+        try concurrentIndexEviction()
+        try delayedBodyEvictionCannotReplaceSnippets()
         try lazySnippets()
         try oversizedSnippetBacking()
         try boundedRawDataRegressions()

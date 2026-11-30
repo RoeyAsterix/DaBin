@@ -1,12 +1,19 @@
 import Foundation
 
 @main struct VoiceClientProbe {
+    static func temporaryJobs() throws -> Set<String> {
+        let temporary = FileManager.default.temporaryDirectory
+        let names = try FileManager.default.contentsOfDirectory(atPath: temporary.path)
+        return Set(names.filter { $0.hasPrefix("DaBinVoiceJob-") })
+    }
+
     static func main() async throws {
         let helper = URL(fileURLWithPath: CommandLine.arguments[1])
         let models = URL(fileURLWithPath: CommandLine.arguments[2])
         let audio = URL(fileURLWithPath: CommandLine.arguments[3])
         let output = URL(fileURLWithPath: CommandLine.arguments[4])
         let service = VoiceTranscriptionService(helperURL: helper)
+        let existingJobs = try temporaryJobs()
         let missing = output.appendingPathComponent("missing-models")
         let ready = await service.availability(modelsAt: models)
         precondition(ready.speechModelsReady && ready.speakerModelsReady)
@@ -26,13 +33,12 @@ import Foundation
         precondition(cancelled && elapsed < 8)
         let preserved = try Data(contentsOf: audio)
         precondition(preserved == original)
-        let leftovers = try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)
-            .filter { $0.hasPrefix("DaBinVoiceJob-") }
+        let leftovers = try temporaryJobs().subtracting(existingJobs)
         precondition(leftovers.isEmpty)
         let after = await service.availability(modelsAt: models)
         precondition(after.speechModelsReady && after.speakerModelsReady)
         let receipt: [String: Any] = ["passed": true, "missingModelsRejectedWithoutDownload": missingRejected,
-            "cancelled": cancelled, "cancellationSeconds": elapsed, "temporaryJobDirectories": leftovers,
+            "cancelled": cancelled, "cancellationSeconds": elapsed, "temporaryJobDirectories": leftovers.sorted(),
             "recordingPreserved": true, "serviceUsableAfterCancellation": true]
         try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys])
             .write(to: output.appendingPathComponent("client-probe-report.json"))

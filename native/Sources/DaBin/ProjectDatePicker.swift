@@ -78,7 +78,7 @@ struct WorkspaceCalendarPicker: View {
                     modeButton(.week, title: "Week")
                 }
                 .padding(3)
-                .background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 10))
+                .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Choose a day or week")
             }
@@ -111,7 +111,7 @@ struct WorkspaceCalendarPicker: View {
         }
         .padding(16).frame(width: 288)
         .background {
-            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+            if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .card) }
             else { Palette.surface }
         }.foregroundStyle(Palette.foreground)
         .accessibilityElement(children: .contain)
@@ -138,7 +138,7 @@ struct WorkspaceCalendarPicker: View {
                 .frame(maxWidth: .infinity).frame(height: 30)
                 .foregroundStyle(selected ? accent : Palette.muted)
                 .background {
-                    if selected && workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
+                    if selected && workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .control) }
                     else { RoundedRectangle(cornerRadius: 8).fill(selected ? Palette.surface : Color.clear) }
                 }
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected && workspaceStyle == .classic ? Palette.line : Color.clear, lineWidth: 1))

@@ -103,8 +103,14 @@ struct ProjectColorEditor: View {
         .frame(height: 90)
         .accessibilityRepresentation {
             VStack {
-                Slider(value: $draft.saturation.onChange { draft.updateHex() }) { Text("Saturation") }
-                Slider(value: $draft.brightness.onChange { draft.updateHex() }) { Text("Brightness") }
+                Slider(value: Binding(get: { draft.saturation }, set: {
+                    draft.saturation = $0
+                    draft.updateHex()
+                })) { Text("Saturation") }
+                Slider(value: Binding(get: { draft.brightness }, set: {
+                    draft.brightness = $0
+                    draft.updateHex()
+                })) { Text("Brightness") }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Saturation and brightness")
@@ -184,20 +190,13 @@ private struct ProjectColorDraft {
     }
 }
 
-private extension Binding {
-    func onChange(_ action: @escaping () -> Void) -> Binding<Value> {
-        Binding(get: { wrappedValue }, set: { wrappedValue = $0; action() })
-    }
-}
-
-
 /// Keep native field editing and button actions in both workspace appearances.
 struct ProjectEditorFieldStyle: ViewModifier {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.daBinAccent) private var accent
 
     func body(content: Content) -> some View {
-        if workspaceStyle == .bubble {
+        if workspaceStyle.usesRoundedSurfaces {
             content.textFieldStyle(.plain)
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .background { DaBinBubbleSurface(tint: accent, role: .command) }
@@ -221,7 +220,7 @@ struct ProjectEditorButton: View {
     }
 
     var body: some View {
-        if workspaceStyle == .bubble {
+        if workspaceStyle.usesRoundedSurfaces {
             Button(action: action) {
                 Text(title).padding(.horizontal, 13).padding(.vertical, 7)
             }.buttonStyle(DaBinMenuRowButtonStyle(highlighted: primary))

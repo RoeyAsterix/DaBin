@@ -651,7 +651,7 @@ import SwiftUI
         try expect(ReadabilityCaptureSnapshot(capture) == before, "Selecting Full Detail sections never mutates capture metadata or original text")
     }
 
-    private static func checkPreviewZoomObservation(output: URL) async throws {
+    private static func checkFixedScaleTextPreview(output: URL) async throws {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinDetailZoomQA-\(UUID().uuidString)")
         let suite = "DaBinDetailZoomQA.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -690,30 +690,26 @@ import SwiftUI
             let headerFrame = header.frame, saveFrame = save.frame
             try expect(originalFont > 0 && reader.string == text && owner.textSelections == [NSValue(range: selection)],
                        "Full Detail mounts the complete native preview and tracks its actual selection")
-            let larger = try await find(host, id: "capture-zoom-in")
-            try expect(larger.press(), "Full Detail's child zoom control receives its native accessible press")
+            let zoomIDs = ["capture-zoom-in", "capture-zoom-out", "capture-zoom-fit"]
+            try expect(!nodes(host).contains { zoomIDs.contains($0.identifier ?? "") },
+                       "The text preview exposes no magnification controls")
+            owner.zoomIn()
+            owner.zoom(by: 2, isContinuous: true)
+            owner.zoomOut()
             await settle(host)
-            let enlarged = try await find(host, id: "capture-preview-text-body")
-            let enlargedHeader = try await find(host, id: "detail-context-bar")
-            let enlargedSave = try await find(host, id: "detail-save")
-            try expect(owner.scale > originalScale && (reader.font?.pointSize ?? 0) > originalFont,
-                       "The child canvas observes its shared owner and updates native font after zoom")
-            try expect(enlarged.object === reader && ObjectIdentifier(reader) == identity
+            let currentBody = try await find(host, id: "capture-preview-text-body")
+            let currentHeader = try await find(host, id: "detail-context-bar")
+            let currentSave = try await find(host, id: "detail-save")
+            try expect(!owner.isEnabled && owner.scale == originalScale && reader.font?.pointSize == originalFont,
+                       "A caption's native text stays at its reading size when zoom is requested")
+            try expect(currentBody.object === reader && ObjectIdentifier(reader) == identity
                 && reader.selectedRange() == selection && reader.string == text,
-                       "Preview zoom retains its mounted reader, exact text and selection")
-            try expect(enlargedHeader.frame == headerFrame && enlargedSave.frame == saveFrame
-                && draft.commentComposer == originalComposer && state.detailFocus == "comment",
-                       "Preview-only zoom preserves action geometry, the active inspector and its unsaved comment")
-            let fit = try await find(host, id: "capture-zoom-fit")
-            try expect(fit.press(), "Full Detail retains its independently observed Fit control")
-            await settle(host)
-            let fitted = try await find(host, id: "capture-preview-text-body")
-            try expect(owner.mode == .fit && abs((reader.font?.pointSize ?? 0) - originalFont) < 0.05
-                && fitted.object === reader && reader.selectedRange() == selection,
-                       "Fit updates the same child reader back to its original font without losing selection")
-            try expect(draft.commentComposer == originalComposer && ReadabilityCaptureSnapshot(capture) == before,
-                       "Zoom and Fit never save or discard the inspector draft or mutate the capture")
-            evidence.append(["context": "detail-preview-child-zoom-observation", "previewCharacters": text.count,
+                       "The caption retains its mounted reader, exact text and selection")
+            try expect(currentHeader.frame == headerFrame && currentSave.frame == saveFrame
+                && draft.commentComposer == originalComposer && state.detailFocus == "comment"
+                && ReadabilityCaptureSnapshot(capture) == before,
+                       "Blocked zoom leaves the inspector, unsaved comment and capture intact")
+            evidence.append(["context": "detail-fixed-scale-caption", "previewCharacters": text.count,
                 "originalFontPoints": originalFont, "selectionPreserved": true,
                 "readerIdentityPreserved": true, "inspectorDraftPreserved": true,
                 "headerFrame": NSStringFromRect(headerFrame), "saveFrame": NSStringFromRect(saveFrame)])
@@ -754,7 +750,7 @@ import SwiftUI
         try await checkContinuousResize(capture, factor: 1, dark: false, output: output)
         try await checkContinuousResize(capture, factor: 2, dark: true, output: output)
         try await checkDetailIntegration(capture, output: output)
-        try await checkPreviewZoomObservation(output: output)
+        try await checkFixedScaleTextPreview(output: output)
         let report: [String: Any] = ["suite": "CaptureDetailReadabilityTests", "checks": checks,
             "fixtures": evidence, "privacy": "Synthetic records, own-process accessibility and window-local clicks only; no clipboard or personal archive access."]
         try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])

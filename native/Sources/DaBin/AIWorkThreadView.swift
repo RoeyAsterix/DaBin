@@ -298,6 +298,7 @@ struct AIWorkDayCard: View {
                 .multilineTextAlignment(.leading)
                 .contentShape(Rectangle())
         }
+        .captureDragSource(state: state, capture: item)
         .contextMenu {
             if let work = item.aiWork {
                 AIWorkSourceAction(state: state, work: work)
@@ -308,7 +309,7 @@ struct AIWorkDayCard: View {
         .accessibilityIdentifier("ai-day-open-" + item.id.uuidString)
         let preview = VStack(alignment: .leading, spacing: 4) {
             content
-            AIWorkCardDownload(state: state, capture: item)
+            AIWorkCardActions(state: state, capture: item)
         }
         return VStack(alignment: .leading, spacing: 3) {
             if narrowColumn {
@@ -360,7 +361,8 @@ struct AIWorkThreadLink<Content: View>: View {
 
     var body: some View {
         if let url = work.sourceConversationURL {
-            action(codexTitle, url: url, identifier: "ai-chat-open-codex")
+            action(work.source == "Claude" ? "Open conversation in Claude" : codexTitle,
+                   url: url, identifier: work.source == "Claude" ? "ai-chat-open-claude" : "ai-chat-open-codex")
         } else if let url = work.sourceDeliverableURL {
             action("Open file in Figma Make", url: url, identifier: "ai-chat-open-figma")
         }

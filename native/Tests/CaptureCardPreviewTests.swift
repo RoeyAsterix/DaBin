@@ -2,6 +2,16 @@ import AppKit
 import Foundation
 import ImageIO
 import PDFKit
+import SwiftUI
+
+private struct CardPreviewMeasuredSize: PreferenceKey {
+    static let defaultValue: CGSize? = nil
+    static func reduce(value: inout CGSize?, nextValue: () -> CGSize?) { value = nextValue() ?? value }
+}
+
+@MainActor private final class CardPreviewSizeProbe {
+    var size: CGSize?
+}
 
 /// Synthetic originals only. Exercise the actual card request/loader/cache
 /// path, including fallback, conversion, attachment selection and deletion.
@@ -14,6 +24,7 @@ import PDFKit
     }
 
     static func main() async throws {
+        try await lobbyMediaSizing()
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("DaBinCardPreview-\(UUID())")
         defer { try? files.removeItem(at: root) }
@@ -92,6 +103,22 @@ import PDFKit
         try expect(hasPaintedPixels(page?.image), "The PDF preview contains rendered page pixels, not an empty allocation")
         try expect(CaptureCardPreviewPolicy.title(document) == captureTypeLabel(.pdf),
             "A PDF's filename is not repeated above its page preview")
+
+        let art = try await store.importData(pdf(), filename: "Brand proof.ai")
+        let illustrator = await CaptureCardPreviewLoader.image(for: CaptureCardPreviewPolicy.requests(store: store, capture: art), cache: cache)
+        try expect(hasPaintedPixels(illustrator?.image), "PDF-compatible Illustrator artwork appears before a generated thumbnail exists")
+        try await documentCoverCards(store: store, root: root, png: sourceBytes)
+
+        let legacyID = UUID()
+        let legacyPath = "Originals/" + legacyID.uuidString + "/Proof.png"
+        let legacy = Capture(id: legacyID, kind: .file, attachmentRelativePath: legacyPath, originalFilename: "Proof.png", title: "Proof")
+        let legacyURL = root.appendingPathComponent(legacyPath)
+        try files.createDirectory(at: legacyURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try sourceBytes.write(to: legacyURL)
+        let legacyFrame = await CaptureCardPreviewLoader.image(for: CaptureCardPreviewPolicy.requests(store: store, capture: legacy))
+        try expect(hasPaintedPixels(legacyFrame?.image) && legacy.kind == .file,
+                   "An older generic file card can preview its preserved image without reclassification")
+
 
         let task = Capture(kind: .task, originalText: "Send a concise update", title: "Send a concise update")
         let unsupported = try await store.importData(Data([0, 1, 2, 3]), filename: "Synthetic archive.bin")
@@ -222,6 +249,59 @@ import PDFKit
         print("PASS: \(checks) preview-first card policy and real bounded loader checks")
     }
 
+    /// Measure the real layout's inner bounds, not the fixed-width fixture
+    /// wrapper. No window, activation, source file or image decoder is needed.
+    private static func measured(_ layout: CaptureCardMediaLayout, width: CGFloat) async throws -> CGSize {
+        let probe = CardPreviewSizeProbe()
+        let content = layout { Color.clear }
+            .background(GeometryReader { geometry in
+                Color.clear.preference(key: CardPreviewMeasuredSize.self, value: geometry.size)
+            })
+            .onPreferenceChange(CardPreviewMeasuredSize.self) { probe.size = $0 }
+            .frame(width: width, alignment: .leading)
+        let host = NSHostingView(rootView: content)
+        host.sizingOptions = []
+        host.frame = CGRect(x: 0, y: 0, width: width, height: 600)
+        for _ in 0..<3 {
+            host.layoutSubtreeIfNeeded()
+            _ = host.fittingSize
+            await Task.yield()
+        }
+        guard let size = probe.size else {
+            throw NSError(domain: "CaptureCardPreviewTests", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "The actual media layout did not publish its measured bounds"])
+        }
+        try expect(size.width.isFinite && size.height.isFinite && size.width >= 0 && size.height > 0,
+                   "The native media layout produces finite, positive geometry")
+        return size
+    }
+
+    private static func lobbyMediaSizing() async throws {
+        for width: CGFloat in [320, 400, 1_024] {
+            let baseline = try await measured(CaptureCardMediaLayout(compact: true, previewFocused: true), width: width)
+            try expect(abs(baseline.width - width) < 0.5 && (150...230).contains(baseline.height),
+                       "Lobby media uses the full compact/expanded width inside a 150–230 point preview slot")
+            for decodedAspect: CGFloat in [0.5, 0.75, 1.5, 2.5] {
+                let loaded = try await measured(CaptureCardMediaLayout(compact: true,
+                    bubbleAspect: decodedAspect, previewFocused: true), width: width)
+                try expect(abs(loaded.width - baseline.width) < 0.5 && abs(loaded.height - baseline.height) < 0.5,
+                           "A late portrait, PDF, landscape or panoramic thumbnail cannot move the lobby's reading position")
+            }
+            for factor: CGFloat in [0.75, 1.5, 2, 100, .infinity, .nan] {
+                let zoomed = try await measured(CaptureCardMediaLayout(compact: true, factor: factor,
+                    bubbleAspect: 0.75, previewFocused: true), width: width)
+                try expect(abs(zoomed.width - width) < 0.5 && (150...265).contains(zoomed.height),
+                           "Lobby zoom retains full width and a bounded media surface, including invalid scale input")
+            }
+        }
+        let legacy = try await measured(CaptureCardMediaLayout(compact: true, bubbleAspect: 1.5), width: 320)
+        let explicitLegacy = try await measured(CaptureCardMediaLayout(compact: true,
+            bubbleAspect: 1.5, previewFocused: false), width: 400)
+        try expect(abs(legacy.width - 96) < 0.5 && abs(legacy.height - 64) < 0.5
+                   && legacy == explicitLegacy,
+                   "Opting the lobby into large previews leaves the existing 96×64 compact thumbnail and default behavior unchanged")
+    }
+
     private static func captionHeadings(store: CaptureStore) async throws {
         let note = try store.capture(text: "Feedback from the project meeting")[0]
         let link = try store.capture(text: "https://example.invalid/project-review")[0]
@@ -313,6 +393,54 @@ import PDFKit
         try store.moveToTrash(expectedTie)
         let remainingTie = expectedTie === tiedA ? tiedB : tiedA
         try expect(selected() === remainingTie, "Removing a tied winner selects the remaining current child")
+    }
+
+    private static func documentCoverCards(store: CaptureStore, root: URL, png: Data) async throws {
+        let files = FileManager.default
+        let staging = root.appendingPathComponent("cover-fixtures")
+        for (ext, member) in [("pptx", "docProps/thumbnail.png"), ("pages", "preview.png"),
+                              ("sketch", "previews/preview.png"), ("odt", "Thumbnails/thumbnail.png"),
+                              ("docx", "word/media/image1.png")] {
+            let path = staging.appendingPathComponent(member)
+            try files.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try png.write(to: path)
+            let bundle = root.appendingPathComponent("With images." + ext)
+            let zip = Process()
+            zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            zip.currentDirectoryURL = staging
+            zip.arguments = ["-q", "-0", bundle.path, member]
+            try zip.run()
+            zip.waitUntilExit()
+            try expect(zip.terminationStatus == 0, "Built document cover fixture")
+            let capture = try await store.importFile(bundle)
+            capture.indexedText = "With images"
+            let frame = await CaptureCardPreviewLoader.image(for: CaptureCardPreviewPolicy.requests(store: store, capture: capture))
+            if ext == "docx" {
+                try expect(frame == nil, "An arbitrary inline image is never presented as the document cover")
+                continue
+            }
+            try expect(frame?.image.width == 600 && frame?.image.height == 400 && hasPaintedPixels(frame?.image),
+                       "The " + ext + " card uses the saved cover pixels before its text excerpt")
+            if ext == "pptx" {
+                let reopened = try CaptureStore(root: store.root, repairArchiveOnOpen: false)
+                guard let previous = reopened.currentCapture(id: capture.id) else { throw NSError(domain: "Missing fixture after reopen", code: 1) }
+                let recovered = await CaptureCardPreviewLoader.image(for: CaptureCardPreviewPolicy.requests(store: reopened, capture: previous))
+                try expect(hasPaintedPixels(recovered?.image) && previous.thumbnailRelativePath == nil, "Reopening a saved deck recovers its cover without a thumbnail or reimport")
+                let data = try Data(contentsOf: bundle)
+                let receipt = AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: "/Fixture",
+                    threadID: "cover", threadTitle: "Deck", parentThreadID: nil, turnID: "one",
+                    occurredAt: Date(), prompt: "Create a deck with images",
+                    outputs: [.init(id: "deck", path: "With images.pptx", operation: "created", content: data)])
+                guard let item = try await store.importAIWork(receipt, projectName: nil).first,
+                      let output = AIWorkConversationFile(store: store, item: item),
+                      case .image(let bitmap, _) = await AIWorkConversationRenderer.shared.render(output),
+                      hasPaintedPixels(bitmap.image) else { throw NSError(domain: "Verified AI deck must show its saved cover", code: 1) }
+                try Data(repeating: 0, count: data.count).write(to: store.managedURL(for: item)!)
+                guard case .unavailable = await AIWorkConversationRenderer.shared.render(output) else {
+                    throw NSError(domain: "A changed AI deck must not reuse cached artwork", code: 1)
+                }
+            }
+        }
     }
 
     private static func png() throws -> Data {

@@ -2,271 +2,221 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="The maintained illustrated guide to DaBin for Mac. Save references, bring in reMarkable notebooks and keep searchable voice captions on your Mac.">
-  <title>DaBin for Mac · Product walkthrough</title>
-  <link rel="stylesheet" href="../app-store/distribution-0.4.107-172-2026-11-12/Guide/guide.css">
-  <script src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/guide.js" defer></script>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Use DaBin on your Mac to catch a reference, follow up with a task and find it again. Explore the current desktop robot, voice memos and local reMarkable import.">
+  <title>DaBin for Mac · Guided walkthrough</title>
+  <link rel="stylesheet" href="guide.css">
+  <script src="guide.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#chapters">Skip to walkthrough chapters</a>
 <div class="shell">
   <header>
     <a class="brand" href="#start">DaBin</a><span class="product">Mac guide</span>
-    <div class="header-actions"><button type="button" class="motion" hidden>Pause motion</button><a href="../app-store/distribution-0.4.108-179/Guide/DaBin-Quick-Guide.pdf">Two-page PDF</a></div>
+    <div class="header-actions"><button type="button" class="motion" hidden>Pause motion</button><a href="../app-store/distribution-0.4.108-197/Guide/DaBin-Quick-Guide.pdf">Two-page PDF</a></div>
   </header>
   <main>
     <div class="hero">
-      <div><h1>Your first project in DaBin</h1><p>Save a reference, give it a next step and find it again when the client calls.</p></div>
-      <img class="robot" src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/robot-welcome.png" alt="DaBin’s waving desktop robot">
+      <div><h1>Find the version you meant to use</h1><p>Find an approved file by its prompt, open its saved copy and give it a next step.</p></div>
+      <img class="robot" src="robot-greeting.png" alt="">
     </div>
     <nav id="chapters" aria-label="Walkthrough chapters">
       <a href="#start">Walkthrough</a>
+      <a href="#handoff">Handoff</a>
+      <a href="#projects">Projects</a>
       <a href="#capture">Captions</a>
       <a href="#tasks">Tasks</a>
-      <a href="#projects">Projects</a>
       <a href="#notes">Notes</a>
+      <a href="#voice">Voice</a>
       <a href="#remarkable">reMarkable</a>
       <a href="#find">Find</a>
-      <a href="#voice">Voice</a>
       <a href="#controls">Settings</a>
       <a href="#robot">Robot</a>
     </nav>
     <article class="chapter" id="start" aria-labelledby="start-title">
-      <div><h2 id="start-title">Follow a print proof</h2>
-        <p>Click DaBin, then choose the bold purple <strong>Start walkthrough</strong> link in the footer while Auto Capture is off or paused. You can also open Settings → Access → Run tutorial.</p>
-        <p>Start a project. Drop a proof onto the robot at the island or corner, then drag it from DaBin into a Mail draft. Watch the robot lift its clock when you set a task reminder and pick up its recorder for a voice memo. Chapter 9 brings a reMarkable notebook into the same project.</p>
-        <p class="tip">The tour uses fictional items. Use Replay to see a gesture again or the speaker for narration. With Reduce Motion on, use Replay to step through each example. Exit or press Escape to return to the screen where you started.</p>
+      <div>
+        <h2 id="start-title">One job, three small steps</h2>
+        <p>A client wants the proposal they approved last week. The working file has changed since then. DaBin’s first-run guide shows how to find the right version and follow up.</p>
+        <ol>
+          <li><strong>Find it by the prompt.</strong> Search for “keep the proposal to two pages” and narrow to approved versions.</li>
+          <li><strong>Open Monday’s saved copy.</strong> The approved proposal still says £1,200. Tuesday’s changed working file says £1,600.</li>
+          <li><strong>Make a follow-up task.</strong> Keep Monday’s exact copy with “Send the agreed proposal” and a reminder.</li>
+        </ol>
+        <p><strong>Approved</strong> records your decision. <strong>Saved copy</strong> describes the file DaBin retained. A reference without an exact copy says <strong>Reference only</strong>; a missing or unverifiable copy says <strong>Saved copy unavailable</strong>. Approval alone does not retain a file.</p>
+        <p class="tip">The guide opens once for a new empty installation. Open <strong>Start walkthrough</strong> in the footer to replay it. Next advances the fictional demonstration; Finish returns to your workspace. Choose <strong>Explore all features</strong> for the rest of the tour. These examples leave your real archive unchanged.</p>
+        <div class="switches" role="group" aria-label="First job examples" hidden>
+          <button type="button" aria-controls="view-start-0">Find</button>
+          <button type="button" aria-controls="view-start-1">Open saved copy</button>
+          <button type="button" aria-controls="view-start-2">Follow up</button>
+        </div>
       </div>
       <div class="stage">
-        <figure>
-          <video controls preload="none" playsinline width="590" height="626" style="width:100%;height:auto;max-height:60vh;" aria-label="DaBin’s fifteen-step walkthrough, with onscreen instructions">
-            <source src="../app-store/distribution-0.4.108-179/Guide/DaBin-walkthrough.mp4" type="video/mp4">
-            <a href="../app-store/distribution-0.4.108-179/Guide/DaBin-walkthrough.mp4">Download the walkthrough video</a>
-          </video>
-          <figcaption>Follow the robot through a complete project. This recording has onscreen instructions and no audio.</figcaption>
+        <figure id="view-start-0"><button class="image-open" type="button" aria-label="Enlarge first-job step 1"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/01-find-approved.png" alt="The fictional walkthrough finds the approved proposal from its producing prompt."></button><figcaption>A phrase from the original prompt brings back Monday’s approved proposal.</figcaption></figure>
+        <figure id="view-start-1"><button class="image-open" type="button" aria-label="Enlarge first-job step 2"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/02-open-saved-copy.png" alt="DaBin opens the retained proposal PDF with its original fee."></button><figcaption>Native saved-copy example, shown without the walkthrough overlay. Approval and file availability are separate signals.</figcaption></figure>
+        <figure id="view-start-2"><button class="image-open" type="button" aria-label="Enlarge first-job step 3"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/03-follow-up-task.png" alt="The walkthrough creates a follow-up task with the approved proposal."></button><figcaption>The next task keeps the same version, prompt and approval together.</figcaption></figure>
+      </div>
+    </article>
+    <article class="chapter" id="handoff" aria-labelledby="handoff-title">
+      <div>
+        <h2 id="handoff-title">Review what leaves the project</h2>
+        <p>Choose <strong>Handoff &amp; export</strong> from an AI file card. Read the chosen version and prompt excerpt together. Add the constraints to keep and the next action, then switch to Preview to read the brief.</p>
+        <p>Check the file rows before sharing. <strong>Open copy</strong> lets you inspect the version being reviewed. Missing and reference-only files are unavailable. Linked input files start unchecked; select only the ones you want to include.</p>
+        <p>Choose <strong>Copy brief</strong> for the text, or <strong>Save ZIP…</strong> for a ZIP with Handoff.txt and the checked file copies. The review holds those copies while you work.</p>
+        <p class="tip">A filtered Shelf starts the review with its currently shown cards. Hidden cards and later arrivals stay outside that export. An empty filter does not export the full project.</p>
+      </div>
+      <div class="stage"><figure id="view-handoff-0"><button class="image-open" type="button" aria-label="Enlarge handoff review"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/05-handoff-review.png" alt="Handoff and export review showing a retained proposal, an unavailable schedule, prompt, constraints and next action."></button><figcaption>See the available copies and missing inputs before copying or exporting.</figcaption></figure></div>
+    </article>
+    <article class="chapter" id="projects" aria-labelledby="projects-title">
+      <div>
+        <h2 id="projects-title">Give the next file a home</h2>
+        <p>Click anywhere on the project name beside Record. Choose <strong>New project</strong>, give it a name and pick a color. The header uses that color so you can tell where you’re working, even in a compact window.</p>
+        <p>Choose <strong>Manage projects…</strong> from the picker to reorder, rename or archive projects, or move the contents of one into another. You can also assign a keyboard shortcut to a project. Use it on selected cards in DaBin or after copying a file in Finder.</p>
+        <p>For AI work, open <strong>Settings → Capture → AI work</strong>. Choose local Codex chats, import selected Claude conversations and downloaded files, or add a Figma Make editor link with its prompt and optional export. Search by the words that produced a file, then inspect its related versions.</p>
+        <p class="tip">In an expanded Projects view, click a card once to preview it on the right. Double-click to open it. The folder button opens the project folder in Finder.</p>
+      </div>
+      <div class="stage">
+        <figure id="view-projects-0">
+          <button class="image-open" type="button" aria-label="Enlarge Project workspace screenshot"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/05-projects.png" alt="Project workspace with native cards and the shared project selector."></button>
+          <figcaption>Switch projects from the same place in Projects, Tasks and Captions.</figcaption>
         </figure>
       </div>
     </article>
     <article class="chapter" id="capture" aria-labelledby="capture-title">
-      <div><h2 id="capture-title">Save the reference and name it</h2>
-        <p>Choose a project, open Captions and paste text or a link. Drop an image, PDF or file to keep its original alongside the preview. Open a capture, click the title pencil, enter a name and press Return.</p>
-        <p>Open a caption to read comments below the preview. Use the tabs to jump to the conversation, reminder or details. Click the pin on a card, then open Projects → Shelf to find it. Inside a named project, choose Project actions (…) → Shelf view. Click the pin again to remove it from the shelf.</p>
-        <p class="tip">The selection circle stays at the upper left. An entered title appears immediately to its right. The project and the original capture date and time sit together below.</p>
-        <div class="switches" role="group" aria-label="Captions screenshots" hidden>
-          <button type="button" aria-controls="view-capture-0">Day</button>
-          <button type="button" aria-controls="view-capture-1">Card pin</button>
-          <button type="button" aria-controls="view-capture-2">Selection</button>
-          <button type="button" aria-controls="view-capture-3">Preview &amp; comments</button>
-          <button type="button" aria-controls="view-capture-4">Shelf</button>
-        </div>
+      <div>
+        <h2 id="capture-title">Catch a reference, then reuse it</h2>
+        <p>Drop a file, image or link on the robot, or paste text into <strong>Captions</strong>. Open its card, click the title pencil and give it a name you’ll recognize. Comments sit beneath the preview.</p>
+        <p>Pin the card to find it again in <strong>Projects → Shelf</strong>. Click a filled pin to take it off the shelf. When someone asks for the original, drag the item into a compatible app or use <strong>Show original</strong> in the capture reader.</p>
+        <p class="tip">Select cards using the circles at their upper-left corners to copy, export, archive or delete several at once.</p>
       </div>
       <div class="stage">
         <figure id="view-capture-0">
-          <button class="image-open" type="button" aria-label="Enlarge Day screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/01-day.png" alt="Saved images and documents in Captions, grouped by capture day."></button>
-          <figcaption>Saved images and documents in Captions, grouped by capture day.</figcaption>
-        </figure>
-        <figure id="view-capture-1">
-          <button class="image-open" type="button" aria-label="Enlarge card pin screenshot"><img src="images/caption-card-pin.png" alt="Use the pin on the card to keep it on the shelf. The separate circle at upper left selects the card."></button>
-          <figcaption>Use the pin on the card to keep it on the shelf. The separate circle at upper left selects the card.</figcaption>
-        </figure>
-        <figure id="view-capture-2">
-          <button class="image-open" type="button" aria-label="Enlarge Selection screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/bulk-actions.png" alt="Several captures selected for copying, exporting, archiving or deletion."></button>
-          <figcaption>Several captures selected for copying, exporting, archiving or deletion.</figcaption>
-        </figure>
-        <figure id="view-capture-3">
-          <button class="image-open" type="button" aria-label="Enlarge caption preview"><img src="images/caption-preview-comments.png" alt="A PDF proof with a posted comment below it and four labeled tabs above."></button>
-          <figcaption>Read the discussion beneath the proof. Use Comments to jump straight to the conversation.</figcaption>
-        </figure>
-        <figure id="view-capture-4">
-          <button class="image-open" type="button" aria-label="Enlarge pinned shelf"><img src="images/pinned-shelf.png" alt="A saved proof pinned to the shelf in Projects."></button>
-          <figcaption>Click the pin again to take a card off the shelf. Its original stays in DaBin.</figcaption>
+          <button class="image-open" type="button" aria-label="Enlarge Day view screenshot"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/01-capture-and-organize.png" alt="Captions in Day view with saved references and the active project in the header."></button>
+          <figcaption>A capture keeps its project, time and original item together.</figcaption>
         </figure>
       </div>
     </article>
     <article class="chapter" id="tasks" aria-labelledby="tasks-title">
-      <div><h2 id="tasks-title">Turn a reference into a next step</h2>
-        <p>From a caption’s More menu choose Turn into task, or use + to start a new task. Drag files, images or saved captions onto the task. Open its image or PDF full screen using the arrows on the preview.</p>
-        <p class="tip">Add a comment beneath the description, set a reminder or deadline, and use a checklist for smaller steps. Review Today, Upcoming and Completed. Open the focus timer between Copy and More. Set a duration, then Save or Start. Resizing the window keeps your pending duration. In comments, Return adds a line and Command-Return posts your reply. Use the completion switch when the work is done.</p>
-        <div class="switches" role="group" aria-label="Tasks screenshots" hidden>
+      <div>
+        <h2 id="tasks-title">Keep the proof with the deadline</h2>
+        <p>Open a capture’s More menu and choose <strong>Make task</strong> in Bubble or <strong>Turn into task</strong> in Classic. The preview stays with the task. Drop another file, image or saved caption onto it to attach it.</p>
+        <p>Add a comment below the description. Return starts a new line and <strong>⌘ Return</strong> posts the comment. Set a reminder or deadline, add a checklist, or open the focus timer between Copy and More.</p>
+        <p class="tip">Use <strong>Today</strong>, <strong>Upcoming</strong> and <strong>Completed</strong> to check your workload. The arrows on an image or PDF preview open it full screen.</p>
+        <div class="switches" role="group" aria-label="Tasks examples" hidden>
           <button type="button" aria-controls="view-tasks-0">Comments</button>
-          <button type="button" aria-controls="view-tasks-1">Task detail</button>
-          <button type="button" aria-controls="view-tasks-2">Today</button>
-          <button type="button" aria-controls="view-tasks-3">Upcoming</button>
+          <button type="button" aria-controls="view-tasks-1">Today</button>
         </div>
       </div>
       <div class="stage">
         <figure id="view-tasks-0">
-          <button class="image-open" type="button" aria-label="Enlarge Comments screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/task-comments.png" alt="Posted comments sit below the description with Add comment ready for another reply."></button>
-          <figcaption>Posted comments sit below the description with Add comment ready for another reply.</figcaption>
+          <button class="image-open" type="button" aria-label="Enlarge Comments screenshot"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/02-tasks-and-comments.png" alt="A task detail with its reference and discussion beneath the description."></button>
+          <figcaption>Open the task to see the discussion alongside its reference.</figcaption>
         </figure>
         <figure id="view-tasks-1">
-          <button class="image-open" type="button" aria-label="Enlarge Task detail screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/05-task-detail.png" alt="A task with an attached reference and a conversation below the description."></button>
-          <figcaption>A task with an attached reference and a conversation below the description.</figcaption>
-        </figure>
-        <figure id="view-tasks-2">
-          <button class="image-open" type="button" aria-label="Enlarge Today screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/04-tasks.png" alt="The compact Tasks workspace with the current project and task scopes."></button>
-          <figcaption>The compact Tasks workspace with the current project and task scopes.</figcaption>
-        </figure>
-        <figure id="view-tasks-3">
-          <button class="image-open" type="button" aria-label="Enlarge Upcoming screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/upcoming-tasks.png" alt="Upcoming work in the selected project."></button>
-          <figcaption>Upcoming work in the selected project.</figcaption>
-        </figure>
-      </div>
-    </article>
-    <article class="chapter" id="projects" aria-labelledby="projects-title">
-      <div><h2 id="projects-title">Organize the jobs on your desk</h2>
-        <p>In Manage projects, choose a project and set a keyboard shortcut if you want one. In DaBin it files your selected card. In another app, copy text, an image or a Finder file first, then press your shortcut.</p>
-        <p>Choose the project in the header to change scope. Create a project with a custom color, or use the palette beside an existing project. In Projects, the folder icon opens the project folder. In a wide window, click a card once to preview it on the right; double-click to open its full view.</p>
-        <p class="tip">Open Manage projects from the project picker. Drag projects into your preferred order, rename one, archive it or restore it later. Move all content brings the tasks, captures, attachments and notes into the destination project. Remove project moves its contents to Unfiled. Delete project and contents moves its saved items to Recently Deleted.</p>
-        <div class="switches" role="group" aria-label="Projects screenshots" hidden>
-          <button type="button" aria-controls="view-projects-0">Side preview</button>
-          <button type="button" aria-controls="view-projects-1">Workspace</button>
-          <button type="button" aria-controls="view-projects-2">Manage projects</button>
-          <button type="button" aria-controls="view-projects-3">Custom color</button>
-        </div>
-      </div>
-      <div class="stage">
-        <figure id="view-projects-0">
-          <button class="image-open" type="button" aria-label="Enlarge Side preview screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/project-split.png" alt="Click once to preview a project card beside its grid; double-click for the full view."></button>
-          <figcaption>Click once to preview a project card beside its grid; double-click for the full view.</figcaption>
-        </figure>
-        <figure id="view-projects-1">
-          <button class="image-open" type="button" aria-label="Enlarge Workspace screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/03-project.png" alt="A project’s native workspace with its files, task cards and folder control."></button>
-          <figcaption>A project’s native workspace with its files, task cards and folder control.</figcaption>
-        </figure>
-        <figure id="view-projects-2">
-          <button class="image-open" type="button" aria-label="Enlarge Manage projects screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/manage-projects.png" alt="Project management inside the DaBin workspace."></button>
-          <figcaption>Project management inside the DaBin workspace.</figcaption>
-        </figure>
-        <figure id="view-projects-3">
-          <button class="image-open" type="button" aria-label="Enlarge Custom color screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/project-color.png" alt="The project picker’s custom-color controls."></button>
-          <figcaption>The project picker’s custom-color controls.</figcaption>
+          <button class="image-open" type="button" aria-label="Enlarge Today screenshot"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/08-compact-tasks.png" alt="Tasks in the compact DaBin workspace."></button>
+          <figcaption>Keep the task list close while you work.</figcaption>
         </figure>
       </div>
     </article>
     <article class="chapter" id="notes" aria-labelledby="notes-title">
-      <div><h2 id="notes-title">Keep a working note beside the files</h2>
-        <p>In Projects, open the project note. Give it a heading, make a list or add a link. Drag in an image or file. Use the sketch control to draw with a mouse or trackpad and insert the result.</p>
-        <p class="tip">Notes autosave on your Mac. Export an editable RTFD note to keep its formatting and attachments, or export a PDF to share a reading copy.</p>
+      <div>
+        <h2 id="notes-title">Leave yourself a working note</h2>
+        <p>Open a project’s note and write down the decision you’ll need next time. Format a heading, make a list or add a link. Drag an image or file into the note, or use the sketch control to draw with the mouse or trackpad.</p>
+        <p class="tip">Notes autosave on your Mac. Export a PDF to share a reading copy, or RTFD to keep an editable copy with its attachments.</p>
       </div>
       <div class="stage">
         <figure id="view-notes-0">
-          <button class="image-open" type="button" aria-label="Enlarge Project note screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/07-notes.png" alt="A formatted project note with text and an inline image."></button>
-          <figcaption>A formatted project note with text and an inline image.</figcaption>
+          <button class="image-open" type="button" aria-label="Enlarge Project note screenshot"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/project-notes.png" alt="A formatted note in a fictional work project."></button>
+          <figcaption>The project note stays with the references it describes.</figcaption>
+        </figure>
+      </div>
+    </article>
+    <article class="chapter" id="voice" aria-labelledby="voice-title">
+      <div>
+        <h2 id="voice-title">Keep the words as well as the file</h2>
+        <p>Open <strong>+ → Voice recording</strong> to record sound playing on your Mac. Choose whether to include the microphone, then start. A white ear on a red button and the robot’s reel recorder show that audio is being recorded.</p>
+        <p><strong>Stop &amp; save</strong> creates a dated voice caption. Play it back, search a completed transcript or turn it into a task. You can record and listen before installing speech models.</p>
+        <p class="tip">English transcription runs on your Mac after an optional model download from Hugging Face. Speaker labels require a second model and macOS 15 or later. The host receives your IP address and model requests. Your audio and transcript stay on the Mac. Once installed, the models work offline.</p>
+      </div>
+      <div class="stage">
+        <figure id="view-voice-0">
+          <button class="image-open" type="button" aria-label="Enlarge Voice caption screenshot"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/06-voice-transcript.png" alt="Voice caption with local playback and a fictional English transcript."></button>
+          <figcaption>Find a decision later by searching for a phrase from the transcript.</figcaption>
         </figure>
       </div>
     </article>
     <article class="chapter" id="remarkable" aria-labelledby="remarkable-title">
-      <div><h2 id="remarkable-title">Bring a sketchbook into a project</h2>
-        <p>In Settings, open Storage and scroll past the archive controls to find reMarkable notebooks.</p>
-        <p>Open Settings → Storage → reMarkable notebooks. Choose the project for new notes. Select <strong>Connect local folder…</strong> and choose the companion’s local notebook library or a dedicated folder of exported PDFs. To work offline, use an export already on your Mac.</p>
-        <p>Choose <strong>View notes</strong> and open a notebook to read its pages. DaBin saves a PDF copy. You can rename its card, move it or turn it into a task. When the source changes, choose <strong>Sync now</strong> to refresh the existing card. <strong>Disconnect</strong> keeps the copies you already saved.</p>
-        <p class="tip">DaBin reads the folder in one direction. The companion handles its own tablet sync. If a native page uses unsupported features, export the notebook as a PDF from reMarkable.</p>
-        <p><a href="../DaBin-reMarkable-Quick-Guide.pdf">One-page reMarkable guide</a></p>
+      <div>
+        <h2 id="remarkable-title">Bring a notebook back to the desk</h2>
+        <p>Open the gear beside Search. At the bottom of <strong>Storage</strong>, under <strong>reMarkable notebooks</strong>, choose the destination project and <strong>Connect local folder…</strong>. Select the companion’s local notebook library or a folder of exported PDFs.</p>
+        <p>Choose <strong>View notes</strong> to open the imported PDF copy. Turn it into a task if it needs a follow-up. <strong>Sync now</strong> refreshes the existing card after the source changes. Disconnect keeps the copies you’ve already imported.</p>
+        <p class="tip">DaBin reads the folder in one direction. The reMarkable companion handles tablet sync. Export a notebook to PDF when a page uses unsupported features. <a href="../app-store/distribution-0.4.108-197/Guide/DaBin-reMarkable-Quick-Guide.pdf">Open the one-page setup guide (PDF)</a>.</p>
       </div>
       <div class="stage">
-        <figure>
-          <button class="image-open" type="button" aria-label="Enlarge the imported notebook"><img loading="lazy" src="../app-store/distribution-0.4.108-179/Screenshots/03-remarkable-notebook.png" alt="A fictional reMarkable notebook opened as a saved PDF in DaBin."></button>
-          <figcaption>The PDF stays with its project and can become a task.</figcaption>
+        <figure id="view-remarkable-0">
+          <button class="image-open" type="button" aria-label="Enlarge Notebook screenshot"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/03-remarkable-notebook.png" alt="A local reMarkable notebook shown as a saved PDF in DaBin."></button>
+          <figcaption>A notebook copy can become a task with its pages attached.</figcaption>
         </figure>
       </div>
     </article>
     <article class="chapter" id="find" aria-labelledby="find-title">
-      <div><h2 id="find-title">Return to the moment you saved it</h2>
-        <p>Use the search above Projects, Tasks or Captions, or press ⌘K. Search a caption title, saved text, a transcript or words recognized in a supported image or document. Narrow the results by project, date, type or source.</p>
-        <p class="tip">Choose Show capture day on a result to return to its original date. In Captions, switch between Day and Week. In the capture reader, Show original opens the saved file or link. Show original folder reveals its location when available.</p>
-        <div class="switches" role="group" aria-label="Find screenshots" hidden>
+      <div>
+        <h2 id="find-title">Find it by a word or a day</h2>
+        <p>Click <strong>Search DaBin</strong> on any tab, or press <strong>⌘K</strong>. Try a phrase from a project note, task, voice transcript or saved file. Search also includes locally recognized words in supported images and documents. Narrow results by project, date, source or type.</p>
+        <p>Remember the day instead? Open <strong>Captions → Day</strong> and use the calendar. <strong>Week</strong> shows saved items under their original capture dates. When you need a task’s deadline, go to Tasks.</p>
+        <div class="switches" role="group" aria-label="Find examples" hidden>
           <button type="button" aria-controls="view-find-0">Search</button>
           <button type="button" aria-controls="view-find-1">Week</button>
         </div>
       </div>
       <div class="stage">
         <figure id="view-find-0">
-          <button class="image-open" type="button" aria-label="Enlarge Search screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/06-search.png" alt="Global search across saved project work."></button>
-          <figcaption>Global search across saved project work.</figcaption>
+          <button class="image-open" type="button" aria-label="Enlarge Search screenshot"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/search.png" alt="A search for words across saved project work."></button>
+          <figcaption>Use a phrase you remember, then narrow the results.</figcaption>
         </figure>
         <figure id="view-find-1">
-          <button class="image-open" type="button" aria-label="Enlarge Week screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/02-week.png" alt="Week view with captures grouped under their original dates."></button>
-          <figcaption>Week view with captures grouped under their original dates.</figcaption>
-        </figure>
-      </div>
-    </article>
-    <article class="chapter" id="voice" aria-labelledby="voice-title">
-      <div><h2 id="voice-title">Keep a meeting you can search</h2>
-        <p>Choose +, then Voice recording. Choose whether to include your microphone with the sound playing on the Mac. Grant the requested macOS permissions and start. The red ear and the robot’s tape recorder show recording is active.</p>
-        <p>Stop and save to create a dated voice caption. Play it back or turn it into a task. Recording and playback do not require speech models; you can install transcription later.</p>
-        <p>English transcription is optional. Choose Download English speech models to get the model files from Hugging Face: about 464 MB for English, plus about 22 MB for speaker labels on macOS 15 or later (about 486 MB for both). The download host sees your connection’s IP address and the model filenames requested. DaBin does not send your recordings, recording filenames, transcripts or speaker labels to the model host.</p>
-        <p class="tip">After setup, transcription and speaker separation run on your Mac and work offline. There is no cloud transcription fallback: if a required model is missing or local processing fails, DaBin reports the problem and keeps the saved recording. With models ready, Transcribe after saving starts on by default; turn it off to transcribe later from the saved caption.</p>
-        <div class="switches" role="group" aria-label="Voice screenshots" hidden>
-          <button type="button" aria-controls="view-voice-0">Record</button>
-          <button type="button" aria-controls="view-voice-1">Saved voice caption</button>
-        </div>
-      </div>
-      <div class="stage">
-        <figure id="view-voice-0">
-          <button class="image-open" type="button" aria-label="Enlarge Record screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/voice-recording.png" alt="Voice recording setup for Mac audio and an optional microphone."></button>
-          <figcaption>Voice recording setup for Mac audio and an optional microphone.</figcaption>
-        </figure>
-        <figure id="view-voice-1">
-          <button class="image-open" type="button" aria-label="Enlarge Saved voice caption screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/08-voice-caption.png" alt="A saved voice caption with playback, transcript and speaker labels."></button>
-          <figcaption>A saved voice caption with playback, transcript and speaker labels.</figcaption>
+          <button class="image-open" type="button" aria-label="Enlarge Week screenshot"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/04-week-history.png" alt="A weekly history with saved items grouped by capture day."></button>
+          <figcaption>Read across the week to see when each reference came in.</figcaption>
         </figure>
       </div>
     </article>
     <article class="chapter" id="controls" aria-labelledby="controls-title">
-      <div><h2 id="controls-title">Choose what DaBin captures</h2>
-        <p>Auto Capture starts off. Use the eye control to save new clipboard changes, new images in a screenshot folder you choose, or both. Pause it at any time. Copies made inside DaBin are skipped.</p>
-        <p class="tip">Choose several card circles to copy, export, archive or delete as a group. Settings → Storage includes Back up archive, Restore archive backup, Archived cards and Recently Deleted. Choose a local destination for a private backup. Link previews are optional and contact saved websites only when enabled. Under Appearance → Workspace size, enter width and height or save the current size as your default. The date picker follows the app’s colors and retains a deadline’s time when its day changes.</p>
-        <div class="switches" role="group" aria-label="Settings screenshots" hidden>
-          <button type="button" aria-controls="view-controls-0">Window size</button>
-          <button type="button" aria-controls="view-controls-1">Auto Capture</button>
-          <button type="button" aria-controls="view-controls-2">Backup and restore</button>
-        </div>
+      <div>
+        <h2 id="controls-title">Choose when DaBin captures</h2>
+        <p>Start with the ring-and-dot Record button. Turn on <strong>Clipboard</strong> to save new copies from other apps, <strong>Screenshots</strong> to save new images from a folder you choose, or both. A white eye on red means Auto Capture is running. Click the button to pause. The pause bars replace the eye.</p>
+        <p>For a different layout, open the gear beside Search and choose <strong>Appearance → Workspace style → Bubble</strong>. Expand the board to give long project names and tabs more room. On a wide board, a submenu can sit beside the menu that opened it. Save the current dimensions as your default if you like them.</p>
+        <p class="tip">Auto Capture starts off and skips copies made inside DaBin. Back up your archive under Storage. Optional link previews contact the websites you save when you enable them.</p>
       </div>
       <div class="stage">
         <figure id="view-controls-0">
-          <button class="image-open" type="button" aria-label="Enlarge Window size screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/appearance.png" alt="Appearance settings save the window’s width and height for future opening."></button>
-          <figcaption>Appearance settings save the window’s width and height for future opening.</figcaption>
-        </figure>
-        <figure id="view-controls-1">
-          <button class="image-open" type="button" aria-label="Enlarge Auto Capture screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/auto-capture.png" alt="Settings for clipboard and screenshot-folder monitoring."></button>
-          <figcaption>Settings for clipboard and screenshot-folder monitoring.</figcaption>
-        </figure>
-        <figure id="view-controls-2">
-          <button class="image-open" type="button" aria-label="Enlarge Backup and restore screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/storage.png" alt="Storage controls for archive backups, restoration and Recently Deleted."></button>
-          <figcaption>Storage controls for archive backups, restoration and Recently Deleted.</figcaption>
+          <button class="image-open" type="button" aria-label="Enlarge Recording screenshot"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Native-Screenshots/01-capture-and-organize.png" alt="DaBin’s colored project button and active Auto Capture indicator."></button>
+          <figcaption>The eye identifies clipboard and screenshot capture. The ear identifies an audio recording.</figcaption>
         </figure>
       </div>
     </article>
     <article class="chapter" id="robot" aria-labelledby="robot-title">
-      <div><h2 id="robot-title">Open the workspace from your screen edge</h2>
-        <p>In Settings, choose Camera island, Corners or Both. With Both, the robot appears at the location you approach. Choose a preferred corner for external displays. Click the robot to open DaBin and double-click its head to tuck the workspace away.</p>
-        <p class="tip">Pinch to zoom in supported previews. Turn off Enable zoom in Settings → Access to keep a fixed scale. Image and PDF task attachments also have a full-screen button.</p>
-        <div class="switches" role="group" aria-label="Robot screenshots" hidden>
+      <div>
+        <h2 id="robot-title">Put the robot where you reach</h2>
+        <p>In <strong>Settings → Buddy</strong>, choose the camera island, a screen corner or either location on approach. Pick a preferred corner for external displays. Click the robot to open DaBin. Double-click its head to tuck the workspace away.</p>
+        <p class="tip">Drag the robot head to move the open workspace between displays. In Settings → Access, use <strong>Enable zoom</strong> to choose whether image and PDF previews respond to zoom.</p>
+        <div class="switches" role="group" aria-label="Robot examples" hidden>
           <button type="button" aria-controls="view-robot-0">Camera island</button>
           <button type="button" aria-controls="view-robot-1">Screen corner</button>
-          <button type="button" aria-controls="view-robot-2">Zoom</button>
         </div>
       </div>
       <div class="stage">
         <figure id="view-robot-0">
-          <button class="image-open" type="button" aria-label="Enlarge Camera island screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/camera-island.png" alt="Camera-island robot, placement settings and an expanded image reader in three native app states."></button>
-          <figcaption>Camera-island robot, placement settings and an expanded image reader in three native app states.</figcaption>
+          <button class="image-open" type="button" aria-label="Enlarge Camera island screenshot"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Screenshots/09-camera-island.png" alt="The DaBin robot at the camera island with a fictional project."></button>
+          <figcaption>Approach the island to reach DaBin at the top of the screen.</figcaption>
         </figure>
         <figure id="view-robot-1">
-          <button class="image-open" type="button" aria-label="Enlarge Screen corner screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/external-corner.png" alt="Corner robot, external-display placement settings and an expanded design reference in three native app states."></button>
-          <figcaption>Corner robot, external-display placement settings and an expanded design reference in three native app states.</figcaption>
-        </figure>
-        <figure id="view-robot-2">
-          <button class="image-open" type="button" aria-label="Enlarge Zoom screenshot"><img src="../app-store/distribution-0.4.107-172-2026-11-12/Guide/images/zoom.png" alt="Navigation and zoom preferences in Settings."></button>
-          <figcaption>Navigation and zoom preferences in Settings.</figcaption>
+          <button class="image-open" type="button" aria-label="Enlarge Screen corner screenshot"><img loading="lazy" src="../app-store/distribution-0.4.108-197/Screenshots/10-external-corner.png" alt="The DaBin robot in an external-display corner."></button>
+          <figcaption>Use a corner when the display has no camera island.</figcaption>
         </figure>
       </div>
     </article>
     <div class="advance"><button class="next" type="button" hidden>Next chapter</button></div>
   </main>
-  <footer><span>DaBin 0.4.107 · Apple silicon · macOS 14 or later</span><span>Build 172 screenshots use fictional project data.</span></footer>
+  <footer><span>DaBin 0.4.108 (197) · Apple silicon · macOS 14 or later</span><span>Fictional examples. First-job and handoff images captured from build197 production views; other feature images retained from the prior guide.</span></footer>
 </div>
 <dialog id="image-viewer" aria-labelledby="image-title">
   <div class="dialog-bar"><strong id="image-title"></strong><button class="close" type="button">Close</button></div>

@@ -15,7 +15,7 @@ struct TrashScreen: View {
     }
 
     @ViewBuilder private func cardSurface(project: String?) -> some View {
-        if workspaceStyle == .bubble {
+        if workspaceStyle.usesRoundedSurfaces {
             let tint = project.flatMap { workspace.projectColorHex(for: $0) }.map(ProjectColorChoice.color(for:)) ?? accent
             DaBinBubbleSurface(tint: tint, role: .card)
         } else {
@@ -45,7 +45,7 @@ struct TrashScreen: View {
                                     Button("Delete permanently…", role: .destructive) { pendingPermanentRemoval = capture }
                                         .accessibilityIdentifier("trash-delete-\(capture.id.uuidString)")
                                 }.font(.system(size: 12)).disabled(state.removingCaptureID != nil)
-                            }.padding(workspaceStyle == .bubble ? 8 : 12).background { cardSurface(project: ExplorerQuery.project(of: capture, in: state.store.captures)) }
+                            }.padding(workspaceStyle.usesRoundedSurfaces ? 8 : 12).background { cardSurface(project: ExplorerQuery.project(of: capture, in: state.store.captures)) }
                         }
                         ForEach(workspace.deletedScratchpads) { receipt in
                             VStack(alignment: .leading, spacing: 8) {
@@ -60,7 +60,7 @@ struct TrashScreen: View {
                                     Button("Delete permanently…", role: .destructive) { pendingNoteRemoval = receipt }
                                         .accessibilityIdentifier("trash-note-delete-\(receipt.id.uuidString)")
                                 }.font(.system(size: 12)).disabled(state.removingCaptureID != nil)
-                            }.padding(workspaceStyle == .bubble ? 8 : 12).background { cardSurface(project: receipt.note.projectName) }
+                            }.padding(workspaceStyle.usesRoundedSurfaces ? 8 : 12).background { cardSurface(project: receipt.note.projectName) }
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("trash-note-\(receipt.id.uuidString)")
                         }

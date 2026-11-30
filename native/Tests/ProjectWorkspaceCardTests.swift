@@ -296,6 +296,7 @@ import SwiftUI
     private static func withFixture(state: AppState, items: [ProjectWorkspaceItem], compact: Bool,
                                     dark: Bool, actions: ProjectCardActions, width: CGFloat? = nil, factor: CGFloat = 1,
                                     availability: ProjectCardAvailability? = nil,
+                                    workspaceStyle: WorkspaceStyle? = nil,
                                     operation: (NSView) async throws -> Void) async throws {
         let columns = compact ? 1 : min(3, items.count)
         let rows = (items.count + columns - 1) / columns
@@ -310,6 +311,7 @@ import SwiftUI
                                          availability: availability ?? ProjectCardAvailability(), cardWidth: cardWidth)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .daBinBubbleMenuHost()
+            .environment(\.daBinWorkspaceStyle, workspaceStyle ?? EnvironmentValues().daBinWorkspaceStyle)
             .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2)
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
             .preferredColorScheme(dark ? .dark : .light)
@@ -336,7 +338,7 @@ import SwiftUI
         try await operation(hosting)
     }
 
-    private static let bubble = EnvironmentValues().daBinWorkspaceStyle == .bubble
+    private static let bubble = EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces
 
     private static func openTarget(_ item: ProjectWorkspaceItem, in view: NSView) async throws -> ProjectCardAX {
         let body = "project-details-" + item.id
@@ -347,7 +349,32 @@ import SwiftUI
     }
 
     private static func heading(_ capture: Capture, in view: NSView) async throws -> ProjectCardAX {
-        try await find((bubble ? "capture-open-title-" : "capture-card-title-") + capture.id.uuidString, in: view)
+        // Titles are now native open/drag targets in both appearances.
+        try await find("capture-open-title-" + capture.id.uuidString, in: view)
+    }
+
+    // A single line and its 32-point hit target are different heights. Count
+    // the separated bands of glyphs in the title's actual light/dark render.
+    private static func renderedTitleLines(_ heading: ProjectCardAX, in view: NSView, dark: Bool) throws -> Int {
+        guard let window = view.window else { throw failure("Missing window for rendered title") }
+        let rect = view.convert(window.convertFromScreen(heading.frame), from: nil).intersection(view.bounds)
+        guard !rect.isEmpty else { throw failure("Title is outside its fixture") }
+        let image = try bitmap(view, rect: rect)
+        let minimumBand = max(1, Int(4 * CGFloat(image.pixelsHigh) / rect.height))
+        var lines = 0, consecutiveRows = 0
+        for y in 0..<image.pixelsHigh {
+            var inkPixels = 0
+            for x in 0..<image.pixelsWide {
+                guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let isInk = dark ? min(color.redComponent, color.greenComponent, color.blueComponent) > 0.65
+                                 : max(color.redComponent, color.greenComponent, color.blueComponent) < 0.42
+                if isInk { inkPixels += 1 }
+                if inkPixels >= 3 { break }
+            }
+            consecutiveRows = inkPixels >= 3 ? consecutiveRows + 1 : 0
+            if consecutiveRows == minimumBand { lines += 1 }
+        }
+        return lines
     }
 
     private static func checkRoles(_ items: [ProjectWorkspaceItem], in view: NSView, compact: Bool) async throws {
@@ -376,6 +403,7 @@ import SwiftUI
                 let usablePlacement = bubble ? !heading.frame.intersects(select.frame)
                     : select.frame.maxX <= heading.frame.minX + 1 && heading.frame.minY < select.frame.maxY && select.frame.minY < heading.frame.maxY
                 try expect((heading.label == capture.title || heading.valueText == capture.title || heading.label == "Open " + capture.title)
+                    && heading.role == "AXButton"
                     && card.frame.insetBy(dx: -1, dy: -1).contains(heading.frame)
                     && heading.frame.width > 0 && usablePlacement,
                     "The project card begins with its selection circle followed by its full accessible title")
@@ -466,6 +494,116 @@ import SwiftUI
         }
     }
 
+    private static func checkAIFileCards(state: AppState, png: Data) async throws {
+        let prompt = "Turn the approved sketch into a cover for the trail guide."
+        let receipt = AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: "/Projects/Trail",
+            threadID: UUID().uuidString.lowercased(), threadTitle: "Trail guide", parentThreadID: nil,
+            turnID: "cover", occurredAt: Date(), prompt: prompt, outputs: [
+                .init(id: "image", path: "exports/Trail cover.png", operation: "created", content: png),
+                .init(id: "slides", path: "exports/Trail slides.pptx", operation: "referenced", content: nil)
+            ])
+        let captures = try await state.store.importAIWork(receipt, projectName: "Trail guide")
+        guard let image = captures.first(where: { $0.aiWork?.outputID == "image" }),
+              let slides = captures.first(where: { $0.aiWork?.outputID == "slides" }) else {
+            throw failure("Missing AI file card fixtures")
+        }
+        for style in [WorkspaceStyle.classic, .bubble, .orbit] {
+            let actions = ProjectCardActions()
+            try await withFixture(state: state, items: [.capture(image), .capture(slides)],
+                                  compact: false, dark: false, actions: actions, workspaceStyle: style) { view in
+                let picture = try await find("ai-card-file-" + image.id.uuidString, in: view)
+                let promptID = (style == .orbit ? "orbit-receipt-prompt-" : "ai-card-prompt-") + slides.id.uuidString
+                let fallback = try await find(promptID, in: view)
+                let imageSurface = try await find("project-preview-" + ProjectWorkspaceItem.capture(image).id, in: view)
+                let referenceSurface = try await find("project-preview-" + ProjectWorkspaceItem.capture(slides).id, in: view)
+                let imageID = ProjectWorkspaceItem.capture(image).id
+                let card = try await find("project-card-" + imageID, in: view)
+                let selection = try await find("project-select-" + imageID, in: view)
+                let pin = try await find("shelf-pin-" + image.id.uuidString, in: view)
+                let more = try await find("project-more-" + imageID, in: view)
+                try expect(selection.frame.width >= 32 && selection.frame.height >= 32
+                    && pin.frame.width >= 30 && pin.frame.height >= 32
+                    && more.frame.width >= 32 && more.frame.height >= 32
+                    && [selection, pin, more].allSatisfy {
+                        card.frame.insetBy(dx: -1, dy: -1).contains($0.frame)
+                            && $0.frame.minY >= imageSurface.frame.maxY - 1
+                    }
+                    && selection.frame.maxX <= pin.frame.minX + 1 && pin.frame.maxX <= more.frame.minX + 1
+                    && !selection.frame.intersects(pin.frame) && !selection.frame.intersects(more.frame)
+                    && !pin.frame.intersects(more.frame),
+                    "\(style.rawValue) keeps AI selection, Shelf pin and More in separate full-size top-header targets above the preview")
+                let shelfBefore = state.workspace.shelfCaptureIDs
+                var shelfAfter = shelfBefore
+                if !shelfAfter.insert(image.id).inserted { shelfAfter.remove(image.id) }
+                try expect(pin.press(), "\(style.rawValue) exposes an actionable AI Shelf pin")
+                try await settle(view)
+                try expect(state.workspace.shelfCaptureIDs == shelfAfter
+                    && WorkspaceStore(root: state.store.root).shelfCaptureIDs == shelfAfter
+                    && actions.opened == 0 && actions.selected == 0 && actions.detailed == 0,
+                    "The AI Shelf pin durably toggles only its own capture without opening, selecting or inspecting it")
+                let unpin = try await find("shelf-pin-" + image.id.uuidString, in: view)
+                try expect(unpin.press(), "The AI Shelf pin can restore its prior membership")
+                try await settle(view)
+                try expect(state.workspace.shelfCaptureIDs == shelfBefore
+                    && WorkspaceStore(root: state.store.root).shelfCaptureIDs == shelfBefore
+                    && actions.opened == 0 && actions.selected == 0 && actions.detailed == 0,
+                    "Restoring AI Shelf membership keeps every other card and callback unchanged")
+                try expect(picture.label.contains("Trail cover.png") && picture.frame.height > 0
+                           && imageSurface.frame.insetBy(dx: -2, dy: -2).contains(picture.frame)
+                           && referenceSurface.label.contains("Trail slides.pptx"),
+                           "The saved image leads with an accessible visual preview and both files retain accessible names")
+                if style == .orbit {
+                    let referenceCard = try await find("project-card-" + ProjectWorkspaceItem.capture(slides).id, in: view)
+                    try expect(fallback.label == "Producing prompt, " + prompt
+                               && referenceCard.frame.insetBy(dx: -2, dy: -2).contains(fallback.frame)
+                               && !referenceSurface.frame.intersects(fallback.frame),
+                               "Orbit keeps the exact producing prompt in its own connected node, separate from the reference preview")
+                    try expect(fallback.valueText == "Collapsed" && fallback.role == "AXButton" && fallback.press(),
+                               "The Orbit producing prompt exposes an independently actionable collapsed node")
+                    try await settle(view)
+                    let expanded = try await find(promptID, in: view)
+                    try expect(expanded.valueText == "Expanded" && expanded.label == "Producing prompt, " + prompt
+                               && actions.opened == 0 && actions.selected == 0 && actions.detailed == 0,
+                               "Expanding the exact prompt does not open the file, select the card or enter its inspector")
+                    try expect(expanded.press(), "The Orbit producing prompt collapses again")
+                    try await settle(view)
+                    let collapsed = try await find(promptID, in: view)
+                    try expect(collapsed.valueText == "Collapsed",
+                               "The Orbit producing prompt returns to its collapsed state")
+                    let imagePrompt = try await find("orbit-receipt-prompt-" + image.id.uuidString, in: view)
+                    try expect(imagePrompt.label == "Producing prompt, " + prompt && !imageSurface.frame.intersects(imagePrompt.frame),
+                               "Orbit connects the same exact prompt to the retained visual file without covering its preview")
+                } else {
+                    try expect(fallback.label.contains(prompt)
+                               && referenceSurface.frame.insetBy(dx: -2, dy: -2).contains(fallback.frame),
+                               "Classic and Bubble references without saved preview bytes show their producing prompt inside the preview")
+                }
+                let imageName = try await find("ai-card-name-" + image.id.uuidString, in: view)
+                let referenceName = try await find("ai-card-name-" + slides.id.uuidString, in: view)
+                // SwiftUI static text exposes its contents as AXValue on macOS;
+                // labelled controls may instead use AXTitle or AXDescription.
+                try expect((imageName.label == "Trail cover.png" || imageName.valueText == "Trail cover.png")
+                           && (referenceName.label == "Trail slides.pptx" || referenceName.valueText == "Trail slides.pptx"),
+                           "Both visual and reference cards show their filename")
+                try expect(picture.frame.minY >= imageName.frame.maxY - 2,
+                           "The saved visual preview appears above its filename")
+                try expect(!nodes(view).contains { $0.identifier == "ai-card-prompt-" + image.id.uuidString },
+                           "The saved visual preview takes priority over duplicate prompt text")
+                try expect(!nodes(view).contains(where: { $0.identifier == "ai-card-file-" + slides.id.uuidString }),
+                           "A reference card never substitutes a different file for its preview")
+                let currentImage = try await find("project-preview-" + ProjectWorkspaceItem.capture(image).id, in: view)
+                let currentReference = try await find("project-preview-" + ProjectWorkspaceItem.capture(slides).id, in: view)
+                try expect(currentImage.press() && currentReference.press(),
+                           "Both retained and reference AI previews keep their independent content-opening actions")
+                try expect(actions.opened == 2 && actions.selected == 0 && actions.detailed == 0,
+                           "Opening either AI preview calls its intended content action once without selection or inspector changes")
+                guard let original = state.store.managedURL(for: image) else { throw failure("The retained AI original disappeared") }
+                try expect(try Data(contentsOf: original) == png && state.store.managedURL(for: slides) == nil,
+                           "Prompt and preview interactions preserve exact retained bytes and never invent a saved reference copy")
+            }
+        }
+    }
+
     private static func run() async throws {
         let fullAXTitle = "Fictional project — שלום / 日本語"
         try expect(ProjectCardAX.plainText(fullAXTitle) == fullAXTitle
@@ -489,7 +627,8 @@ import SwiftUI
             try expect(capture.kind == kind, "Role classification never mutates immutable capture kind")
         }
         for origin in CaptureOrigin.allCases {
-            let receipt = origin == .manual ? CaptureReceiptContext.manual : .automatic(origin)
+            let receipt = CaptureReceiptContext(origin: origin, automaticActionID: origin.isAutomatic ? UUID() : nil,
+                                                sourceApplicationName: nil, sourceApplicationBundleIdentifier: nil)
             let capture = Capture(kind: .text, originalText: "Fictional copied words", title: "Fictional text", receipt: receipt)
             try expect(ProjectCardRole(item: .capture(capture)) == .capture,
                        "\(origin.rawValue) text is not falsely inferred to be an editable project note")
@@ -542,6 +681,7 @@ import SwiftUI
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
                 .appendingPathComponent("build/qa/project-workspace-card/\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        try await checkAIFileCards(state: state, png: png)
 
         try await withFixture(state: state, items: [imageItem], compact: false, dark: false, actions: actions) { view in
             try await checkRoles([imageItem], in: view, compact: false)
@@ -673,9 +813,10 @@ import SwiftUI
                            "Both checklist lines fit inside the naturally sized card body")
                 let shortHeading = try await heading(shortTask, in: view)
                 let longHeading = try await heading(longTask, in: view)
-                let requiredHeight = bubble ? shortHeading.frame.height + 1 : 1.5 * shortHeading.frame.height
-                try expect(longHeading.frame.height >= requiredHeight && long.frame.contains(longHeading.frame),
-                           "A wrapped project task title gets a second line within the card: short \(shortHeading.frame), long \(longHeading.frame)")
+                let shortLines = try renderedTitleLines(shortHeading, in: view, dark: dark)
+                let longLines = try renderedTitleLines(longHeading, in: view, dark: dark)
+                try expect(shortLines == 1 && longLines == 2 && long.frame.contains(longHeading.frame),
+                           "Project task titles render one short line and two long lines inside the card; found \(shortLines) and \(longLines)")
                 try expect(long.frame.height < 270, "Long-title task stays denser than the previous fixed 284-point tile")
                 let select = try await find("project-select-" + denseTasks[0].id, in: view)
                 let details = shortBody

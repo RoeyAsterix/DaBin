@@ -88,14 +88,14 @@ struct VoiceCaptionDetailView: View {
                             Text(VoiceCaptionMetadata.clock(segment.startTime)).monospacedDigit()
                         }.font(.system(size: 11)).foregroundStyle(accent)
                         Text(segment.text).font(.system(size: 14)).lineSpacing(3).textSelection(.enabled)
-                            .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
+                            .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, alignment: .leading)
                         if !segment.overlappingSpeakers.isEmpty {
                             Text("Overlapping voices · labels may be uncertain").font(.system(size: 11)).foregroundStyle(Palette.muted)
                         }
                     }
-                    .padding(workspaceStyle == .bubble ? 7 : 0)
+                    .padding(workspaceStyle.usesRoundedSurfaces ? 7 : 0)
                     .background {
-                        if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+                        if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .card) }
                     }
                 }
             }

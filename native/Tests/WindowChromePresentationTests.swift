@@ -90,6 +90,11 @@ private final class ChromeFixtureMagnify: NSEvent {
                    "Visible edge padding has a six-point grip and corners retain twelve-point padding reach")
         for bounds in [CGRect(x: 0, y: 0, width: 400, height: 550), CGRect(x: -37, y: 54, width: 1220, height: 850)] {
             let content = RobotAppFrameView.contentRect(in: bounds)
+            let flip = CGAffineTransform(translationX: 0, y: content.midY * 2).scaledBy(x: 1, y: -1)
+            let paintedEdge = BoardWindowContour(bubble: true).path(in: content)
+            try expect(pathMatches(BoardWindowChrome.revealPath(in: content, bubble: true), paintedEdge.applying(flip).cgPath)
+                       && !pathMatches(paintedEdge.cgPath, BoardWindowChrome.shape.path(in: content).cgPath),
+                       "The asymmetrical Bubble shoulders line up with the native reveal at compact and expanded sizes")
             let regions = BoardResizeGeometry.edgeRegions(in: bounds) + BoardResizeGeometry.cornerRegions(in: bounds)
             try expect(regions.count == 9 && regions.allSatisfy { !$0.rect.isEmpty && bounds.contains($0.rect) },
                        "Five edge bands and four corner grips stay inside offset native bounds")
@@ -405,6 +410,30 @@ private final class ChromeFixtureMagnify: NSEvent {
         _ = try await snapshot("classic-captions")
         theme.setWorkspaceStyle(.bubble)
         _ = try await snapshot("bubble-captions")
+        theme.setDarkMode(false)
+        CornerController.applyBoardAppearance(darkMode: false, to: window, frame: frame, hosting: hosting)
+        _ = try await snapshot("bubble-captions-light")
+        state.openWeekly()
+        _ = try await snapshot("bubble-week-light")
+        state.openDaily()
+        theme.setDarkMode(true)
+        CornerController.applyBoardAppearance(darkMode: true, to: window, frame: frame, hosting: hosting)
+        guard let container = hosting.superview, let mask = container.layer?.mask as? CAShapeLayer,
+              let leftArm = try named("robotFrame.leftArm", in: frame.layer) as? CAShapeLayer,
+              let rightArm = try named("robotFrame.rightArm", in: frame.layer) as? CAShapeLayer else {
+            throw failure("Missing Bubble window mask or robot arms")
+        }
+        try expect(pathMatches(mask.path, BoardWindowChrome.revealPath(in: hosting.bounds, bubble: true))
+                   && !leftArm.isHidden && !rightArm.isHidden && leftArm.opacity == 1 && rightArm.opacity == 1,
+                   "Switching the mounted board keeps both arms visible and uses the Bubble clip immediately")
+        try expect(leftArm.frame.midX < container.frame.minX && rightArm.frame.midX > container.frame.maxX,
+                   "Robot hands sit outside the reading surface")
+        window.setContentSize(CGSize(width: 950, height: 625))
+        await settle(frame)
+        try expect(pathMatches(mask.path, BoardWindowChrome.revealPath(in: hosting.bounds, bubble: true))
+                   && rightArm.frame.midX > container.frame.maxX, "Resize keeps the Bubble rim and hands attached")
+        window.setFrame(bounds, display: false)
+        await settle(frame)
         theme.setWorkspaceStyle(.classic)
         state.openCapture(task.id)
         guard let draft = state.selectedDraft else { throw failure("The selected task should mount its local draft") }
@@ -449,12 +478,218 @@ private final class ChromeFixtureMagnify: NSEvent {
         let returned = try await snapshot("restored-classic-task")
         try expectDraft()
         let restoredDifference = try changedPixelRatio(classic, returned)
-        try expect(!outline.isHidden && restoredDifference < 0.025
+        try expect(!outline.isHidden && restoredDifference < 0.025 && pathMatches(mask.path, BoardWindowChrome.path(in: hosting.bounds))
                    && ThemeSettings(defaults: defaults, offersBubbleStyle: true).workspaceStyle == .classic,
                    "Switching back restores the Classic task artwork, chrome and saved preference (\(restoredDifference))")
         evidence.append(["file": "bubble-task.png", "classic": "classic-task.png",
                          "classicDifference": difference, "restoreDifference": restoredDifference,
                          "width": 400, "height": 480])
+    }
+
+    private static func bounds(of control: NSObject) -> CGRect {
+        let selector = NSSelectorFromString("accessibilityFrame")
+        typealias Frame = @convention(c) (AnyObject, Selector) -> CGRect
+        return unsafeBitCast(control.method(for: selector), to: Frame.self)(control, selector)
+    }
+
+    /// Keep one production header and its open export submenu mounted through
+    /// expansion and restoration. Reopening per size would lose the regression.
+    private static func responsiveHeader(window: NSWindow, host: NSView, state: AppState) async throws {
+        let compact = window.frame
+        func rect(_ id: String, role: NSAccessibility.Role = .button) async throws -> CGRect {
+            bounds(of: try await bubbleControl(in: host, named: id, role: role))
+        }
+        func tabs() async throws -> [CGRect] {
+            var result: [CGRect] = []
+            for id in ["primary-workspace", "primary-today", "primary-inbox"] { result.append(try await rect(id)) }
+            return result
+        }
+        func contained(_ frame: CGRect) -> Bool {
+            !frame.isEmpty && window.frame.insetBy(dx: -1, dy: -1).contains(frame)
+        }
+
+        func verifyToolbar(search: CGRect) async throws -> CGRect {
+            let settings = try await rect("board-settings")
+            let record = try await rect("timeline-auto-capture")
+            let create = try await rect("timeline-action-add")
+            let project = try await rect("Project, Juniper Coffee")
+            try expect(contained(settings) && settings.minX >= search.maxX && abs(settings.midY - search.midY) <= 3
+                       && settings.maxX > window.frame.maxX - 32 && abs(settings.midY - record.midY) > 20,
+                       "Settings ends the Search row at \(window.frame.width) pt: \(settings), \(search)")
+            try expect(contained(project) && project.minX >= record.maxX - 1 && project.maxX <= create.minX + 1
+                       && abs(project.midY - record.midY) <= 3,
+                       "The selected project stays legible between Record and New: \(project), \(record), \(create)")
+            return project
+        }
+
+        try expect(state.navigateProject("Juniper Coffee"), "Select a project for the header fixture")
+        await settle(host)
+        let compactSearch = try await rect("global-search", role: .textField)
+        let compactProject = try await verifyToolbar(search: compactSearch)
+        let compactTabs = try await tabs()
+        try await pressBubbleControl("board-more", in: host)
+        try await pressBubbleControl(DaBinMenuHeading.timelineExport.rawValue, in: host)
+        let compactAction = try await rect("Copy selected week")
+        let compactOpener = try await rect("board-more")
+        try expect(contained(compactAction), "The nested export action fits the compact board")
+
+        window.setContentSize(CGSize(width: 1040, height: 650))
+        await settle(host)
+        let wideTabs = try await tabs()
+        let wideSearch = try await rect("global-search", role: .textField)
+        let wideProject = try await verifyToolbar(search: wideSearch)
+        try expect(wideProject.width > 200 && wideProject.width > compactProject.width,
+                   "The expanded project picker has room for long names: \(compactProject) to \(wideProject)")
+        let wideOpener = try await rect("board-more")
+        let wideAction = try await rect("Copy selected week")
+        let parent = try await rect(DaBinMenuHeading.timelineExport.rawValue)
+        try expect(wideSearch.width - compactSearch.width > (window.frame.width - compact.width) * 0.8,
+                   "Search grows with the available workspace: \(compactSearch) to \(wideSearch)")
+        try expect(wideTabs.allSatisfy(contained) && wideTabs[0].minX < window.frame.minX + 30
+                   && wideTabs[2].maxX > window.frame.maxX - 30
+                   && zip(wideTabs, wideTabs.dropFirst()).allSatisfy { $0.maxX <= $1.minX + 1 },
+                   "The main tab targets span the expanded board without overlapping: \(wideTabs)")
+        try expect(contained(wideAction) && contained(parent) && parent.maxX <= wideAction.minX + 1
+                   && wideAction.midX > compactAction.midX + (wideOpener.midX - compactOpener.midX) * 0.65,
+                   "The open submenu moves with its trailing trigger and shares the expanded panel with its parent: \(parent), \(wideAction)")
+
+        window.setFrame(compact, display: true)
+        await settle(host)
+        let restoredAction = try await rect("Copy selected week")
+        let restoredTabs = try await tabs()
+        try expect(contained(restoredAction) && abs(restoredAction.midX - compactAction.midX) < 2
+                   && restoredTabs == compactTabs && state.route == .daily,
+                   "Restoring the compact board preserves the submenu and its originating view")
+        try await pressBubbleControl("board-more", in: host)
+        try expect(state.navigateProject(nil), "Restore all projects before exercising the card menus")
+        await settle(host)
+        let recordFrame = try await rect("timeline-auto-capture")
+        state.autoCapture.setClipboardEnabled(true)
+        defer { state.autoCapture.setClipboardEnabled(false) }
+        await settle(host)
+        let running = try await rect("Pause Auto Capture")
+        try expect(state.autoCapture.isRunning && running == recordFrame,
+                   "The live recording control keeps its target in the toolbar")
+        try await pressBubbleControl("timeline-auto-capture", in: host)
+        let paused = try await rect("Resume Auto Capture")
+        try expect(state.autoCapture.settings.isPaused && !state.autoCapture.isRunning && paused == recordFrame,
+                   "The recording button pauses the local fixture and keeps its position")
+        try await pressBubbleControl("timeline-auto-capture", in: host)
+        let resumed = try await rect("Pause Auto Capture")
+        try expect(state.autoCapture.isRunning && resumed == recordFrame,
+                   "The same button resumes recording without shifting the toolbar")
+    }
+
+    private static func responsiveProjectPicker(window: NSWindow, host: NSView, state: AppState) async throws {
+        for index in 1...12 {
+            try state.workspace.createProject(name: "Menu resize sample \(index)", colorHex: "7168DB")
+        }
+        state.openDaily()
+        window.setContentSize(CGSize(width: 400, height: 430))
+        await settle(host)
+        try await pressBubbleControl("workspace-project-picker", in: host)
+
+        func projectSearch(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.accessibilityIdentifier() == "project-picker-search" { return field }
+            return view.subviews.lazy.compactMap { projectSearch(in: $0) }.first
+        }
+        func measure() async throws -> CGFloat {
+            guard let field = projectSearch(in: host) else { throw failure("The active project menu lost its search field") }
+            let search = window.convertToScreen(field.convert(field.bounds, to: nil))
+            let firstAction = bounds(of: try await bubbleControl(in: host, named: "project-picker-new"))
+            let importAction = bounds(of: try await bubbleControl(in: host, named: "project-picker-import-codex"))
+            let choices = bounds(of: try await bubbleControl(in: host, named: "project-picker-choices", role: .scrollArea))
+            let lastAction = bounds(of: try await bubbleControl(in: host, named: "project-picker-archived"))
+            let content = bounds(of: try await bubbleControl(in: host, named: "timeline-date"))
+            try expect(window.frame.contains(search) && window.frame.contains(lastAction)
+                       && lastAction.minY >= content.maxY - 1 && firstAction.maxY < search.minY,
+                       "Project search and footer commands stay visible above content at \(window.frame.size): \(search), \(lastAction), \(content)")
+            try expect(window.frame.contains(choices) && !choices.isEmpty
+                       && window.frame.contains(importAction) && firstAction.minY >= importAction.maxY - 1
+                       && importAction.minY >= lastAction.maxY - 1,
+                       "The project menu keeps room for a full choice and its Codex import command at \(window.frame.size)")
+            return search.minY - firstAction.maxY
+        }
+        let short = try await measure()
+        let previousExpand = state.onToggleExpandedWindow
+        defer { state.onToggleExpandedWindow = previousExpand }
+        state.onToggleExpandedWindow = { window.setContentSize(CGSize(width: 950, height: 760)) }
+        let expand = bounds(of: try await bubbleControl(in: host, named: "window-expand"))
+        let pointer = CGPoint(x: expand.midX, y: expand.midY)
+        NSApp.postEvent(event(.leftMouseDown, screen: pointer, window: window), atStart: false)
+        NSApp.postEvent(event(.leftMouseUp, screen: pointer, window: window), atStart: false)
+        await settle(host)
+        try expect(window.frame.size == CGSize(width: 950, height: 760),
+                   "The Expand button handles a native pointer click while the project menu is open")
+        let tall = try await measure()
+        try expect(tall > short + 100, "A tall board exposes more project choices in the open menu: \(short) to \(tall)")
+        guard let field = projectSearch(in: host), window.makeFirstResponder(field),
+              let editor = field.currentEditor() as? NSTextView, let lastProject = state.projectNames.last else {
+            throw failure("The open project search needs its own native field editor for arrow-key navigation")
+        }
+        func key(_ code: UInt16, _ text: String) {
+            let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+            editor.interpretKeyEvents([key])
+        }
+        for _ in 0..<(state.projectNames.count + 2) {
+            key(125, "\u{f701}")
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        await settle(host)
+        func expectLastProjectVisible() async throws {
+            let row = bounds(of: try await bubbleControl(in: host, named: "Project " + lastProject))
+            let viewport = bounds(of: try await bubbleControl(in: host, named: "project-picker-choices", role: .scrollArea))
+            try expect(!row.isEmpty && viewport.insetBy(dx: -1, dy: -1).contains(row),
+                       "The last keyboard-highlighted project fits its scroll viewport at \(window.frame.size): \(row) in \(viewport)")
+        }
+        try await expectLastProjectVisible()
+        window.setContentSize(CGSize(width: 420, height: 430))
+        await settle(host)
+        let narrow = try await measure()
+        try expect(tall > narrow + 100, "Shrinking restores a compact choices area that accommodates the highlighted name")
+        try await expectLastProjectVisible()
+        key(36, "\r")
+        await settle(host)
+        try expect(state.libraryProject == lastProject, "Return opens the same keyboard-selected project after shrinking")
+        try await pressBubbleControl("workspace-project-picker", in: host)
+        try await pressBubbleControl("project-picker-manage", in: host)
+        try expect(state.showingProjectManagement, "The compact project command still opens the manager after live resizing")
+        state.handleProjectManagementBack()
+    }
+
+    private static func responsiveCardMenu(window: NSWindow, host: NSView, state: AppState) async throws {
+        let compact = window.frame
+        window.setContentSize(CGSize(width: 720, height: 650))
+        await settle(host)
+        var rightCard: String?
+        for capture in state.store.captures {
+            let id = "capture-more-" + capture.id.uuidString
+            if let control = try? await bubbleControl(in: host, named: id), bounds(of: control).midX > window.frame.midX {
+                rightCard = id
+                break
+            }
+        }
+        guard let rightCard else { throw failure("Missing a capture in the second daily column") }
+        try await pressBubbleControl(rightCard, in: host)
+        try await pressBubbleControl(DaBinMenuHeading.projectChoice.rawValue, in: host)
+        func projectOption() async throws -> CGRect {
+            bounds(of: try await bubbleControl(in: host, named: "Unfiled"))
+        }
+        let initial = try await projectOption()
+        try expect(!initial.isEmpty && initial.minX >= window.frame.midX && initial.maxX <= window.frame.maxX,
+                   "The open project submenu belongs to the second capture column: \(initial)")
+
+        window.setContentSize(CGSize(width: 920, height: 650))
+        await settle(host)
+        let expanded = try await projectOption()
+        try expect(expanded.minX >= window.frame.midX && expanded.maxX <= window.frame.maxX
+                   && expanded.midX - initial.midX >= 95,
+                   "Resizing keeps the chosen card submenu inside its moving column: \(initial) to \(expanded)")
+        try await pressBubbleControl(rightCard, in: host)
+        window.setFrame(compact, display: true)
+        await settle(host)
     }
 
     /// The actual board owns these pickers and sheets. The archive, app state,
@@ -497,11 +732,10 @@ private final class ChromeFixtureMagnify: NSEvent {
         }
         state.openDaily()
         await settle(host)
-        func bounds(of control: NSObject) -> CGRect {
-            let selector = NSSelectorFromString("accessibilityFrame")
-            typealias Frame = @convention(c) (AnyObject, Selector) -> CGRect
-            return unsafeBitCast(control.method(for: selector), to: Frame.self)(control, selector)
-        }
+        try expect(win.contentView?.bounds.size == CGSize(width: 400, height: 480),
+                   "Hosting the board must preserve the requested compact window, including room for its open menu: \(win.frame)")
+        try await responsiveHeader(window: win, host: host, state: state)
+        try await responsiveCardMenu(window: win, host: host, state: state)
         win.setContentSize(CGSize(width: 380, height: 480))
         await settle(host)
         let search = try await bubbleControl(in: host, named: "global-search", role: .textField)
@@ -575,6 +809,7 @@ private final class ChromeFixtureMagnify: NSEvent {
         _ = try await bubbleControl(in: host, named: "tutorial-next")
         try await pressBubbleControl("tutorial-exit", in: host)
         try expect(!tutorial.isPresented && !win.isKeyWindow, "Walkthrough exits without claiming the desktop keyboard")
+        try await responsiveProjectPicker(window: win, host: host, state: state)
     }
 
     /// Optional native WindowServer regression. The receiver is an opaque test
@@ -704,11 +939,16 @@ private final class ChromeFixtureMagnify: NSEvent {
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
         let store = try CaptureStore(root: root)
         _ = try store.capture(text: "Use warm ivory.", projectName: "Field Notes")
+        // Captions no longer displays tasks. Keep two actual captions in the
+        // fixture so the responsive card menu can exercise its second column.
+        _ = try store.capture(text: "Leave room for the title.", projectName: "Field Notes")
         let proof = try store.createTask(text: "Review the proof", projectName: "Juniper Coffee")
         _ = try store.appendComment(proof, text: "Check the wordmark on uncoated stock.")
         let previews = PreviewService(store: store, defaults: defaults), client = ChromeFixtureReminders()
+        let fixtureClipboard = NSPasteboard(name: .init("DaBinChromeQA." + UUID().uuidString))
+        defer { fixtureClipboard.releaseGlobally() }
         let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
-            pasteboardProvider: { fatalError("Chrome QA must not read the clipboard") }, sourceApplicationProvider: { nil })
+            pasteboardProvider: { fixtureClipboard }, sourceApplicationProvider: { nil })
         let state = AppState(store: store, previews: previews,
             reminders: ReminderService(store: store, client: client), autoCapture: auto,
             captureClipboard: CaptureClipboardService(writer: { _ in fatalError("Chrome QA must not write the clipboard") }))

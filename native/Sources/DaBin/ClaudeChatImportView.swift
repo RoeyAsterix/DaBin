@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor struct ClaudeChatImportView: View {
     let project: String?
+    let runImport: AIWorkManualImportRunner
     let save: (AIWorkReceipt) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var preview: ClaudeChatImport.Preview?
@@ -14,8 +15,10 @@ import UniformTypeIdentifiers
     @State private var status = ""
     @State private var error: String?
 
-    init(project: String?, save: @escaping (AIWorkReceipt) async throws -> Void) {
+    init(project: String?, runImport: @escaping AIWorkManualImportRunner = { try await $0() },
+         save: @escaping (AIWorkReceipt) async throws -> Void) {
         self.project = project
+        self.runImport = runImport
         self.save = save
     }
 
@@ -178,19 +181,21 @@ import UniformTypeIdentifiers
             defer { busy = false }
             var completed = 0
             do {
-                for chat in preview.conversations where selection.contains(chat.id) {
-                    for exchange in chat.exchanges {
-                        let work = exchange.provenance(for: nil)
-                        if let file = attachments[work.captureID] {
-                            let attachment = try await ClaudeChatImport.attachmentReceipt(for: work, file: file)
-                            try await save(exchange)
-                            try await save(attachment)
-                        } else {
-                            try await save(exchange)
+                try await runImport {
+                    for chat in preview.conversations where selection.contains(chat.id) {
+                        for exchange in chat.exchanges {
+                            let work = exchange.provenance(for: nil)
+                            if let file = attachments[work.captureID] {
+                                let attachment = try await ClaudeChatImport.attachmentReceipt(for: work, file: file)
+                                try await save(exchange)
+                                try await save(attachment)
+                            } else {
+                                try await save(exchange)
+                            }
                         }
+                        selection.remove(chat.id)
+                        completed += 1
                     }
-                    selection.remove(chat.id)
-                    completed += 1
                 }
                 status = completed == 1 ? "Selected chat is saved in DaBin." : "Selected chats are saved in DaBin."
             } catch {

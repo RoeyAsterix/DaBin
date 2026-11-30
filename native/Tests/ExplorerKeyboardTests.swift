@@ -48,7 +48,7 @@ import SwiftUI
     }
 }
 
-/// Native List keyboard integration, not direct state/handler invocation.
+/// Native grouped-scroll keyboard integration, not direct state/handler invocation.
 /// The only key/mouse events are sent to this process's synthetic window. All
 /// captures/preferences are temporary; no real clipboard or user archive.
 @main @MainActor private final class ExplorerKeyboardTests: NSObject, NSApplicationDelegate {
@@ -92,10 +92,12 @@ import SwiftUI
         view.layoutSubtreeIfNeeded()
     }
 
-    private static func findTable(in view: NSView) -> NSTableView? {
-        if let table = view as? NSTableView { return table }
-        return view.subviews.lazy.compactMap { findTable(in: $0) }.first
+    private static func viewport(in view: NSView) -> WorkspaceLazyViewportView? {
+        if let viewport = view as? WorkspaceLazyViewportView { return viewport }
+        return view.subviews.lazy.compactMap { viewport(in: $0) }.first
     }
+
+    private static func rowID(_ id: UUID) -> String { "capture:" + id.uuidString }
 
     private static func nodes(in view: NSView) -> [ExplorerKeyboardAX] {
         var seen = Set<ObjectIdentifier>()
@@ -112,21 +114,22 @@ import SwiftUI
         return result
     }
 
-    /// Only inspect rows AppKit has already materialized; traversing the whole
-    /// table's AX children can create the offscreen rows under test.
-    private static func control(for id: UUID, in table: NSTableView, prefix: String = "workspace-item-") -> ExplorerKeyboardAX? {
-        var result: ExplorerKeyboardAX?
-        table.enumerateAvailableRowViews { row, _ in
-            guard result == nil else { return }
-            result = nodes(in: row).first { $0.identifier == prefix + id.uuidString }
-        }
-        return result
+    /// Inspect only the mounted lazy subtree after its semantic marker exists.
+    /// Unlike asking a List for every AX row, this does not request offscreen
+    /// groups. Visibility and realization are measured from native frames.
+    private static func control(for id: UUID, in viewport: WorkspaceLazyViewportView,
+                                prefix: String = "workspace-item-") -> ExplorerKeyboardAX? {
+        guard viewport.materializedRows[rowID(id)] != nil,
+              let document = viewport.scrollView?.documentView else { return nil }
+        // SwiftUI exposes descendants through the owning host, not necessarily
+        // through NSScrollView.documentView's native accessibility wrapper.
+        let host = viewport.window?.contentView ?? document
+        return nodes(in: host).first { $0.identifier == prefix + id.uuidString }
     }
 
-    private static func visible(_ id: UUID, in table: NSTableView, window: NSWindow) -> Bool {
-        guard let control = control(for: id, in: table), !control.frame.isEmpty else { return false }
-        let viewport = window.convertToScreen(table.convert(table.visibleRect, to: nil))
-        return viewport.intersects(control.frame)
+    private static func visible(_ id: UUID, in viewport: WorkspaceLazyViewportView) -> Bool {
+        guard let frame = viewport.materializedRows[rowID(id)], let scroll = viewport.scrollView else { return false }
+        return frame.intersects(scroll.contentView.bounds)
     }
 
     private static func click(_ control: ExplorerKeyboardAX, in window: NSWindow,
@@ -230,13 +233,12 @@ import SwiftUI
         window.makeKey()
         try await settle(hosting)
         try expect(window.isKeyWindow, "The synthetic fixture receives keyboard focus (active: \(NSApp.isActive), responder: \(String(describing: window.firstResponder)))")
-        guard let table = findTable(in: hosting), let scroll = table.enclosingScrollView,
-              let initialControl = control(for: initial.id, in: table) else {
+        guard let viewport = viewport(in: hosting), let scroll = viewport.scrollView else {
             throw NSError(domain: "ExplorerKeyboardTests", code: 902,
-                          userInfo: [NSLocalizedDescriptionKey: "Project restoration did not materialize its selected capture in the native List"])
+                          userInfo: [NSLocalizedDescriptionKey: "Project restoration did not materialize its selected capture in the bounded native viewport"])
         }
-        try expect(visible(restored.id, in: table, window: window), "Restored project selection is visible")
-        guard let restoredControl = control(for: restored.id, in: table) else {
+        try expect(visible(restored.id, in: viewport), "Restored project selection is visible")
+        guard let restoredControl = control(for: restored.id, in: viewport) else {
             throw NSError(domain: "ExplorerKeyboardTests", code: 903,
                 userInfo: [NSLocalizedDescriptionKey: "The visible restored row has no native content-opening target"])
         }
@@ -258,80 +260,114 @@ import SwiftUI
         try expect(state.route == .library && state.libraryProject == project && state.filter == filter
             && state.workspace.selectedCaptureID == restored.id && state.navigationHistory.index == historyIndex,
             "Back restores the Explorer scope and selected capture after an ordinary content open")
-        try expect(findTable(in: hosting) === table && visible(restored.id, in: table, window: window),
-            "The restored Explorer retains its native virtualized table and visible selected row")
+        try expect(Self.viewport(in: hosting) === viewport && visible(restored.id, in: viewport),
+            "The restored Explorer retains its native bounded viewport and visible selected row")
+        guard let initialControl = control(for: initial.id, in: viewport) else {
+            throw NSError(domain: "ExplorerKeyboardTests", code: 904,
+                userInfo: [NSLocalizedDescriptionKey: "The current restored viewport has no adjacent selection target"])
+        }
         try click(initialControl, in: window, modifiers: .command)
         try await settle(hosting)
         try expect(state.workspace.selectedCaptureID == initial.id && state.route == .library,
                    "A real Command-click selects the expanded row without opening details; route=\(state.route), selected=\(state.workspace.selectedCaptureID?.uuidString ?? "none")")
-        print("FOCUS after click: \(String(describing: window.firstResponder)); active \(NSApp.isActive); native selection \(table.selectedRowIndexes); selected \(state.workspace.selectedCaptureID?.uuidString ?? "none")")
+        print("FOCUS after click: \(String(describing: window.firstResponder)); active \(NSApp.isActive); materialized rows \(viewport.materializedRows.count); selected \(state.workspace.selectedCaptureID?.uuidString ?? "none")")
 
+        var measuredKeyboardFrames: [UUID: NSRect] = [:]
         for index in 40...59 {
             try key("\u{F701}", code: 125, in: window)
             try await settle(hosting, milliseconds: 70)
             try expect(state.workspace.selectedCaptureID == initialOrder[index].id,
-                       "Arrow Down selects logical capture \(index) through the actual native responder (selected: \(state.workspace.selectedCaptureID?.uuidString ?? "none"), expected: \(initialOrder[index].id), responder: \(String(describing: window.firstResponder)), native selection: \(table.selectedRowIndexes))")
-            try expect(visible(initialOrder[index].id, in: table, window: window),
+                       "Arrow Down selects logical capture \(index) through the actual native responder (selected: \(state.workspace.selectedCaptureID?.uuidString ?? "none"), expected: \(initialOrder[index].id), responder: \(String(describing: window.firstResponder)), materialized rows: \(viewport.materializedRows.count))")
+            try expect(visible(initialOrder[index].id, in: viewport),
                        "Arrow Down scrolls capture \(index) into the recycled native viewport")
+            measuredKeyboardFrames[initialOrder[index].id] = viewport.materializedRows[rowID(initialOrder[index].id)]
         }
-        try expect(control(for: initial.id, in: table) == nil,
-                   "The original row is truly recycled after keyboard navigation, not retained offscreen")
+        try expect(!visible(initial.id, in: viewport) && viewport.materializedRows.count <= 64,
+                   "Keyboard traversal leaves the original row offscreen while grouped native realization stays bounded")
         for index in stride(from: 58, through: 39, by: -1) {
             try key("\u{F700}", code: 126, in: window)
             try await settle(hosting, milliseconds: 70)
             try expect(state.workspace.selectedCaptureID == initialOrder[index].id,
                        "Arrow Up restores logical capture \(index), including a previously recycled row")
         }
-        try expect(visible(initial.id, in: table, window: window), "Returning with Arrow Up rematerializes and reveals the original row")
+        try expect(visible(initial.id, in: viewport), "Returning with Arrow Up rematerializes and reveals the original row")
 
         // A store mutation arms viewport preservation. A subsequent real local
         // key event must cancel it so the requested row stays in view after the
         // entire 0.6-second restoration window, not snap back to the old anchor.
         let beforeMoveY = scroll.contentView.bounds.minY
+        let formerViewportHeight = scroll.contentView.bounds.height
+        // Reuse real frames measured during the first native Down traversal.
+        // Five short cards may legitimately fit without any scroll. A target
+        // beyond two viewports cannot stay fully visible unless the clip moves
+        // beyond the entire former viewport, even with minimal reveal behavior.
+        guard let farTarget = initialOrder[40...59].first(where: {
+            measuredKeyboardFrames[$0.id].map { $0.minY - beforeMoveY > formerViewportHeight * 2 } == true
+        }), let measuredFarFrame = measuredKeyboardFrames[farTarget.id] else {
+            throw NSError(domain: "ExplorerKeyboardTests", code: 905,
+                userInfo: [NSLocalizedDescriptionKey: "Native fixture has no measured far target beyond two viewports: beforeY=\(beforeMoveY), height=\(formerViewportHeight), frames=\(measuredKeyboardFrames)"])
+        }
+        let mutationStarted = ProcessInfo.processInfo.systemUptime
         _ = try store.capture(text: "An automatic fixture arriving during keyboard reading", at: date.addingTimeInterval(200),
                               receipt: .automatic(.automaticClipboard), projectName: state.libraryProject)
         let currentOrder = ordered(state)
         let selectedIndex = currentOrder.firstIndex { $0.id == initial.id }!
-        let afterInsertionTarget = currentOrder[selectedIndex + 5]
+        let targetIndex = currentOrder.firstIndex { $0.id == farTarget.id }!
+        let moveCount = targetIndex - selectedIndex
+        let afterInsertionTarget = currentOrder[targetIndex]
+        try expect(moveCount > 0 && moveCount <= 20
+                   && measuredFarFrame.minY - beforeMoveY > formerViewportHeight * 2,
+            "The native measured destination lies beyond two complete viewports before insertion")
         // Move farther than the entire former viewport, during the guard's
-        // 0.6-second lifetime. macOS List need not center its native row exactly;
+        // 0.6-second lifetime. The native viewport need not center its row exactly;
         // the real contract is honoring navigation without snapping back.
-        for offset in 1...5 {
+        for offset in 1...moveCount {
             try key("\u{F701}", code: 125, in: window)
-            try await settle(hosting, milliseconds: 70)
+            try await settle(hosting, milliseconds: 20)
             try expect(state.workspace.selectedCaptureID == currentOrder[selectedIndex + offset].id,
                        "A real keyboard move wins over the pending insertion anchor (step \(offset))")
         }
+        let issuedWithin = ProcessInfo.processInfo.systemUptime - mutationStarted
+        try expect(issuedWithin < 0.6,
+            "All \(moveCount) deliberate native keys reach the far destination before the 0.6-second insertion guard expires (\(issuedWithin)s)")
         try await settle(hosting, milliseconds: 750)
+        let finalViewport = [
+            "selected=\(state.workspace.selectedCaptureID?.uuidString ?? "none"), expected=\(afterInsertionTarget.id)",
+            "visible=\(visible(afterInsertionTarget.id, in: viewport)), clip=\(scroll.contentView.bounds)",
+            "targetFrame=\(String(describing: viewport.materializedRows[rowID(afterInsertionTarget.id)]))",
+            "formerFrame=\(String(describing: viewport.materializedRows[rowID(initial.id)])), beforeY=\(beforeMoveY), deltaY=\(scroll.contentView.bounds.minY - beforeMoveY), formerViewportHeight=\(formerViewportHeight)",
+            "nativeMeasuredFarFrame=\(measuredFarFrame), keyCount=\(moveCount), keySeconds=\(issuedWithin)",
+            "anchor=\(String(describing: WorkspaceZoomScrollAnchors.remember(near: viewport)))",
+            "history=\(String(describing: state.workspaceViewport))"
+        ].joined(separator: "; ")
         try expect(state.workspace.selectedCaptureID == afterInsertionTarget.id
-                   && visible(afterInsertionTarget.id, in: table, window: window),
-                   "Intentional keyboard selection remains visible after the viewport guard expires")
+                   && visible(afterInsertionTarget.id, in: viewport),
+                   "Intentional keyboard selection remains visible after the viewport guard expires; " + finalViewport)
         try expect(scroll.contentView.bounds.minY - beforeMoveY > scroll.contentView.bounds.height
-                   && !visible(initial.id, in: table, window: window),
-                   "After guard expiry navigation stays beyond the entire former viewport, with the former selection offscreen")
+                   && !visible(initial.id, in: viewport),
+                   "After guard expiry navigation stays beyond the entire former viewport, with the former selection offscreen; " + finalViewport)
         try key("\r", code: 36, in: window)
         try await settle(hosting)
         try expect(state.route == .detail && state.selectedCapture?.id == afterInsertionTarget.id,
                    "Return opens the keyboard-selected recycled capture, not a stale row")
-        var availableRows = 0
-        table.enumerateAvailableRowViews { _, _ in availableRows += 1 }
-        try expect(availableRows < 30 && table.numberOfRows >= 97,
-                   "Keyboard traversal keeps native rows bounded while preserving every logical item")
+        let availableRows = viewport.materializedRows.count
+        try expect(availableRows > 0 && availableRows <= 64,
+                   "Keyboard traversal keeps grouped native realization bounded")
+        try expect(Set(viewport.logicalRowIDs.filter { $0.hasPrefix("capture:") }) == Set(store.captures.map { rowID($0.id) }),
+                   "The bounded viewport preserves every logical capture after live insertion")
         state.back()
         state.workspace.selectedCaptureID = restored.id
         hosting.rootView = ExplorerScreen(state: state).environment(\.daBinWorkspaceStyle, .bubble)
         try await settle(hosting, milliseconds: 200)
-        guard let bubbleTable = findTable(in: hosting),
-              let targetRow = ordered(state).firstIndex(where: { $0.id == restored.id }) else {
+        guard let bubbleViewport = Self.viewport(in: hosting) else {
             throw NSError(domain: "ExplorerKeyboardTests", code: 905)
         }
-        // The native list may have recycled the target row during keyboard traversal.
-        if control(for: restored.id, in: bubbleTable) == nil {
-            let groupHeaders = bubbleTable.numberOfRows - ordered(state).count
-            bubbleTable.scrollRowToVisible(min(targetRow + groupHeaders, bubbleTable.numberOfRows - 1))
-            try await settle(hosting)
+        // The bounded group may have been released during keyboard traversal.
+        if !visible(restored.id, in: bubbleViewport) {
+            bubbleViewport.reveal(rowID: rowID(restored.id))
+            try await settle(hosting, milliseconds: 250)
         }
-        guard let title = control(for: restored.id, in: bubbleTable, prefix: "capture-open-title-"),
+        guard let title = control(for: restored.id, in: bubbleViewport, prefix: "capture-open-title-"),
               title.frame.width > 0, title.frame.height > 0 else {
             throw NSError(domain: "ExplorerKeyboardTests", code: 906,
                           userInfo: [NSLocalizedDescriptionKey: "The Bubble title has no usable native open target"])
@@ -341,14 +377,41 @@ import SwiftUI
         try await settle(hosting)
         try expect(state.route == .library && state.workspace.selectedCaptureID == restored.id,
                    "Command-click on the Bubble title selects the owning Explorer row")
+        // A visible native field editor must hand focus back on an explicit
+        // row click; delayed mounts must still defer to ongoing text entry.
+        let editor = NSTextField(string: "input")
+        editor.frame = NSRect(x: 750, y: 15, width: 180, height: 24)
+        hosting.addSubview(editor)
+        defer { editor.removeFromSuperview() }
+        try click(ExplorerKeyboardAX(object: editor), in: window)
+        try await settle(hosting)
+        try expect(window.firstResponder is NSTextView, "A real text-field click owns the native field editor before the row handoff")
+        try key("x", code: 7, in: window)
+        try await settle(hosting, milliseconds: 70)
+        try expect(editor.stringValue.contains("x") && editor.stringValue != "input",
+                   "Real typing stays in the active native text field before a deliberate card click")
         try click(title, in: window)
         try await settle(hosting)
         try expect(state.route == .library && state.workspace.selectedCaptureID == restored.id,
                    "Single-click on the Bubble title previews the item in the wide Inspector")
+        try expect(!(window.firstResponder is NSTextView),
+                   "The explicit card click hands native focus back from the field editor to the card")
+        let bubbleOrder = ordered(state)
+        let restoredIndex = bubbleOrder.firstIndex { $0.id == restored.id }!
+        let next = bubbleOrder[restoredIndex + 1]
+        try key("\u{F701}", code: 125, in: window)
+        try await settle(hosting, milliseconds: 70)
+        try expect(state.workspace.selectedCaptureID == next.id && visible(next.id, in: bubbleViewport),
+                   "Real Arrow Down after text-field-to-card handoff reaches the next logical card")
+        try key("\u{F700}", code: 126, in: window)
+        try await settle(hosting, milliseconds: 70)
+        try expect(state.workspace.selectedCaptureID == restored.id && visible(restored.id, in: bubbleViewport),
+                   "Real Arrow Up returns focus to the clicked card before Return")
+        editor.removeFromSuperview()
         try key("\r", code: 36, in: window)
         try await settle(hosting)
         try expect(state.route == .detail && state.selectedCapture?.id == restored.id,
                    "Return opens the capture after a Bubble title click")
-        print("PASS: \(checks) native Explorer keyboard checks; ordinary content open/Back, Command-click selection, 45 Up/Down transitions, recycled rows, project restoration, incoming capture, viewport-guard cancellation, and Return. Available rows: \(availableRows).")
+        print("PASS: \(checks) native Explorer keyboard checks; ordinary content open/Back, Command-click selection, \(40 + moveCount) Up/Down transitions, bounded grouped rows, project restoration, incoming capture, viewport-guard cancellation, and Return. Available rows: \(availableRows). Intake keys: \(moveCount), seconds: \(issuedWithin).")
     }
 }

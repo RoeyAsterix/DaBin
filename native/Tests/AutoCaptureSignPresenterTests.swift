@@ -1048,10 +1048,16 @@ private struct AutoCaptureSignPresenterTests {
             duplicateInterval: 0.1
         )
         defer { service.shutdown() }
+        let presenter = AutoCaptureRobotPresenter(primaryScreen: { builtIn }, reduceMotion: { false },
+            signDeck: AutoCaptureSignDeck(seed: 185), announce: { _ in })
+        defer { presenter.shutdown() }
         var receipts: [AutoCaptureSignReceipt] = []
         var failures: [String] = []
         service.onSaved = { action in
-            if let receipt = AutoCaptureSignReceipt(savedAction: action) { receipts.append(receipt) }
+            if let receipt = AutoCaptureSignReceipt(savedAction: action) {
+                receipts.append(receipt)
+                _ = presenter.present(confirmation: receipt)
+            }
         }
         service.onFailure = { failures.append($0) }
         service.start()
@@ -1071,14 +1077,44 @@ private struct AutoCaptureSignPresenterTests {
         monitor.emit(screenshot)
         try await waitUntil { receipts.count == 2 }
         try expect(receipts.last == AutoCaptureSignReceipt(kind: .screenshot)
-                   && store.captures.count == 2,
-                   "A durable fake-monitor screenshot emits one typed screenshot receipt")
+                   && store.captures.count == 2 && presenter.performanceStartCount == 1
+                   && presenter.currentSignReceipt == AutoCaptureSignReceipt(kind: .mixed, count: 2),
+                   "A durable screenshot merges with the earlier clipboard receipt in the same visible performance")
 
         let receiptCount = receipts.count
         monitor.emit(screenshotFolder.appendingPathComponent("Missing screenshot fixture.png"))
         try await waitUntil { !failures.isEmpty }
-        try expect(receipts.count == receiptCount,
-                   "A failed screenshot import never emits a positive confirmation receipt")
+        try expect(receipts.count == receiptCount && presenter.performanceStartCount == 1
+                   && presenter.currentSignReceipt?.count == 2,
+                   "A failed screenshot import cannot start a performance or increment an existing sign")
+
+        var played = Set<AutoCaptureSignReaction>()
+        if let first = presenter.currentSignPerformance?.reaction { played.insert(first) }
+        for index in 1..<AutoCaptureSignReaction.companionReactions.count {
+            presenter.setConfirmationEnabled(false)
+            presenter.setConfirmationEnabled(true)
+            let before = receipts.count
+            privateBoard.clearContents()
+            privateBoard.setString("Fictional separate caption \(index)", forType: .string)
+            service.pollNow()
+            try await waitUntil { receipts.count == before + 1 }
+            guard let reaction = presenter.currentSignPerformance?.reaction else {
+                throw NSError(domain: "DaBinAutoCaptureSignPresenterTests", code: 79,
+                              userInfo: [NSLocalizedDescriptionKey: "A committed automatic action had no sign."])
+            }
+            played.insert(reaction)
+        }
+        try expect(played == Set(AutoCaptureSignReaction.companionReactions)
+                   && played.isSuperset(of: [.signSeesaw, .rimDrumroll, .peekOverSign]),
+                   "Distinct durable saves reach every confirmed live sign gesture without repeating the deck")
+        service.pause()
+        let committed = store.captures.count
+        let starts = presenter.performanceStartCount
+        privateBoard.clearContents()
+        privateBoard.setString("Fictional clipboard change while paused", forType: .string)
+        service.pollNow()
+        try expect(store.captures.count == committed && presenter.performanceStartCount == starts,
+                   "Changes while Auto Capture is paused leave storage and the receipt queue untouched")
     }
 
     static func main() async throws {

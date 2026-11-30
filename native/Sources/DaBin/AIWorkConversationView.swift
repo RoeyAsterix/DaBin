@@ -12,16 +12,12 @@ import AppKit
     @State private var showEarlier = false
     @State private var showLater = false
     @State private var showOtherFiles = false
-    @State private var compactToolbar = false
+    @State private var compactReader = false
     @State private var fileOptionsExpanded = false
     private enum ChatMode { case read, find }
     @State private var fullChat: ChatMode?
     @State private var savedChatFindRequest: UInt = 0
-    private struct OriginalChat: Identifiable {
-        let work: AIWorkMetadata
-        var id: String { work.threadID }
-    }
-    @State private var originalChat: OriginalChat?
+    @State private var originalChat: AIWorkMetadata?
     @State private var attachingFile = false
     @State private var attachmentFeedback: (turn: String, message: String)?
     @Environment(\.daBinAccent) private var accent
@@ -41,9 +37,6 @@ import AppKit
             if let selected, let work = selected.aiWork {
                 let history = store.aiWorkThreadHistory(for: work)
                 if let index = history.index(ofTurn: work.turnID) {
-                    if work.source == "Codex" {
-                        codexToolbar(selected, work: work, history: history, index: index)
-                    }
                     Divider()
                     reader(selected, work: work, history: history, index: index)
                 }
@@ -56,69 +49,90 @@ import AppKit
         .daBinFont(13)
         .background(Palette.background).foregroundStyle(Palette.foreground)
         .onGeometryChange(for: Bool.self, of: { $0.size.height < 520 && $0.size.width < 500 }) {
-            compactToolbar = $0
+            compactReader = $0
         }
+        .onChange(of: previewID) { _, _ in fileOptionsExpanded = false }
         .onChange(of: state.aiWorkThreadBackRequest) { _, _ in back() }
-        .onChange(of: originalChat.map { sync.canReadOriginalChat($0.work) }) { _, allowed in
+        .onChange(of: originalChat.map { sync.canReadOriginalChat($0) }) { _, allowed in
             if allowed == false { originalChat = nil }
-        }
-        .sheet(item: $originalChat) { chat in
-            CodexVisibleChatView(load: { try await sync.readOriginalChat(chat.work) })
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("ai-chat-conversation")
     }
 
-    private func codexToolbar(_ selected: Capture, work: AIWorkMetadata, history: AIWorkThreadHistory,
-                              index: Int) -> some View {
-        let item = previewID.flatMap { store.currentCapture(id: $0) } ?? selected
+    private func codexDeliverable(_ item: Capture, work: AIWorkMetadata, history: AIWorkThreadHistory,
+                                  index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if work.path != nil {
+                AIWorkFilePreview(state: state, item: item, version: history.version(for: item),
+                    expanded: false, openPreview: { previewID = item.id }, inCodexConversation: true,
+                    showsVisualMetadata: false, maximumMediaHeight: compactReader ? 112 : 250)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Deliverable preview")
+                    .accessibilityIdentifier("ai-chat-deliverable-preview")
+            }
+            codexActions(item, work: work, history: history)
+            exchangeDisclosures(work, history: history, index: index)
+        }
+    }
+
+    private func codexActions(_ item: Capture, work: AIWorkMetadata, history: AIWorkThreadHistory) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            AIWorkCodexFileActions(state: state, item: item, history: history,
+                openDetails: { openDetails(item) }, visit: visit, openInput: openInput,
+                showsOptions: $fileOptionsExpanded)
+                .accessibilityElement(children: .contain).accessibilityIdentifier("ai-chat-file-actions")
+            Divider().accessibilityHidden(true)
+            chatActions(work)
+                .accessibilityElement(children: .contain).accessibilityIdentifier("ai-chat-chat-actions")
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.line).allowsHitTesting(false))
+        .controlSize(.small).buttonStyle(.bordered).daBinFont(12, weight: .medium)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("ai-chat-toolbar")
+    }
+
+    @ViewBuilder private func exchangeDisclosures(_ work: AIWorkMetadata, history: AIWorkThreadHistory,
+                                                  index: Int) -> some View {
         let earlierCount = max(index, work.precedingPrompts?.count ?? 0)
         let laterCount = history.turns.count - index - 1
-        let hasEarlier = index > 0 || earlierCount > 1 || (compactToolbar && earlierCount > 0)
-        return VStack(alignment: .leading, spacing: 7) {
-            AIWorkCodexFileActions(state: state, item: item, history: history, compact: compactToolbar,
-                                  openDetails: { openDetails(item) }, visit: visit, openInput: openInput,
-                                  showsOptions: $fileOptionsExpanded)
-                .id(item.id)
-            if !compactToolbar || !fileOptionsExpanded {
-                chatActions(work)
-                if fullChat == nil && previewID == nil && (hasEarlier || laterCount > 0) {
-                    BuddyActionFlow(spacing: 12) {
-                        if hasEarlier {
-                            disclosure(count: earlierCount, direction: "earlier", open: $showEarlier, compact: true)
-                        }
-                        if laterCount > 0 {
-                            disclosure(count: laterCount, direction: "later", open: $showLater, compact: true)
-                        }
-                    }
+        let hasEarlier = index > 0 || earlierCount > 1 || (compactReader && earlierCount > 0)
+        if hasEarlier || laterCount > 0 {
+            BuddyActionFlow(spacing: 12) {
+                if hasEarlier {
+                    disclosure(count: earlierCount, direction: "earlier", open: $showEarlier, compact: true)
+                }
+                if laterCount > 0 {
+                    disclosure(count: laterCount, direction: "later", open: $showLater, compact: true)
                 }
             }
         }
-        .controlSize(.small).buttonStyle(.link).daBinFont(12, weight: .medium)
-        .padding(.horizontal, 14).padding(.bottom, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain).accessibilityIdentifier("ai-chat-toolbar")
-        .onChange(of: item.id) { _, _ in fileOptionsExpanded = false }
     }
 
     private func chatActions(_ work: AIWorkMetadata) -> some View {
-        BuddyActionFlow(spacing: 9) {
-            Button { showSavedChat(.read) } label: { Label("Saved chat", systemImage: "text.bubble") }
-                .accessibilityIdentifier("ai-chat-full")
-                .buddyHelp("Read the prompts, replies, and files saved in DaBin")
-            Button { showSavedChat(.find) } label: { Label("Find", systemImage: "magnifyingglass") }
-                .accessibilityLabel("Find in saved chat").accessibilityIdentifier("ai-chat-find")
-                .buddyHelp("Search the prompts and replies saved in DaBin")
-            if sync.canReadOriginalChat(work) {
-                Button { originalChat = OriginalChat(work: work) } label: {
-                    Label(compactToolbar ? "History" : "Full Codex chat", systemImage: "bubble.left.and.bubble.right")
-                }.accessibilityLabel("Read local transcript").accessibilityIdentifier("ai-chat-original")
-                    .buddyHelp("Read the complete thread from your connected Codex history")
-            }
-            if compactToolbar {
-                AIWorkSourceAction(state: state, work: work, codexTitle: "Open in Codex")
-                    .labelStyle(.iconOnly)
-            } else {
-                AIWorkSourceAction(state: state, work: work, codexTitle: "Open in Codex")
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Chat").daBinFont(13, weight: .semibold).accessibilityAddTraits(.isHeader)
+            BuddyActionFlow(spacing: 6) {
+                if sync.canReadOriginalChat(work) {
+                    Button { originalChat = work } label: {
+                        Label("Full Codex chat", systemImage: "bubble.left.and.bubble.right")
+                    }.buttonStyle(.borderedProminent).tint(accent)
+                        .accessibilityIdentifier("ai-chat-original")
+                        .buddyHelp("Read the complete thread here in DaBin")
+                }
+                Button { showSavedChat(.read) } label: { Label("Saved chat", systemImage: "text.bubble") }
+                    .accessibilityIdentifier("ai-chat-full")
+                    .buddyHelp("Read the prompts, replies, and files saved in DaBin")
+                Button { showSavedChat(.find) } label: { Label("Find in chat", systemImage: "magnifyingglass") }
+                    .accessibilityLabel("Find in saved chat").accessibilityIdentifier("ai-chat-find")
+                    .buddyHelp("Search the prompts and replies saved in DaBin")
+                // File cards already expose Open original beside Download.
+                // Prompt-only exchanges still need their own source shortcut.
+                if work.path == nil {
+                    AIWorkSourceAction(state: state, work: work, codexTitle: "Open in Codex")
+                        .buttonStyle(.borderless)
+                }
             }
         }
     }
@@ -137,15 +151,21 @@ import AppKit
         .overlay {
             AIWorkReaderLayer(isPresented: fullChat != nil) {
                 if let fullChat {
-                    CodexSavedChat(history: history, revision: store.captureListRevision, anchorIndex: index,
-                        findRequest: fullChat == .find ? savedChatFindRequest : nil,
-                        close: { self.fullChat = nil }) { turn, context, query in
-                        ForEach(context.preceding.indices, id: \.self) { index in
-                            userMessage(context.preceding[index], source: work.source, timestamp: nil, query: query)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if work.source == "Codex" {
+                            codexActions(selected, work: work, history: history).padding(12)
+                            Divider()
                         }
-                        exchange(turn, history: history, selected: selected.id, query: query)
-                        if let prompt = context.following {
-                            userMessage(prompt, source: work.source, timestamp: nil, query: query)
+                        CodexSavedChat(history: history, revision: store.captureListRevision, anchorIndex: index,
+                            findRequest: fullChat == .find ? savedChatFindRequest : nil,
+                            close: { self.fullChat = nil }) { turn, context, query in
+                            ForEach(context.preceding.indices, id: \.self) { index in
+                                userMessage(context.preceding[index], source: work.source, timestamp: nil, query: query)
+                            }
+                            exchange(turn, history: history, selected: selected.id, query: query)
+                            if let prompt = context.following {
+                                userMessage(prompt, source: work.source, timestamp: nil, query: query)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -163,6 +183,20 @@ import AppKit
                 }
             }
         }
+        .disabled(originalChat != nil)
+        .allowsHitTesting(originalChat == nil)
+        .accessibilityHidden(originalChat != nil)
+        .overlay {
+            AIWorkReaderLayer(isPresented: originalChat != nil) {
+                if let originalChat {
+                    CodexVisibleChatView(load: { try await sync.readOriginalChat(originalChat) },
+                                         close: { self.originalChat = nil })
+                        .id(originalChat.threadID)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .background(Palette.background)
+                }
+            }
+        }
     }
 
     private func filePreview(_ id: UUID, history: AIWorkThreadHistory) -> some View {
@@ -172,12 +206,23 @@ import AppKit
             if let item = store.currentCapture(id: id) {
                 if item.aiWork?.source != "Codex" {
                     Text(item.originalFilename ?? item.title).daBinFont(15, weight: .semibold).lineLimit(2)
+                        .frame(minHeight: 28, alignment: .leading)
+                        .captureDragSource(state: state, capture: item)
+                        .buddyHelp("Drag the file or its original link to another app")
+                    // Keep file actions above the reader so they remain reachable
+                    // while scrolling a Claude or Figma deliverable.
+                    AIWorkCardDownload(state: state, capture: item)
                 }
                 ScrollView {
-                    AIWorkFilePreview(state: state, item: item, version: history.version(for: item),
-                                      expanded: true, openPreview: {}, inCodexConversation: item.aiWork?.source == "Codex")
-                        .id(item.id)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 12) {
+                        AIWorkFilePreview(state: state, item: item, version: history.version(for: item),
+                            expanded: true, openPreview: {}, inCodexConversation: item.aiWork?.source == "Codex")
+                            .id(item.id)
+                        if let work = item.aiWork, work.source == "Codex" {
+                            codexActions(item, work: work, history: history)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else { Text("This capture is no longer available.") }
         }.padding(14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -211,7 +256,9 @@ import AppKit
                     }
                     VStack(alignment: .leading, spacing: 2) { context(item, work); Text(prettyDay(item.captureDay)) }
                 }.daBinFont(12).foregroundStyle(Palette.muted)
-                if work.source != "Codex" {
+                // Expanded files have their own Open original action beside
+                // Download; keep the header source action for conversation mode.
+                if work.source != "Codex" && previewID == nil {
                     AIWorkSourceAction(state: state, work: work)
                         .buttonStyle(.link).daBinFont(12, weight: .medium)
                 }
@@ -242,6 +289,9 @@ import AppKit
         let following = work?.followingPrompt ?? (isDelivery && retainedBefore == nil ? history.nextPrompt(after: index)?.prompt : nil)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
+                if let work, work.source == "Codex" {
+                    codexDeliverable(current, work: work, history: history, index: index)
+                }
                 if work?.source != "Codex", !earlier.isEmpty || preceding.count > 1 {
                     disclosure(count: max(earlier.count, preceding.count), direction: "earlier", open: $showEarlier)
                 }
@@ -256,11 +306,12 @@ import AppKit
                         userMessage(preceding[position], source: work?.source ?? "Codex", timestamp: nil,
                                     contextLabel: "Earlier prompt")
                     }
-                } else if !compactToolbar || work?.source != "Codex", let prompt = preceding.last {
+                } else if !compactReader || work?.source != "Codex", let prompt = preceding.last {
                     userMessage(prompt, source: work?.source ?? "Codex", timestamp: nil, contextLabel: "Previous prompt")
                         .accessibilityIdentifier("ai-chat-previous-prompt")
                 }
-                exchange(history.turns[index], history: history, selected: current.id)
+                exchange(history.turns[index], history: history, selected: current.id,
+                         showsSelectedFile: work?.source != "Codex")
                 if let following, !showLater || later.first?.prompt != following {
                     userMessage(following, source: work?.source ?? "Codex", timestamp: nil, contextLabel: "Next prompt")
                         .accessibilityIdentifier("ai-chat-next-prompt")
@@ -324,7 +375,8 @@ import AppKit
             .padding(.leading, 20).frame(maxWidth: .infinity, alignment: .trailing)
     }
 
-    @ViewBuilder private func exchange(_ turn: AIWorkThreadHistory.Turn, history: AIWorkThreadHistory, selected: UUID? = nil, query: String? = nil) -> some View {
+    @ViewBuilder private func exchange(_ turn: AIWorkThreadHistory.Turn, history: AIWorkThreadHistory,
+                                       selected: UUID? = nil, query: String? = nil, showsSelectedFile: Bool = true) -> some View {
         if let work = turn.first.aiWork {
             let reply = turn.reply
             let selectedFile = turn.members.first { $0.id == selected && $0.aiWork?.path != nil }
@@ -339,10 +391,12 @@ import AppKit
                 userMessage(work.prompt, source: work.source, timestamp: captureReceiptText(turn.first), query: query,
                             isFilePrompt: selectedFile != nil)
             }
-            if reply != nil || turn.members.contains(where: { $0.aiWork?.path != nil }) {
+            let hasInlineFile = selectedFile == nil ? turn.members.contains { $0.aiWork?.path != nil }
+                : showsSelectedFile || !otherFiles.isEmpty
+            if reply != nil || hasInlineFile {
                 VStack(alignment: .leading, spacing: 7) {
                     AIWorkSpeaker(user: false, source: work.source, timestamp: nil)
-                    if let selectedFile { member(selectedFile, history: history, isSelected: true) }
+                    if let selectedFile, showsSelectedFile { member(selectedFile, history: history, isSelected: true) }
                     if let reply {
                         AIWorkMessageText(text: reply, query: query, style: .reply,
                                           hidesFileCitations: work.source == "Codex" && turn.members.contains { $0.aiWork?.path != nil })
@@ -358,7 +412,7 @@ import AppKit
                         }.daBinFont(12).padding(.leading, 24)
                     }
                 }
-            } else {
+            } else if selectedFile == nil {
                 member(turn.first, history: history, isSelected: turn.first.id == selected)
             }
             let servers = AIWorkMetadata.normalizedMCPServers(turn.members.flatMap { $0.aiWork?.mcpServers ?? [] })
@@ -425,6 +479,7 @@ import AppKit
         else if anchor.id == id { trail.removeAll() }
         else { trail.append(id) }
         showEarlier = false; showLater = false; showOtherFiles = false; previewID = nil; fullChat = nil
+        fileOptionsExpanded = false
     }
 
     private func back() {
@@ -434,6 +489,7 @@ import AppKit
         else if !trail.isEmpty {
             trail.removeLast()
             showEarlier = false; showLater = false; showOtherFiles = false
+            fileOptionsExpanded = false
         } else { onClose() }
     }
 }
@@ -679,8 +735,10 @@ struct AIWorkMessageText: View {
             allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace)) else {
             return AttributedString(text)
         }
-        let links = formatted.runs.filter { $0.link != nil }.map(\.range)
-        for range in links { formatted[range].link = nil }
+        // Typed keys avoid Foundation's dynamic-member key-path capture while
+        // preserving every other Markdown attribute in the affected runs.
+        let links = formatted.runs.filter { $0[AttributeScopes.FoundationAttributes.LinkAttribute.self] != nil }.map(\.range)
+        for range in links { formatted[range][AttributeScopes.FoundationAttributes.LinkAttribute.self] = nil }
         return formatted
     }
 
@@ -697,7 +755,6 @@ struct AIWorkMessageText: View {
     let state: AppState
     @ObservedObject var item: Capture
     let history: AIWorkThreadHistory
-    let compact: Bool
     let openDetails: () -> Void
     let visit: (UUID) -> Void
     let openInput: (Capture) -> Void
@@ -708,37 +765,47 @@ struct AIWorkMessageText: View {
     private var hasFile: Bool { item.aiWork?.path != nil }
 
     var body: some View {
+        let retention = AIWorkFileRetention(capture: item)
         VStack(alignment: .leading, spacing: 6) {
-            if hasFile {
-                HStack(spacing: 6) {
-                    Image(systemName: kindSymbol(item.kind)).foregroundStyle(accent).accessibilityHidden(true)
-                    Text(verbatim: AIWorkInputs.title(item))
-                        .daBinFont(13, weight: .semibold).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-                    Spacer(minLength: 4)
-                    if let version {
-                        Text("Version \(version)").foregroundStyle(Palette.muted).fixedSize()
-                    }
-                    if compact { optionsButton.labelStyle(.iconOnly) }
+            HStack(spacing: 6) {
+                Text(hasFile ? (item.aiWork?.cardHeading ?? "File") : "Prompt")
+                    .daBinFont(14, weight: .semibold).lineLimit(1).truncationMode(.middle)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(minHeight: 28, alignment: .leading)
+                    .captureDragSource(state: state, capture: item)
+                    .accessibilityIdentifier("ai-chat-file-title-" + item.id.uuidString)
+                    .buddyHelp(hasFile ? "Drag the file or its original link to another app" : "Drag the complete prompt to another app")
+                Spacer(minLength: 4)
+                if let version {
+                    Text("Version \(version)").foregroundStyle(Palette.muted).fixedSize()
                 }
+            }
+            if hasFile && !retention.hasSavedCopy {
+                Text("No saved copy in DaBin")
+                    .daBinFont(12).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("ai-chat-file-availability")
             }
             BuddyActionFlow(spacing: 6) {
                 if hasFile {
-                    AIWorkDownloadButton(state: state, capture: item)
-                        .buttonStyle(.borderedProminent).tint(accent)
+                    if retention.hasSavedCopy {
+                        AIWorkDownloadButton(state: state, capture: item)
+                            .buttonStyle(.borderedProminent).tint(accent)
+                        AIWorkOriginalAction(state: state, capture: item)
+                    } else {
+                        AIWorkOriginalAction(state: state, capture: item)
+                            .buttonStyle(.borderedProminent).tint(accent)
+                    }
                     AIWorkApprovalControl(state: state, capture: item, showsButtonBorder: true)
                 }
                 AIWorkHandoffButton(state: state, item: item, version: version, showsShortTitle: true)
-                    .buttonStyle(.bordered)
-                if !compact {
-                    AIWorkConversationTaskAction(state: state, item: item, openDetails: openDetails)
-                }
-                if !compact || !hasFile { optionsButton }
+                AIWorkConversationTaskAction(state: state, item: item, openDetails: openDetails)
+                optionsButton
             }
             if showsOptions {
-                Divider().accessibilityHidden(true)
-                BuddyActionFlow(spacing: 9) {
-                    if compact {
-                        AIWorkConversationTaskAction(state: state, item: item, openDetails: openDetails)
+                AIWorkRetentionLabel(capture: item, showsExplanation: true)
+                BuddyActionFlow(spacing: 6) {
+                    if !retention.hasSavedCopy {
+                        AIWorkDownloadButton(state: state, capture: item)
                     }
                     CaptureProjectPickerButton(state: state, capture: item, inlineReceipt: true)
                     AIWorkCompareButton(state: state, capture: item, history: history)
@@ -753,21 +820,13 @@ struct AIWorkMessageText: View {
                 }
             }
         }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.line).allowsHitTesting(false))
     }
 
     private var optionsButton: some View {
         Button {
             showsOptions.toggle()
         } label: {
-            Label(hasFile ? "File options" : "Options",
-                  systemImage: compact ? (showsOptions ? "xmark.circle" : "ellipsis.circle")
-                    : (showsOptions ? "chevron.up" : "chevron.down"))
-                .frame(minWidth: compact ? 26 : nil, minHeight: compact ? 26 : nil)
-                .contentShape(Rectangle())
+            Label(hasFile ? "File options" : "Options", systemImage: showsOptions ? "chevron.up" : "chevron.down")
         }
         .accessibilityLabel(hasFile ? "File options" : "Options")
         .accessibilityValue(showsOptions ? "Expanded" : "Collapsed")
@@ -807,7 +866,9 @@ struct AIWorkMessageText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            if item.aiWork?.sourceDeliverableURL != nil {
+            // A provider link can coexist with a retained attachment. Its file
+            // preview owns verification; the link must not mark that copy missing.
+            if item.aiWork?.path == nil && item.aiWork?.sourceDeliverableURL != nil {
                 AIWorkRetentionLabel(capture: item, verified: false, showsExplanation: true)
             }
             if let path = item.aiWork?.path {
@@ -829,6 +890,7 @@ struct AIWorkMessageText: View {
     private var otherProviderActions: some View {
         VStack(alignment: .leading, spacing: 7) {
             BuddyActionFlow(spacing: 9) {
+                AIWorkCardDownload(state: state, capture: item)
                 AIWorkConversationTaskAction(state: state, item: item, openDetails: openDetails)
                 CaptureProjectPickerButton(state: state, capture: item, inlineReceipt: true)
                 if !item.isTask {

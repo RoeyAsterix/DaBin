@@ -26,7 +26,8 @@ class AVKitBuildLinkageTests(unittest.TestCase):
                 commands = []
                 def capture_command(arguments, **kwargs):
                     commands.append([str(value) for value in arguments])
-                    raise CompileCommandCaptured()
+                    if "swiftc" in arguments:
+                        raise CompileCommandCaptured()
                 with mock.patch.object(build_app, "ROOT", root), \
                      mock.patch.object(build_app, "run_search_input_gate", return_value=({}, {})), \
                      mock.patch.object(build_app, "build_inventory", return_value={"synthetic": "unchanged"}), \
@@ -37,8 +38,8 @@ class AVKitBuildLinkageTests(unittest.TestCase):
                      mock.patch.object(sys, "argv", ["build_app.py", "--configuration", configuration]):
                     with self.assertRaises(CompileCommandCaptured):
                         build_app.main()
-                self.assertEqual(len(commands), 1)
-                command = commands[0]
+                self.assertEqual(len(commands), 2)
+                command = commands[-1]
                 self.assertEqual(command[:2], ["xcrun", "swiftc"])
                 frameworks = [command[index + 1] for index, value in enumerate(command[:-1]) if value == "-framework"]
                 self.assertEqual(frameworks.count("AVKit"), 1)

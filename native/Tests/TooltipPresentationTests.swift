@@ -416,7 +416,7 @@ import SwiftUI
         try save(baseline, name: "board-\(name)-baseline", output: output)
         let cases = [("board-settings", "board-settings-tooltip", "Settings"),
                      ("window-expand", "window-expand-tooltip", "Expand or restore window"),
-                     ("capture-filter-tasks", "filter-tooltip-tasks", "Tasks")]
+                     ("capture-filter-files", "filter-tooltip-files", "Files")]
         func checkTooltip(controlID: String, tooltipID: String, text: String,
                           baseline: NSBitmapImageRep, context: String) async throws {
             let control = try await node(hosting, id: controlID)

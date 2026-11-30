@@ -57,6 +57,83 @@ import Foundation
                    "Snapshot excludes content, draft copies, zoom and geometry")
     }
 
+    @MainActor private static func reconciliationTests() throws {
+        let liveID = UUID(), removedID = UUID(), otherID = UUID()
+        let captureItem = "capture:" + liveID.uuidString
+        let receiptItem = "today-receipt:" + liveID.uuidString
+        let oldNoteKey = WorkspaceSnapshot.projectKey("Old")
+        let noteKey = WorkspaceSnapshot.projectKey("Current")
+        let oldNoteItem = "note:" + oldNoteKey, noteItem = "note:" + noteKey
+        let reconciliation = NavigationReconciliation(captureIDs: [liveID],
+            projects: ["Current", "Archived", "Cycle A", "Cycle B"],
+            activeProjects: ["Current", "Cycle A", "Cycle B"],
+            presentationIDs: [captureItem, noteItem], todayReceiptIDs: [receiptItem],
+            noteKeys: [noteKey], projectItemIDs: [noteKey: [captureItem, noteItem]],
+            projectRenames: ["Old": "Intermediate", "Intermediate": "Current",
+                             "Cycle A": "Cycle B", "Cycle B": "Cycle A"])
+        var snapshot = NavigationSnapshot()
+        snapshot.route = .library; snapshot.project = "Old"; snapshot.searchProject = "Archived"
+        snapshot.selectedCaptureID = removedID; snapshot.focus = "comment"
+        snapshot.workspace.selectedID = removedID; snapshot.searchScrollID = removedID
+        snapshot.selectedNoteProjectKey = oldNoteKey; snapshot.searchSelectedResultID = oldNoteItem
+        snapshot.searchColumnScrollIDs = ["kept": oldNoteItem, "removed": "missing"]
+        snapshot.searchColumnViewports = ["kept": NavigationViewportAnchor(itemID: "missing", offset: -12,
+            neighbors: [oldNoteItem]), "removed": NavigationViewportAnchor(itemID: "missing")]
+        snapshot.weeklyColumnViewports = ["kept": NavigationViewportAnchor(itemID: oldNoteItem)]
+        snapshot.workspaceViewport = NavigationViewportAnchor(itemID: receiptItem, offset: -20)
+        var presentation = ProjectNavigationPresentation()
+        presentation.selectedIDs = [oldNoteItem, captureItem, "missing"]
+        presentation.selectionAnchor = "missing"; presentation.focusedID = oldNoteItem
+        presentation.viewport = NavigationViewportAnchor(itemID: "missing", offset: -8, neighbors: [oldNoteItem])
+        snapshot.projectPresentation = presentation
+        let resolved = reconciliation.resolve(snapshot)!
+        try expect(resolved.project == "Current" && resolved.searchProject == "Archived",
+                   "History follows rename chains while Search retains an archived project refinement")
+        try expect(resolved.selectedCaptureID == nil && resolved.focus == nil
+            && resolved.workspace.selectedID == nil && resolved.searchScrollID == nil,
+                   "Missing capture selections and their detail focus are pruned from surviving board visits")
+        try expect(resolved.selectedNoteProjectKey == noteKey && resolved.searchSelectedResultID == noteItem
+            && resolved.searchColumnScrollIDs == ["kept": noteItem],
+                   "Renamed notes keep exact selection and per-column scroll identity while missing results are pruned")
+        try expect(resolved.searchColumnViewports.count == 1
+            && resolved.searchColumnViewports["kept"]?.itemID == noteItem
+            && resolved.searchColumnViewports["kept"]?.offset == -12
+            && resolved.weeklyColumnViewports["kept"]?.itemID == noteItem
+            && resolved.workspaceViewport?.itemID == receiptItem,
+                   "Viewport reconciliation follows renamed neighbors, removes empty anchors and preserves live Today receipts")
+        try expect(resolved.projectPresentation?.selectedIDs == [captureItem, noteItem]
+            && resolved.projectPresentation?.selectionAnchor == nil
+            && resolved.projectPresentation?.focusedID == noteItem
+            && resolved.projectPresentation?.viewport?.itemID == noteItem,
+                   "Project presentation keeps only its current items and follows a renamed note's focus and viewport")
+        try expect(snapshot.project == "Old" && snapshot.searchSelectedResultID == oldNoteItem
+            && snapshot.projectPresentation?.selectedIDs.contains("missing") == true,
+                   "Resolving a visit does not mutate its source snapshot")
+
+        snapshot.route = .detail; snapshot.selectedCaptureID = removedID
+        try expect(reconciliation.resolve(snapshot) == nil, "A removed detail cannot survive as a history destination")
+        snapshot.selectedCaptureID = liveID
+        snapshot.workspaceViewport = NavigationViewportAnchor(itemID: TaskDetailScrollAnchor.section(otherID, "comments"),
+            offset: -31, neighbors: [TaskDetailScrollAnchor.section(liveID, "comments")])
+        try expect(reconciliation.resolve(snapshot)?.workspaceViewport?.itemID == TaskDetailScrollAnchor.section(liveID, "comments"),
+                   "Only the live detail's own section anchors survive, using the captured archive identities")
+        snapshot.route = .library
+        try expect(reconciliation.resolve(snapshot)?.workspaceViewport == nil,
+                   "Detail section anchors cannot leak into an ordinary board visit")
+        snapshot.project = "Archived"
+        try expect(reconciliation.resolve(snapshot)?.project == nil,
+                   "Archived projects cannot remain selected as active Library destinations")
+        snapshot.route = .searchNote; snapshot.selectedNoteProjectKey = WorkspaceSnapshot.projectKey("Missing")
+        let missingNote = reconciliation.resolve(snapshot)
+        try expect(missingNote?.route == .search && missingNote?.selectedNoteProjectKey == nil,
+                   "A missing note returns to Search without inventing a replacement note")
+        for name in ["Cycle A", "Cycle B"] {
+            snapshot.project = name
+            try expect(reconciliation.resolve(snapshot)?.project == name,
+                       "A rename cycle terminates at its starting live identity")
+        }
+    }
+
     @MainActor private static func projectPersistenceTests() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinProjectScopeQA-\(UUID())")
         let defaultsName = "DaBinProjectScopeQA.\(UUID())"
@@ -622,6 +699,7 @@ import Foundation
 
     @MainActor static func main() async throws {
         try modelTests()
+        try reconciliationTests()
         try projectPersistenceTests()
         try await removalReturnPersistenceTests()
         try await scratchpadRemovalFlowTests()

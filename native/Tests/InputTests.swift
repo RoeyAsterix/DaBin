@@ -361,6 +361,30 @@ private final class PromiseFixture: InputFilePromise {
             try expect(log.durableAtSuccess, "Image original is durable before success callback")
         }
         do {
+            let store = try CaptureStore(root: root.appendingPathComponent("jpeg-with-caption"))
+            let input = InputService(store: store)
+            let log = InputRecorder(input)
+            let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 24, pixelsHigh: 18,
+                bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0)!
+            let jpeg = bitmap.representation(using: .jpeg, properties: [:])!
+            let mixed = item("With images")
+            mixed.setString("https://example.invalid/artwork", forType: .URL)
+            mixed.setData(jpeg, forType: .init(UTType.jpeg.identifier))
+            let pb = try board([mixed])
+            defer { pb.releaseGlobally() }
+            input.receive(pb)
+            try await wait("Image with text and URL alternatives completes") { log.results.count == 1 }
+            guard let capture = log.results[0].0.first, let saved = store.managedURL(for: capture) else {
+                throw NSError(domain: "JPEG with alternate text must retain its original", code: 1)
+            }
+            try expect(capture.kind == .image && log.results[0].0.count == 1 && log.results[0].1.isEmpty,
+                       "A copied JPEG stays one image card even alongside a URL and caption")
+            try expect(try Data(contentsOf: saved) == jpeg, "JPEG original bytes survive the paste")
+            let image = await CaptureCardPreviewLoader.image(for: CaptureCardPreviewPolicy.requests(store: store, capture: capture))
+            try expect(image?.image.width == 24 && image?.image.height == 18, "The pasted JPEG appears in the card")
+        }
+        do {
             let store = try CaptureStore(root: root.appendingPathComponent("partial"))
             let input = InputService(store: store); let log = InputRecorder(input)
             let source = root.appendingPathComponent("valid.pdf")
@@ -465,6 +489,10 @@ private final class PromiseFixture: InputFilePromise {
             try Data("fictional PDF bytes".utf8).write(to: file)
             let provider = NSItemProvider()
             provider.suggestedName = "Task reference.pdf"
+            provider.registerFileRepresentation(forTypeIdentifier: UTType.jpeg.identifier, fileOptions: [], visibility: .all) { done in
+                done(nil, false, FixtureError.unavailable)
+                return nil
+            }
             provider.registerFileRepresentation(forTypeIdentifier: UTType.pdf.identifier, fileOptions: [], visibility: .all) { completion in
                 completion(file, false, nil)
                 return nil

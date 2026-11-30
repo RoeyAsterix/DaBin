@@ -36,6 +36,16 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
     }
 
+    /// Deliver one short run-loop turn at a time so a reversal happens on an
+    /// observed native frame even when initial SwiftUI layout runs late.
+    @MainActor private static func waitForFrame(of board: NSWindow, matching predicate: (NSRect) -> Bool) -> NSRect {
+        let deadline = Date().addingTimeInterval(1)
+        while !predicate(board.frame), Date() < deadline {
+            _ = RunLoop.main.run(mode: .default, before: min(deadline, Date().addingTimeInterval(0.004)))
+        }
+        return board.frame
+    }
+
     @MainActor private static func sample(_ board: NSWindow, for seconds: TimeInterval = 0.55,
                                           action: () -> Void) -> [FrameSample] {
         let started = ProcessInfo.processInfo.systemUptime
@@ -139,6 +149,7 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
         let now = Date()
         for number in 1...4 { _ = try store.capture(text: "Filter fixture note \(number)", at: now) }
         _ = try store.createTask(text: "Filter fixture task")
+        let caption = try store.capture(text: "https://example.invalid/workshop", at: now)[0]
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now)!
         let previousDayLink = try store.capture(text: "https://example.invalid/fixture", at: yesterday)[0]
         let previews = PreviewService(store: store)
@@ -146,7 +157,8 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
         let state = AppState(store: store, previews: previews, reminders: reminders)
         state.robotPlacement.setExternalCorner(.bottomRight)
         let controller = CornerController(state: state, input: InputService(store: store), placementDefaults: defaults, animateRobotTransitions: false)
-        defer { controller.dismiss(); previews.cancelNetwork() }
+        controller.startWindowObservation()
+        defer { controller.shutdown(); previews.cancelNetwork() }
         let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         // Reproduce the original issue without any remembered user placement:
@@ -157,7 +169,7 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
         controller.openDaily()
         settle()
         let initial = controller.board.frame
-        expect(state.todayTimelineCaptures.count == 5, "Today starts with five fictional receipt records")
+        expect(state.todayTimelineCaptures.count == 5, "Today starts with five captions and excludes the task")
         expect(near(initial.height, 610), "The unplaced bottom-corner Today reserves 560 points of content plus its outer frame")
         expect(defaults.object(forKey: CornerController.boardPlacementKey) == nil, "Opening an unplaced Daily does not persist a user drag")
 
@@ -170,34 +182,34 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
                && controller.boardFrameApplicationCount == initialFrameApplicationCount,
                "Content-only state notifications preserve geometry without reapplying the same native frame")
 
-        let shrink = sample(controller.board) { state.filter = .tasks }
-        let taskFrame = controller.board.frame
-        expect(state.todayTimelineCaptures.count == 1 && taskFrame.height >= 429 && taskFrame.height < 609,
-               "Tasks leaves one receipt in a compact panel between the 430-point shell minimum and the full 610-point height")
-        expectTransition(shrink, from: initial, to: taskFrame, reducedMotion: reducedMotion, label: "Daily shrink")
+        let shrink = sample(controller.board) { state.filter = .links }
+        let linkFrame = controller.board.frame
+        expect(state.todayTimelineCaptures.count == 1 && linkFrame.height >= 429 && linkFrame.height < 609,
+               "Links leaves one receipt in a compact panel between the 430-point shell minimum and the full 610-point height")
+        expectTransition(shrink, from: initial, to: linkFrame, reducedMotion: reducedMotion, label: "Daily shrink")
         expect(controller.boardFrameApplicationCount > initialFrameApplicationCount,
                "A real filter resize still applies its changed native frames")
         expect(defaults.object(forKey: CornerController.boardPlacementKey) == nil, "Filter animation does not become a saved user placement")
 
-        let task = state.todayTimelineCaptures[0]
+        expect(state.todayTimelineCaptures.map(\.id) == [caption.id], "The sole link on this date is the caption fixture")
         // A comment and reminder leave a visible transition above the shell
         // minimum, without endpoint pixel rounding dominating its duration.
-        try store.update(task, comment: "Keep this detailed context visible while reviewing the workshop notes and the next steps for tomorrow.",
+        try store.update(caption, comment: "Keep this detailed context visible while reviewing the workshop notes and the next steps for tomorrow.",
                          reminderAt: Date().addingTimeInterval(3600), reminderTimeZoneID: TimeZone.current.identifier)
         settle()
-        let expandedTaskFrame = controller.board.frame
-        let collapsed = sample(controller.board) { state.toggleMinimized(task) }
+        let expandedLinkFrame = controller.board.frame
+        let collapsed = sample(controller.board) { state.toggleMinimized(caption) }
         let minimizedFrame = controller.board.frame
-        expect(task.isMinimized && minimizedFrame.height < expandedTaskFrame.height,
+        expect(caption.isMinimized && minimizedFrame.height < expandedLinkFrame.height,
                "Minimizing a capture reduces the actual Daily panel height")
-        expectTransition(collapsed, from: expandedTaskFrame, to: minimizedFrame, reducedMotion: reducedMotion, label: "Capture minimize")
-        let expanded = sample(controller.board) { state.toggleMinimized(task) }
-        expect(!task.isMinimized && near(controller.board.frame.height, expandedTaskFrame.height),
+        expectTransition(collapsed, from: expandedLinkFrame, to: minimizedFrame, reducedMotion: reducedMotion, label: "Capture minimize")
+        let expanded = sample(controller.board) { state.toggleMinimized(caption) }
+        expect(!caption.isMinimized && near(controller.board.frame.height, expandedLinkFrame.height),
                "Expanding restores the actual Daily content height")
-        expectTransition(expanded, from: minimizedFrame, to: expandedTaskFrame, reducedMotion: reducedMotion, label: "Capture expand")
+        expectTransition(expanded, from: minimizedFrame, to: expandedLinkFrame, reducedMotion: reducedMotion, label: "Capture expand")
         expect(defaults.object(forKey: CornerController.boardPlacementKey) == nil,
                "Minimizing a capture never overwrites the user's window placement")
-        try store.update(task, comment: "", reminderAt: nil, reminderTimeZoneID: nil)
+        try store.update(caption, comment: "", reminderAt: nil, reminderTimeZoneID: nil)
         settle()
 
         let empty = sample(controller.board) { state.filter = .files }
@@ -211,23 +223,25 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
 
         if !reducedMotion {
             let rapid = sample(controller.board, for: 0.65) {
-                state.filter = .tasks
-                settle(0.16)
-                let partial = controller.board.frame
-                expect(partial.height < initial.height - 1 && partial.height > taskFrame.height + 1,
-                       "Rapid reversal starts while the previous resize is in flight")
+                state.filter = .links
+                let minimumTravel = (initial.height - linkFrame.height) * 0.15
+                let partial = waitForFrame(of: controller.board) {
+                    $0.height <= initial.height - minimumTravel && $0.height > linkFrame.height + 1
+                }
+                expect(partial.height <= initial.height - minimumTravel && partial.height > linkFrame.height + 1,
+                       "Rapid reversal starts while the previous resize is in flight (\(initial.height) → \(partial.height) → \(linkFrame.height))")
                 state.filter = .all
                 expect(controller.board.frame == partial, "Reversing a filter does not snap synchronously to an endpoint")
             }
             expectFixedHeader(rapid, anchor: initial, label: "Rapid filter reversal")
             expect(near(controller.board.frame.height, initial.height), "Rapid reversal reaches the latest selected filter height")
             let deltas = zip(rapid, rapid.dropFirst()).map { abs($0.frame.height - $1.frame.height) }
-            expect((deltas.max() ?? 0) < 90, "Rapid reversal continues through native frames without a large endpoint jump")
+            expect((deltas.max() ?? 0) < 90, "Rapid reversal continues through native frames without a large endpoint jump (largest \(deltas.max() ?? 0)pt)")
         }
 
         // Dismissing must cancel the pending frame timer rather than continue
         // moving an invisible window or save its intermediate location.
-        state.filter = .tasks
+        state.filter = .links
         settle(0.16)
         controller.dismiss()
         let dismissed = controller.board.frame
@@ -264,7 +278,7 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
         let searchRestored = sample(controller.board) { state.filter = .all }
         expect(state.searchDateGroups.count == 2
                && state.searchDateGroups.reduce(0, { $0 + $1.matchCount }) == 6
-               && Set(state.searchDateGroups.flatMap(\.captureEntries).map(\.id)) == Set(store.captures.map(\.id)),
+               && Set(state.searchDateGroups.flatMap(\.captureEntries).map(\.id)) == Set(store.captures.filter { $0.id != caption.id }.map(\.id)),
                "Returning to All restores all six matches across both original receipt dates")
         expectStableSearchFrame(searchRestored, anchor: searchFull, controller: controller,
                                 applicationCount: searchFrameApplicationCount, label: "Restored Search filter")
@@ -274,7 +288,7 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
         state.openDaily()
         controller.openDaily()
         settle()
-        state.filter = .tasks
+        state.filter = .links
         settle(0.16)
         state.onBoardDragStarted?(controller.board.frame.origin)
         let dragged = controller.board.frame.offsetBy(dx: -25, dy: 20)
@@ -306,7 +320,7 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
         // A drag is allowed to cross the screen edge while held, but releasing
         // there must restore a usable panel rather than retain a zero-height
         // or header-only result from the filter geometry path.
-        state.filter = .tasks
+        state.filter = .links
         settle()
         for topOffset: CGFloat in [24, -30] {
             state.onBoardDragStarted?(controller.board.frame.origin)
@@ -321,8 +335,8 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
             settle()
             expect(screen.visibleFrame.contains(controller.board.frame),
                    "Releasing the header near the bottom recovers the entire panel on screen (\(topOffset)pt); visible=\(screen.visibleFrame), board=\(controller.board.frame)")
-            expect(near(controller.board.frame.height, taskFrame.height),
-                   "Offscreen drag recovery restores the full one-task height (\(topOffset)pt)")
+            expect(near(controller.board.frame.height, linkFrame.height),
+                   "Offscreen drag recovery restores the full one-link height (\(topOffset)pt)")
             expect(controller.board.frame.maxY >= screen.visibleFrame.minY + 430,
                    "Offscreen drag recovery leaves an accessible header and usable content (\(topOffset)pt)")
         }
@@ -344,10 +358,9 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
             let fullWeek = controller.board.frame
             state.back()
             controller.showBoard()
-            settle(0.10)
-            let folding = controller.board.frame
+            let folding = waitForFrame(of: controller.board) { $0.width > 401 && $0.width < fullWeek.width - 1 }
             expect(folding.width > 401 && folding.width < fullWeek.width - 1,
-                   "Weekly-collapse drag regression begins at an actual intermediate width")
+                   "Weekly-collapse drag regression begins at an actual intermediate width (Week \(fullWeek.width), \(state.route) \(folding.width))")
             state.onBoardDragStarted?(controller.board.frame.origin)
             controller.board.setFrame(folding.offsetBy(dx: 0, dy: -10), display: true)
             controller.finishBoardDragIfReleased(pressedMouseButtons: 0)
@@ -356,10 +369,10 @@ private final class FilterResizeNotificationClient: ReminderNotificationClient {
                    "Dragging during a weekly collapse restores the standard compact width")
             expect(screen.visibleFrame.contains(controller.board.frame),
                    "The interrupted weekly collapse recovers a fully visible Daily panel")
-            expect(near(controller.board.frame.height, taskFrame.height),
-                   "The interrupted weekly collapse retains the selected Tasks content height")
+            expect(near(controller.board.frame.height, linkFrame.height),
+                   "The interrupted weekly collapse retains the selected Links content height")
         }
-        expect(store.captures.count == 6, "Filtering and resizing leave all six archived fixtures intact")
+        expect(store.captures.count == 7, "Filtering and resizing leave all seven archived fixtures intact")
 
         print("Filter resize checks: \(checks), failures: \(failures.count)")
         if !failures.isEmpty { exit(1) }

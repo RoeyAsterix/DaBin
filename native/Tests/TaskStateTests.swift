@@ -377,14 +377,20 @@ struct TaskStateTests {
         state.selectedDay = date("2024-01-03 12:00")
         try expect(state.isTaskAtTop(zonedTask), "A different-zone task carries only after its stored creation day")
 
+        let calendarEvents = NotificationCenter()
+        let sessionEvents = ApplicationSessionEvents(applicationEvents: calendarEvents,
+            workspaceEvents: NotificationCenter(), refreshCalendar: { [weak state] in state?.refreshCurrentDay() },
+            maintainArchive: {})
+        sessionEvents.start()
+        defer { sessionEvents.stop() }
         let now = Date()
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now)!
         state.refreshCurrentDay(at: yesterday)
         state.selectedDay = yesterday
         state.dailyScrollID = .capture(.capture(older.id))
-        NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
+        calendarEvents.post(name: .NSCalendarDayChanged, object: nil)
         try await waitUntil { state.dayKey == CaptureCalendar.dayString(now) }
-        try expect(state.dailyScrollID == nil, "The real calendar-day notification refreshes the board and clears the old scroll anchor")
+        try expect(state.dailyScrollID == nil, "The session calendar-day event refreshes the board and clears the old scroll anchor")
     }
 
     @MainActor private static func checkReminderDay(root: URL) throws {
@@ -742,6 +748,77 @@ struct TaskStateTests {
         }
     }
 
+    @MainActor private static func checkRecurringSavedVersion(root: URL) async throws {
+        let fixture = try TaskRestoreFixture(root: root)
+        defer { fixture.close() }
+        let store = fixture.store, state = fixture.state
+        let now = Date()
+        let monday = Data("Approved proposal: 1200".utf8)
+        let tuesday = Data("Changed working proposal: 1600".utf8)
+        let workingFile = root.appendingPathComponent("proposal.txt")
+        let receipt = AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: root.path,
+            threadID: UUID().uuidString.lowercased(), threadTitle: "Recurring proposal review",
+            parentThreadID: nil, turnID: "approved", occurredAt: now,
+            prompt: "Keep the approved proposal at 1200.",
+            outputs: [.init(id: "proposal", path: "proposal.txt", operation: "created", content: monday)])
+        let original = try await store.importAIWork(receipt, projectName: "Fictional review")[0]
+        try store.setAIApproval(AIWorkApproval(reason: "Client approved this copy"), for: original, replacing: nil)
+        try store.convertToTask(original)
+        try store.setTaskPlanning(original, planning: TaskPlanning(
+            plannedDay: CaptureCalendar.dayString(now), recurrence: .daily))
+        let first = try store.setTaskCompleted(original, completed: true, at: now)!
+        let second = try store.setTaskCompleted(first, completed: true, at: now)!
+        try tuesday.write(to: workingFile)
+        try expect(first.taskPlanning?.previousOccurrenceID == original.id
+                   && second.taskPlanning?.previousOccurrenceID == first.id,
+                   "Two recurring tasks retain the exact previous-occurrence chain")
+        try expect(first.aiApproval == nil && second.aiApproval == nil
+                   && AIWorkFileRetention(capture: first) == .notAFile
+                   && store.attachments(for: second).isEmpty,
+                   "New routine occurrences do not claim a copied approval or duplicate file ownership")
+
+        state.openCapture(second.id)
+        let laterDraft = state.selectedDraft!
+        laterDraft.commentComposer = "Keep this unfinished follow-up comment"
+        // These are the same IDs passed by the Previous occurrence buttons.
+        state.openCapture(second.taskPlanning!.previousOccurrenceID!)
+        try expect(state.selectedCapture === first, "Previous occurrence opens the preceding task")
+        state.openCapture(first.taskPlanning!.previousOccurrenceID!)
+        try expect(state.selectedCapture === original && original.aiApproval != nil,
+                   "A second previous-occurrence hop reaches the original approved task")
+        var openedBytes: Data?
+        await state.openAIWorkVersion(original, stagingRoot: root.appendingPathComponent("OpenCopies")) {
+            openedBytes = try? Data(contentsOf: $0)
+            return openedBytes != nil
+        }
+        try expect(openedBytes == monday,
+                   "Recurring-task navigation opens the approved saved bytes after the working source changes")
+        let savedFile = store.managedURL(for: original)!
+        try tuesday.write(to: savedFile)
+        openedBytes = nil
+        await state.openAIWorkVersion(original, stagingRoot: root.appendingPathComponent("ChangedCopies")) {
+            openedBytes = try? Data(contentsOf: $0)
+            return true
+        }
+        try expect(openedBytes == nil && state.status?.severity == .error
+                   && state.status?.text == AIWorkFileRetention.unavailable.detail,
+                   "An unverifiable approved copy fails visibly without opening the current working file")
+        try monday.write(to: savedFile)
+        state.openCapture(first.id)
+        try store.moveToTrash(original)
+        state.status = nil
+        state.openCapture(first.taskPlanning!.previousOccurrenceID!)
+        try expect(state.selectedCapture === first && state.status?.severity == .error
+                   && state.status?.text == "This capture could not be found.",
+                   "A deleted previous occurrence reports its absence and leaves the current task open")
+        state.openCapture(second.id)
+        try expect(state.selectedDraft === laterDraft
+                   && laterDraft.commentComposer == "Keep this unfinished follow-up comment",
+                   "Following recurrence history preserves unfinished comments in the later task")
+        let workingBytes = try Data(contentsOf: workingFile)
+        try expect(workingBytes == tuesday, "History navigation never changes the user's current source file")
+    }
+
     @MainActor static func main() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinTaskState-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -892,6 +969,7 @@ struct TaskStateTests {
         try checkReminderDay(root: root.appendingPathComponent("ReminderDay"))
         try await checkBuddyTaskIntegration(root: root.appendingPathComponent("BuddyTasks"))
         try await checkRestoredReminderFeedback(root: root.appendingPathComponent("RestoreFeedback"))
+        try await checkRecurringSavedVersion(root: root.appendingPathComponent("RecurringSavedVersion"))
         print("PASS: \(checks) task workflow checks; isolated store and fake notifications.")
     }
 }

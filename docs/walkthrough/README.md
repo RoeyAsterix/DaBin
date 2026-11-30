@@ -1,6 +1,8 @@
 # DaBin walkthrough archive
 
-The current two-page guide and animated web guide use build 172 views. [Current PDF](../app-store/distribution-0.4.107-172-2026-11-12/Guide/DaBin-Quick-Guide.pdf) · [Animated guide](../guide/index.html). The three current feature videos and native screenshot originals are in the build 172 distribution packet. Their media verification belongs to the [current QA campaign](../qa/full-qa-172-2026-11-12/REPORT.md).
+Build 218 is installed locally and available in internal TestFlight. See the [readability, design and usability review](../qa/release-218/REVIEW.md) for completed checks and the known large-archive zoom limit. Updated final-version exported media remains pending.
+
+The [illustrated walkthrough](../guide/index.html) documents the approved-file workflow using build 197 images and retained feature illustrations. The [walkthrough video](../app-store/distribution-0.4.108-189/Guide/DaBin-walkthrough.mp4) and [two-page PDF](../app-store/distribution-0.4.108-189/Guide/DaBin-Quick-Guide.pdf) accompany the archived 0.4.108 (189) [distribution packet](../app-store/distribution-0.4.108-189/README.md). These exports and screenshots are historical reference assets, not fresh build 218 captures.
 
 The historical recording below retains its original build and appearance.
 

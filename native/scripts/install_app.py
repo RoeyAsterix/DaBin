@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install a verified local app with a backup, rollback and a running-app guard."""
 from pathlib import Path
+import argparse
 import datetime
 import ctypes
 import os
@@ -40,7 +41,10 @@ def verify(app):
     subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args(argv)
+
     source = ROOT / 'build/DaBin.app'
     applications = Path.home() / 'Applications'
     destination = applications / 'DaBin.app'

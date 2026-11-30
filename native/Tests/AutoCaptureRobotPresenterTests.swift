@@ -66,13 +66,13 @@ private struct AutoCaptureRobotPresenterTests {
 
         let islandFrame = AutoCaptureRobotGeometry.panelFrame(on: builtInWithIsland)
         try expect(near(islandFrame.midX, islandRect.midX)
-                   && near(islandFrame.maxY, builtIn.frame.maxY),
-                   "A camera stage reaches drawable pixels beside and below the real housing")
+                   && near(islandFrame.maxY, islandRect.minY),
+                   "A camera stage stays centered beneath the complete menu-bar band")
         try expect(builtInWithIsland.frame.contains(islandFrame),
                    "The camera-island presentation remains in the usable display")
         try expect(islandFrame == QuietOrbitLayout(cameraIsland: islandRect, displayFrame: builtIn.frame)?.panelFrame
                    && builtInFrame.size == AutoCaptureRobotGeometry.panelSize,
-                   "A physical island receives a wider motion stage without enlarging fallback popups")
+                   "A physical island retains room for finite reactions without enlarging the robot or fallback popups")
         let explicitIslandFrame = AutoCaptureRobotGeometry.panelFrame(
             on: builtInWithIsland, size: CGSize(width: 88, height: 96))
         try expect(explicitIslandFrame.size == CGSize(width: 88, height: 96)
@@ -95,6 +95,76 @@ private struct AutoCaptureRobotPresenterTests {
                    && AutoCaptureRobotGeometry.panelFrame(on: invalidIslandScreen) == builtInFrame,
                    "An island outside the display cannot create an attached stage")
 
+        for menuHeight in [CGFloat(0), 24, 32, 48, 64] {
+            let visible = CGRect(x: 0, y: 0, width: builtIn.frame.width,
+                                 height: builtIn.frame.height - menuHeight)
+            let screen = AutoCaptureRobotScreen(displayID: 7, frame: builtIn.frame, visibleFrame: visible,
+                safeAreaTop: 32, isBuiltIn: true, cameraIslandRect: islandRect)
+            let top = min(visible.maxY, islandRect.minY)
+            let bar = CGRect(x: 0, y: top, width: builtIn.frame.width, height: builtIn.frame.maxY - top)
+            let stage = AutoCaptureRobotGeometry.panelFrame(on: screen)
+            let sign = AutoCaptureRobotGeometry.signPanelFrame(on: screen)
+            let reminder = TaskTimerRobotGeometry.panelFrame(on: screen)
+            try expect([stage, sign, reminder].allSatisfy {
+                visible.contains($0) && $0.maxY <= top && $0.intersection(bar).isEmpty
+            }, "Robot, saved-caption sign and reminder all reserve zero menu-bar pixels at \(menuHeight) points")
+        }
+        let externalWithFakeHousing = AutoCaptureRobotScreen(displayID: external.displayID,
+            frame: external.frame, visibleFrame: external.visibleFrame, safeAreaTop: external.safeAreaTop,
+            isBuiltIn: false, cameraIslandRect: CGRect(x: external.frame.midX - 66,
+                y: external.frame.maxY - 32, width: 132, height: 32))
+        try expect(AutoCaptureRobotGeometry.cameraIsland(on: externalWithFakeHousing) == nil
+                   && AutoCaptureRobotGeometry.panelFrame(on: externalWithFakeHousing)
+                        == AutoCaptureRobotGeometry.panelFrame(on: external),
+                   "An external display cannot acquire island placement from a supplied rectangle")
+
+        let malformedHousings = [
+            CGRect(x: 690, y: 977, width: 132, height: 5),
+            CGRect(x: 690, y: 930, width: 132, height: 32),
+            CGRect(x: -5, y: 950, width: 132, height: 32),
+            CGRect(x: 690, y: 982, width: -132, height: -32),
+            CGRect(x: CGFloat.nan, y: 950, width: 132, height: 32),
+            CGRect(x: 690, y: 950, width: CGFloat.infinity, height: 32),
+            CGRect(x: 1e308, y: 950, width: 1e308, height: 32)
+        ]
+        for housing in malformedHousings {
+            let screen = AutoCaptureRobotScreen(displayID: 7, frame: builtIn.frame,
+                visibleFrame: builtIn.frame, safeAreaTop: 34, isBuiltIn: true, cameraIslandRect: housing)
+            try expect(AutoCaptureRobotGeometry.cameraIsland(on: screen) == nil,
+                       "Malformed, shallow, offscreen or misplaced hardware cannot create an island target: \(housing)")
+            let top = builtIn.frame.maxY - 34
+            let stages = [AutoCaptureRobotGeometry.panelFrame(on: screen),
+                          AutoCaptureRobotGeometry.signPanelFrame(on: screen),
+                          TaskTimerRobotGeometry.panelFrame(on: screen)]
+            try expect(stages.allSatisfy { !$0.isEmpty && $0.maxY <= top },
+                       "Rejected hardware still reserves the real safe-area strip in its usable corner fallback")
+        }
+        let tallerSafeArea = AutoCaptureRobotScreen(displayID: 7, frame: builtIn.frame,
+            visibleFrame: builtIn.frame, safeAreaTop: 40, isBuiltIn: true,
+            cameraIslandRect: CGRect(x: 690, y: 958, width: 132, height: 24))
+        try expect([AutoCaptureRobotGeometry.panelFrame(on: tallerSafeArea),
+                    AutoCaptureRobotGeometry.signPanelFrame(on: tallerSafeArea),
+                    TaskTimerRobotGeometry.panelFrame(on: tallerSafeArea)]
+            .allSatisfy { $0.maxY <= builtIn.frame.maxY - 40 },
+            "A taller safe-area inset wins over both auto-hidden menu visibility and a shorter housing")
+        let noUsableContent = AutoCaptureRobotScreen(displayID: 9,
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 100),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 100),
+            safeAreaTop: 100, isBuiltIn: true,
+            cameraIslandRect: CGRect(x: 648, y: 66, width: 144, height: 34))
+        try expect(AutoCaptureRobotGeometry.panelFrame(on: noUsableContent).isEmpty
+                   && AutoCaptureRobotGeometry.signPanelFrame(on: noUsableContent).isEmpty
+                   && TaskTimerRobotGeometry.panelFrame(on: noUsableContent).isEmpty,
+                   "A display with no usable content hides every island surface instead of filling its reserved menu band")
+        let overflowingDisplay = AutoCaptureRobotScreen(displayID: 10,
+            frame: CGRect(x: 1e308, y: 0, width: 1e308, height: 982),
+            visibleFrame: CGRect(x: 1e308, y: 0, width: 1e308, height: 982),
+            safeAreaTop: 0, isBuiltIn: false)
+        try expect(AutoCaptureRobotGeometry.panelFrame(on: overflowingDisplay).isEmpty
+                   && AutoCaptureRobotGeometry.signPanelFrame(on: overflowingDisplay).isEmpty
+                   && TaskTimerRobotGeometry.panelFrame(on: overflowingDisplay).isEmpty,
+                   "Finite inputs whose computed screen edges overflow cannot reach a native window")
+
         let externalFrame = AutoCaptureRobotGeometry.panelFrame(on: external)
         try expect(near(externalFrame.maxX, external.visibleFrame.maxX - 8),
                    "An external primary display uses the top-right inset")
@@ -106,8 +176,12 @@ private struct AutoCaptureRobotPresenterTests {
         let tiny = AutoCaptureRobotScreen(displayID: 2, frame: CGRect(x: 20, y: 30, width: 50, height: 40),
                                           visibleFrame: CGRect(x: 20, y: 30, width: 50, height: 40),
                                           safeAreaTop: 100, isBuiltIn: true)
-        try expect(AutoCaptureRobotGeometry.panelFrame(on: tiny) == tiny.visibleFrame,
-                   "An unusually small safe-area display clamps the panel fully inside its visible frame")
+        try expect(AutoCaptureRobotGeometry.panelFrame(on: tiny).isEmpty,
+                   "A tiny display fully reserved by its safe area cannot show a robot over menu-bar shortcuts")
+        let tinyUsable = AutoCaptureRobotScreen(displayID: 2, frame: tiny.frame, visibleFrame: tiny.visibleFrame,
+                                               safeAreaTop: 0, isBuiltIn: true)
+        try expect(AutoCaptureRobotGeometry.panelFrame(on: tinyUsable) == tinyUsable.visibleFrame,
+                   "A tiny display with usable content still clamps the complete panel inside its visible frame")
 
         for screen in [external, builtInWithIsland] {
             for corner in ScreenCorner.allCases {
@@ -121,8 +195,10 @@ private struct AutoCaptureRobotPresenterTests {
                            && near(corner.isTop ? frame.maxY : frame.minY,
                                    corner.isTop ? screen.visibleFrame.maxY - 8 : screen.visibleFrame.minY + 8),
                            "Explicit \(corner) placement wins over a built-in camera housing")
-                try expect(AutoCaptureRobotGeometry.signPanelFrame(on: tiny, target: target) == tiny.visibleFrame,
-                           "Corner insets never clip a stage on a tiny display")
+                try expect(AutoCaptureRobotGeometry.signPanelFrame(on: tiny, target: target).isEmpty,
+                           "Even an explicit corner cannot use a fully reserved menu-bar band")
+                try expect(AutoCaptureRobotGeometry.signPanelFrame(on: tinyUsable, target: target) == tinyUsable.visibleFrame,
+                           "Corner insets still clamp the complete stage on a tiny usable display")
             }
         }
 

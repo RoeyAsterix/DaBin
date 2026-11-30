@@ -131,7 +131,7 @@ struct ExplorerCaptureActionsLayout: Layout {
     }
 
     var body: some View {
-        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble) { cardContent }
+        CaptureCardWidthLayout(fitsContent: workspaceStyle.usesRoundedSurfaces) { cardContent }
     }
 
     private var cardContent: some View {
@@ -147,7 +147,7 @@ struct ExplorerCaptureActionsLayout: Layout {
                     .accessibilityIdentifier("explorer-more-\(capture.id.uuidString)").buddyHelp("Item actions")
             }
         return Group {
-            if workspaceStyle == .bubble {
+            if workspaceStyle.usesRoundedSurfaces {
                 BubbleCardFace(header: header) {
                     CaptureCardMedia(state: state, capture: capture, compact: capture.isMinimized,
                         previewIdentifier: "explorer-preview-\(capture.id.uuidString)",
@@ -210,6 +210,12 @@ struct ExplorerCaptureActionsLayout: Layout {
     var showsProjectDetails = false
     @Environment(\.daBinAccent) private var accent
 
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+
+    private var inspectedExchange: AIWorkMetadata? {
+        workspaceStyle == .orbit && showsProjectDetails ? capture.aiWork : nil
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -237,7 +243,10 @@ struct ExplorerCaptureActionsLayout: Layout {
                     Text(captureClock(capture))
                 }.font(.system(size: 11)).foregroundStyle(Palette.muted)
                 if capture.isTask { TaskFocusControls(state: state, capture: capture, compact: false) }
-                if showsProjectDetails, capture.voiceMetadata != nil {
+                if let work = inspectedExchange {
+                    OrbitProjectReceiptInspector(state: state, capture: capture, work: work,
+                        previewHeight: max(120, min(520, height * 0.6)))
+                } else if showsProjectDetails, capture.voiceMetadata != nil {
                     VoiceCaptionDetailView(state: state, capture: capture)
                 } else if capture.attachmentRelativePath != nil {
                     if state.store.managedURL(for: capture) != nil {
@@ -256,7 +265,8 @@ struct ExplorerCaptureActionsLayout: Layout {
                             .font(.system(size: 13)).foregroundStyle(Palette.muted)
                     }
                 }
-                if !showsProjectDetails || capture.voiceMetadata == nil, let text = WorkspaceQuery.plainText(capture) {
+                if inspectedExchange == nil, !showsProjectDetails || capture.voiceMetadata == nil,
+                   let text = WorkspaceQuery.plainText(capture) {
                     Text(text).font(.system(size: 14)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if !capture.comment.isEmpty {
@@ -277,8 +287,14 @@ struct ExplorerCaptureActionsLayout: Layout {
                     if capture.attachmentRelativePath == nil,
                        let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: attachments),
                        media.id != capture.id {
-                        TaskAttachmentPreview(store: state.store, capture: media, height: max(120, min(520, height * 0.6)),
-                                              onOpenOriginal: { state.openOriginal(media) })
+                        let previewHeight = max(120, min(520, height * 0.6))
+                        if workspaceStyle == .orbit, let work = media.aiWork, AIWorkFileRetention(capture: media).isFileOutput {
+                            AIWorkFilePreview(state: state, item: media, version: state.store.aiWorkThreadHistory(for: work).version(for: media),
+                                expanded: true, openPreview: { state.openAIWorkThread(media.id) }, maximumMediaHeight: previewHeight)
+                        } else {
+                            TaskAttachmentPreview(store: state.store, capture: media, height: previewHeight,
+                                                  onOpenOriginal: { state.openOriginal(media) })
+                        }
                     }
                     CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: attachments)
                 }

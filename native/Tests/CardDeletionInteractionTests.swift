@@ -168,7 +168,7 @@ import SwiftUI
 
     /// A table's complete accessibility children can materialize offscreen rows.
     /// Enumerate only native views that AppKit has already made, never force one.
-    private static func nodes(in view: NSView, includeSubviews: Bool = true) -> [DeletionAX] {
+    private static func nodes(in view: NSObject, includeSubviews: Bool = true) -> [DeletionAX] {
         var result: [DeletionAX] = [], seen = Set<ObjectIdentifier>()
         func visit(_ candidate: Any, depth: Int) {
             guard depth < 45, let object = candidate as? NSObject,
@@ -186,7 +186,7 @@ import SwiftUI
         }
         visit(view, depth: 0)
         NSAccessibility.unignoredChildren(from: [view]).forEach { visit($0, depth: 0) }
-        if let table = table(in: view) { table.enumerateAvailableRowViews { row, _ in visit(row, depth: 0) } }
+        if let host = view as? NSView, let table = table(in: host) { table.enumerateAvailableRowViews { row, _ in visit(row, depth: 0) } }
         return result
     }
 
@@ -247,6 +247,26 @@ import SwiftUI
         return menu
     }
     private static func selectMenu(_ host: NSView, id: String, title: String) async throws {
+        if EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces {
+            let trigger = try await find(id, in: host)
+            try expect(trigger.role == "AXButton" && trigger.press(), "The Bubble action button opens its menu")
+            let menu = try await find("bubble-action-menu", in: host)
+            let options = nodes(in: menu.object).filter { $0.role == "AXButton" }
+            try expect(!options.contains { $0.label == "Pin" || $0.label == "Unpin" },
+                       "The Bubble menu omits the retired Pin action")
+            guard let command = options.first(where: { $0.label == title }) else {
+                throw failure("Missing Bubble command " + title + " in " + id + ": " + options.map(\.label).joined(separator: ", "))
+            }
+            if let sheet = host.window, let parent = sheet.sheetParent, let parentContent = parent.contentView {
+                try expect(parent.attachedSheet === sheet && !command.frame.isEmpty
+                    && sheet.frame.insetBy(dx: -1, dy: -1).contains(command.frame)
+                    && !nodes(in: parentContent).contains { $0.identifier == "bubble-action-menu" },
+                    "The modal action must be visible inside its own sheet, with no menu in its blocked parent window")
+            }
+            try expect(command.press(), "The Bubble menu dispatches " + title)
+            try await settle(host)
+            return
+        }
         let menu = try await nativeMenu(host, id: id, containing: title)
         guard let item = menuItems(menu).first(where: { $0.title == title }), let owner = item.menu else {
             throw NSError(domain: "CardDeletionInteractionTests", code: 11)
@@ -367,7 +387,7 @@ import SwiftUI
         try await settle(host)
     }
     private static func mount<V: View>(_ view: V, in host: NSHostingView<AnyView>) async throws {
-        host.rootView = AnyView(view.environment(\.daBinTooltipsEnabled, false)
+        host.rootView = AnyView(view.daBinBubbleMenuHost().environment(\.daBinTooltipsEnabled, false)
             .transaction { $0.animation = nil; $0.disablesAnimations = true })
         try await settle(host)
     }

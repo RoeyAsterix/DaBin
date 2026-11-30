@@ -255,6 +255,7 @@ import Foundation
         // belong to separate services, so each batch is reported only once.
         let robotInput = InputService(store: store, stagingRoot: root.appendingPathComponent("RobotPromises"))
         let controller = CornerController(state: state, input: robotInput, placementDefaults: nil, animateRobotTransitions: false)
+        controller.startWindowObservation()
         defer {
             controller.shutdown(); previews.shutdown(); state.focusSessions.shutdown(); state.shutdownNotificationPresentation()
             defaults.removePersistentDomain(forName: suite)
@@ -431,6 +432,7 @@ import Foundation
         let state = AppState(store: store, previews: previews,
             reminders: ReminderService(store: store, client: DailyNotificationClient()), manualInput: boardInput)
         let controller = CornerController(state: state, input: robotInput, placementDefaults: nil, animateRobotTransitions: false)
+        controller.startWindowObservation()
         defer {
             controller.shutdown(); previews.shutdown(); state.focusSessions.shutdown(); state.shutdownNotificationPresentation()
             store.cancelArchiveRepair(); defaults.removePersistentDomain(forName: suite)
@@ -503,13 +505,15 @@ import Foundation
                 "All projects and Unfiled keep explicit manual capture in Unfiled")
         }
 
-        try expect(state.navigateProject("Northstar"), "A named board project remains selected for the passive robot check")
+        try expect(state.navigateProject("Northstar"), "A named board project remains selected for the robot drop check")
         let robotBoard = try board([item("Fictional passive robot drop")])
         defer { robotBoard.releaseGlobally() }
         controller.robot.onDrop?(robotBoard)
         try await wait("Passive robot drop finishes") { !robotInput.isBusy && store.captures.contains { $0.originalText == "Fictional passive robot drop" } }
-        try expect(store.captures.first { $0.originalText == "Fictional passive robot drop" }?.projectName == nil
-            && state.libraryProject == "Northstar", "Shared header changes do not retarget passive robot capture")
+        let robotCapture = store.captures.first { $0.originalText == "Fictional passive robot drop" }
+        try expect(robotCapture?.projectName == "Northstar" && robotCapture?.isTask == false
+            && robotCapture?.parentTaskID == nil && state.libraryProject == "Northstar",
+            "An explicit robot drop creates a new caption in the project selected in the shared header")
     }
 
     static func main() {
@@ -732,14 +736,14 @@ import Foundation
         try expect(!panel.validateUserInterfaceItem(pasteMenu), "Panel Paste fallback defers while editing")
         try expect(hosting.draggingEntered(textDrag).isEmpty && !hosting.performDragOperation(textDrag), "Daily destination leaves native editor drops alone")
         try expect(pasteCalls == 8 && editor.string == "A draft stays a draft", "Editor protection adds no capture and preserves draft contents")
-        panel.makeFirstResponder(hosting); editor.removeFromSuperview()
+        _ = panel.makeFirstResponder(hosting); editor.removeFromSuperview()
 
         let probe = DailyEditorProbe(frame: NSRect(x: 0, y: 0, width: 120, height: 40))
         hosting.addSubview(probe)
         try expect(panel.makeFirstResponder(probe), "Editor fallback probe receives focus")
         _ = panel.performKeyEquivalent(with: shortcut(.command, time: 14, window: panel))
         try expect(pasteCalls == 8, "Panel Command V fallback does not create captures while editing")
-        panel.makeFirstResponder(hosting); probe.removeFromSuperview()
+        _ = panel.makeFirstResponder(hosting); probe.removeFromSuperview()
 
         state.showReminders()
         try expect(hosting.canPasteCapture && panel.validateUserInterfaceItem(pasteMenu),
@@ -772,7 +776,8 @@ import Foundation
         // Exercise production controller wiring; the board imports at capture
         // time even when the user was viewing an old day through a narrow filter.
         let controller = CornerController(state: state, input: input, placementDefaults: nil, animateRobotTransitions: false)
-        defer { controller.dismiss(); controller.bin.orderOut(nil); controller.board.orderOut(nil) }
+        controller.startWindowObservation()
+        defer { controller.shutdown() }
         try expect(controller.board.responds(to: #selector(DailyCapturePanel.paste(_:))), "Controller installs a native Paste responder")
         let wired = try unwrap(controller.board.captureHostingView, "Controller installs Daily capture hosting")
         func prepareDailyBackgroundDrop() async throws {
@@ -928,7 +933,7 @@ import Foundation
                    && store.attachments(for: task).count == 3 && state.selectedDraft === taskDraft
                    && taskDraft.comment == "Keep this unfinished task comment",
                    "Native task routing preserves receipt identity, date and the current draft without duplicating its fallback")
-        controller.board.makeFirstResponder(wired)
+        _ = controller.board.makeFirstResponder(wired)
         taskEditor.removeFromSuperview()
 
         state.openCapture(textCapture.id)

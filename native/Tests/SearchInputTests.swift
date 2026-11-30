@@ -242,7 +242,8 @@ import SwiftUI
     /// Dispatch through the production window and its complete content-view
     /// hit path. A tracking button can dequeue this own-window mouse-up itself.
     private static func click(_ screenPoint: NSPoint, in controller: CornerController,
-                              context: String, queryField: NSTextField? = nil) async throws {
+                              context: String, queryField: NSTextField? = nil,
+                              afterMouseUp: (() -> Void)? = nil) async throws {
         let window = controller.board
         guard let root = window.contentView else { throw failure("\(context) has no window content view") }
         let point = window.convertPoint(fromScreen: screenPoint)
@@ -270,16 +271,30 @@ import SwiftUI
             try expect(remaining.windowNumber == window.windowNumber, "\(context) drains only its own mouse-up")
             window.sendEvent(remaining)
         }
+        afterMouseUp?()
         await settle(150)
     }
     private static func clickControl(_ identifier: String, in controller: CornerController) async throws {
+        if identifier.hasPrefix("timeline-mode-") {
+            let existing = nodes(in: controller.captureHostingView).compactMap(\.identifier)
+            if existing.contains("orbit-view-menu") {
+                // SwiftUI may retain the outgoing menu's accessibility rows until
+                // its closing transition completes. Reopen the live menu before
+                // targeting a row, as the user does for each independent change.
+                try await wait("The previous view menu finished closing") {
+                    !nodes(in: controller.captureHostingView).contains { $0.identifier == identifier }
+                }
+                try await clickControl("orbit-view-menu", in: controller)
+            }
+        }
         let node = try await control(identifier, in: controller)
         try await click(NSPoint(x: node.frame.midX, y: node.frame.midY), in: controller, context: identifier)
     }
-    private static func clickQuery(_ controller: CornerController, context: String) async throws {
+    private static func clickQuery(_ controller: CornerController, context: String,
+                                   afterMouseUp: (() -> Void)? = nil) async throws {
         let field = try searchField(controller)
         let frame = controller.board.convertToScreen(field.convert(field.bounds, to: nil))
-        try await click(NSPoint(x: frame.midX, y: frame.midY), in: controller, context: context, queryField: field)
+        try await click(NSPoint(x: frame.midX, y: frame.midY), in: controller, context: context, queryField: field, afterMouseUp: afterMouseUp)
         try await requireSearchFocus(controller, context)
     }
     private static func expectMatches(_ controller: CornerController, query: String, capture: Capture,
@@ -441,6 +456,143 @@ import SwiftUI
         try expect(state.globalSearchFocusRequest == consumedRequest,
                    "Layout and key-window changes create no extra Search focus commands")
         unrelated.removeFromSuperview()
+    }
+
+    /// Real Arrow events can request a row before its lazy group mounts. New
+    /// Search intent must cancel that focus request rather than lose typing to it.
+    private static func checkExplorerPendingFocusSearch(_ controller: CornerController,
+                                                        theme: ThemeSettings, fixtures: [Capture],
+                                                        atlas: Capture, nebula: Capture) async throws {
+        let state = controller.state
+        let originalStyle = theme.workspaceStyle
+        let originalFrame = controller.board.frame
+        defer {
+            theme.setWorkspaceStyle(originalStyle)
+            controller.board.setFrame(originalFrame, display: true)
+        }
+        theme.setWorkspaceStyle(.classic)
+        let fixtureIDs = Set(fixtures.map { "capture:" + $0.id.uuidString })
+        func viewport(in view: NSView) -> WorkspaceLazyViewportView? {
+            if let candidate = view as? WorkspaceLazyViewportView,
+               fixtureIDs.isSubset(of: Set(candidate.logicalRowIDs)),
+               let scroll = candidate.scrollView, scroll.window === controller.board,
+               !scroll.isHiddenOrHasHiddenAncestor { return candidate }
+            return view.subviews.lazy.compactMap { viewport(in: $0) }.first
+        }
+        func requestUnmaterializedRow(_ context: String) async throws -> NSTextField {
+            state.libraryProject = nil
+            state.workspace.mode = .collection
+            state.workspace.showsOrbitProjectBoard = false
+            state.workspace.explorerGrouping = .type
+            state.workspace.explorerShowsDailyFiles = false
+            state.workspace.dateFilter = .anytime
+            state.workspace.sourceApplication = nil
+            state.workspace.originFilter = .all
+            state.workspace.selectedCaptureID = nil
+            state.workspaceViewport = nil
+            state.filter = .text
+            state.openLibrary()
+            controller.openDaily()
+            var frame = controller.board.frame
+            frame.size = NSSize(width: 1_000, height: 600)
+            if let screen = controller.board.screen?.visibleFrame {
+                frame.origin = NSPoint(x: screen.midX - frame.width / 2, y: screen.midY - frame.height / 2)
+            }
+            controller.board.setFrame(frame, display: true)
+            await settle(250)
+            guard let column = viewport(in: controller.captureHostingView), let scroll = column.scrollView else {
+                throw failure("\(context) has no real All Projects Explorer viewport")
+            }
+            let ordered = ExplorerQuery.sections(ExplorerQuery.items(state.store.captures, workspace: state.workspace,
+                project: nil, filter: state.filter, pinnedOnly: false, query: ""),
+                grouping: state.workspace.explorerGrouping).flatMap(\.captures)
+            guard let origin = ordered.first(where: {
+                column.materializedRows["capture:" + $0.id.uuidString]?.intersects(scroll.contentView.bounds) == true
+            }) else { throw failure("\(context) has no actually visible Explorer row") }
+            try await clickControl("workspace-item-" + origin.id.uuidString, in: controller)
+            try expect(state.route == .library && state.workspace.selectedCaptureID == origin.id
+                       && !(controller.board.firstResponder is NSTextView),
+                       "\(context) starts with a real focused Explorer card")
+            guard let originIndex = ordered.firstIndex(where: { $0.id == origin.id }),
+                  let targetIndex = ordered.indices.first(where: {
+                      $0 > originIndex && column.materializedRows["capture:" + ordered[$0].id.uuidString] == nil
+                  }) else { throw failure("\(context) has no unmaterialized successor after its visible row") }
+            let field = try searchField(controller)
+            try expect(field.stringValue.isEmpty, "\(context) starts with the actual empty permanent Search field")
+            let steps = targetIndex - originIndex
+            try expect(steps > 0 && steps <= fixtures.count,
+                       "\(context) uses a bounded logical Arrow destination outside the real mounted rows")
+            // Deliberately do not yield or traverse AX between these events and
+            // the new Search intent: doing so would fulfill the pending mount.
+            for _ in 0..<steps { sendKey(controller.board, text: "\u{F701}", code: 125) }
+            try expect(state.workspace.selectedCaptureID == ordered[targetIndex].id
+                       && column.materializedRows["capture:" + ordered[targetIndex].id.uuidString] == nil,
+                       "\(context) reaches an actual unmaterialized row using native Arrow events before Search takes over")
+            return field
+        }
+        let entries: [(String, Int)] = [("Command-K", 0), ("empty-field click", 0),
+            ("empty-field click after 1ms", 1), ("empty-field click after 10ms", 10),
+            ("empty-field click after 30ms", 30), ("empty-field click with immediate first key", 0)]
+        for (entry, delay) in entries {
+            let field = try await requestUnmaterializedRow(entry)
+            // Start each measured delay only after proving the native Arrow
+            // destination is unmaterialized; never fabricate a focus state.
+            if delay > 0 { await settle(delay) }
+            if entry == "Command-K" {
+                sendKey(controller.board, text: "k", code: 40, modifiers: .command)
+                sendKey(controller.board, text: "a", code: 0)
+                await Task.yield()
+                let remainder: [(String, UInt16)] = [("t", 17), ("l", 37), ("a", 0), ("s", 1)]
+                for (text, code) in remainder { sendKey(controller.board, text: text, code: code) }
+            } else {
+                if entry == "empty-field click with immediate first key" {
+                    try await clickQuery(controller, context: "\(entry) beats pending Explorer focus", afterMouseUp: {
+                        sendKey(controller.board, text: "a", code: 0)
+                    })
+                    try await type("tlas", in: controller)
+                } else {
+                    try await clickQuery(controller, context: "\(entry) beats pending Explorer focus")
+                    try await type("atlas", in: controller)
+                }
+            }
+            await settle(750)
+            try await requireSearchFocus(controller, "\(entry) after pending Explorer focus settles")
+            let afterPending = try searchField(controller)
+            try expect(afterPending === field,
+                       "\(entry) retains the exact permanent native Search field")
+            try expectMatches(controller, query: "atlas", capture: atlas,
+                             context: "\(entry) keeps every character after pending Explorer work")
+            guard let editor = field.currentEditor() as? NSTextView else {
+                throw failure("\(entry) lost the native Search field editor after settling")
+            }
+            try expect(editor.string == "atlas" && controller.board.firstResponder === editor,
+                       "\(entry) leaves the actual query text and native focus in Search")
+            try await clear(controller)
+            try await requireSearchFocus(controller, "Clear after \(entry)")
+            try await type("nebula", in: controller)
+            await settle(750)
+            try expectMatches(controller, query: "nebula", capture: nebula,
+                             context: "Typing immediately after Clear following \(entry)")
+            let result = try await control("search-select-" + nebula.id.uuidString, in: controller)
+            try expect(result.press(), "\(entry) opens the exact matched capture through its real native action")
+            await settle(150)
+            try expect(state.route == .detail && state.selectedCapture?.id == nebula.id,
+                       "\(entry) opens the requested result before checking native Back")
+            try await clickControl("board-back", in: controller)
+            try expect(state.route == .search && state.query == "nebula",
+                       "\(entry) native Back restores the same Search session")
+            try await requireSearchFocus(controller, "Back after \(entry)")
+            let afterBack = try searchField(controller)
+            try expect(afterBack === field,
+                       "\(entry) Back retains the permanent native field identity")
+            try await replaceQuery("atlas", in: controller)
+            await settle(750)
+            try expectMatches(controller, query: "atlas", capture: atlas,
+                             context: "Actual typing after Back following \(entry)")
+            try await clear(controller)
+            try expect(state.route == .library && state.libraryProject == nil && state.query.isEmpty,
+                       "\(entry) Clear restores the original All Projects Explorer")
+        }
     }
 
     private static func checkNativeClickAndMatching(_ controller: CornerController,
@@ -641,6 +793,12 @@ import SwiftUI
                         await settle(120)
                         let entry = delay == 1 ? "board-logo" : "primary-inbox"
                         try await clickControl(entry, in: controller)
+                        // Orbit returns to the previous Captions view. Choose the actual
+                        // All captures entry to exercise the native Inbox field as well.
+                        if entry == "primary-inbox", state.isInboxRoute, state.route != .inbox,
+                           nodes(in: controller.captureHostingView).contains(where: { $0.identifier == "orbit-view-menu" }) {
+                            try await clickControl("timeline-mode-all", in: controller)
+                        }
                         try expect(state.route == .inbox, "Native \(entry) opens Captions/Inbox")
                     }
                     state.filter = .files
@@ -745,7 +903,7 @@ import SwiftUI
             try await clickControl(identifier, in: controller)
             try expect(state.route == route && state.selectedDay == historicalDay && state.filter == .files
                        && state.weeklyDays == selectedDates && state.query == "atlas",
-                       "Native \(identifier) preserves calendar selections, filter and the retained global query")
+                       "Native \(identifier) preserves calendar selections, filter and the retained global query: route=\(state.route), day=\(state.selectedDay) expected \(historicalDay), filter=\(state.filter), dates=\(state.weeklyDays) expected \(selectedDates), query=\(String(reflecting: state.query))")
             let switchedField = try requireVisibleField("After native \(identifier)")
             try expect(switchedField === field && switchedField.stringValue.isEmpty,
                        "Native \(identifier) keeps the same permanent blank field without starting Search")
@@ -787,6 +945,48 @@ import SwiftUI
         try expect(state.route == .weekly && state.weeklyDays == selectedDates && state.filter == .files,
                    "Return-only Search also preserves the originating Week for Back")
         _ = try requireVisibleField("Week after Return-only Search and Back")
+
+        state.openLibrary()
+        state.filter = .all
+        state.workspace.selectedCaptureID = nebula.id
+        state.projectPresentation["Southbank", default: ProjectNavigationPresentation()].compact = true
+        await settle(150)
+        let projectField = try requireVisibleField("Projects before clearing a query")
+        for usesClearButton in [false, true] {
+            try await clickQuery(controller, context: "Clearing Search returns to the open project")
+            let text = usesClearButton ? "atlas" : "a"
+            try await type(text, in: controller)
+            try expect(state.route == .search && state.query == text, "Typing from Projects opens live Search")
+            state.selectSearchProject("Northstar")
+            state.filter = .text
+            if usesClearButton { try await clear(controller) }
+            else { await key(controller.board, text: "\u{7f}", code: 51) }
+            await settle(150)
+            try expect(state.route == .library && state.query.isEmpty && state.libraryProject == "Southbank"
+                       && state.workspace.selectedCaptureID == nebula.id && state.filter == .all
+                       && state.projectPresentation["Southbank"]?.compact == true,
+                       "Clearing all characters restores the original project, selection, filter and layout")
+            let returnedField = try requireVisibleField("Projects after clearing the query")
+            try expect(returnedField === projectField && returnedField.stringValue.isEmpty,
+                       "An empty field stays in the restored project and is ready to search again")
+            let action = usesClearButton ? "Clear" : "Backspace"
+            try expect(hasSearchEditor(controller),
+                       "\(action) keeps the restored Projects field's actual native editor without focus repair")
+            // First character is adjacent to the ownership check; no direct
+            // query assignment or manual refocus can conceal a dropped key.
+            sendKey(controller.board, text: "n", code: 45)
+            try await type("ebula", in: controller)
+            try expectMatches(controller, query: "nebula", capture: nebula,
+                             context: "Immediate real typing after \(action) restores Projects")
+            try expect(hasSearchEditor(controller),
+                       "\(action) continuation keeps native ownership after actual query typing")
+            try await clear(controller)
+            await settle(150)
+            try expect(state.route == .library && state.query.isEmpty && state.libraryProject == "Southbank"
+                       && state.workspace.selectedCaptureID == nebula.id && state.filter == .all
+                       && state.projectPresentation["Southbank"]?.compact == true,
+                       "\(action) typing continuation returns to the same Projects context before the next branch")
+        }
     }
 
     /// The project browser owns card commands; the permanent Search field and
@@ -819,6 +1019,9 @@ import SwiftUI
         let taskIDs = Set(tasks.map { ProjectWorkspaceIdentity.capture($0.id) })
         let originalTitles = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0.title) })
         state.libraryProject = project; state.workspace.mode = .collection
+        // This matrix exercises keyboard selection in the filtered Contents browser.
+        // Orbit also provides a project Board, with its own multi-selection scope.
+        state.workspace.showsOrbitProjectBoard = false
         state.projectPresentation[project, default: ProjectNavigationPresentation()].compact = true
         state.projectPresentation[project, default: ProjectNavigationPresentation()].filterRawValue = "Captures & notes"
         state.openLibrary(); controller.openDaily()
@@ -923,6 +1126,9 @@ import SwiftUI
         let commandTasks = try (0..<2).map {
             try store.createTask(text: "Fictional keyboard task \($0)", projectName: "Keyboard scope fixture")
         }
+        let pendingFocusCaptures = try (0..<48).map {
+            try store.createNote(text: "Pending keyboard reference \($0)", projectName: "Pending focus fixture")
+        }
         let originalIDs = Set(store.captures.map(\.id))
         let previews = PreviewService(store: store, defaults: defaults)
         let input = InputService(store: store)
@@ -932,8 +1138,10 @@ import SwiftUI
             reminders: ReminderService(store: store, client: SearchInputReminderClient()), autoCapture: autoCapture,
             manualInput: input)
         defer { autoCapture.shutdown(); previews.shutdown(); state.shutdownNotificationPresentation(); store.cancelArchiveRepair() }
+        let searchTheme = ThemeSettings(defaults: defaults)
         let controller = CornerController(state: state, input: input, placementDefaults: defaults,
-            theme: ThemeSettings(defaults: defaults), animateRobotTransitions: false, robotReduceMotion: { false })
+            theme: searchTheme, animateRobotTransitions: false, robotReduceMotion: { false })
+        controller.startWindowObservation()
         defer { controller.shutdown() }
         var privateReads = 0, capturePastes = 0
         controller.captureHostingView.searchPasteboardProvider = { privateReads += 1; return privateBoard }
@@ -1047,8 +1255,10 @@ import SwiftUI
         try await checkNativeClickAndMatching(controller, atlas: atlas, nebula: nebula)
         controller.shutdown()
 
+        let animatedTheme = ThemeSettings(defaults: defaults)
         let animated = CornerController(state: state, input: input, placementDefaults: defaults,
-            theme: ThemeSettings(defaults: defaults), animateRobotTransitions: true, robotReduceMotion: { false })
+            theme: animatedTheme, animateRobotTransitions: true, robotReduceMotion: { false })
+        animated.startWindowObservation()
         defer { animated.shutdown() }
         animated.captureHostingView.searchPasteboardProvider = { privateReads += 1; return privateBoard }
         animated.captureHostingView.onPaste = { capturePastes += 1 }
@@ -1077,6 +1287,14 @@ import SwiftUI
         try await checkProjectCommandSelection(animated, notes: commandNotes, tasks: commandTasks)
         try expect(capturePastes == 0 && Set(store.captures.map(\.id)) == originalIDs,
                    "Project commands and editor selection create or remove no archive records")
+        // Run the independent Explorer fixture after every original scenario.
+        // Its deliberate blank-query/project/history changes cannot alter the
+        // retained-query premises of the preceding animated reopen checks.
+        try await checkExplorerPendingFocusSearch(animated, theme: animatedTheme, fixtures: pendingFocusCaptures,
+                                                  atlas: atlas, nebula: nebula)
+        try expect(capturePastes == 0 && Set(store.captures.map(\.id)) == originalIDs,
+                   "Pending Explorer focus and real Search typing preserve every archive record")
+
         print("PASS: \(checks) production Search permanent Projects/Tasks/Captions/Day/Week fields, rapid native entry, exact matches, editing, calendar/detail Back, zoom/display/key-window reentry, typing, private paste, scoped project Command-A/Space and immediate/animated reopen checks")
     }
 }

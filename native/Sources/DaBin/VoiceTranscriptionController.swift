@@ -1,9 +1,23 @@
 import Combine
 import Foundation
 
+/// The recording transaction retains the exact helper generation it started.
+/// A later manual retry of the same capture is a different owner.
+struct VoiceAutomaticTranscriptionReceipt: Equatable, Sendable {
+    let recordingSessionID: UUID
+    let captureID: UUID
+    let work: VoiceTranscriptionController.WorkIdentity
+}
+
 /// One optional, user-started local model job at a time. The helper exits after
 /// each job, releasing its models rather than keeping them in DaBin's idle RAM.
 @MainActor final class VoiceTranscriptionController: ObservableObject {
+    struct WorkIdentity: Hashable, Sendable {
+        enum Kind: Hashable, Sendable { case installing, transcribing(UUID), availability }
+        let id: UUID
+        let kind: Kind
+    }
+
     enum Activity: Equatable { case idle, installing, transcribing(UUID) }
     @Published private(set) var activity: Activity = .idle
     @Published private(set) var availability: VoiceTranscriptionAvailability?
@@ -13,6 +27,7 @@ import Foundation
     private let store: CaptureStore
     private let service: VoiceTranscriptionService
     private var job: Task<Void, Never>?
+    private var jobIdentity: WorkIdentity?
     private var generation = UUID()
     private struct AvailabilityRefresh {
         let id: UUID
@@ -28,6 +43,14 @@ import Foundation
     }
 
     var isBusy: Bool { activity != .idle || availabilityRefresh != nil }
+    /// Includes a status helper while a model/transcription job waits for it.
+    /// Identity disappears only after that exact task has finished its cleanup.
+    var activeWork: Set<WorkIdentity> {
+        var work = Set<WorkIdentity>()
+        if let jobIdentity { work.insert(jobIdentity) }
+        if let refresh = availabilityRefresh { work.insert(WorkIdentity(id: refresh.id, kind: .availability)) }
+        return work
+    }
     func isTranscribing(_ capture: Capture) -> Bool { activity == .transcribing(capture.id) }
 
     func refreshAvailability() async {
@@ -68,11 +91,10 @@ import Foundation
         activity = .installing; errorMessage = nil
         progress = VoiceTranscriptionProgress(phase: "preparing", message: "Preparing the English speech download…")
         let token = UUID(); generation = token
+        jobIdentity = WorkIdentity(id: token, kind: .installing)
         job = Task { [weak self] in
             guard let self else { return }
-            defer {
-                if generation == token { activity = .idle; progress = nil; job = nil }
-            }
+            defer { finishJob(generation: token) }
             do {
                 try await finishAvailabilityRefresh(priorRefresh)
                 try OriginalFileStorage.ensurePrivateDirectory(modelsDirectory)
@@ -90,24 +112,25 @@ import Foundation
         }
     }
 
-    func transcribe(_ capture: Capture) {
+    @discardableResult
+    func transcribe(_ capture: Capture) -> WorkIdentity? {
         guard activity == .idle, var metadata = capture.voiceMetadata,
-              capture.deletedAt == nil, let original = store.managedURL(for: capture) else { return }
+              capture.deletedAt == nil, let original = store.managedURL(for: capture) else { return nil }
         // Do not discard a corrected transcript until a complete replacement
         // has been returned and durably saved.
         let priorRefresh = availabilityRefresh
         let previousState = metadata.transcriptState
         metadata.transcriptState = .transcribing; metadata.transcriptionError = nil
         do { try store.updateVoiceMetadata(metadata, for: capture) }
-        catch { errorMessage = error.localizedDescription; return }
+        catch { errorMessage = error.localizedDescription; return nil }
         activity = .transcribing(capture.id); errorMessage = nil
         progress = VoiceTranscriptionProgress(phase: "preparing", message: "Preparing local transcription…")
         let token = UUID(); generation = token
+        let identity = WorkIdentity(id: token, kind: .transcribing(capture.id))
+        jobIdentity = identity
         job = Task { [weak self, weak capture] in
             guard let self else { return }
-            defer {
-                if generation == token { activity = .idle; progress = nil; job = nil }
-            }
+            defer { finishJob(generation: token) }
             guard let capture else { return }
             do {
                 try await finishAvailabilityRefresh(priorRefresh)
@@ -145,6 +168,7 @@ import Foundation
                 }
             }
         }
+        return identity
     }
 
     func cancel() {
@@ -155,6 +179,16 @@ import Foundation
     /// Quit waits for the exact helper's cancellation handler, including its
     /// five-second termination escalation and private temporary-file cleanup.
     func shutdown() async {
+        // Preserve the existing command API while binding its cancellation to
+        // the exact work present now, never jobs started during an await.
+        _ = await shutdown(allowing: activeWork)
+    }
+
+    /// Refuse unrelated work before cancelling anything. Tasks admitted here
+    /// are snapshotted together, then only those exact task handles are awaited.
+    @discardableResult
+    func shutdown(allowing admitted: Set<WorkIdentity>) async -> Bool {
+        guard activeWork.isSubset(of: admitted) else { return false }
         let pending = job
         let refresh = availabilityRefresh
         pending?.cancel()
@@ -164,6 +198,7 @@ import Foundation
             _ = await refresh.task.value
             if availabilityRefresh?.id == refresh.id { availabilityRefresh = nil }
         }
+        return !isBusy && activeWork.isEmpty
     }
 
     func saveEditedTranscript(_ text: String, for capture: Capture) throws {
@@ -173,6 +208,17 @@ import Foundation
         }
         metadata.editedTranscript = text
         try store.updateVoiceMetadata(metadata, for: capture)
+    }
+
+    private func finishJob(generation token: UUID) {
+        guard generation == token else { return }
+        // Retire private handles before any completion observer can request
+        // another job. Idle is the last publication; nothing in this old
+        // cleanup may erase a newer generation after it becomes admissible.
+        job = nil
+        jobIdentity = nil
+        progress = nil
+        activity = .idle
     }
 
     private func progressHandler(token: UUID) -> @Sendable (VoiceTranscriptionProgress) -> Void {

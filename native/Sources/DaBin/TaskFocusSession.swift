@@ -57,37 +57,59 @@ struct TaskFocusSession: Codable, Equatable, Sendable {
 @MainActor
 final class TaskFocusCoordinator {
     private weak var store: CaptureStore?
+    private let applicationEvents: NotificationCenter
+    private let workspaceEvents: NotificationCenter
+    private let now: () -> Date
     private var timer: Timer?
     private var subscriptions = Set<AnyCancellable>()
-    private var queued = false
+    private var refreshTask: Task<Void, Never>?
+    private var generation: UInt = 0
+    private(set) var isStarted = false
     private(set) var isShutDown = false
+    var hasScheduledExpiry: Bool { timer?.isValid == true }
     var onExpired: (([Capture]) -> Void)?
     var onFailure: ((String) -> Void)?
 
-    init(store: CaptureStore) {
+    /// Constructing a session never observes events, edits saved countdowns or
+    /// schedules work. The composition root starts it after wiring callbacks.
+    init(store: CaptureStore, applicationEvents: NotificationCenter = .default,
+         workspaceEvents: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         now: @escaping () -> Date = Date.init) {
         self.store = store
+        self.applicationEvents = applicationEvents
+        self.workspaceEvents = workspaceEvents
+        self.now = now
+    }
+
+    func start() {
+        guard !isStarted, !isShutDown, let store else { return }
+        isStarted = true
+        generation &+= 1
         store.objectWillChange.sink { [weak self] _ in self?.queueRefresh() }.store(in: &subscriptions)
         for name in [NSApplication.didBecomeActiveNotification, Notification.Name.NSSystemClockDidChange,
                      Notification.Name.NSSystemTimeZoneDidChange] {
-            NotificationCenter.default.publisher(for: name).receive(on: RunLoop.main)
+            applicationEvents.publisher(for: name).receive(on: RunLoop.main)
                 .sink { [weak self] _ in self?.queueRefresh() }.store(in: &subscriptions)
         }
-        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+        workspaceEvents.publisher(for: NSWorkspace.didWakeNotification)
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.queueRefresh() }.store(in: &subscriptions)
         queueRefresh()
     }
-    deinit { timer?.invalidate() }
+    deinit { timer?.invalidate(); refreshTask?.cancel() }
 
     private func queueRefresh() {
-        guard !isShutDown, !queued else { return }
-        queued = true
-        Task { @MainActor [weak self] in
-            guard let self, !self.isShutDown else { return }
-            self.queued = false
-            self.reconcile()
+        guard isStarted, !isShutDown, refreshTask == nil else { return }
+        let requestedGeneration = generation
+        refreshTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled, let self, self.isStarted, !self.isShutDown,
+                  self.generation == requestedGeneration else { return }
+            self.refreshTask = nil
+            self.reconcile(at: self.now())
         }
     }
 
+    /// An explicit command may reconcile without starting event observation.
+    /// Only a started session owns future automatic expiry wakeups.
     func reconcile(at now: Date = Date()) {
         guard !isShutDown else { return }
         timer?.invalidate(); timer = nil
@@ -111,9 +133,14 @@ final class TaskFocusCoordinator {
         let deadlines = store.captures.filter { $0.isTask && !$0.isCompleted }
             .compactMap { $0.taskPlanning?.focusSession?.endAt }.filter { $0 > now }
         let delay = deadlines.min().map { max(0.05, $0.timeIntervalSince(now)) }
-        guard let seconds = failed ? min(delay ?? 30, 30) : delay else { return }
+        guard isStarted, let seconds = failed ? min(delay ?? 30, 30) : delay else { return }
+        let requestedGeneration = generation
         let next = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.reconcile() }
+            Task { @MainActor [weak self] in
+                guard let self, self.isStarted, !self.isShutDown,
+                      self.generation == requestedGeneration else { return }
+                self.reconcile(at: self.now())
+            }
         }
         next.tolerance = min(1, seconds * 0.05)
         timer = next
@@ -123,9 +150,11 @@ final class TaskFocusCoordinator {
     func shutdown() {
         guard !isShutDown else { return }
         isShutDown = true
+        isStarted = false
+        generation &+= 1
+        refreshTask?.cancel(); refreshTask = nil
         timer?.invalidate(); timer = nil
         subscriptions.removeAll()
-        queued = false
         onExpired = nil; onFailure = nil
     }
 }

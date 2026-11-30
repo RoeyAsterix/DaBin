@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 @MainActor
 struct FigmaMakeImportView: View {
     let project: String?
+    let runImport: AIWorkManualImportRunner
     let save: (AIWorkReceipt) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var link = ""
@@ -18,8 +19,10 @@ struct FigmaMakeImportView: View {
     @State private var saving = false
     @State private var message: String?
 
-    init(project: String?, save: @escaping (AIWorkReceipt) async throws -> Void) {
+    init(project: String?, runImport: @escaping AIWorkManualImportRunner = { try await $0() },
+         save: @escaping (AIWorkReceipt) async throws -> Void) {
         self.project = project
+        self.runImport = runImport
         self.save = save
     }
 
@@ -117,8 +120,10 @@ struct FigmaMakeImportView: View {
         Task {
             defer { saving = false }
             do {
-                let receipt = try await Task.detached(priority: .utility) { try draft.receipt() }.value
-                try await save(receipt)
+                try await runImport {
+                    let receipt = try await Task.detached(priority: .utility) { try draft.receipt() }.value
+                    try await save(receipt)
+                }
                 dismiss()
             } catch {
                 message = error.localizedDescription

@@ -11,6 +11,29 @@ struct TaskPageSections {
         var reorderable = false
     }
 
+    struct ProjectSection: Identifiable {
+        let project: String?
+        let items: [Capture]
+        var id: String { WorkspaceSnapshot.projectKey(project) }
+    }
+
+    /// Partition the chosen scope after its date, archive and ownership rules
+    /// have run. Within a project each task keeps its existing planning order.
+    static func projects(in sections: [Section], workspace: WorkspaceSnapshot) -> [ProjectSection] {
+        var itemsByProject: [String?: [Capture]] = [:]
+        for section in sections {
+            for item in section.items { itemsByProject[item.projectName, default: []].append(item) }
+        }
+        let names = workspace.orderedProjectNames(Set(itemsByProject.keys.compactMap { $0 }))
+        var projects = names.compactMap { name in
+            itemsByProject[name].map { ProjectSection(project: name, items: $0) }
+        }
+        if let unfiled = itemsByProject[nil] {
+            projects.append(ProjectSection(project: nil, items: unfiled))
+        }
+        return projects
+    }
+
     private enum Group { case planned, undated, unfinished, reminder, upcomingTask, completed }
     private let captures: [Capture]
     private let project: String?
@@ -75,6 +98,15 @@ struct TaskPageSections {
             if let group = group(for: capture, scope: scope) { groups[group, default: []].append(capture) }
         }
         func items(_ group: Group) -> [Capture] { groups[group] ?? [] }
+        func reminders() -> [Capture] {
+            items(.reminder).sorted {
+                let first = $0.reminderAt ?? .distantFuture
+                let second = $1.reminderAt ?? .distantFuture
+                if first != second { return first < second }
+                if $0.capturedAt != $1.capturedAt { return $0.capturedAt > $1.capturedAt }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+        }
         switch scope {
         case "today":
             return Self.unique([
@@ -82,12 +114,12 @@ struct TaskPageSections {
                         items: TaskPlanningPolicy.sorted(items(.planned)) + TaskPlanningPolicy.sorted(items(.undated)),
                         reorderable: true),
                 Section(id: "unfinished", title: "Needs another look", items: TaskPlanningPolicy.sorted(items(.unfinished))),
-                Section(id: "reminders", title: "Reminders", items: items(.reminder))
+                Section(id: "reminders", title: "Reminders", items: reminders())
             ])
         case "later":
             return Self.unique([
                 Section(id: "upcoming", title: "Coming up", items: TaskPlanningPolicy.sorted(items(.upcomingTask))),
-                Section(id: "reminders", title: "Upcoming reminders", items: items(.reminder))
+                Section(id: "reminders", title: "Upcoming reminders", items: reminders())
             ])
         default:
             let completed = items(.completed).sorted {

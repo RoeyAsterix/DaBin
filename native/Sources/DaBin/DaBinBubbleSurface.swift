@@ -33,6 +33,7 @@ struct DaBinBubbleSurface: View {
     var role: Role = .card
     var highlighted = false
     var pressed = false
+    @Environment(\.daBinWorkspaceStyle) private var style
     @Environment(\.opaqueBubbleMenuFaces) private var menuFace
     @Environment(\.bubbleRipple) private var ripple
     @Environment(\.workspaceGestureActive) private var zooming
@@ -49,7 +50,9 @@ struct DaBinBubbleSurface: View {
                               menuFace: menuFace, highlighted: highlighted, highContrast: contrast == .increased,
                               pressure: pressure, travel: reduceMotion ? 0 : pressed ? 1 : highlighted ? 0.65 : 0)
         ZStack {
-            if zooming, let image = BubbleZoomFilm.image(for: film, scale: displayScale) {
+            if style == .orbit {
+                orbitSurface
+            } else if zooming, let image = BubbleZoomFilm.image(for: film, scale: displayScale) {
                 image
             } else {
                 film.id(tint).transition(reduceMotion ? .identity : .opacity)
@@ -63,6 +66,24 @@ struct DaBinBubbleSurface: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+    private var orbitSurface: some View {
+        let dark = scheme == .dark
+        let paper = dark ? Color(red: 0.188, green: 0.157, blue: 0.239)
+                         : Color(red: 1.0, green: 0.992, blue: 0.992)
+        let rim = contrast == .increased ? Color.primary : tint
+        let radius: CGFloat
+        switch role {
+        case .orb: radius = 100
+        case .card, .task: radius = 16
+        case .control, .command: radius = 10
+        }
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return shape.fill(paper)
+            .overlay { shape.fill(tint.opacity(pressed ? 0.25 : highlighted ? 0.17 : 0.025)) }
+            .overlay { shape.strokeBorder(rim.opacity(contrast == .increased ? 0.7 : highlighted ? 0.52 : 0.22),
+                                           lineWidth: highlighted ? 1.25 : 0.75) }
+    }
+
 }
 
 /// Magnification changes many backing-store sizes simultaneously. Reuse the

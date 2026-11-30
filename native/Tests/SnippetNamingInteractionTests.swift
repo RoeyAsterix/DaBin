@@ -112,7 +112,7 @@ import SwiftUI
         checks += 1
         guard try value() else { throw failure(message) }
     }
-    private static func nodes(_ view: NSView) -> [SnippetAX] {
+    private static func nodes(_ view: NSObject) -> [SnippetAX] {
         var result: [SnippetAX] = [], seen = Set<ObjectIdentifier>()
         func visit(_ candidate: Any, depth: Int) {
             guard depth < 50, let object = candidate as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { return }
@@ -197,7 +197,21 @@ import SwiftUI
     }
     private static func menuItems(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(menuItems) ?? []) } }
     private static func selectMore(_ view: NSView, window: NSWindow, id: String, title: String) async throws {
-        let target = try await find(view, id: id), tracking = MenuTracking(window: window), center = NotificationCenter.default
+        let target = try await find(view, id: id)
+        if EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces {
+            try expect(target.enabled && target.press(), "The Bubble More button opens its actions")
+            let panel = try await find(view, id: "bubble-action-menu")
+            let options = nodes(panel.object).filter { $0.role == "AXButton" }
+            try expect(!options.contains { $0.label == "Pin" || $0.label == "Unpin" },
+                       "Bubble Projects More omits Pin while retaining snippet actions")
+            guard let command = options.first(where: { $0.label == title }) else {
+                throw failure("Missing Bubble snippet action " + title + ": " + options.map(\.label).joined(separator: ", "))
+            }
+            try expect(command.enabled && command.press(), "The Bubble snippet action opens its naming sheet")
+            await settle(view)
+            return
+        }
+        let tracking = MenuTracking(window: window), center = NotificationCenter.default
         let began = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
             guard let menu = note.object as? NSMenu else { return }; MainActor.assumeIsolated { tracking.began(menu) }
         }
@@ -258,7 +272,7 @@ import SwiftUI
         let evidence = ProcessInfo.processInfo.environment["DABIN_SNIPPET_NAMING_QA_OUTPUT"]
             .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? root.appendingPathComponent("renders", isDirectory: true)
         try files.createDirectory(at: evidence, withIntermediateDirectories: true)
-        let hosting = NSHostingView(rootView: LibraryScreen(state: state))
+        let hosting = NSHostingView(rootView: LibraryScreen(state: state).daBinBubbleMenuHost())
         let available = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1024, height: 768)
         let window = NSWindow(contentRect: NSRect(x: available.minX + 24, y: available.maxY - 724, width: 380, height: 680),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)

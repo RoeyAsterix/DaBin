@@ -14,6 +14,7 @@ struct CodexProjectImportView: View {
     var chooseHistoryFolder: ((URL) async throws -> URL?)? = nil
     let save: (URL, String, Set<String>?, String, Date?, Date?, Set<AIWorkFileType>?) throws -> Void
     let remove: (String) throws -> Void
+    var close: ((String?) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.daBinAccent) private var accent
@@ -170,8 +171,9 @@ struct CodexProjectImportView: View {
             Rectangle().fill(Palette.line).frame(height: 1)
             importFooter
         }
-        .frame(minWidth: 350, idealWidth: 718, maxWidth: 810, minHeight: 370, idealHeight: 584, maxHeight: 720)
-        .background(style == .bubble ? Palette.bubbleBackdrop : Palette.background)
+        .frame(minWidth: close == nil ? 350 : 0, idealWidth: 718, maxWidth: 810,
+               minHeight: close == nil ? 370 : 0, idealHeight: 584, maxHeight: close == nil ? 720 : .infinity)
+        .background(style.usesRoundedSurfaces ? Palette.bubbleBackdrop : Palette.background)
         .foregroundStyle(Palette.foreground)
         .tint(accent)
         .accessibilityElement(children: .contain)
@@ -185,7 +187,7 @@ struct CodexProjectImportView: View {
             Button("Cancel", role: .cancel) {}
             Button("Stop syncing") {
                 guard let workspace else { return }
-                do { try remove(workspace); dismiss() } catch { self.error = error.localizedDescription }
+                do { try remove(workspace); closeImport() } catch { self.error = error.localizedDescription }
             }
         } message: { Text("Your saved chats and files stay in DaBin.") }
     }
@@ -412,9 +414,9 @@ struct CodexProjectImportView: View {
 
     @ViewBuilder private var dayFields: some View {
         DaBinDateField(title: "From", selection: Binding(get: { draft.dates.since ?? .now }, set: { draft.dates.setFirstDay($0) }),
-                       id: "codex-project-date-from")
+                       id: "codex-project-date-from", floatsInBoard: close == nil)
         DaBinDateField(title: "Through", selection: Binding(get: { draft.dates.lastDay ?? .now }, set: { draft.dates.setLastDay($0) }),
-                       id: "codex-project-date-through")
+                       id: "codex-project-date-through", floatsInBoard: close == nil)
     }
 
     private var chatPicker: some View {
@@ -479,8 +481,9 @@ struct CodexProjectImportView: View {
 
     private var footerActions: some View {
         HStack(spacing: 8) {
-            Button("Cancel") { dismiss() }
+            Button("Cancel") { closeImport() }
                 .buttonStyle(CodexImportActionStyle()).keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("codex-project-cancel")
             Button(actionTitle, action: submit)
                 .buttonStyle(CodexImportActionStyle(prominent: true))
                 .keyboardShortcut(.defaultAction)
@@ -913,11 +916,17 @@ struct CodexProjectImportView: View {
     private func submit() {
         guard let workspace, canSave else { return }
         do {
-            try save(source, workspace, draft.individual ? draft.selected : nil, selectedDestination,
+            let destination = selectedDestination
+            try save(source, workspace, draft.individual ? draft.selected : nil, destination,
                      draft.dates.effectiveStart, draft.dates.until, fileTypeSelection)
-            dismiss()
+            closeImport(destination: destination)
         }
         catch { self.error = error.localizedDescription }
+    }
+
+    private func closeImport(destination: String? = nil) {
+        if let close { close(destination) }
+        else { dismiss() }
     }
 
     private func chooseWorkspace() {

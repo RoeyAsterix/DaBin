@@ -67,17 +67,8 @@ struct CardManagementResult: Sendable {
         case .trash:
             for id in familyIDs.sorted(by: { $0.uuidString < $1.uuidString }) {
                 let previous = current[id]!
-                guard previous.reminderRevision < Int.max else {
-                    throw ProjectManagementError.invalid("This capture's reminder state cannot be updated safely.")
-                }
-                var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(previous)) as! [String: Any]
-                object["deletedAt"] = now.timeIntervalSinceReferenceDate
-                object["updatedAt"] = now.timeIntervalSinceReferenceDate
-                object["reminderRevision"] = previous.reminderRevision + 1
-                object["notificationState"] = "trashed"
                 before.append(previous)
-                after.append(try JSONDecoder().decode(CaptureSnapshot.self,
-                    from: JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])))
+                after.append(try CaptureSnapshotPayload.trashed(previous, at: now))
             }
             for (key, note) in zip(noteKeys, notes) {
                 let receipt = WorkspaceDeletedScratchpad(note: note, deletedAt: now, wasArchived: archivedNotes.remove(key) != nil)

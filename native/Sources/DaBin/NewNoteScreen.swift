@@ -13,8 +13,8 @@ struct NewNoteScreen: View {
                 .accessibilityAddTraits(.isHeader)
             TextEditor(text: $state.newNoteText).font(.system(size: zoom.fontSize(14))).lineSpacing(zoom.lineSpacing(4)).scrollContentBackground(.hidden)
                 .background(NavigationEditorRegion(target: .newNote))
-                .padding(workspaceStyle == .bubble ? 6 : 12).frame(minHeight: 80).background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line, lineWidth: 0.75))
+                .padding(workspaceStyle.usesRoundedSurfaces ? 6 : 12).frame(minHeight: 80).background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : Palette.line, lineWidth: 0.75))
                 .focused($textFocused).accessibilityLabel("New note text")
                 .accessibilityIdentifier("new-note-text")
             HStack {

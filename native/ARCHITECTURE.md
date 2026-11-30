@@ -1,6 +1,6 @@
 # DaBin native application architecture
 
-DaBin is a self-contained Apple Silicon macOS application. It uses Swift, AppKit and SwiftUI with Apple's system frameworks. There is no browser runtime, local web server, JavaScript bridge, companion process, package download or remote backend required to capture and browse content.
+DaBin is an Apple Silicon macOS application built with Swift, AppKit, SwiftUI and Apple's system frameworks. Ordinary capture and browsing run locally without a browser runtime, local web server or remote backend. Optional voice transcription runs in a bundled, short-lived helper built with the pinned FluidAudio dependency; explicit model setup downloads its weights. Direct-distribution updates use a separate bundled installer. Neither helper is an always-running background service.
 
 For operation traces, useful breakpoints and per-suite failure logs, see the
 [module and debugging guide](DEBUGGING.md).
@@ -10,35 +10,165 @@ For operation traces, useful breakpoints and per-suite failure logs, see the
 | Layer | Responsibility | Main files |
 | --- | --- | --- |
 | Entry and macOS lifecycle | Start the application, respond to reopen/quit, present native quit decisions | `DaBinMain.swift`, `AppDelegate.swift` |
-| Composition | Own one archive, services, preferences, state and panel controller for the session; start once and shut down explicitly | `ApplicationCoordinator.swift` |
+| Composition | Own one archive, services, preferences, state and panel controller; start session events explicitly; admit ordinary teardown only after voice is quiescent | `ApplicationCoordinator.swift`, `ApplicationSessionEvents.swift`, `VoiceSessionTermination.swift` |
 | Native commands | Standard macOS About/Hide/Quit, responder-chain editing and explicitly registered global search/capture chords | `ApplicationMenu.swift`, `QuickAccess.swift` |
-| Desktop integration | Per-display reveal targets, camera-island geometry, robot character and motion state, paste/drop destinations, keyboard focus, panel placement, automatic-capture reaction rotation and animations | `CornerController.swift`, `RobotView.swift`, `RobotCharacterView.swift`, `RobotMotion.swift`, `RobotLifecycle.swift`, `RobotAppFrameView.swift`, `AutoCaptureRobotCelebration.swift`, `AutoCaptureRobotPresenter.swift`, `DailyCaptureView.swift`, `WindowDragHandle.swift` |
+| Desktop integration | Per-display reveal targets, robot and panel lifetime, paste/drop destinations, keyboard focus and animations; separate geometry and Equatable presentation inputs | `CornerController.swift`, `CornerGeometry.swift`, `DesktopPresentation.swift`, `RobotView.swift`, `RobotCharacterView.swift`, `RobotMotion.swift`, `RobotLifecycle.swift`, `RobotAppFrameView.swift`, `AutoCaptureRobotCelebration.swift`, `AutoCaptureRobotPresenter.swift`, `DailyCaptureView.swift`, `WindowDragHandle.swift` |
 | Presentation | Inbox/Today/Workspace shell, persistent search, Add/More menus, date browsing, hourly summaries and shared cards; no database construction | `BoardView.swift`, `LibraryScreen.swift`, `TrashScreen.swift`, `NewNoteScreen.swift`, `DayExportUI.swift`, feature screen files, shared capture components |
 | Saved task presentation | One scrolling task page, native title editing, persistent optional sections and a separate full-screen attachment reader | `TaskDetailContent.swift`, `TaskTitleField.swift`, `TaskOptionalDetails.swift`, `TaskAttachmentPreview.swift` |
-| State and domain | Navigation, drafts, chronological membership, filters, task carryover, source facts, selected-day and fixed-week search context, and deterministic day/week export text | `AppState.swift`, `CaptureDrafts.swift`, `Domain.swift`, `TaskPlanning.swift`, `DayExport.swift` |
+| State and domain | Navigation, drafts, chronological membership, filters, task carryover, source facts, selected-day and fixed-week search context, and deterministic day/week export text | `AppState.swift`, `NavigationHistory.swift`, `CaptureDrafts.swift`, `Domain.swift`, `TaskPlanning.swift`, `DayExport.swift` |
 | Capture intake | Read only explicit paste/drop transfers; preserve receipt time; coordinate promised files and partial failures | `InputService.swift` |
 | Optional automatic intake | Gate opt-in clipboard and screenshot-folder monitoring; retain the user-selected folder grant; apply source exclusions and duplicate suppression; stop promptly on pause, disable and shutdown | `AutoCaptureService.swift`, `ScreenshotFolderMonitor.swift`, `AutoCaptureFingerprint.swift`, `AutoCaptureSettings.swift` |
 | Capture copy | Reconstruct one visible action from immutable text/link values or validated managed originals, then write native representations with a private DaBin-origin marker | `CaptureClipboard.swift`, `CaptureCopyButton.swift`, `AppClipboard.swift` |
-| Persistence | Transactional metadata, owned originals, readable dated archive, recoverable trash, validated backups and interrupted-operation recovery | `CaptureStore.swift`, `CaptureRepository.swift`, `ArchiveBackup.swift`, `DailyArchive.swift`, `OriginalFileStorage.swift`, `CaptureRemoval.swift`, `LocalMetadataReader.swift` |
+| Persistence | Transactional metadata, owned originals, readable dated archive, recoverable trash, validated backups and interrupted-operation recovery | `CaptureStore.swift`, `CaptureRepository.swift`, `CaptureSnapshotPayload.swift`, `ArchiveBackup.swift`, `DailyArchive.swift`, `OriginalFileStorage.swift`, `CaptureRemoval.swift`, `LocalMetadataReader.swift` |
 | Disposable previews | Bounded parallel local previews, optional website requests, cancellation/timeout bridging, cache regeneration | `PreviewService.swift`, `PreviewRequest.swift` |
 | Expanded reading | Canvas/media choice; native selectable text and reading lifecycle; preview zoom model; window geometry stays with the controller | `CaptureExtendedCanvas.swift`, `CaptureTextReader.swift`, `CaptureZoom.swift`, `CaptureExtendedWindow.swift` |
 | Local content index | Bounded on-device Vision/PDFKit/text extraction, legacy indexing, retry and removal-safe publication; no network collaborator | `ContentIndexService.swift` |
-| Reminders | Serialized scheduling, revision checks, permission feedback and wake/activation reconciliation | `ReminderService.swift`, `ReminderLifecycle.swift` |
+| Reminders and focus expiry | Serialized scheduling, revision checks, permission feedback and explicit-start wake/activation reconciliation; one nearest-expiry task timer | `ReminderService.swift`, `ReminderLifecycle.swift`, `TaskFocusSession.swift` |
+| Voice captions | Audio-device lifetime, interrupted-recording recovery, journalled import and optional local speech jobs | `VoiceAudioRecorder.swift`, `VoiceRecordingCoordinator.swift`, `VoicePendingArchive.swift`, `VoiceTranscriptionController.swift`, `VoiceTranscriptionService.swift`, `VoiceTools/` |
+| Connected work imports | User-selected Codex history/receipts and explicit Claude/Figma imports; retain source identity and import scope | `AIWorkSyncController.swift`, `AIWorkReceipt.swift`, `CodexSessionFolder.swift`, `CodexRolloutReader.swift`, `ClaudeChatImport.swift`, `FigmaMakeImport.swift` |
 | Preferences and policy | Shared local theme, board placement, robot-home, previews and Auto Capture settings; accessible bundled privacy information | `ThemeSettings.swift`, `RobotPlacementSettings.swift`, `AutoCaptureSettings.swift`, `PrivacyInformation.swift`, `Resources/` |
 
-The Xcode navigator groups these boundaries. Sources remain in one flat directory so the portable build and Xcode inventory use the same files.
+The main application intentionally remains one Swift module. The Xcode navigator groups these logical boundaries; compiler-enforced app-module isolation is not implied. Application sources remain in one flat directory so the portable build and Xcode inventory use the same files. `VoiceTools` is a separate Swift package. `AppState`, `CaptureStore` and `CornerController` own workspace intent, storage transactions and native interaction respectively; named policies, session-event ownership and presentation inputs separate their calculations and lifecycle responsibilities. The checks below enforce selected contracts without introducing frameworks solely to reduce file length.
+
+### Boundary checks
+
+The native QA runner and strict-concurrency lane enforce these contracts before
+production compilation/typechecking and retain the guard receipt. A failure blocks compilation;
+guard/scanner hashes also bind the QA inputs and compilation cache. Run
+`python3 scripts/check_architecture.py` from `native/` for the same offline check.
+The check can write a new JSON receipt
+with `--report-output /path/to/new-report.json`.
+
+| Contract | Enforced boundary |
+| --- | --- |
+| `navigation.snapshot` | `NavigationReconciliation` resolves captured identities and snapshots without stores, services, native UI or asynchronous effects. |
+| `task.planning` | `TaskPlanningPolicy` computes task rules without persistence, application state or native presentation. Reading the explicitly supplied `Capture` remains MainActor-bound. |
+| `capture.payload` | `CaptureSnapshotPayload` transforms versioned values without constructing live captures or performing I/O. |
+| `storage.construction` | Archive/workspace/repository/Core Data construction stays at the declared composition/storage owners; feature views can receive existing owners. |
+| `voice.helper` / `voice.protocol` | FluidAudio stays in `VoiceTools`; the shared request/result protocol remains Foundation-only and contains no app/service/effect owners. |
+
+The guard inspects protected types and their extensions, preserves executable
+string interpolations, ignores literal text/comments, checks both conditional
+branches, and fails if a protected declaration disappears or becomes ambiguous.
+Its fixture tests cover real regressions and these lexical edge cases. This is
+selected ownership enforcement, not a complete semantic dependency graph;
+aliases, factories and new boundaries still need code review. It imposes no file
+length target and has no growing list of ignored diagnostics.
+
+The separate opt-in concurrency lane is:
+
+```sh
+python3 scripts/audit_concurrency.py --distribution direct --configuration Release --output /private/tmp/DaBinConcurrency-new-run
+```
+
+The result directory must be new. Use `--distribution app-store` for that channel
+or `--plan-only` to inspect the exact command without compiling. The lane uses
+the full production source/header inventory including `DaBinMain.swift`, the native runner's
+channel definitions, Swift 5 language mode, complete strict-concurrency checking,
+and warnings as errors. It retains every compiler diagnostic and the exact
+command, toolchain, source hashes and source-drift result. A nonzero compiler
+result, missing input/toolchain identity, timeout or changed source cannot pass.
+The retained log must also contain zero warning/error diagnostic headers, even
+if the compiler returns zero; some SDK warnings are not promoted by its flag.
+The receipt records their locations/counts and the log hash. No warning baseline
+or exemption turns a failure into a pass. This typecheck
+does not run or link the app, compile speech dependencies, or change shipping
+language settings; only a source-bound successful receipt establishes a pass.
 
 ## Ownership and shutdown
 
-`ApplicationCoordinator` constructs all production dependencies and passes them to the desktop controller and views. Tests inject temporary storage, isolated preferences, fake notification clients, private event centers and synthetic pointer positions.
+`ApplicationCoordinator` constructs the primary archive, services, preferences and native controllers, then connects their callbacks. `CaptureStore` owns the shared workspace; `AppState` also constructs feature owners for drafts, retention, focus sessions, voice recording and transcription. Views receive this graph rather than constructing a database. Tests can inject temporary storage, isolated preferences, fake notification clients, application/workspace event centers and synthetic pointer positions.
 
-Startup is idempotent. Shutdown removes the pointer and animation timers, local keyboard monitor, desktop notifications and view callbacks. It detaches native hosting views before closing panels so SwiftUI state can be released, stops Auto Capture's clipboard and folder observers, stops new lifecycle reconciliations, and cancels queued/running preview work. A reconciliation already underway may finish; an already-started disposable thumbnail write may also finish. A stopped controller rejects stale reveal requests. Saved system reminders survive normal quit; deleting a capture separately cancels its reminder. The app does not install a background helper or launch-at-login service, so Auto Capture operates only while DaBin is running.
+Startup is idempotent. Archive opening and hidden native view construction remain explicit setup, but constructing the session does not start its calendar maintenance, focus expiry, desktop notification/Escape observers or pointer driver. `ApplicationCoordinator.start` starts `TaskFocusCoordinator`, `ApplicationSessionEvents`, desktop observation and optional intake/import services after callbacks are connected. `ApplicationSessionEvents` owns calendar/day/wake delivery and its cancellable startup-maintenance task; `TaskFocusCoordinator` owns its injected event subscriptions, generation-tagged queued refresh and single nearest-expiry timer. An explicit manual focus reconciliation is still allowed before automatic observation starts.
 
-The first launch opens Inbox once for discoverability. After dismissal, screen corners are the default reveal target, and a setting can move the robot below a compatible built-in camera island. Displays without camera-island geometry use the top-right corner when that setting is selected. Clicking the revealed robot resumes the current board context. Pausing Auto Capture stops automatic intake and recording signs while manual robot access remains available. The standalone guide and App Review notes must explain this. Reopening the running app restores its current route and visible board. Native About, Hide, Show All, Settings and Quit commands are available when DaBin is active.
+`CornerController.startWindowObservation` is the component-host seam for native notifications, Escape and deduplicated layout/recording updates. Production `start` owns it together with pointer monitoring. `showBoard` admits observation when a component is opened directly. Shutdown removes observers from their injected centers, stops pointer/animation timers and event monitors, and detaches native hosting views before closing panels. It also stops automatic intake/imports, calendar/focus work, queued previews and indexing. A reconciliation or disposable derivative write already underway may finish; stopped owners reject stale callbacks. Saved system reminders survive normal quit. The app installs no launch-at-login service, so Auto Capture operates only while DaBin is running.
+
+`VoiceSessionTermination` owns one serialized voice-quiescence policy for AppKit quit and direct disposal. It saves an admitted recording, waits for an interruption-owned save, then awaits transcription/helper cleanup. A replacement recording cannot be stopped by an older attempt. Timeout/cancellation keeps teardown unadmitted; late producer completion never requests application termination. `AppDelegate` only handles the user's quit decisions and calls `prepareForTermination` before re-entering ordinary draft/import checks. Direct callers use `shutdownAndWait`; synchronous `shutdown` returns `false` while voice is not quiescent and never silently discards active work. Admitted shutdown is terminal and idempotent.
+
+Admission binds actual work identities before any await: recording-session UUID
+and helper-generation UUID/kind, including availability requests. A transcript
+started by the admitted save is included only through its exact automatic-work
+receipt matching that recording session and saved capture. A later retry of the
+same capture is different work and cannot be cancelled by the earlier attempt.
+Transcription cleanup retires private task/identity handles before publishing
+idle, so a reentrant observer's newly admitted work cannot be erased by old cleanup.
+
+`AppDelegate.applicationWillTerminate` calls `processWillTerminate` after macOS
+has committed to process exit. This terminal fallback cannot await saving: it
+preserves the recording recovery journal, requests immediate speech cancellation
+and invokes the same idempotent final teardown. It is distinct from ordinary
+quit admission and does not claim that an unfinished export completed or that
+all microphone samples reached durable storage.
+
+Native layout observes `DesktopLayoutInputs` rather than every AppState change. The key contains route/filter/project/date and relevant capture/visibility/layout revisions, not draft text or notification wording. `DesktopRecordingInputs` separately identifies the visible project sign, color, pause/source and motion state. Both are read after published storage settles and deduplicated before native work. The coordinator observes actual recording preferences/runtime/voice phase rather than forwarding whole-state invalidation. `CornerGeometry` owns read-only panel measurement, reveal-target and frame calculations; native event ownership stays in the controller. No performance budget is established merely by this separation.
+
+Menu input ownership is separate from the lifetime of its animated view.
+`BubbleMenuRequest.ownsInput` reads the live presented state and presentation ID;
+`BubbleMenuOutsideClick.Bounds` uses that predicate for current-owner lookup,
+pointer/scroll handling and deferred reveal. A closed menu can finish fading
+without consuming Escape or scrolling the next page. A superseded owner's
+teardown cannot remove its replacement. An actually open submenu retains its
+existing keyboard priority.
+
+Recording presentation uses acquire-first handoff. A published pause/runtime
+transition acquires the reminder hold before Corner can synchronously publish
+a sign change based on old stored values. Enabled/running lifetime facts also
+belong to the deduplication key even when the visible sign is unchanged. After
+the synchronous startup or a coalesced, revision-checked settled turn, Corner
+establishes the actual named-project/voice owner while the hold remains acquired;
+only then may that exact transient hold be released. Reentrant newer transitions
+invalidate older completion. Failed or externally enabled-but-unavailable sources
+settle too: they cannot claim an endless startup hold over reminders. Explicit
+Pause remains its separate persistent visibility policy. Unfiled capture has no
+named-project sign and follows the normal reminder presenter once transient work
+settles.
+
+### Audio buffer and file-queue ownership
+
+`VoiceAudioFileWriter` protects admission, active-time clock, pending count and
+failure callback with its lock; file handles, tracks, byte charges and final
+result belong to its private serial file queue. An injected queue is only a
+scheduling target, including when that target is concurrent. At most eight
+bounded PCM chunks are admitted at once. `OwnedPCMChunk` makes a producer-owned
+deep copy before the callback returns and transfers that private buffer to the
+serial consumer; the mutable SDK buffer type is not globally declared Sendable.
+Failure callbacks run after unlocking.
+
+`waitForPendingWrites` inserts its continuation on that private serial owner
+under the same admission lock. It fences exactly the prefix admitted before
+that point, without stopping capture, closing CAF handles or beginning export.
+A fence on the external target queue would not establish this ordering. Actual
+audio-device capture and permission behavior require separate hardware validation;
+synthetic writer/ownership tests are not a meeting-recording qualification.
+
+### Search-cache synchronization
+
+`PreparedSearchText` and `SearchTextBacking` are checked `Sendable` immutable
+values/objects. Their mutable synchronization owners deliberately use
+`@unchecked Sendable` with the following concrete contracts, rather than moving
+search work onto the main actor or ignoring a compiler diagnostic:
+
+| Owner | Synchronization contract |
+| --- | --- |
+| `SearchTextCache` | One NSLock protects entries, LRU links and byte charges. Only immutable prepared values escape. Sendable eviction callbacks run after unlocking. |
+| `SearchTextBackingBudget` | One NSLock protects memory/disk charges, owned files and directory state. The encryption key is immutable. The notification token is assigned during init and removed during deinit; its callback only enters locked cleanup. |
+| `SearchTextIndex` | Source/key/cache/slot references are immutable. The preparation lock serializes cache/backing selection, full preparation and its diagnostic counter. Eviction captures a weak backing slot, never this index or its preparation lock. |
+| `BackingSlot` | One NSLock protects generation and backing value. Restore snapshots a strong immutable value before reading it. Preservation builds outside the slot lock and rechecks generation before publishing, so a delayed body-only eviction cannot replace newer snippet backing. |
+
+Releasing an old slot value can acquire the budget lock, but budget operations
+never acquire a slot/cache/index lock. Cache callbacks do not acquire an index's
+preparation lock. This keeps the actual call graph acyclic during cross-index
+eviction. `BoundedTextSearchTests` exercises concurrent cache/budget operations,
+reentrant cache callbacks, cross-index preparation and a barrier-delayed stale
+eviction. Worker results use a separate locked test box; assertions run after
+workers finish. These contracts require their own source-bound runtime results;
+a concurrency typecheck alone does not prove freedom from races or deadlocks.
+
+Every normal cold launch shows the board. After dismissal, screen corners are the default reveal target; settings also support a compatible built-in camera island or both target types. Displays without camera-island geometry use the selected external corner, which defaults to top right. Clicking the revealed robot resumes the current board context. Pausing Auto Capture stops automatic intake and its recording sign while manual robot access remains available; a separate voice session keeps its own recording indicator. Reopening the running app shows the current route. Native About, Hide, Show All, Settings and Quit commands are available when DaBin is active.
 
 ## Persistence invariants
 
-- Schema 9 adds optional task planning (workday, deadline, priority, effort, order, checklist and recurrence lineage). Schema 8 retains task attachments. Schema 7 adds optional pin, project and deletion-date fields; old records decode unpinned, unfiled and active. Schema 6 added the local-content-index fields; schemas 1–5 decode with an empty pending index. The Core Data model remains stable because each record stores one versioned JSON payload.
+- Current snapshots use schema 13 for AI work, schema 12 for voice captions and schema 11 for other records. Earlier schema 9 added optional task planning (workday, deadline, priority, effort, order, checklist and recurrence lineage); schema 8 retained task attachments. Schema 7 added optional pin, project and deletion-date fields; old records decode unpinned, unfiled and active. Schema 6 added the local-content-index fields; schemas 1–5 decode with an empty pending index. The Core Data model remains stable because each record stores one versioned JSON payload.
 - Converting an existing capture to a task persists a separate `convertedToTask` flag introduced in schema 5; `kindRaw` remains the original content type. Older records still decode without that flag. `isTask` combines legacy task records and converted content, so previews and clipboard payloads retain the original content while filters, reminders and carryover use task status. Conversion saves in place, is idempotent and rolls back the flag on metadata failure.
 - Task cards are presented individually outside imported batches and automatic-hour summaries. The original action still contributes to its hour's count; summary placement follows its remaining non-task content. Exports retain original receipt grouping and include task status without moving or duplicating receipt dates.
 - Receipt date/time and source metadata remain facts about the original capture.
@@ -57,7 +187,7 @@ The first launch opens Inbox once for discoverability. After dismissal, screen c
 
 ## Optional Auto Capture boundary
 
-Auto Capture is a separate, explicit intake mode and defaults off. Constructing its settings or starting the normal app does not by itself read the clipboard or request folder access. Enabling it requires a user action. The screenshot path is selected through the system folder picker; its security-scoped bookmark is stored locally and resolved only for that user-authorized location.
+Auto Capture is a separate, explicit intake mode and defaults off. Constructing its settings does not read the clipboard or request folder access. Enabling it requires a user action; a later launch restores the saved enabled/paused preferences. The screenshot path is selected through the system folder picker; its security-scoped bookmark is stored locally and resolved only for that user-authorized location.
 
 The clipboard observer establishes the current pasteboard change count as its baseline after Auto Capture is enabled or resumed. It processes only later changes, rather than importing content already present when monitoring began. Turning Auto Capture off or pausing it tears down clipboard polling and screenshot-folder observation immediately. Restarting monitoring takes a fresh baseline. Normal explicit paste and drop continue to use `InputService` independently of this mode.
 
@@ -83,11 +213,30 @@ After a successful automatic save, a reused nonactivating, click-through robot p
 
 `TaskPlanning` separates an immutable receipt from the chosen workday, deadline and notification reminder. Completion can atomically create one linked next occurrence. The cadence anchor prevents monthly drift; completion never generates an unbounded missed-period backlog. Attachments remain on the original occurrence and are reachable through the previous-occurrence link.
 
+`TaskPlanningPolicy` owns recurrence successor/anchor calculations and the fields
+that a planning edit must preserve, including completion and running focus state.
+`CaptureStore` remains responsible for live-object admission, transaction order,
+rollback, publication and persistence; choosing a successor does not commit it.
+
 `CaptureDrafts` owns composer/detail models and checklist draft validation. Its shared recoverable-edit predicate includes text, pending checklist changes, an unsubmitted comment and an active comment edit. `AppState` coordinates those models without embedding their definitions.
 
 `DraftArchive` stores composer, detail and complete pending project-note documents, including RTFD attachments and formatting-only edits, in private `Drafts.json`, separately from committed capture records. The plain-text projection remains compatible with older recovery data. Invalid recovery files are preserved instead of overwritten. Quit flushes recovery data and presents an explicit decision when a recovery write failed or project notes still have uncommitted changes.
 
 `AppState` preserves search return route, filter, detail/draft identity and temporary-page return destinations. Restore commits saved content before scheduling reminders; single and batch restore feedback retains failures and checks current reminder ownership before showing a warning. Bounded route-chain checks prevent Back loops when search, settings and composers are nested. The native controller keeps expanded geometry separate from the saved compact frame; content remains mounted when occluded while decorative animation stops.
+
+`NavigationReconciliation` in `NavigationHistory.swift` transforms a stored
+navigation snapshot against explicit capture, project, note and presentation
+membership values. It owns rename resolution and removal of stale destinations
+and anchors. `AppState` still collects those live memberships and applies the
+result; the policy does not own stores, observation or native focus.
+
+`CaptureSnapshotPayload` centralizes management edits to a versioned snapshot
+without constructing a live `Capture` and triggering unrelated legacy migration.
+Its typed operations reassign a project or mark a capture trashed. Exact receipt
+bytes retain sorted-key `JSONEncoder` encoding; preservation comparisons retain
+their separate `JSONSerialization` contract. Project/card management choose the
+operation, while `ManagementTransaction` owns validation, publication and
+recovery.
 
 Production startup loads authoritative metadata before beginning readable-folder repair and preview/index preparation in small cancellable batches. New saves still commit their changed records immediately. `CaptureRepository` fetches existing metadata IDs in bounded batches before upserting, avoiding repeated scans of pending objects during large imports.
 
@@ -97,7 +246,7 @@ Production startup loads authoritative metadata before beginning readable-folder
 
 The board shell selects a feature screen. Inbox collects unfiled/unprocessed captures; Today plans deliberate work independently of deadlines and reminders; Workspace shares optional project context across Library, Clipboard, Shelf and Notes. Activity retains the daily receipt feed and weekly history with its previous task-carryover behavior. Detail, note/task editors, Search, Recently Deleted and Settings have separate files.
 
-`BoardView` owns labeled main tabs, persistent search, a truthful Add menu and a More menu. Day/Week controls and the calendar remain within the timeline. General search resets to the complete archive and clears stale type filters. Matching records appear by default; nearby same-day context is an explicit toggle. Global shortcuts register only two specific Carbon hotkeys, report conflicts, and unregister during shutdown; they do not monitor general typing. Quiet mode suppresses automatic confirmations and idle peeks and bypasses the opening transformation.
+`BoardView` owns labeled main tabs, persistent search, a truthful Add menu and a More menu. Day/Week controls and the calendar remain within the timeline. General search resets to the complete archive and clears stale type filters. Matching records appear by default; nearby same-day context is an explicit toggle. Global shortcuts register specific Carbon hotkeys for Search and Save clipboard, optional full-screen/recording actions and configured project destinations. They validate conflicts and unregister during shutdown; they do not monitor general typing. Quiet mode suppresses automatic confirmations and idle peeks and bypasses the opening transformation.
 
 Clipboard and screenshot capture have independent preferences and generation guards. The shared Pause stops both selected sources. Missing screenshot permission does not stop clipboard monitoring; toggling one source does not cancel the other's pending work. Legacy combined preferences migrate to both sources without changing the user's prior enabled state.
 
@@ -183,11 +332,13 @@ Pinch input adds signed movement against the scale at gesture start, using the c
 
 ## Build and release
 
-The local build emits an ARM64 `.app` with all runtime resources inside `Contents/Resources`. Debug symbols stay outside the application bundle. The optimized local Release build remains ad-hoc signed until a developer identity is supplied; optimization and local signature validity do not establish App Store distribution readiness.
+The local build emits an ARM64 `.app` with resources in `Contents/Resources` and bundled executables in `Contents/Helpers`. Debug symbols stay outside the application bundle. The optimized local Release build remains ad-hoc signed until a developer identity is supplied; optimization and local signature validity do not establish App Store distribution readiness.
 
 The shared inventory feeds build, tests and the generated Xcode project. QA retains source/configuration fingerprints, per-suite logs, partial checkpoints and explicit failure/timeout results. An opt-in private fixture-root adapter modifies only copied wrapper temporary-directory expressions, records wrapper/adapter hashes, verifies the actual root, and isolates its executable caches. It does not change production temporary-file behavior or qualify default-temp resource performance. Strict zoom statistics use nearest-rank p95 with unchanged workloads and limits. See `QA_RESULTS.md` for the exact tested revision and environment and `APP_STORE_READINESS.md` for distribution gates.
 
-Minimum deployment target is macOS14. Runtime coverage on older supported macOS releases, App Store signing, full Xcode archive validation and Apple review must be completed separately. Build 140 was tested on macOS26.6.2; the build-141 robot campaign runs on macOS27.0.1. There is no claim of Intel support.
+Normal build and native QA compilation retain Swift 5 language mode with warnings treated as errors. The mandatory selected-ownership guard runs before native QA compilation and before the separate opt-in `audit_concurrency.py` lane. That lane typechecks every main-app source, including the entry point, with complete strict-concurrency checking and requires zero retained warning/error headers as well as a successful exit and unchanged inputs. These are separate receipts: an ordinary compile is not a strict-audit pass, and a zero-diagnostic Swift 5 strict audit is not a Swift 6 migration. The ownership guard enforces the declared policy/storage/helper contracts; it does not turn the single app module into compiler-enforced layers or prove runtime race freedom.
+
+Minimum deployment target is macOS 14; there is no claim of Intel support. The [architecture completion record](../docs/qa/architecture-finish-2026-11-30/REPORT.md) owns the current source-bound campaign and its exact validation/delivery scope. The [build 218 release record](../docs/qa/release-218/REPORT.md) documents that earlier delivered artifact's source, functional evidence and failed large-archive zoom budget. The working tree already declared **0.4.108 (224)** before the architecture work and contained changes after 218; historical receipts do not qualify newer edits. Older build-number sections below retain feature history. Older supported macOS versions, minimum hardware, mixed displays and battery use remain separate runtime qualifications.
 
 
 ## Robot lifecycle and application frame
@@ -273,7 +424,7 @@ the artwork preserves the left-side approach and retreat direction.
 
 ## Optional voice captions (build 161)
 
-Audio recording and speech processing have separate lifetimes. `VoiceAudioRecorder` owns the two audio sources, bounded PCM tracks, pauses, interruption handling and streamed mix. `VoicePendingArchive` retains an owned destination receipt until `VoiceRecordingCoordinator` finishes the normal journalled `CaptureStore` import. Hiding the controls does not own or cancel the recording. The app's quit boundary waits for saving; interrupted sessions can be recovered without reopening input devices.
+Audio recording and speech processing have separate lifetimes. `VoiceAudioRecorder` owns the two audio sources, bounded PCM tracks, pauses, interruption handling and streamed mix. `VoicePendingArchive` retains an owned destination receipt until `VoiceRecordingCoordinator` finishes the normal journalled `CaptureStore` import. Hiding the controls does not own or cancel the recording. Ordinary quit/direct disposal uses the shared admitted save-and-cleanup boundary; the final process-termination fallback cannot await saving and retains written recovery material instead. Interrupted-session recovery does not reopen input devices.
 
 Voice metadata lives on an ordinary file capture, with schema 12 only for voice records. Task conversion and organization continue to operate on that same capture. Transcripts populate `indexedText` and survive the same backup/restore and Recently Deleted paths. Ordinary schema-11 records are unchanged. A recording receipt UUID deduplicates a recovery retry.
 

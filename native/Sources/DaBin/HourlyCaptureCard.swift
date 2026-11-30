@@ -90,7 +90,7 @@ struct HourlyCaptureCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(workspaceStyle == .bubble ? 7 : compact ? 10 : 12)
+        .padding(workspaceStyle.usesRoundedSurfaces ? 7 : compact ? 10 : 12)
         .projectCardBackground(workspace: state.workspace, projectName: resolvedProject, cornerRadius: 12)
         .overlay {
             if workspaceStyle == .classic {

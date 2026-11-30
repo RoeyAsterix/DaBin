@@ -102,6 +102,62 @@ struct RobotMotionTests {
         robot.stopMotion()
     }
 
+    @MainActor private static func verifyManualReceiptReactions() throws {
+        var reduced = false
+        let frame = NSRect(x: 0, y: 0, width: 64, height: 78)
+        let robot = RobotCharacterView(frame: frame, reduceMotion: { reduced })
+        robot.send(.reveal(.top))
+        let cases: [RobotReceiptReaction] = [.captionToss, .fileHug, .captionShuffle, .fileBalance, .captionToss]
+        for reaction in cases {
+            robot.send(.saving(true))
+            robot.send(.result(.success), receiptContent: reaction.content)
+            try expect(robot.currentReceiptReaction == reaction && robot.mood == .delighted,
+                       "Each type rotates independently at the successful save")
+            guard let token = layers(in: robot.layer).first(where: { $0.name == "receipt.token" }) as? CAShapeLayer,
+                  let track = token.animation(forKey: "robot.delight.token") as? CAKeyframeAnimation,
+                  let alpha = token.animation(forKey: "robot.delight.token-opacity") as? CAKeyframeAnimation,
+                  let poses = track.values as? [NSValue], let times = track.keyTimes else {
+                throw NSError(domain: "DaBinRobotMotionTests", code: 12,
+                              userInfo: [NSLocalizedDescriptionKey: "The native receipt and its finite compositor tracks are missing"])
+            }
+            let beats = reaction.beats
+            try expect(token.opacity == 0 && token.path != nil && alpha.values?.last as? Int == 0
+                       && track.repeatCount == 0 && track.duration == reaction.duration && track.duration < 1.3,
+                       "The prop disappears within the existing receipt lifetime without recurring work")
+            try expect(times.map(\.doubleValue) == beats.map(\.time) && poses.count == beats.count
+                       && times.first?.doubleValue == 0 && times.last?.doubleValue == 1,
+                       "Every authored catch reaches the native token track at its scheduled beat")
+            try expect(zip(poses, beats).allSatisfy { value, beat in
+                let transform = value.caTransform3DValue
+                let center = CGPoint(x: 32 + transform.m41, y: 55 + transform.m42)
+                return abs(transform.m41 - beat.token.translation.x) < 0.001
+                    && abs(transform.m42 - beat.token.translation.y) < 0.001
+                    && frame.insetBy(dx: 9, dy: 9).contains(center)
+            }, "Each receipt stays inside the existing character canvas")
+            let keys = animationKeys(in: robot)
+            try expect(["body", "head", "feet", "left-arm", "right-arm", "gaze-left", "gaze-right"].allSatisfy {
+                keys.contains("robot.delight." + $0)
+            } && robot.frame == frame, "The whole original rig participates without moving its hit target")
+        }
+        robot.send(.result(.partialSuccess), receiptContent: .file)
+        try expect(robot.currentReceiptReaction == nil && !animationKeys(in: robot).contains {
+            $0.hasPrefix("robot.delight")
+        }, "Partial success retires the entire decorative receipt")
+        robot.send(.result(.success), receiptContent: .file)
+        robot.send(.result(.failure))
+        try expect(robot.currentReceiptReaction == nil && robot.mood == .puzzled,
+                   "Failure immediately takes ownership from a clean receipt")
+        robot.send(.result(.success), receiptContent: .file)
+        reduced = true
+        robot.refreshMotionPreference()
+        try expect(robot.currentReceiptReaction == nil && animationKeys(in: robot).isEmpty,
+                   "Switching to reduced motion clears the page, gaze and hand animation immediately")
+        robot.send(.result(.success), receiptContent: .caption)
+        try expect(robot.mood == .delighted && robot.currentReceiptReaction == nil,
+                   "Reduce Motion retains a still happy confirmation")
+        robot.stopMotion()
+    }
+
     @MainActor private static func verifyIslandRetreatMirroring() throws {
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApplication.shared.finishLaunching()
@@ -202,8 +258,11 @@ struct RobotMotionTests {
             }
             previous = actual
         }
-        try expect(crossedMiddle && robot.bodyBounds.midX > layout.cameraFrameInPanel.maxX,
-                   "The same encounter travels from the left edge to the right")
+        try expect(crossedMiddle && robot.bodyBounds.midX > initial.midX
+                   && robot.bodyBounds.minX >= layout.cameraFrameInPanel.minX
+                   && robot.bodyBounds.maxX <= layout.cameraFrameInPanel.maxX
+                   && robot.bodyBounds.maxY < layout.cameraFrameInPanel.minY,
+                   "The same encounter follows the pointer in its centered underside lane without entering either menu-bar side")
         try expect(!robot.containsInteraction(CGPoint(x: layout.cameraFrameInPanel.midX, y: layout.cameraFrameInPanel.midY)),
                    "The camera remains pass-through during travel")
         let held = robot.bodyBounds
@@ -602,6 +661,7 @@ struct RobotMotionTests {
         target.stopFeedback()
 
         try verifyInteractionAnimationOwnership()
+        try verifyManualReceiptReactions()
         try verifyIslandRetreatMirroring()
         try verifyFollowingTheIslandEdge()
         try verifyIslandHandoff()

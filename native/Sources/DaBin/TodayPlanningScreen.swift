@@ -5,6 +5,7 @@ struct TodayPlanningScreen: View {
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var state: AppState
     private var scope: String {
         get { state.todayPlanningScope }
@@ -16,27 +17,37 @@ struct TodayPlanningScreen: View {
     }
     var body: some View {
         let groups = state.taskPageSections.sections(for: scope)
-        let items = groups.flatMap(\.items)
-        let selected = items.first { $0.id == state.taskPaneSelectionID } ?? items.first
+        let orbit = workspaceStyle == .orbit
+        let projects = orbit ? TaskPageSections.projects(in: groups, workspace: state.workspace.snapshot) : []
+        let items = orbit ? projects.filter { !state.collapsedTaskProjectKeys.contains($0.id) }.flatMap(\.items)
+                          : groups.flatMap(\.items)
+        let selected = items.first { $0.id == state.taskPaneSelectionID } ?? (orbit ? nil : items.first)
         return VStack(spacing: 0) {
-            toolbar
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .frame(maxWidth: workspaceStyle == .bubble ? .infinity : zoom.value(860)).frame(maxWidth: .infinity)
-                .daBinTutorialAnchor(.todayControls)
+            if !orbit {
+                toolbar
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? .infinity : zoom.value(860)).frame(maxWidth: .infinity)
+                    .daBinTutorialAnchor(.todayControls)
+            }
             CaptionSelectionScope(state: state, captures: items,
                                   contextID: "tasks-" + scope + "-" + (state.libraryProject ?? "all"),
                                   selectionToolbarMaxWidth: zoom.value(860), showsSelectionPrompt: false) {
                 GeometryReader { geometry in
                     let width = geometry.size.width
-                    let showsPane = selected != nil && width >= max(700, zoom.value(620))
+                    let showsPane = width >= max(700, zoom.value(620)) && (orbit ? !groups.isEmpty : selected != nil)
                     HStack(spacing: 0) {
-                        taskList(groups, previewID: showsPane ? selected?.id : nil)
+                        taskList(groups, projects: projects, showsPane: showsPane, previewID: showsPane ? selected?.id : nil)
                             .frame(width: showsPane ? min(zoom.value(515), width * 0.44) : width)
-                        if showsPane, let selected {
+                        if showsPane {
                             Divider()
-                            TasksDetailPane(state: state, capture: selected)
-                                .id(selected.id)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            if let selected {
+                                TasksDetailPane(state: state, capture: selected)
+                                    .id(selected.id)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } else {
+                                Label("Choose a task", systemImage: "checklist").daBinFont(13)
+                                    .foregroundStyle(Palette.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
                         }
                     }
                 }
@@ -44,12 +55,17 @@ struct TodayPlanningScreen: View {
         }
     }
 
-    private func taskList(_ groups: [TaskPageSections.Section], previewID: UUID?) -> some View {
+    private func taskList(_ groups: [TaskPageSections.Section], projects: [TaskPageSections.ProjectSection],
+                          showsPane: Bool, previewID: UUID?) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: zoom.value(9)) {
                     if groups.isEmpty {
                         emptyState
+                    } else if workspaceStyle == .orbit {
+                        ForEach(projects) { project in
+                            projectSection(project, showsPane: showsPane)
+                        }
                     } else {
                         ForEach(groups) { group in
                             section(group.title, items: group.items, reorderable: group.reorderable, previewID: previewID)
@@ -66,6 +82,64 @@ struct TodayPlanningScreen: View {
             }
         }
     }
+    private func projectSection(_ project: TaskPageSections.ProjectSection, showsPane: Bool) -> some View {
+        let expanded = !state.collapsedTaskProjectKeys.contains(project.id)
+        let tint = state.workspace.projectColorHex(for: project.project).map(ProjectColorChoice.color(for:)) ?? accent
+        let name = project.project ?? "Unfiled"
+        return Section {
+            if expanded {
+                let ordered = scope == "today" ? project.items.filter { TaskPlanningPolicy.isPlanned($0, for: todayKey) } : []
+                let positions = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($1.id, $0) })
+                ForEach(project.items) { capture in
+                    let selected = capture.id == state.taskPaneSelectionID
+                    TodayTaskCard(state: state, capture: capture, reorderIndex: positions[capture.id],
+                                  reorderCount: ordered.count,
+                                  onMove: { _, delta in move(capture.id, by: delta, in: project) },
+                                  onOpen: {
+                                      guard !state.isNavigationBlocked else { return }
+                                      state.taskPaneSelectionID = selected && !showsPane ? nil : capture.id
+                                  }, isPreviewed: selected, showsInlineOrbitDetail: selected && !showsPane)
+                        .padding(.leading, 12)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(tint.opacity(0.35)).frame(width: 2)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                        .id("capture:" + capture.id.uuidString)
+                }
+            }
+        } header: {
+            Button {
+                guard !state.isNavigationBlocked else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+                    if expanded { state.collapsedTaskProjectKeys.insert(project.id) }
+                    else { state.collapsedTaskProjectKeys.remove(project.id) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: project.project == nil ? "tray" : "folder")
+                        .foregroundStyle(tint).frame(width: 25, height: 25)
+                        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: name).daBinFont(13, weight: .semibold).lineLimit(1).truncationMode(.middle)
+                        if !expanded {
+                            let tasks = project.items.filter(\.isTask).count
+                            let followUps = project.items.count - tasks
+                            Text("\(tasks) \(tasks == 1 ? "task" : "tasks") · \(followUps) \(followUps == 1 ? "follow-up" : "follow-ups")")
+                                .daBinFont(11).foregroundStyle(Palette.muted)
+                                .accessibilityIdentifier("orbit-task-group-count-" + project.id)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(expanded ? 0 : -90)).foregroundStyle(Palette.muted)
+                }.frame(maxWidth: .infinity, minHeight: 33, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel(Text(name))
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier("orbit-task-group-" + project.id)
+        }
+    }
+
     private var toolbar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 1) {
@@ -87,7 +161,7 @@ struct TodayPlanningScreen: View {
         Button { scope = value } label: {
             Text(title).font(.system(size: 12, weight: scope == value ? .semibold : .medium))
                 .lineLimit(1).padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 32)
-                .taskControlSurface(bubble: workspaceStyle == .bubble, tint: scope == value ? accent : Palette.muted,
+                .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: scope == value ? accent : Palette.muted,
                                     classic: scope == value ? Palette.surface : .clear, radius: 7)
                 .overlay {
                     if workspaceStyle == .classic {
@@ -122,7 +196,7 @@ struct TodayPlanningScreen: View {
                 TodayTaskCard(state: state, capture: capture,
                               reorderIndex: ordered.firstIndex(where: { $0.id == capture.id }),
                               reorderCount: ordered.count,
-                              onMove: { index, delta in move(index, by: delta) },
+                              onMove: { _, delta in move(capture.id, by: delta) },
                               onOpen: {
                                   guard !state.isNavigationBlocked else { return }
                                   state.taskPaneSelectionID = capture.id
@@ -134,9 +208,9 @@ struct TodayPlanningScreen: View {
             }
         }
     }
-    private func move(_ index: Int, by delta: Int) {
-        var ordered = planned
-        guard ordered.indices.contains(index), ordered.indices.contains(index + delta) else { return }
+    private func move(_ id: UUID, by delta: Int, in project: TaskPageSections.ProjectSection? = nil) {
+        var ordered = project.map { group in planned.filter { $0.projectName == group.project } } ?? planned
+        guard let index = ordered.firstIndex(where: { $0.id == id }), ordered.indices.contains(index + delta) else { return }
         ordered.swapAt(index, index + delta)
         do { try state.store.reorderTasks(ordered, on: todayKey) }
         catch { state.reportFailure(error.localizedDescription) }
@@ -171,7 +245,7 @@ private struct TasksDetailPane: View {
                 Spacer(minLength: 0)
             }
         }
-        .background(workspaceStyle == .bubble ? Palette.bubbleBackdropHighlight : Palette.surface)
+        .background(workspaceStyle.usesRoundedSurfaces ? Palette.bubbleBackdropHighlight : Palette.surface)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tasks-detail-pane")
         .task { draft = state.detailDraft(for: capture) }

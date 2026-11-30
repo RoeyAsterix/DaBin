@@ -36,8 +36,8 @@ struct WalkthroughScene: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 82)
-        .background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 9))
-        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line) }
+        .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 9))
+        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : Palette.line) }
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isStaticText)
@@ -111,7 +111,7 @@ struct WalkthroughScene: View {
             if result { proofRow(title: proofTitle, detail: "Attached to the Mail draft") }
             else { transferScene(destination: "Mail draft", symbol: "envelope") }
         case .captureActions:
-            if acting { pill(workspaceStyle == .bubble ? "Make task" : "Turn into task", symbol: "checklist", selected: true) }
+            if acting { pill(workspaceStyle.usesRoundedSurfaces ? "Make task" : "Turn into task", symbol: "checklist", selected: true) }
             else { proofRow(title: proofTitle, detail: result ? "Task · Original preview" : "Caption · More") }
         case .today:
             if beat == .before { pill("Add reminder", symbol: "bell.badge") }
@@ -152,10 +152,10 @@ struct WalkthroughScene: View {
             weekScene
         case .appearance:
             if beat == .before {
-                entry(symbol: "gearshape", title: "Settings beside Search", detail: "Open Appearance")
+                entry(symbol: "gearshape", title: "Make DaBin your own", detail: "Open Settings → Appearance")
             } else if acting {
                 entry(symbol: "arrow.up.left.and.arrow.down.right", title: "Expand the workspace",
-                      detail: workspaceStyle == .bubble ? "More room for tabs and submenus" : "More room for projects and Search")
+                      detail: workspaceStyle.usesRoundedSurfaces ? "More room for tabs and submenus" : "More room for projects and Search")
             } else {
                 entry(symbol: "macwindow", title: "Use current size as default", detail: "Reopen at this size")
             }
@@ -302,8 +302,8 @@ struct WalkthroughScene: View {
         case .search: return phrase("Search is available on every tab.", "Type “blue ink”.", "The proof and voice memo both match.")
         case .filter: return phrase("Two items match “blue ink”.", "Choose the Tasks filter.", "Only the proof task remains.")
         case .day: return phrase("Monday shows the paper reference.", "Choose Tuesday in the date picker.", "Tuesday shows the copied PDF and screenshot.")
-        case .week: return phrase("The week starts on Monday, 11 May.", "Choose the Media filter in Week.", "The screenshot appears on Tuesday.")
-        case .appearance: return phrase("The Settings gear is beside Search.", "The expand arrows give the workspace more room.", "Use current size as default remembers your dimensions.")
+        case .week: return phrase("The week starts on Monday, 11 May.", "Choose the \(workspaceStyle == .orbit ? "Images" : "Media") filter in Week.", "The screenshot appears on Tuesday.")
+        case .appearance: return phrase("Open Settings, then choose Appearance.", "The expand arrows give the workspace more room.", "Use current size as default remembers your dimensions.")
         case .finish: return phrase("Choose where DaBin appears.", "Choose either location on approach and an external corner.", "Double-click my head to tuck me away. Click me to reopen.")
         }
     }

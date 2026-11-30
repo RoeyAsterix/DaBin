@@ -67,7 +67,72 @@ private final class RequestProbe: @unchecked Sendable {
         try await convertedTaskTitleChecks()
         try receiptConsentChecks()
         try currentMembershipChecks()
+        try await unavailableOriginalChecks()
         print("PASS: \(checks) preview cancellation/shutdown checks; isolated callbacks, preferences and archive only")
+    }
+
+    private static func unavailableOriginalChecks() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("DaBinPreviewMissingOriginal-" + UUID().uuidString)
+        let suite = "DaBinPreviewMissingOriginal." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root); defaults.removePersistentDomain(forName: suite) }
+        let records = (0..<1_219).map { index in
+            let work = AIWorkMetadata(source: "Codex", workspace: "/fictional/project", threadID: "thread-\(index % 3)",
+                threadTitle: "Fictional handoff", parentThreadID: nil, turnID: "turn-\(index)", occurredAt: Date(),
+                prompt: "Prepare the field journal cover.", outputID: "output-\(index)",
+                path: "Deliverables/file-\(index).swift", operation: "referenced")
+            let record = Capture(id: work.captureID, capturedAt: work.occurredAt, kind: .file,
+                originalFilename: "file-\(index).swift", title: "file-\(index).swift",
+                receipt: .init(origin: .aiWork, automaticActionID: nil, sourceApplicationName: nil,
+                               sourceApplicationBundleIdentifier: nil), aiWork: work)
+            record.previewState = "unavailable"
+            record.previewError = "The exact original was not retained."
+            return record
+        }
+        try CaptureRepository(root: root).save(records)
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let service = PreviewService(store: store, defaults: defaults)
+        defer { service.shutdown() }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let snapshots = try encoder.encode(store.captures.map(CaptureSnapshot.init))
+        var changes = 0
+        let observations = store.captures.map { $0.objectWillChange.sink { changes += 1 } }
+        defer { observations.forEach { $0.cancel() } }
+        try expect(store.captures.allSatisfy { !service.needsPreview(for: $0) },
+            "Missing AI originals are terminal preview results, without scheduling an impossible render")
+        service.process(store.captures)
+        try await Task.sleep(for: .milliseconds(50))
+        let after = try encoder.encode(store.captures.map(CaptureSnapshot.init))
+        try expect(changes == 0 && after == snapshots,
+            "Processing1219 unavailable references causes zero model changes and preserves all exact metadata")
+        let export = store.archiveURL(for: store.captures[0])
+        try expect(export != nil && !files.fileExists(atPath: export!.path),
+            "Skipped previews do not create derived archive exports")
+        let reopened = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let fresh = PreviewService(store: reopened, defaults: defaults)
+        defer { fresh.shutdown() }
+        let afterReopen = try encoder.encode(reopened.captures.map(CaptureSnapshot.init))
+        try expect(afterReopen == snapshots &&
+            reopened.captures.allSatisfy { !fresh.needsPreview(for: $0) },
+            "A new archive owner keeps the same terminal preview results without rewriting them")
+
+        let image = try await store.importData(png(), filename: "Restorable image.png")
+        guard let original = store.managedURL(for: image) else { throw CocoaError(.fileNoSuchFile) }
+        let bytes = try Data(contentsOf: original)
+        image.previewState = "unavailable"
+        image.previewError = "The saved original is unavailable."
+        try store.save(captures: [image])
+        try files.removeItem(at: original)
+        try expect(!service.needsPreview(for: image), "A temporarily missing managed original also stays terminal")
+        try bytes.write(to: original, options: .atomic)
+        try expect(service.needsPreview(for: image), "Restoring the same managed original makes preview retry available immediately")
+        service.process([image])
+        try await waitUntil { image.previewState == "ready" }
+        try expect(image.previewState == "ready" && (try Data(contentsOf: original)) == bytes,
+            "The ordinary preview entry point renders a restored image and preserves its exact bytes")
     }
 
     private static func currentMembershipChecks() throws {

@@ -162,6 +162,48 @@ import SwiftUI
         return result
     }
 
+    private static func cornerSampleCounts(in bitmap: NSBitmapImageRep, imageSize: CGSize,
+                                           previewFrame: CGRect, cardFrame: CGRect, name: String) throws -> [Int] {
+        let fit = min(previewFrame.width / imageSize.width, previewFrame.height / imageSize.height)
+        let drawn = CGSize(width: imageSize.width * fit, height: imageSize.height * fit)
+        // AX uses screen coordinates from the bottom. Bitmap rows start at the top.
+        let left = previewFrame.midX - cardFrame.minX - drawn.width / 2
+        let top = cardFrame.maxY - previewFrame.midY - drawn.height / 2
+        let scale = CGFloat(bitmap.pixelsWide) / bitmap.size.width
+        // Each fixture marker covers 18% of each edge. Sample its interior,
+        // inside the intentional rounded corners, at the actual fitted scale.
+        let offsets: [CGFloat] = [0.12, 0.14, 0.16]
+        var counts = [Int](repeating: 0, count: 4)
+        for index in counts.indices {
+            for dx in offsets {
+                for dy in offsets {
+                    let imageX = index.isMultiple(of: 2) ? dx : 1 - dx
+                    let imageY = index < 2 ? 1 - dy : dy
+                    let x = Int(((left + drawn.width * imageX) * scale).rounded())
+                    let y = Int(((top + drawn.height * imageY) * scale).rounded())
+                    guard x >= 0, y >= 0, x < bitmap.pixelsWide, y < bitmap.pixelsHigh,
+                          let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else {
+                        throw failure("Expected corner patch falls outside the card bitmap")
+                    }
+                    let r = color.redComponent, g = color.greenComponent, b = color.blueComponent
+                    let matches: Bool
+                    switch index {
+                    case 0: matches = r > 0.75 && g < 0.30 && b < 0.30
+                    case 1: matches = g > 0.65 && r < 0.35 && b < 0.35
+                    case 2: matches = b > 0.70 && r < 0.30 && g < 0.45
+                    default: matches = r > 0.75 && g > 0.50 && b < 0.25
+                    }
+                    if matches { counts[index] += 1 }
+                }
+            }
+            try expect(counts[index] >= 5,
+                "\(name): corner \(index) matched \(counts[index]) of 9 expected image pixels")
+        }
+        try expect(drawn.height * 0.68 > previewFrame.height * 0.50,
+            "Verified corner regions span a substantial height of the preview")
+        return counts
+    }
+
     private static func render(state: AppState, capture: Capture, name: String, width: CGFloat, dark: Bool,
                                colorful: Bool, output: URL, factor: CGFloat = 1, filenameFallback: Bool = false,
                                expectedAuthoredTitle: String? = nil,
@@ -201,7 +243,7 @@ import SwiftUI
         try expect(activation == .success && window.frame.maxX < 0 && !window.isKeyWindow, "Only own offscreen non-key Explorer fixtures initialize")
         await settle(hosting)
         let card = try await find(hosting, id: "fixture-explorer-card")
-        let bubble = EnvironmentValues().daBinWorkspaceStyle == .bubble
+        let bubble = EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces
         let bodyID = "workspace-item-\(capture.id.uuidString)"
         let opensThroughTitle = bubble && !nodes(hosting).contains { $0.identifier == bodyID }
         let openID = opensThroughTitle ? "capture-open-title-\(capture.id.uuidString)" : bodyID
@@ -221,10 +263,10 @@ import SwiftUI
         let project = try await find(hosting, label: capture.parentTaskID == nil ? "Project" : "Parent task project")
         let more = try await find(hosting, id: "explorer-more-\(capture.id.uuidString)")
         let choose = try await find(hosting, id: "caption-select-\(capture.id.uuidString)")
-        let headingID = "capture-card-title-\(capture.id.uuidString)"
+        let headingID = "capture-open-title-\(capture.id.uuidString)"
         if let expectedAuthoredTitle {
-            let heading = try await find(hosting, id: bubble ? "capture-open-title-\(capture.id.uuidString)" : headingID)
-            try expect(heading.label == expectedAuthoredTitle || heading.valueText == expectedAuthoredTitle || (bubble && heading.label == "Open " + expectedAuthoredTitle),
+            let heading = try await find(hosting, id: headingID)
+            try expect(heading.role == "AXButton" && heading.label == "Open " + expectedAuthoredTitle,
                        "The author's complete title is available in the card header")
             try expect(heading.frame.width > 0 && choose.frame.minX <= card.frame.minX + 13 && choose.frame.maxX <= heading.frame.minX + 1
                 && heading.frame.minY < choose.frame.maxY && choose.frame.minY < heading.frame.maxY,
@@ -234,8 +276,11 @@ import SwiftUI
                 && choose.frame.minX <= card.frame.minX + 13,
                 "Untitled captions start with the selection circle and reserve no heading space")
         }
-        try expect(choose.frame.minY >= open.frame.maxY - 1 || (opensThroughTitle && choose.frame.maxX <= open.frame.minX),
-                   "Selection is always visible above content without requiring hover")
+        let selectionAbove = choose.frame.minY >= open.frame.maxY - 1
+        let selectionBeside = bubble && choose.frame.maxX <= open.frame.minX + 1
+        try expect((selectionAbove || selectionBeside) && !choose.frame.intersects(open.frame)
+            && (!bubble || (choose.frame.minX <= card.frame.minX + 13 && choose.frame.maxY >= card.frame.maxY - 14)),
+            "Selection stays in the upper-left corner, independently reachable above or beside the reading target")
         try expect(abs(choose.frame.midY - more.frame.midY) <= 1
             && choose.frame.maxX <= more.frame.minX,
             "Selection and overflow have separate upper-corner controls")
@@ -287,10 +332,11 @@ import SwiftUI
         }
         let large = ExplorerCaptureCardPresentation.hasLargePreview(capture: capture, store: state.store)
         let previewWidth = card.frame.width - 24
-        var previewHeight: CGFloat = 0
+        var previewFrame = CGRect.zero
         if large {
             let preview = try await find(hosting, id: "explorer-preview-\(capture.id.uuidString)")
-            previewHeight = preview.frame.height
+            previewFrame = preview.frame
+            let previewHeight = previewFrame.height
             let sizeFits = bubble
                 ? (32...300.5).contains(previewHeight) && preview.frame.width >= 32
                 : (99.5...300.5).contains(previewHeight) && preview.frame.width >= previewWidth - 1
@@ -299,9 +345,19 @@ import SwiftUI
             try expect(card.frame.insetBy(dx: -1, dy: -1).contains(preview.frame) && !open.frame.intersects(preview.frame),
                        "Media preview is contained and independent from its supporting label")
             let followsHeader = preview.frame.maxY <= open.frame.minY + 1
-            let leadsBody = preview.frame.minY >= open.frame.maxY - 1 || (bubble && preview.frame.maxX <= open.frame.minX + 1)
-            try expect((opensThroughTitle ? followsHeader : leadsBody) && preview.frame.minY >= project.frame.maxY - 1,
-                       "The media fits between its titled header and metadata or leads its supporting body copy")
+            let aboveCopy = preview.frame.minY >= open.frame.maxY - 1
+            let aboveProject = preview.frame.minY >= project.frame.maxY - 1
+            if bubble {
+                let besideCopyAndProject = preview.frame.maxX <= min(open.frame.minX, project.frame.minX) + 1
+                try expect((besideCopyAndProject || (aboveCopy && aboveProject))
+                    && !preview.frame.intersects(project.frame) && !preview.frame.intersects(choose.frame)
+                    && !preview.frame.intersects(more.frame),
+                    "Stacked or adjacent Bubble media keeps reading, project and control targets clear: " +
+                    "\(name), \(width), preview=\(preview.frame), open=\(open.frame), project=\(project.frame), select=\(choose.frame), more=\(more.frame)")
+            } else {
+                try expect((opensThroughTitle ? followsHeader : aboveCopy) && aboveProject,
+                    "The media fits between its titled header and metadata or leads its supporting body copy")
+            }
         } else {
             try expect(!nodes(hosting).contains { $0.identifier == "explorer-preview-\(capture.id.uuidString)" },
                        "Missing local derivatives and text captures reserve no blank preview")
@@ -373,22 +429,14 @@ import SwiftUI
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(rect.width * 2), pixelsHigh: Int(rect.height * 2),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { throw failure("Explorer 2x bitmap allocation failed") }
         bitmap.size = rect.size; hosting.cacheDisplay(in: rect, to: bitmap)
-        var cornerCounts = [Int](repeating: 0, count: 4), minY = bitmap.pixelsHigh, maxY = -1
+        var cornerCounts = [Int](repeating: 0, count: 4)
         if colorful {
-            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
-                for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
-                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-                    let r = color.redComponent, g = color.greenComponent, b = color.blueComponent
-                    var marker: Int?
-                    if r > 0.75 && g < 0.30 && b < 0.30 { marker = 0 }
-                    else if g > 0.65 && r < 0.35 && b < 0.35 { marker = 1 }
-                    else if b > 0.70 && r < 0.30 && g < 0.40 { marker = 2 }
-                    else if r > 0.75 && g > 0.50 && b < 0.25 { marker = 3 }
-                    if let marker { cornerCounts[marker] += 1; minY = min(minY, y); maxY = max(maxY, y) }
-                }
+            guard let original = state.store.managedURL(for: capture),
+                  let image = NSImage(contentsOf: original), image.size.width > 0, image.size.height > 0 else {
+                throw failure("Missing four-corner image fixture")
             }
-            try expect(cornerCounts.allSatisfy { $0 > 10 }, "Landscape/portrait preview preserves all four actual image corners: \(cornerCounts)")
-            try expect(CGFloat(maxY - minY) / 2 > previewHeight * 0.50, "Real cached image pixels occupy a large preview, not a miniature icon")
+            cornerCounts = try cornerSampleCounts(in: bitmap, imageSize: image.size, previewFrame: previewFrame,
+                                                  cardFrame: card.frame, name: "\(name) at \(width) pt, \(factor)x")
         }
         guard let png = bitmap.representation(using: .png, properties: [:]) else { throw failure("Explorer PNG encoding failed") }
         let filename = "\(name)-\(Int(width))-zoom\(Int(factor * 100))-\(dark ? "dark" : "light")@2x.png"
@@ -429,7 +477,7 @@ import SwiftUI
                 "The re-enabled accessible preview opens exactly once without a duplicate callback")
         }
         reports.append(["file": filename, "widthPoints": width, "heightPoints": rect.height, "largePreview": large,
-                        "previewHeightPoints": large ? previewHeight : 0, "zoomFactor": factor, "cornerMarkerSampleCounts": cornerCounts,
+                        "previewHeightPoints": previewFrame.height, "zoomFactor": factor, "cornerMarkerSampleCounts": cornerCounts,
                         "receipt": open.valueText, "selectionCallbackCount": selection.calls,
                         "contentSelectionCallbackCount": contentSelectionCalls,
                         "previewActivationChecked": checkPreviewActivation,

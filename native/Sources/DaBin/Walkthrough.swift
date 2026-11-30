@@ -71,7 +71,7 @@ enum DaBinTutorialStep: String, CaseIterable, Identifiable {
         case .followUp:
             return "Choose Make task on Monday’s card. Add “Send the agreed proposal” and a reminder. The task keeps that exact copy, its prompt and your approval together."
         case .createProject:
-            return "Click the project name beside Record. Choose New project, name it Print studio, and pick a color. The whole button takes your project’s color."
+            return "Open the project picker. Choose New project, name it Print studio, and pick a color. The whole button takes your project’s color."
         case .capture:
             return "Drag a file, image, link or text to my camera island or screen corner. When I appear, drop it on me. Here’s the print proof in Captions."
         case .automation:
@@ -95,12 +95,12 @@ enum DaBinTutorialStep: String, CaseIterable, Identifiable {
         case .day:
             return "Open Captions and choose Day. Pick Tuesday on the calendar to see what you dropped or copied, with each item’s original time."
         case .week:
-            return "Choose Week to see your captions by day. Filter to Media to find Tuesday’s screenshot."
+            return "Choose Week to see your captions by day. Filter to \(style == .orbit ? "Images" : "Media") to find Tuesday’s screenshot."
         case .appearance:
             if style == .bubble {
-                return "Open the gear beside Search and choose Appearance. Expand DaBin and Bubble’s submenus can open side by side. Choose Use current size as default to keep this width and height."
+                return "Open Settings and choose Appearance. Expand DaBin and Bubble’s submenus can open side by side. Choose Use current size as default to keep this width and height."
             }
-            return "Open the gear beside Search and choose Appearance. Pick your colors or resize DaBin, then choose Use current size as default."
+            return "Open Settings and choose Appearance. Pick your colors or resize DaBin, then choose Use current size as default."
         case .finish:
             return "In Settings → Buddy, pick the island, a corner, or either on approach. Choose a corner for external displays. Double-click my head to tuck me away. Click me to reopen."
         }

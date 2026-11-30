@@ -1,5 +1,108 @@
 # Changelog
 
+## 0.4.108 (225) — A clear menu bar, 2026-11-30
+
+The camera-island robot stays centered below the camera housing and the macOS menu bar. Recording signs, voice recorders, reminder clocks and capture reactions use the same protected space, keeping menu-bar shortcuts available.
+
+This build also includes explicit service startup and shutdown ownership, synchronized search caches, audio queue ownership and automated architecture checks. Closing a menu releases keyboard input immediately while its visual transition finishes, so one Escape returns from project management.
+
+## 0.4.108 (224) — More room for Captions
+
+File artwork leads the card. The filename, project, time and file type share a row when they fit, and the file actions stay visible underneath. The Captions inbox shows two cards across in wider windows and returns to one column at higher zoom.
+
+## 0.4.108 (223) — Caption card controls
+
+Copy, Make task, Original folder and Trash are available directly on expanded caption cards. Captions with a reminder or parent task also show the relevant shortcut. The Projects lobby has a direct Original folder button on ordinary saved media.
+
+## 0.4.108 (222) — File previews
+
+Cards can recover artwork from saved Illustrator files and embedded document covers when a generated thumbnail is missing. Pasting an image with a text or link alternative keeps the image on the card.
+
+## 0.4.108 (221) — Menu dismissal
+
+Clicking outside a toolbar menu dismisses it. Clicking the source card closes its actions before the card can open. DaBin also dismisses its floating menus on a click in another app.
+
+## 0.4.108 (220) — Clearer caption and task cards, 2026-11-30
+
+Captions lobby images and document pages use larger, stable previews with the filename and receipt details beneath. Collapsed Orbit projects show their filtered card and task counts. Expanded task cards use larger, wrapping Open task, Plan & steps and Reminder buttons.
+
+## 0.4.108 (219) — File-anchored Orbit threads, 2026-11-30
+
+Saved AI deliverables open and close their prompt thread directly from the file card in Projects. The producing prompt, related files and earlier saved turns stay connected to their original captures. File previews, saved-copy actions and native dragging reuse the existing verified file handling.
+
+## 0.4.108 (218) — Stability and scrolling, 2026-11-29
+
+Unavailable file references no longer start repeated preview jobs when their saved original is missing. Restoring the original makes the preview eligible again. Zoom holds its layout guard through a window resize, and large search, project and capture columns use small, stable groups of cards to limit layout work while preserving navigation and scroll position.
+
+Projects lobby cards lead with larger previews of saved images, PDFs and other supported content. Authored titles stay beside the upper-left selection control, with prompts and filing details below the preview. Unsupported files keep their filenames. Image and PDF cards offer a separate full-screen reader, while AI files retain their verified saved-copy and approval controls.
+
+## 0.4.108 (217) — Large-document search, 2026-11-29
+
+Search prepares native text offsets once when indexing long document excerpts. Matching, original wording, saved-file handling and the cache limit keep their existing behavior. Expanded QA covers the Orbit menus and verifies that asynchronous UI fixtures finish cleanup before passing.
+
+## 0.4.108 (216) — Orbit workspace, 2026-11-29
+
+Orbit puts the project picker and global search together above Projects, Tasks and Captions. The Projects board connects saved prompts to their exact outputs and linked tasks. A wide workspace previews a card beside the board. Tasks fold by project, and Captions keeps file-type filters visible in Day and Week. Classic remains available in Appearance.
+
+## 0.4.108 (195) — Opening DaBin and switching tabs, 2026-11-16
+
+Opening DaBin from Finder or the menu brings Daily forward immediately. Clicking the island robot follows the same motion path in a shorter time. Captions reuses its set of processed cards. Tasks prepares the selected view and sizes the compact window from the visible cards in that project. [Opening and tab measurements](docs/qa/open-tabs-195/REPORT.md)
+
+## 0.4.108 (194) — Local responsiveness fixes, 2026-11-16
+
+Day and Week reuse their grouped cards while the selection stays the same. The Daily window measures only the displayed project and stops sizing rows when it reaches its height limit. Opening an archive no longer loads every capture twice on a clean launch. Search displays matching cards before preparing excerpts for the rest of the results. [Measurements and regressions](docs/qa/speed-check-194/REPORT.md)
+
+## 0.4.108 (193) — Task calendars, 2026-11-16
+
+Tasks now show one DaBin calendar for each date. Deadlines and reminders retain their time controls. The same calendar handles focus scheduling and search date ranges. [Calendar and Store checks](docs/qa/task-calendar-193/REPORT.md)
+
+## 0.4.108 (192) — Local release candidate, 2026-11-16
+
+Restoring a backup preserves existing project notes, including their original text encoding. Backups made before a project rename can restore a matching deleted note under its current project. Moving an archived note respects the destination note’s visibility. A new project can reuse a deleted project’s name without inheriting a hidden note. [Production review](docs/qa/production-review-192/REPORT.md)
+
+## 0.4.108 (191) — Menus during window resizing, 2026-11-16
+
+Bubble menus use the available window height and keep the active submenu open as the window grows or shrinks. The project picker keeps its search field and management commands reachable. An open menu stays beside its card or toolbar control when resizing the window.
+
+## 0.4.108 (190) — Card actions and notebook recovery, 2026-11-16
+
+Deleting a selection now preserves drafts on other cards and in the task composer. When deleting an individual card with unfinished edits, DaBin explains which edits will be discarded. In compact Bubble windows, card menus scroll into view above the footer so the last command can be clicked.
+
+When a reMarkable notebook is restored from Recently Deleted after reconnecting a backup, **Sync now** checks for changes in the source PDF.
+
+## 0.4.108 (189) — Guided walkthrough and gallery, 2026-11-16
+
+The robot demonstrates the colored project picker, the red eye for active Auto Capture, the red ear for a voice memo, and the gear beside Search. The example follows Classic and Bubble controls, including each theme’s command for turning a capture into a task.
+
+The [illustrated guide](docs/guide/index.html), [one-minute narrated walkthrough](docs/app-store/distribution-0.4.108-189/Guide/DaBin-walkthrough.mp4), and [Mac screenshot gallery](docs/app-store/distribution-0.4.108-189/Screenshots/) show the updated workspace. Classic Projects now keeps notebook previews stable when a macOS scrollbar appears at the edge of the list.
+
+## 0.4.108 (188) — Responsive menus and recording controls, 2026-11-16
+
+The record button turns red during capture. Settings sits beside Search, leaving more room for the project name. The whole project button opens the picker and uses the selected project's color. In Bubble, the search field, tabs, and menus adapt when you expand or restore the window.
+
+## 0.4.108 (187) — Bubble workspace, 2026-11-15
+
+Bubble uses pearl and plum backgrounds with a matching robot frame and a project-colored edge on each card. The active tab stays in place, and submenus group their choices in a short, scrollable panel. On wide windows, Day arranges text, files, and tasks together in chronological rows. In Day and Week, select a card to reveal the bulk actions.
+
+## 0.4.108 (186) — Auto Capture island feedback, 2026-11-15
+
+The recording robot reacts to a saved caption on its current display, even if the pointer stays over the island. After a drop or paste, the robot finishes its feedback and can react to the next automatic save.
+
+## 0.4.108 (185) — Robot reactions, 2026-11-15
+
+- Drop a caption onto the island or corner robot to see it toss or shuffle a chat bubble. Files get a hug or a balancing trick. When the robot is already holding its project sign, it gives the sign two taps for a caption or dips and lifts it for a file.
+- Auto Capture adds three gestures to the save confirmation: the robot tips its sign from hand to hand, drums its rim, or peeks over the top. Quick saves share a receipt, and Reduce Motion keeps the confirmation still.
+
+## 0.4.108 (184) — Preview zoom, 2026-11-15
+
+Pinch or use the zoom controls to inspect an image, screenshot or PDF. Text captions, links, videos and other files stay at their reading size in both the workspace and Extended View. Scroll through a document or double-click a word in a caption to select it.
+
+## 0.4.108 (183) — Bubble workspace, 2026-11-15
+
+- The robot's window follows the shape of a Bubble card, with a pearl edge and matching hands and feet. Increase Contrast and Reduce Transparency give the frame a solid outline.
+- Long action and filing menus scroll inside the open menu. The Back control stays visible, and moving between submenu levels follows the direction of travel. Reduce Motion switches levels immediately.
+- The Bubble weekly timeline shows every date in the selected range, including empty days. Wide windows show columns. In a narrow window, choose a date in the strip to read its cards, or click the day heading to open Daily.
+
 ## 0.4.108 (180) — 2026-11-13
 
 Pin cards to a project shelf with one click. Open a caption to see its preview and comments together, or jump to Reminder and Details. Set an optional keyboard shortcut in Manage projects to file a selected card or save copied files straight to that project. Find reMarkable notebook import at the bottom of Storage.

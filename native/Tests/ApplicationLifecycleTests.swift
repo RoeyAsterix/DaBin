@@ -158,7 +158,7 @@ private final class ApplicationLifecycleTests: NSObject, NSApplicationDelegate {
                    && WorkspaceStore(root: root).selectedProject == nil,
                    "The cleared Unfiled destination also survives restart")
         try expect(coordinator?.isStarted == false && coordinator?.isStopped == false,
-                   "Construction does not start observers or pointer monitoring")
+                   "A newly constructed coordinator has not entered its started or stopped state")
         try expect(!coordinator!.corners.board.isVisible && !coordinator!.corners.bin.isVisible,
                    "Construction keeps both native panels hidden")
         coordinator!.theme.select(.teal)
@@ -365,12 +365,75 @@ private final class ApplicationLifecycleTests: NSObject, NSApplicationDelegate {
         coordinator = nil
         try await wait("Application and panel owner are released after shutdown") { weakCoordinator.value == nil && weakCorners.value == nil }
         try await wait("Presentation state is released after native view teardown") { weakState.value == nil }
+        try await voiceDisposal(root: root.appendingPathComponent("VoiceDisposal"), defaults: defaults)
         try currentCaptureLookup(root: root.appendingPathComponent("CurrentCaptureLookup"))
         try await startupDerivatives(root: root.appendingPathComponent("StartupDerivatives"), defaults: defaults)
         try await startupQueueMembership(root: root.appendingPathComponent("StartupQueueMembership"), defaults: defaults)
         try expect(!activatedFixture && !acquiredKeyWindow && !NSApp.isActive && NSApp.keyWindow == nil,
                    "Native lifecycle QA never activates itself or takes keyboard focus")
         print("PASS: \(checks) application lifecycle checks; isolated preferences, events, pointer samples and fake notifications, no focus or personal data.")
+    }
+
+    @MainActor private func voiceDisposal(root: URL, defaults: UserDefaults) async throws {
+        final class FakeVoice {
+            var active = true
+            var busy = true
+            let id = UUID()
+            var stops = 0
+            var helperStops = 0
+            var releaseHelper: CheckedContinuation<Void, Never>?
+        }
+        let voice = FakeVoice()
+        let work = VoiceTranscriptionController.WorkIdentity(id: UUID(), kind: .installing)
+        let termination = VoiceSessionTermination(operations: .init(
+            recordingIsActive: { voice.active }, recordingSessionID: { voice.id },
+            transcriptionIsBusy: { voice.busy },
+            transcriptionWork: { voice.busy ? [work] : [] },
+            stopAndSave: { voice.stops += 1; voice.active = false }, waitForSave: {},
+            stoppedRecordingIsRetained: { true },
+            savedRecordingCaptureID: { nil }, automaticTranscriptionReceipt: { nil },
+            shutdownTranscription: { admitted in
+                guard admitted.contains(work) else { return false }
+                voice.helperStops += 1
+                await withCheckedContinuation { voice.releaseHelper = $0 }
+                voice.busy = false
+                return true
+            }))
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let saved = try store.createNote(text: "Keep this fictional session record")
+        let session = ApplicationCoordinator(store: store, defaults: defaults,
+            notificationClient: SessionReminderClient(), applicationEvents: NotificationCenter(),
+            workspaceEvents: NotificationCenter(), voiceTermination: termination)
+        try expect(!session.shutdown() && !session.isStopped && voice.active,
+                   "Direct synchronous disposal refuses to discard an active recording")
+        let first = Task { await session.shutdownAndWait(timeout: .milliseconds(60)) }
+        try await wait("Direct disposal waits for the exact helper cleanup") { voice.releaseHelper != nil }
+        let timedOut = await first.value
+        try expect(timedOut == .timedOut && !session.isStopped && !session.shutdown(),
+                   "A timed-out direct disposal leaves the session open while its single producer continues")
+        let release = voice.releaseHelper
+        voice.releaseHelper = nil
+        release?.resume()
+        let completed = await session.shutdownAndWait(timeout: .seconds(2))
+        try expect(completed == .completed(true) && session.isStopped && session.corners.isShutDown,
+                   "Direct asynchronous disposal joins voice cleanup and reaches the same final teardown")
+        try expect(voice.stops == 1 && voice.helperStops == 1 && session.shutdown(),
+                   "Retry and repeated shutdown do not repeat recording or helper cleanup")
+        try expect(store.currentCapture(id: saved.id)?.originalText == saved.originalText,
+                   "Session disposal preserves its saved archive")
+        let ending = ApplicationCoordinator(store: store, defaults: defaults,
+            notificationClient: SessionReminderClient(), applicationEvents: NotificationCenter(),
+            workspaceEvents: NotificationCenter(), voiceTermination: VoiceSessionTermination(operations: .init(
+                recordingIsActive: { true }, recordingSessionID: { voice.id },
+                transcriptionIsBusy: { false }, transcriptionWork: { [] },
+                stopAndSave: {}, waitForSave: {}, stoppedRecordingIsRetained: { true },
+                savedRecordingCaptureID: { nil }, automaticTranscriptionReceipt: { nil },
+                shutdownTranscription: { _ in true })))
+        try expect(!ending.shutdown(), "Interactive disposal still refuses busy voice state")
+        ending.processWillTerminate()
+        ending.processWillTerminate()
+        try expect(ending.isStopped && ending.corners.isShutDown && !ending.state.focusSessions.isStarted,
+                   "The committed process-exit boundary uses idempotent final teardown without claiming an awaited save")
     }
 
     @MainActor private func currentCaptureLookup(root: URL) throws {

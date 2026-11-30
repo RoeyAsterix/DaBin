@@ -135,6 +135,13 @@ private final class VoiceUITrackingEvent: NSEvent {
     private static func settle(_ milliseconds: Int = 180) async {
         try? await Task.sleep(for: .milliseconds(milliseconds))
     }
+    private static func expectMenuTransition(_ condition: @autoclosure () -> Bool, _ message: String) async throws {
+        // The outgoing menu stays in AppKit's accessibility tree for its closing animation.
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(2)
+        while !condition() && clock.now < deadline { await settle(20) }
+        try expect(condition(), message)
+    }
     private static func press(_ identifier: String) async throws {
         let deadline = Date().addingTimeInterval(2)
         while find(identifier) == nil && Date() < deadline { await settle(30) }
@@ -144,6 +151,48 @@ private final class VoiceUITrackingEvent: NSEvent {
         }
         try expect(node.press(), "\(identifier) accepts its actual native accessibility action")
         await settle()
+    }
+
+    /// Measure the mounted board in screen coordinates (AppKit's y-axis points up).
+    /// A passing menu must move the collection, not simply paint over the first card.
+    private static func checkBubbleCreateLayout(captureID: UUID, hosting: NSView, output: URL) async throws {
+        let controls = ["timeline-action-add", "workspace-project-picker", "global-search",
+                        "primary-workspace", "primary-today", "primary-inbox"]
+        let card = "caption-select-" + captureID.uuidString
+        func frame(_ id: String) throws -> CGRect {
+            for node in nodes() where node.identifier == id {
+                if let cell = node.object as? NSCell, let view = cell.controlView, let window = view.window {
+                    return window.convertToScreen(view.convert(view.bounds, to: nil))
+                }
+                if !node.frame.isEmpty { return node.frame }
+            }
+            throw NSError(domain: "VoiceUIInteractionTests", code: 101,
+                userInfo: [NSLocalizedDescriptionKey: "Missing visible geometry for " + id])
+        }
+        func matches(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+            abs(lhs.minX - rhs.minX) <= 1 && abs(lhs.maxX - rhs.maxX) <= 1 &&
+            abs(lhs.minY - rhs.minY) <= 1 && abs(lhs.maxY - rhs.maxY) <= 1
+        }
+        let resting = try controls.map(frame)
+        let restingCard = try frame(card)
+        try await press("timeline-action-add")
+        await settle(250)
+        let opened = try controls.map(frame)
+        try expect(zip(resting, opened).allSatisfy { matches($0.0, $0.1) },
+                   "Create keeps the toolbar opener, project, search and all three tabs stationary")
+        let commands = try ["new-menu-task", "new-menu-voice", "new-menu-auto-capture"].map(frame)
+        let bounds = commands.reduce(CGRect.null) { $0.union($1) }
+        let openCard = try frame(card)
+        try expect(bounds.maxY <= (opened.map(\.minY).min() ?? 0) + 1 &&
+                   openCard.maxY <= bounds.minY + 1 && restingCard.maxY - openCard.maxY >= bounds.height - 2,
+                   "Create fits below the fixed tabs and displaces the collection by at least the command stack height")
+        try save(hosting, name: "bubble-create-400", output: output)
+        try await press("timeline-action-add")
+        await settle(250)
+        let closed = try controls.map(frame)
+        let closedCard = try frame(card)
+        try expect(find("new-menu-task") == nil && zip(resting, closed).allSatisfy { matches($0.0, $0.1) }
+                   && matches(restingCard, closedCard), "Dismissing Create restores the collection and header geometry")
     }
 
     private static func save(_ view: NSView, name: String, output: URL) throws {
@@ -233,7 +282,8 @@ private final class VoiceUITrackingEvent: NSEvent {
                 && find(audioID)?.textValue == voice.statusText,
                 "\(phase): only the audio action and its actual status are exposed")
             try expect(find(audioID)?.frame == footprint && indicator(in: host)?.mode == .audio
-                && indicator(in: host)?.presentation.state == phase && indicator(in: host)?.hasPauseBadge == (phase == .paused),
+                && indicator(in: host)?.presentation.state == phase
+                && indicator(in: host)?.visibleSymbol == (phase == .paused ? "pause.fill" : "ear"),
                 "\(phase): the ear and pause mark update in the same toolbar slot")
             try await press(audioID)
             try expect(state.showingVoiceRecording && settings.isPaused && !state.autoCapture.isRunning,
@@ -243,8 +293,8 @@ private final class VoiceUITrackingEvent: NSEvent {
         state.showingVoiceRecording = false
         await settle()
         try expect(find(audioID) == nil && find(autoID)?.label == "Resume Auto Capture" && find(autoID)?.frame == footprint
-            && indicator(in: host)?.mode == .autoCapture && indicator(in: host)?.hasPauseBadge == true,
-            "Ending voice restores the original eye, paused state, action and footprint")
+            && indicator(in: host)?.mode == .autoCapture && indicator(in: host)?.visibleSymbol == "pause.fill",
+            "Ending voice restores the original paused control, action and footprint")
         settings.setEnabled(false)
         await settle()
         try await press(autoID)
@@ -302,6 +352,9 @@ private final class VoiceUITrackingEvent: NSEvent {
         // requests this process's window hierarchy. Keep the main actor free
         // to answer that bounded request before inspecting its native nodes.
         try await primeAccessibility()
+        if theme.workspaceStyle.usesRoundedSurfaces {
+            try await checkBubbleCreateLayout(captureID: capture.id, hosting: hosting, output: output)
+        }
         try expect(find("timeline-action-add") != nil, "The fixed header retains its plus control")
         try expect(find("timeline-auto-capture") != nil && find("timeline-voice-recording") == nil,
                    "An idle voice recorder leaves the existing Auto Capture eye in the fixed header")
@@ -324,6 +377,25 @@ private final class VoiceUITrackingEvent: NSEvent {
         try expect(find("voice-start") != nil && state.voiceRecording.phase == .idle
             && !state.voiceRecording.hasActiveSession && state.voiceRecording.recorder.recoverableDirectoryURL == nil,
                    "Viewing setup leaves Start explicit and requests no recording session")
+        guard let start = find("voice-start"),
+              let optionalModels = find("voice-download-models") ?? find("voice-download-speaker-models") ?? find("voice-model-licenses"),
+              let sheet = window.attachedSheet, let sheetContent = sheet.contentView else {
+            throw NSError(domain: "VoiceUIInteractionTests", code: 102,
+                userInfo: [NSLocalizedDescriptionKey: "Voice setup must expose its own Start and optional model controls in the presented sheet"])
+        }
+        var readingViewports: [CGRect] = []
+        func collectViewports(_ view: NSView) {
+            if let scroll = view as? NSScrollView, !scroll.isHiddenOrHasHiddenAncestor,
+               scroll.documentView != nil, scroll.contentView.bounds.height > 1 {
+                readingViewports.append(sheet.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil)))
+            }
+            view.subviews.forEach(collectViewports)
+        }
+        collectViewports(sheetContent)
+        try expect(!start.frame.isEmpty && !optionalModels.frame.isEmpty
+            && readingViewports.contains { $0.insetBy(dx: -1, dy: -1).contains(start.frame) }
+            && start.frame.minY >= optionalModels.frame.maxY,
+            "Start is fully visible in setup's actual native reading viewport and comes before optional model setup; start=\(start.frame), optional=\(optionalModels.frame), viewports=\(readingViewports)")
         if let sheet = window.attachedSheet?.contentView { try save(sheet, name: "voice-setup-400", output: output) }
         try await press("voice-panel-close")
         try expect(!state.showingVoiceRecording && state.voiceRecording.phase == .idle && store.captures.count == 1,
@@ -393,6 +465,36 @@ private final class VoiceUITrackingEvent: NSEvent {
                 _ = target.owner.perform(selector, with: event)
             }
         }
+        if theme.workspaceStyle.usesRoundedSurfaces {
+            try await press("workspace-project-picker")
+            try await press("project-picker-new")
+            guard let field = nodes().compactMap({ $0.object as? NSTextField })
+                    .first(where: { $0.placeholderString == "Client or project name" }) else {
+                throw NSError(domain: "VoiceUIInteractionTests", code: 103,
+                    userInfo: [NSLocalizedDescriptionKey: "Missing mounted project draft field"])
+            }
+            field.selectText(nil)
+            guard let editor = field.currentEditor() as? NSTextView else { throw CocoaError(.coderValueNotFound) }
+            let draft = "Fictional sleeve proofs"
+            editor.insertText(draft, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            deliverTracking(.mouseExited)
+            deliverTracking(.mouseEntered)
+            await settle(450)
+            try expect(find("new-menu-task") == nil && field.window === window && editor.string == draft &&
+                       window.firstResponder === editor,
+                       "Hovering over + keeps the active project's unsubmitted name and text editor")
+            // Accessibility switches menus without generating an outside mouseDown.
+            try await press("timeline-action-add")
+            try await expectMenuTransition(find("new-menu-task") != nil && find("project-picker-name") == nil,
+                       "Explicit Create replaces the project picker")
+            try await press("workspace-project-picker")
+            try await expectMenuTransition(find("project-picker-search") != nil && find("new-menu-task") == nil,
+                       "The earlier toolbar control can replace the later Create control")
+            try await press("workspace-project-picker")
+            try await expectMenuTransition(find("new-menu-task") == nil && find("project-picker-search") == nil &&
+                       !state.workspace.projectNames.contains(draft),
+                       "Dismissal never reopens the superseded menu or commits an abandoned draft")
+        }
         deliverTracking(.mouseExited)
         deliverTracking(.mouseEntered)
         await settle(100)
@@ -403,6 +505,32 @@ private final class VoiceUITrackingEvent: NSEvent {
         deliverTracking(.mouseEntered)
         await settle(450)
         let hoverOpened = find("new-menu-voice") != nil && find("new-menu-task") != nil
+        if theme.workspaceStyle.usesRoundedSurfaces {
+            // Hit the actual opener through the board overlay rather than invoking
+            // its accessibility action; an outside-dismiss layer could eat the click.
+            let timestamp = ProcessInfo.processInfo.systemUptime
+            guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: center, modifierFlags: [],
+                    timestamp: timestamp, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
+                  let up = NSEvent.mouseEvent(with: .leftMouseUp, location: center, modifierFlags: [],
+                    timestamp: timestamp + 0.02, windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0)
+            else { throw CocoaError(.coderValueNotFound) }
+            NSApp.postEvent(up, atStart: true)
+            window.sendEvent(down)
+            if let remaining = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true),
+               remaining.windowNumber == window.windowNumber { window.sendEvent(remaining) }
+            await settle(180)
+            try expect(find("new-menu-task") != nil && state.voiceRecording.phase == .idle,
+                       "Clicking the plus after hover keeps the Bubble choices open without starting capture")
+            var taskOpenCount = 0
+            let routeObserver = state.$route.dropFirst().sink { route in
+                if route == .newTask { taskOpenCount += 1 }
+            }
+            defer { routeObserver.cancel() }
+            try await press("new-menu-task")
+            try await expectMenuTransition(state.route == .newTask && find("new-menu-task") == nil,
+                       "The confirmed hover menu opens the task editor and closes")
+            try expect(taskOpenCount == 1, "Choosing New task dispatches the action exactly once")
+        }
         let report: [String: Any] = ["checksBeforeHoverGate": checks, "widthPoints": 400,
             "hoverOpened": hoverOpened, "hoverMethod": "Real native tracking area owner receives its own entered/exited events; no global cursor manipulation",
             "trackingOwners": targets.map { String(describing: type(of: $0.owner)) },

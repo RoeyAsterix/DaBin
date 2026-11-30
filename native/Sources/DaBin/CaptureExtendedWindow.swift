@@ -262,7 +262,7 @@ private struct CompletedReminderList: View {
             Text("Acknowledged. Open a capture to review it or set another reminder.")
                 .daBinFont(13).foregroundStyle(Palette.muted)
             ScrollView {
-                LazyVStack(alignment: theme.workspaceStyle == .bubble ? .leading : .center, spacing: 10) {
+                LazyVStack(alignment: theme.workspaceStyle.usesRoundedSurfaces ? .leading : .center, spacing: 10) {
                     ForEach(receipts) { receipt in
                         let capture = state.store.captures.first { $0.id == receipt.taskID }
                         let project = capture.flatMap { ExplorerQuery.project(of: $0, in: state.store.captures) }
@@ -281,10 +281,10 @@ private struct CompletedReminderList: View {
                                 }
                                 if theme.workspaceStyle == .classic { Spacer() }
                                 Image(systemName: "chevron.right").foregroundStyle(Palette.muted)
-                            }.padding(theme.workspaceStyle == .bubble ? 9 : 14)
-                                .frame(maxWidth: theme.workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
+                            }.padding(theme.workspaceStyle.usesRoundedSurfaces ? 9 : 14)
+                                .frame(maxWidth: theme.workspaceStyle.usesRoundedSurfaces ? nil : .infinity, alignment: .leading)
                                 .background {
-                                    if theme.workspaceStyle == .bubble { DaBinBubbleSurface(tint: tint, role: .card) }
+                                    if theme.workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: tint, role: .card) }
                                     else { RoundedRectangle(cornerRadius: 12).fill(Palette.soft) }
                                 }
                                 .contentShape(RoundedRectangle(cornerRadius: 12))
@@ -321,7 +321,7 @@ private struct ReaderButtonAppearance<Classic: PrimitiveButtonStyle>: ViewModifi
     @Environment(\.daBinWorkspaceStyle) private var style
 
     func body(content: Content) -> some View {
-        if style == .bubble { content.buttonStyle(BubbleReaderButton(iconOnly: iconOnly)) }
+        if style.usesRoundedSurfaces { content.buttonStyle(BubbleReaderButton(iconOnly: iconOnly)) }
         else { content.buttonStyle(classic) }
     }
 }

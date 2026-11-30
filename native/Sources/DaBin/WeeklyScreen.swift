@@ -1,5 +1,10 @@
 import SwiftUI
 
+private extension CaptureFilter {
+    /// Keep acronyms readable when the filter is part of an empty-state sentence.
+    var emptyStateName: String { self == .pdfs ? "PDFs" : title.lowercased() }
+}
+
 /// Fit the requested dates without making card controls narrower than 132pt.
 struct WeeklyBoardLayout {
     let horizontalPadding: CGFloat
@@ -31,7 +36,7 @@ struct WeeklyScreen: View {
 
     var body: some View {
         let snapshot = state.weeklyCaptureSnapshot
-        let isBubble = workspaceStyle == .bubble
+        let isBubble = workspaceStyle.usesRoundedSurfaces
         let days = isBubble ? snapshot.days : snapshot.visibleDays
         GeometryReader { geometry in
             let layout = WeeklyBoardLayout(viewportWidth: geometry.size.width, dayCount: days.count)
@@ -39,7 +44,7 @@ struct WeeklyScreen: View {
             let day = compact ? days.first(where: { Calendar.current.isDate($0.date, inSameDayAs: state.selectedDay) }) ?? days.last : nil
             CaptionSelectionScope(state: state, captures: day?.captures ?? snapshot.visibleCaptures,
                                   contextID: "weekly-" + snapshot.days.map(\.id).joined(separator: ","),
-                                  showsSelectionPrompt: !isBubble, selection: selection,
+                                  showsSelectionPrompt: workspaceStyle == .classic, selection: selection,
                                   retainedCaptures: day == nil ? nil : snapshot.visibleCaptures) {
                 if let day {
                     compactWeek(days: days, selected: day, width: geometry.size.width)
@@ -48,7 +53,7 @@ struct WeeklyScreen: View {
                         if days.isEmpty {
                             EmptyMessage(symbol: "calendar",
                                 title: state.timelineAIWorkFilter.isActive ? "No matching AI work in these days" :
-                                    (state.filter == .all ? "No captures in these days" : "No \(state.filter.title.lowercased()) in these days"),
+                                    (state.filter == .all ? "No captures in these days" : "No \(state.filter.emptyStateName) in these days"),
                                 message: "Try another filter or choose other dates.")
                                 .accessibilityIdentifier("weekly-empty-state")
                         } else {
@@ -181,7 +186,7 @@ private struct WeeklyDayColumn: View {
                     Text("\(captures.count)").font(.system(size: 11, weight: .medium)).monospacedDigit()
                         .foregroundStyle(Palette.muted).padding(.horizontal, 7).padding(.vertical, 4)
                         .background {
-                            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
+                            if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .control) }
                             else { Capsule().fill(Palette.background.opacity(0.8)) }
                         }
                     if showsDailyAction {
@@ -193,14 +198,14 @@ private struct WeeklyDayColumn: View {
             }.buttonStyle(.plain).buddyHelp("Open \(day.formatted(date: .complete, time: .omitted))")
                 .accessibilityLabel("\(day.formatted(date: .complete, time: .omitted)), \(captures.count) captures, open Daily")
                 .accessibilityIdentifier("weekly-day-" + CaptureCalendar.dayString(day))
-            Rectangle().fill(workspaceStyle == .bubble ? Color.clear : Palette.line).frame(height: 0.5)
+            Rectangle().fill(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.line).frame(height: 0.5)
             if captures.isEmpty {
                 VStack(spacing: 7) {
                     Image(systemName: state.filter == .tasks ? "checkmark" : "tray")
                         .font(.system(size: 18, weight: .light)).foregroundStyle(accent.opacity(0.55))
                         .accessibilityHidden(true)
                     Text(state.timelineAIWorkFilter.isActive ? "No matching AI work" :
-                        (state.filter == .all ? "No captures" : "No \(state.filter.title.lowercased())"))
+                        (state.filter == .all ? "No captures" : "No \(state.filter.emptyStateName)"))
                         .font(.system(size: 11)).foregroundStyle(Palette.muted)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -262,10 +267,10 @@ private struct WeeklyDayColumn: View {
                     }
                 }
             }
-        }.background(workspaceStyle == .bubble ? Color.clear : (isSelected ? accent.opacity(0.045) : Palette.soft.opacity(0.55)))
+        }.background(workspaceStyle.usesRoundedSurfaces ? Color.clear : (isSelected ? accent.opacity(0.045) : Palette.soft.opacity(0.55)))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(workspaceStyle == .bubble ? .clear : (isSelected ? accent.opacity(0.32) : Palette.line.opacity(0.8)), lineWidth: 0.75))
+                .strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : (isSelected ? accent.opacity(0.32) : Palette.line.opacity(0.8)), lineWidth: 0.75))
     }
 }
 
@@ -365,8 +370,8 @@ struct WeeklyCollectionCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
-            .background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line, lineWidth: 0.7))
+            .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : Palette.line, lineWidth: 0.7))
             .alert("Delete \(removalCaptures.count) visible \(removalCaptures.count == 1 ? "capture" : "captures") from this \(isBatch ? "batch" : "hour")?", isPresented: $confirmsRemoval) {
                 Button("Cancel", role: .cancel) { removalCaptures = [] }
                 Button("Delete \(removalCaptures.count) visible \(removalCaptures.count == 1 ? "capture" : "captures")", role: .destructive) {
@@ -399,7 +404,7 @@ struct WeeklyCollectionCard: View {
                 state.requestCardManagement(captures: captures, notes: [], action: .archive)
             }.disabled(removalUnavailable)
             if isBatch, let primary = captures.first {
-                DaBinMenuAction(primary.comment.isEmpty ? "Add comment" : "Edit comment", systemImage: "text.bubble") {
+                DaBinMenuAction(primary.comment.isEmpty ? "Add comment" : "Comments…", systemImage: "text.bubble") {
                     state.openCapture(primary.id, focus: "comment")
                 }
                 DaBinMenuAction(primary.reminderAt == nil ? "Add reminder" : "Edit reminder", systemImage: "bell") {
@@ -443,7 +448,7 @@ private struct WeeklyCaptureCard: View {
     private var projectName: String? { ExplorerQuery.project(of: capture, in: state.store.captures) }
 
     var body: some View {
-        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble) { cardContent }
+        CaptureCardWidthLayout(fitsContent: workspaceStyle.usesRoundedSurfaces) { cardContent }
     }
 
     private var cardContent: some View {
@@ -452,7 +457,7 @@ private struct WeeklyCaptureCard: View {
             CaptionSelectionButton(state: state, captures: [capture])
         } actions: { CaptureControls(state: state, capture: capture, includesRemoval: true) }
         return Group {
-            if workspaceStyle == .bubble {
+            if workspaceStyle.usesRoundedSurfaces {
                 BubbleCardFace(header: header) {
                     CaptureCardMedia(state: state, capture: capture, compact: compact)
                 } details: {
@@ -460,14 +465,14 @@ private struct WeeklyCaptureCard: View {
                     cardMetadata
                 }
             } else {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: capture.isTask ? 6 : 4) {
                     header
                     CaptureCardContent(state: state, capture: capture, compact: compact)
                     cardMetadata
                 }
             }
         }.captureCardPadding(style: workspaceStyle, role: capture.isTask ? .task : .card, classic: 6).workspaceZoomItem("capture:" + capture.id.uuidString)
-            .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
+            .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, alignment: .leading)
             .captureCardOpenBackground(state: state, capture: capture)
             .projectCardBackground(workspace: state.workspace, projectName: projectName, bubbleRole: capture.isTask ? .task : .card, completed: capture.isCompleted)
             .projectCardFrame(workspace: state.workspace, projectName: projectName, activeProject: nil,
@@ -485,6 +490,7 @@ private struct WeeklyCaptureCard: View {
                                     category: capture.isTask ? "Task" : captureTypeLabel(capture.kind)) {
             if capture.isTask { TaskStatusButton(state: state, capture: capture) }
         }
+        if !capture.isTask { CaptionCardActions(state: state, capture: capture) }
         CaptureConversionUndo(state: state, capture: capture)
     }
 

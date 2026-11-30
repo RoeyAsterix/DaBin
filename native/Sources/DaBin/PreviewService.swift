@@ -60,6 +60,12 @@ final class PreviewService {
         // Voice cards render their saved duration and transcript directly.
         // Quick Look cannot improve this preview and would retry every launch.
         if capture.voiceMetadata != nil { return false }
+        // A missing original cannot produce a thumbnail. Keep its saved failure
+        // stable until the original becomes available, instead of requeueing and
+        // rewriting the same reference on every launch.
+        if capture.previewState == "unavailable",
+           [.image, .pdf, .document, .ai, .video, .file].contains(capture.kind),
+           store.managedURL(for: capture) == nil { return false }
         guard capture.previewState == "ready" else { return true }
         if capture.kind == .text || capture.kind == .task { return capture.previewError != nil }
         let thumbnailReadable = store.previewURL(for: capture).map {

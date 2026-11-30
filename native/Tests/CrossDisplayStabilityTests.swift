@@ -137,6 +137,7 @@ import QuartzCore
             controller = CornerController(state: state, input: input, placementDefaults: defaults,
                 theme: ThemeSettings(defaults: defaults, systemDarkMode: false),
                 animateRobotTransitions: false, robotReduceMotion: { true })
+            controller.startWindowObservation()
             let controller = controller
             pauseRouting = Publishers.CombineLatest(settings.$isPaused, service.$isRunning).sink { paused, _ in
                 controller.setCapturePaused(paused)
@@ -189,7 +190,21 @@ import QuartzCore
             try CrossDisplayStabilityTests.expect(state.route == .reminders && state.todayPlanningScope == "done"
                 && completed.map(\.id) == [capture.id],
                 "The fixture reaches Tasks/Completed with exactly its seeded image task; route=\(state.route), scope=\(state.todayPlanningScope), completed=\(completed.map(\.id)), task=\(capture.isTask), done=\(capture.isCompleted), project=\(capture.projectName ?? "nil")")
-            _ = try await CrossDisplayStabilityTests.find(controller.captureHostingView, id: "task-view-done")
+            let host = controller.captureHostingView
+            if let mode = CrossDisplayStabilityTests.nodes(host).first(where: { $0.identifier == "orbit-view-menu" }) {
+                try CrossDisplayStabilityTests.expect(mode.press(), "The actual Orbit Tasks view menu opens")
+                await CrossDisplayStabilityTests.settle(host)
+                let completedOption = try await CrossDisplayStabilityTests.find(host, id: "today-scope-done")
+                try CrossDisplayStabilityTests.expect(completedOption.press(), "The actual Orbit Tasks menu selects Completed")
+                let deadline = Date().addingTimeInterval(3)
+                while CrossDisplayStabilityTests.nodes(host).contains(where: { $0.identifier == "bubble-action-menu" }), Date() < deadline {
+                    await CrossDisplayStabilityTests.settle(host)
+                }
+                try CrossDisplayStabilityTests.expect(!CrossDisplayStabilityTests.nodes(host).contains(where: { $0.identifier == "bubble-action-menu" }),
+                    "The Tasks view menu finishes closing before the display movement")
+            } else {
+                _ = try await CrossDisplayStabilityTests.find(host, id: "task-view-done")
+            }
             let selection = try await CrossDisplayStabilityTests.find(controller.captureHostingView, id: "caption-select-\(capture.id.uuidString)")
             try CrossDisplayStabilityTests.expect(selection.press(), "The actual task selection control accepts a press")
             await CrossDisplayStabilityTests.settle(controller.appFrame)
@@ -401,11 +416,9 @@ import QuartzCore
             func handles(_ view: NSView) -> [WindowDragHandleView] {
                 (view as? WindowDragHandleView).map { [$0] } ?? view.subviews.flatMap(handles)
             }
-            let compact = board.frame.width <= 400
             let candidates = handles(controller.captureHostingView).filter { handle in
-                guard !handle.isHiddenOrHasHiddenAncestor, handle.window === board else { return false }
-                if compact { return handle.showsGrip && handle.visibleRect.width >= 27 && handle.visibleRect.height >= 27 }
-                return !handle.showsGrip && handle.visibleRect.width > 12 && handle.visibleRect.height > 8
+                !handle.isHiddenOrHasHiddenAncestor && handle.window === board
+                    && handle.visibleRect.width >= 12 && handle.visibleRect.height >= 27
             }.sorted { $0.visibleRect.width > $1.visibleRect.width }
             var target: (WindowDragHandleView, CGPoint)?
             var samples: [String] = []
@@ -519,7 +532,14 @@ import QuartzCore
                    "\(context): exact unsaved title/comment/checklist text survives")
         let selection = try await find(host, id: "caption-selection-count")
         try expect(selection.label.contains("1 selected"), "\(context): the actual task card remains selected")
-        for id in ["workspace-project-picker", "global-search", "task-view-done", "caption-select-\(content.capture.id.uuidString)"] {
+        let taskModeID: String
+        if let mode = nodes(host).first(where: { $0.identifier == "orbit-view-menu" }) {
+            try expect(mode.label.contains("Completed"), "\(context): the Tasks view control still names Completed")
+            taskModeID = "orbit-view-menu"
+        } else {
+            taskModeID = "task-view-done"
+        }
+        for id in ["workspace-project-picker", "global-search", taskModeID, "caption-select-\(content.capture.id.uuidString)"] {
             let control = try await find(host, id: id), rect = control.frame
             try expect(finite(rect) && rect.width > 0 && rect.height > 0 && controller.board.frame.contains(CGPoint(x: rect.midX, y: rect.midY)),
                        "\(context): \(id) has a visible finite accessible target")

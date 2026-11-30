@@ -6,6 +6,7 @@ from pathlib import Path
 import plistlib
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("store_metadata", ROOT / "scripts/validate_app_store_metadata.py")
@@ -16,6 +17,18 @@ spec.loader.exec_module(validator)
 class StoreMetadataTests(unittest.TestCase):
     def setUp(self):
         self.fixture = json.loads(validator.DEFAULT.read_text())
+        self.retained_draft = copy.deepcopy(self.fixture)
+        # Most unit tests exercise field validation against a coherent Direct
+        # candidate. Store-specific tests also keep the retained public draft,
+        # whose build may either match the source or intentionally be older.
+        source = plistlib.loads((ROOT / "Resources/Info.plist").read_bytes())
+        self.fixture["candidate"].update(
+            bundleIdentifier=source["CFBundleIdentifier"],
+            version=source["CFBundleShortVersionString"],
+            build=source["CFBundleVersion"],
+        )
+        self.fixture.pop("storeBuildInfo", None)
+        self.fixture["productPage"]["privacyPolicyURL"] = source["DaBinPrivacyPolicyURL"]
         self.temp = tempfile.TemporaryDirectory(prefix="DaBinMetadataQA-")
         self.path = Path(self.temp.name) / "metadata.json"
 
@@ -31,6 +44,26 @@ class StoreMetadataTests(unittest.TestCase):
         self.assertEqual(result["errors"], [])
         self.assertFalse(result["submissionReady"])
 
+    def test_retained_draft_is_flagged_when_source_build_moves_on(self):
+        # Simulate advancing the source after retaining a coherent Store draft.
+        # A real, up-to-date release draft must not make this regression fail.
+        root = Path(self.temp.name) / 'source/native'
+        source = plistlib.loads((ROOT / 'Resources/Info.plist').read_bytes())
+        self.fixture['storeBuildInfo'] = 'retained/Store-Info.plist'
+        retained = root.parent / 'docs/qa' / self.fixture['storeBuildInfo']
+        retained.parent.mkdir(parents=True)
+        retained.write_bytes(plistlib.dumps(source))
+        current = root / 'Resources/Info.plist'
+        current.parent.mkdir(parents=True)
+        current.write_bytes(plistlib.dumps(source))
+        with mock.patch.object(validator, 'ROOT', root):
+            self.assertEqual(self.validate()['errors'], [])
+            source['CFBundleVersion'] = str(int(source['CFBundleVersion']) + 1)
+            current.write_bytes(plistlib.dumps(source))
+            result = self.validate()
+        self.assertIn("candidate build matches source Info.plist", result["errors"])
+        self.assertNotIn("retained Store build configuration is readable and matches the draft candidate", result["errors"])
+
     def test_direct_draft_uses_base_plist_when_no_store_archive_is_specified(self):
         self.fixture.pop("storeBuildInfo", None)
         source = plistlib.loads((ROOT / "Resources/Info.plist").read_bytes())
@@ -38,6 +71,7 @@ class StoreMetadataTests(unittest.TestCase):
         self.assertEqual(self.validate()["errors"], [])
 
     def test_store_draft_rejects_direct_privacy_url_when_the_archive_overrides_it(self):
+        self.fixture = self.retained_draft
         if "storeBuildInfo" not in self.fixture:
             self.skipTest("This draft uses the Direct configuration")
         store = plistlib.loads((ROOT.parent / "docs/qa" / self.fixture["storeBuildInfo"]).read_bytes())
@@ -49,7 +83,12 @@ class StoreMetadataTests(unittest.TestCase):
 
     def test_missing_store_archive_reports_failure(self):
         self.fixture["storeBuildInfo"] = "missing/Store-Info.plist"
-        self.assertIn("retained Store build configuration is readable and matches the source build", self.validate()["errors"])
+        self.assertIn("retained Store build configuration is readable and matches the draft candidate", self.validate()["errors"])
+
+    def test_store_archive_rejects_different_draft_candidate(self):
+        self.fixture = self.retained_draft
+        self.fixture["candidate"]["build"] = "999"
+        self.assertIn("retained Store build configuration is readable and matches the draft candidate", self.validate()["errors"])
 
     def test_current_draft_is_not_submission_complete(self):
         result = self.validate(strict=True)

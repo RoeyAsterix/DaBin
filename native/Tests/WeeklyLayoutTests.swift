@@ -39,6 +39,12 @@ import SwiftUI
          attribute("AXTitle"), attribute("AXDescription"), attribute("AXValue")]
             .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
     }
+    func press() -> Bool {
+        let selector = NSSelectorFromString("accessibilityPerformPress")
+        guard object.responds(to: selector) else { return false }
+        typealias Action = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(object.method(for: selector), to: Action.self)(object, selector)
+    }
     var frame: NSRect {
         let selector = NSSelectorFromString("accessibilityFrame")
         guard object.responds(to: selector) else { return .zero }
@@ -115,10 +121,12 @@ import SwiftUI
         return result
     }
 
-    private static func withWeek(state: AppState, width: CGFloat, zoom: CGFloat, dark: Bool,
+    private static func withWeek(state: AppState, width: CGFloat, zoom: CGFloat, dark: Bool, style: WorkspaceStyle = .classic,
                                  body: (NSView, NSWindow) async throws -> Void) async throws {
         let size = CGSize(width: width, height: 960)
         let host = NSHostingView(rootView: WeeklyScreen(state: state)
+            .daBinBubbleMenuHost()
+            .environment(\.daBinWorkspaceStyle, style)
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: zoom))
             .environment(\.displayScale, 2)
             .environment(\.daBinTooltipsEnabled, false)
@@ -164,8 +172,12 @@ import SwiftUI
     }
 
     private static func checkColumns(_ view: NSView, window: NSWindow, state: AppState,
-                                     context: String, captures: [Capture]) throws -> [String: Any] {
+                                     context: String, captures: [Capture], includesEmptyDates: Bool = false) throws -> [String: Any] {
         let all = nodes(view)
+        let taskIDs = Set(state.store.captures.filter(\.isTask).map { "weekly-card-" + $0.id.uuidString })
+        try expect(!all.contains { $0.identifier.map(taskIDs.contains) ?? false },
+                   "\(context): Tasks have no weekly card in the Captions accessibility tree")
+        let expectedDays = includesEmptyDates ? state.weeklyDays : state.weeklyVisibleDays
         let viewport = window.convertToScreen(view.convert(view.bounds, to: nil))
         // Retain a bounded diagnostic beside the already-saved PNG, including
         // when an assertion interrupts the first fixture before its report.
@@ -180,7 +192,7 @@ import SwiftUI
         }
         var headers: [String: NSRect] = [:]
         var headerIdentifierFallbacks: [String] = []
-        for day in state.weeklyVisibleDays {
+        for day in expectedDays {
             let key = CaptureCalendar.dayString(day)
             let headerLabel = "\(day.formatted(date: .complete, time: .omitted)), \(state.weeklyCaptureSnapshot.days.first(where: { $0.date == day })!.captures.count) captures, open Daily"
             // Parent accessibility identifiers may be inherited by SwiftUI's
@@ -195,14 +207,14 @@ import SwiftUI
             try expect(viewport.insetBy(dx: -1, dy: -1).contains(header.frame),
                        "\(context): Entire \(key) day header is visible: \(header.frame), viewport \(viewport)")
         }
-        try expect(headers.count == state.weeklyVisibleDays.count, "\(context): Every visible day has a rendered header")
-        for day in state.weeklyDays where !state.weeklyVisibleDays.contains(day) {
+        try expect(headers.count == expectedDays.count, "\(context): Every expected day has a rendered header")
+        for day in state.weeklyDays where !expectedDays.contains(day) {
             let key = CaptureCalendar.dayString(day)
             let headerLabel = "\(day.formatted(date: .complete, time: .omitted)), 0 captures, open Daily"
             try expect(!all.contains { $0.identifier == "weekly-day-" + key || $0.label == headerLabel },
                        "\(context): Empty selected day \(key) has no rendered header")
         }
-        let ordered = state.weeklyVisibleDays.compactMap { headers[CaptureCalendar.dayString($0)] }
+        let ordered = expectedDays.compactMap { headers[CaptureCalendar.dayString($0)] }
         try expect(zip(ordered, ordered.dropFirst()).allSatisfy { $0.0.maxX <= $0.1.minX + 1 },
                    "\(context): Populated chronological day columns do not overlap")
         try expect(ordered.allSatisfy { abs($0.minY - ordered[0].minY) < 1 },
@@ -244,7 +256,7 @@ import SwiftUI
                        "\(context): Day content needs no horizontal scrolling: document \(document.bounds), viewport \(scroll.contentView.bounds)")
         }
         return ["context": context, "selectedDays": state.weeklyDays.map { CaptureCalendar.dayString($0) },
-                "days": state.weeklyVisibleDays.map { CaptureCalendar.dayString($0) },
+                "days": expectedDays.map { CaptureCalendar.dayString($0) },
                 "headers": ordered.map(NSStringFromRect), "checkedCardElements": checkedControls,
                 "nativeScrollViews": scrolls.count, "headerIdentifierFallbacks": headerIdentifierFallbacks]
     }
@@ -259,6 +271,164 @@ import SwiftUI
                    "\(context): No empty date columns or day headers render")
         reports.append(["context": context, "selectedDays": state.weeklyDays.count,
                         "visibleDays": state.weeklyVisibleDays.count, "emptyStateTitle": title])
+    }
+
+    /// The selected date is present in both layouts, while the other six dates
+    /// disappear when the strip replaces the seven-column board.
+    private static func checkOpenWeekMenu(state: AppState, capture: Capture, hidden: Capture,
+                                          project: String) async throws {
+        try await withWeek(state: state, width: 720, zoom: 1, dark: false, style: .bubble) { view, window in
+            @MainActor func resize(_ width: CGFloat) async {
+                window.setContentSize(CGSize(width: width, height: view.bounds.height))
+                await settle(view)
+            }
+            @MainActor func openProjects(for capture: Capture) async throws {
+                let more = "capture-more-" + capture.id.uuidString
+                try expect(nodes(view).first { $0.identifier == more }?.press() == true,
+                           "Open the visible weekly card’s actions")
+                await settle(view)
+                try expect(nodes(view).first { $0.label == DaBinMenuHeading.projectChoice.rawValue }?.press() == true,
+                           "Open the project submenu for the same weekly card")
+                await settle(view)
+            }
+            let membership = Set(state.store.captures.filter { $0.projectName == project }.map(\.id))
+            let originalProject = capture.projectName
+            try await openProjects(for: capture)
+            try expect(nodes(view).contains { $0.identifier == "bubble-action-menu" && $0.label == DaBinMenuHeading.projectChoice.rawValue },
+                       "The project submenu is open before resizing")
+            for width in [CGFloat(1040), 720] {
+                await resize(width)
+                let current = nodes(view)
+                try expect(current.contains { $0.identifier == "weekly-card-" + capture.id.uuidString } &&
+                           current.contains { $0.identifier == "bubble-action-menu" && $0.label == DaBinMenuHeading.projectChoice.rawValue },
+                           "The same weekly card and its open project submenu survive the layout change at \(width) points")
+            }
+            try expect(nodes(view).first { $0.label == project }?.press() == true,
+                       "Activate the project choice after both layout changes")
+            await settle(view)
+            try expect(Set(state.store.captures.filter { $0.projectName == project }.map(\.id)) == membership.union([capture.id])
+                       && !nodes(view).contains { $0.identifier == "bubble-action-menu" },
+                       "Only the originating weekly card is filed and its menu closes")
+            try state.store.setOrganization(capture, pinned: capture.isPinned, projectName: originalProject)
+            await resize(1040)
+            try await openProjects(for: hidden)
+            await resize(720)
+            try expect(!nodes(view).contains { $0.identifier == "bubble-action-menu" },
+                       "A menu dismisses when its date disappears from the compact week")
+            await resize(1040)
+            try expect(!nodes(view).contains { $0.identifier == "bubble-action-menu" },
+                       "Returning to the wide week does not reopen a dismissed menu")
+        }
+    }
+
+    private static func checkWeeklyCollectionMenu(state: AppState, day: Date, group: AutomaticHourGroup) async throws {
+        let selectedDay = state.selectedDay
+        state.selectWeeklyActionDay(day)
+        defer { state.selectWeeklyActionDay(selectedDay) }
+        try await withWeek(state: state, width: 720, zoom: 1, dark: false, style: .bubble) { view, window in
+            let hourID = "\(group.id.captureDay)-\(group.id.hour)-\(group.id.utcOffsetSeconds)"
+            try expect(nodes(view).first { $0.identifier == "capture-more-hour-" + hourID }?.press() == true,
+                       "Open the visible weekly collection's actions")
+            await settle(view)
+            let hourActionID = "capture-delete-hour-" + hourID
+            try expect(nodes(view).contains { $0.identifier == hourActionID }, "The collection menu owns the expected hour before resizing")
+            for width in [CGFloat(1040), 720] {
+                window.setContentSize(CGSize(width: width, height: view.bounds.height))
+                await settle(view)
+                try expect(nodes(view).contains { $0.identifier == hourActionID },
+                           "The same weekly hour’s collection action survives the layout change at \(width) points")
+            }
+            try expect(nodes(view).first { $0.label == "Expand actions" }?.press() == true,
+                       "Expand the original hour through its surviving menu")
+            await settle(view)
+            try expect(state.isHourlyGroupExpanded(group.id) && !nodes(view).contains { $0.identifier == "bubble-action-menu" },
+                       "The chosen hour expands once and the menu closes")
+            state.toggleHourlyGroup(group.id)
+        }
+    }
+
+    private static func checkBubbleWeek(state: AppState, output: URL) async throws {
+        state.filter = .media
+        defer { state.filter = .all }
+        let days = state.weeklyCaptureSnapshot.days
+        try expect(days.count == 7 && days.filter { !$0.captures.isEmpty }.count == 2,
+                   "Bubble fixture has media captions on two dates and five empty dates")
+        for width in [CGFloat(400), 720] {
+            let dark = width == 720
+            try await withWeek(state: state, width: width, zoom: 1, dark: dark, style: .bubble) { view, window in
+                let viewport = window.convertToScreen(view.convert(view.bounds, to: nil))
+                let initial = nodes(view)
+                var previous = CGRect.zero
+                for day in days {
+                    let label = "\(day.date.formatted(date: .complete, time: .omitted)), \(day.captures.count) captures"
+                    guard let tab = initial.first(where: { $0.label == label && $0.frame.width > 0 }) else {
+                        throw failure("Missing compact Bubble date \(day.id) at \(width)pt")
+                    }
+                    try expect(viewport.contains(tab.frame) && tab.frame.width >= 32 &&
+                        (previous.isEmpty || previous.maxX <= tab.frame.minX + 1),
+                        "All date controls fit in one row at \(width)pt, including \(day.id)")
+                    previous = tab.frame
+                }
+                for day in days {
+                    guard let tab = nodes(view).first(where: { $0.identifier == "weekly-tab-" + day.id && $0.frame.width > 0 }) else {
+                        throw failure("Missing interactive Bubble date \(day.id)")
+                    }
+                    try expect(tab.press(), "Press the native date control for \(day.id)")
+                    await settle(view)
+                    try expect(state.route == .weekly && CaptureCalendar.dayString(state.weeklyActionDay) == day.id,
+                        "Switch dates and keep the week and day-scoped actions in sync")
+                    let visible = nodes(view)
+                    try expect(!visible.contains { $0.identifier == "caption-select-all" || $0.identifier == "caption-copy-selected" },
+                               "A newly selected date starts without active bulk actions")
+                    let headerLabel = "\(day.date.formatted(date: .complete, time: .omitted)), \(day.captures.count) captures, open Daily"
+                    try expect(visible.contains { $0.label == headerLabel && viewport.contains($0.frame) },
+                        "The selected date and actual caption count appear below the date strip")
+                    for capture in day.captures {
+                        try expect(visible.contains { $0.identifier == "weekly-card-" + capture.id.uuidString },
+                            "The media caption appears on its receipt date")
+                    }
+                    if day.captures.isEmpty {
+                        try expect(visible.contains { $0.label == "No media" }, "An empty date keeps its place and explains the filter")
+                    } else if day.captures.count > 1, let first = day.captures.first {
+                        try expect(visible.first { $0.identifier == "caption-select-" + first.id.uuidString }?.press() == true,
+                                   "Select a caption on the displayed date")
+                        await settle(view)
+                        try expect(nodes(view).first { $0.identifier == "caption-select-all" }?.press() == true,
+                                   "Select all visible captions through their bulk toolbar")
+                        await settle(view)
+                        try expect(state.projectShortcutSelection?.selectedIDs == Set(day.captures.map(\.id)),
+                                   "Select all includes both captions on this date and leaves the other date's caption out")
+                    }
+                }
+                try snapshot(view, to: output.appendingPathComponent("week-bubble-\(Int(width))@2x.png"))
+                let last = days[6]
+                let label = "\(last.date.formatted(date: .complete, time: .omitted)), \(last.captures.count) captures, open Daily"
+                try expect(nodes(view).first(where: { $0.label == label && $0.frame.width > 0 })?.press() == true,
+                           "The selected day's header still opens the full Daily view")
+                try expect(state.route == .daily && CaptureCalendar.dayString(state.selectedDay) == last.id,
+                           "Open Daily on the same selected date")
+                state.openWeekly()
+                reports.append(["context": "bubble-compact-\(Int(width))", "dates": days.map(\.id)])
+            }
+        }
+        for filter in [CaptureFilter.media, .links] {
+            state.filter = filter
+            try await withWeek(state: state, width: 1280, zoom: 1, dark: filter == .links, style: .bubble) { view, window in
+                let context = "bubble-wide-" + filter.rawValue
+                reports.append(try checkColumns(view, window: window, state: state, context: context,
+                    captures: state.weeklyCaptureSnapshot.visibleCaptures, includesEmptyDates: true))
+                try expect(!nodes(view).contains { $0.identifier == "caption-select-all" },
+                           "Wide Bubble Week keeps the selection toolbar hidden while browsing")
+                try snapshot(view, to: output.appendingPathComponent("week-\(context)@2x.png"))
+                if let capture = state.weeklyCaptureSnapshot.visibleCaptures.first {
+                    try expect(nodes(view).first { $0.identifier == "caption-select-" + capture.id.uuidString }?.press() == true,
+                               "A weekly card exposes its selection dot before the toolbar appears")
+                    await settle(view)
+                    try expect(nodes(view).contains { $0.identifier == "caption-select-all" },
+                               "Selecting a card in wide Bubble Week reveals bulk actions")
+                }
+            }
+        }
     }
 
     private static func fixturePNG() throws -> Data {
@@ -300,6 +470,8 @@ import SwiftUI
         if let thumbnail = await PreviewService.writeThumbnail(png, root: root, id: image.id) {
             image.thumbnailRelativePath = thumbnail; image.previewState = "ready"
         }
+        _ = try await store.importData(png, filename: "Fictional alternate color reference.png",
+            at: days[1].addingTimeInterval(600))
         _ = try await store.importData(Data("Fictional local reference bytes".utf8), filename: "Fictional reference document.bin", at: days[2])
         var batch: [Capture] = []
         for index in 0..<2 {
@@ -313,12 +485,14 @@ import SwiftUI
                 receipt: .automatic(.automaticClipboard, actionID: UUID(), sourceApplicationName: "Fictional Source Application"))
         }
         let projectCapture = try store.capture(text: "Fictional project capture whose title can wrap to several lines", at: days[5])[0]
-        // Keep an unfinished task early in the range. Placing every fixture
-        // task on the last day would miss cross-column carryover regressions.
+        // Include tasks on multiple receipt days so the Captions AX check
+        // catches both same-day tasks and any accidental carryover.
         _ = try store.createTask(text: "Fictional unfinished sprint saved on the first day", at: days[0].addingTimeInterval(600))
+        _ = try store.createTask(text: "Fictional second task on the same day", at: days[0].addingTimeInterval(1200))
         let task = try store.createTask(text: "Fictional task with a long title and focus controls", at: days[6])
-        task.comment = "Task comment remains readable in the seven day view."
-        try store.save(captures: [note, image, task])
+        let lastCaption = try await store.importData(png, filename: "Fictional final color reference.png", at: days[6])
+        lastCaption.comment = "Caption comment remains readable in the seven day view."
+        try store.save(captures: [note, image, task, lastCaption])
         let previews = PreviewService(store: store, defaults: defaults)
         let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
             pasteboardProvider: { fatalError("Weekly layout QA must not read the clipboard") }, sourceApplicationProvider: { nil })
@@ -339,11 +513,14 @@ import SwiftUI
         }).first else { throw failure("Fictional automatic actions did not form an hour") }
         try expect(state.weeklyDays.count == 7 && state.weeklyVisibleDays.count == 7,
                    "Populated fixture has activity on exactly seven selected dates")
+        try await checkOpenWeekMenu(state: state, capture: lastCaption, hidden: note, project: projectName)
+        try await checkWeeklyCollectionMenu(state: state, day: days[4], group: hour)
         let baseline = try immutableSnapshots(store.captures)
         let output = ProcessInfo.processInfo.environment["DABIN_WEEK_LAYOUT_QA_OUTPUT"].map { URL(fileURLWithPath: $0) }
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/qa/week-layout")
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         diagnosticOutput = output
+        try await checkBubbleWeek(state: state, output: output)
         for dark in [false, true] {
             for width in [CGFloat(1024), 1280, 1440, 1920] {
                 for zoom in [CGFloat(0.75), 1, 2] {
@@ -354,13 +531,13 @@ import SwiftUI
                     try await withWeek(state: state, width: width, zoom: zoom, dark: dark) { view, window in
                         try snapshot(view, to: output.appendingPathComponent("week-\(context)-collapsed@2x.png"))
                         reports.append(try checkColumns(view, window: window, state: state,
-                            context: context + "-collapsed", captures: store.captures))
+                            context: context + "-collapsed", captures: state.weeklyCaptureSnapshot.visibleCaptures))
                         state.toggleHourlyGroup(hour.id)
                         state.toggleMinimized(batch)
                         await settle(view)
                         try snapshot(view, to: output.appendingPathComponent("week-\(context)-expanded@2x.png"))
                         reports.append(try checkColumns(view, window: window, state: state,
-                            context: context + "-expanded", captures: store.captures))
+                            context: context + "-expanded", captures: state.weeklyCaptureSnapshot.visibleCaptures))
                         let visible = nodes(view)
                         for collection in [automatic, batch] {
                             let identifiers = Set(collection.map { "weekly-card-" + $0.id.uuidString })
@@ -432,7 +609,7 @@ import SwiftUI
         }
         // Filters remove days without matching cards while preserving the
         // selected calendar range. Inspect the actual remaining native columns.
-        for (filter, expectedIndices) in [(CaptureFilter.files, [2, 3]), (.media, [1])] {
+        for (filter, expectedIndices) in [(CaptureFilter.files, [2, 3]), (.media, [1, 6])] {
             state.filter = filter
             state.weeklyColumnViewports = [:]
             try expect(state.weeklyDays.count == 7
@@ -442,7 +619,7 @@ import SwiftUI
                 let context = "filtered-" + filter.rawValue
                 try snapshot(view, to: output.appendingPathComponent("week-\(context)@2x.png"))
                 reports.append(try checkColumns(view, window: window, state: state,
-                    context: context, captures: store.captures.filter(filter.includes)))
+                    context: context, captures: state.weeklyCaptureSnapshot.visibleCaptures))
             }
         }
         state.filter = .links

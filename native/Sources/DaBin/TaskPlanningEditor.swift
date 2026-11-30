@@ -27,7 +27,7 @@ struct TaskPriorityTag: View {
         .padding(.horizontal, 8).padding(.vertical, 4).fixedSize()
         .foregroundStyle(color)
         .background {
-            if workspaceStyle == .bubble {
+            if workspaceStyle.usesRoundedSurfaces {
                 DaBinBubbleSurface(tint: color, role: .control)
                     .opacity(isSelected ? 1 : 0.65)
             } else {
@@ -90,7 +90,7 @@ struct TaskPlanningEditor: View {
                 dayButton("Tomorrow", offset: 1)
                 Button("Unplanned") { planning.plannedDay = nil; planning.plannedTime = nil; planning.order = nil }
                     .buttonStyle(.plain).padding(.horizontal, 5).frame(minHeight: 32)
-                    .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: planning.plannedDay == nil ? accent.opacity(0.12) : .clear, radius: 7)
+                    .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: planning.plannedDay == nil ? accent.opacity(0.12) : .clear, radius: 7)
                     .accessibilityLabel("Leave task unplanned")
                     .accessibilityIdentifier("task-plan-enabled")
             }
@@ -134,7 +134,7 @@ struct TaskPlanningEditor: View {
                 if planning.effortMinutes != nil { TaskDurationDraftFields(minutes: effort) }
             }
             checklistSection
-        }.font(.system(size: 12)).padding(workspaceStyle == .bubble ? 4 : 10)
+        }.font(.system(size: 12)).padding(workspaceStyle.usesRoundedSurfaces ? 4 : 10)
             .background {
                 if workspaceStyle == .classic {
                     RoundedRectangle(cornerRadius: 12).fill(Palette.surface.opacity(0.65))
@@ -162,7 +162,7 @@ struct TaskPlanningEditor: View {
                         Label("Add deadline", systemImage: "flag")
                             .padding(.horizontal, 8).frame(minHeight: 32).contentShape(RoundedRectangle(cornerRadius: 7))
                     }.buttonStyle(.plain).foregroundStyle(Palette.muted)
-                        .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.soft, radius: 7)
+                        .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.soft, radius: 7)
                         .accessibilityIdentifier("task-deadline-add")
                         .buddyHelp("Choose when this task must be finished")
                 } else {
@@ -181,7 +181,7 @@ struct TaskPlanningEditor: View {
                         .lineLimit(1).padding(.horizontal, 8).frame(minHeight: 32)
                 }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                     .foregroundStyle(planning.recurrence == .none ? Palette.muted : accent)
-                    .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.soft, radius: 7)
+                    .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.soft, radius: 7)
                     .accessibilityLabel("Repeat: " + planning.recurrence.title).accessibilityIdentifier("task-recurrence")
             }
             if planning.deadline != nil {
@@ -222,7 +222,7 @@ struct TaskPlanningEditor: View {
                 TextField("Add a next step", text: checklistText)
                     .textFieldStyle(.plain).onSubmit(addChecklistItem).focused($checklistFocused)
                     .padding(.horizontal, 8).frame(minHeight: 32)
-                    .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.soft, radius: 7)
+                    .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.soft, radius: 7)
                     .accessibilityIdentifier("task-checklist-new")
                     .accessibilityLabel("New checklist step")
                 Button(action: addChecklistItem) { Label("Add step", systemImage: "plus").frame(minHeight: 32) }
@@ -255,7 +255,7 @@ struct TaskPlanningEditor: View {
                         .accessibilityIdentifier("task-checklist-remove-" + item.id.uuidString)
                         .buddyHelp("Remove step")
                 }.padding(.horizontal, 3)
-                    .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent,
+                    .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent,
                                         classic: item.isCompleted ? accent.opacity(0.035) : .clear, radius: 7)
             }
             if trimmedChecklistText.count > 500 {
@@ -282,7 +282,7 @@ struct TaskPlanningEditor: View {
             planning.plannedDay = CaptureCalendar.dayString(date)
             planning.order = nil
         }.buttonStyle(.plain).padding(.horizontal, 6).frame(minHeight: 32)
-            .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent,
+            .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent,
                                 classic: planning.plannedDay == CaptureCalendar.dayString(Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date()) ? accent.opacity(0.12) : Palette.soft,
                                 radius: 7)
             .accessibilityLabel("Plan task for \(title.lowercased())")
@@ -324,6 +324,7 @@ struct TaskDurationDraftFields: View {
     @Binding var minutes: Int
     @State private var hoursText: String
     @State private var minutesText: String
+    @State private var locallyWrittenMinutes: Int?
     init(minutes: Binding<Int>) {
         _minutes = minutes
         _hoursText = State(initialValue: String(max(0, minutes.wrappedValue) / 60))
@@ -332,18 +333,24 @@ struct TaskDurationDraftFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                field("Hours", text: $hoursText)
+                field("Hours", text: Binding(get: { hoursText }, set: { hoursText = $0; update() }))
                 Text(":").font(.system(size: 16, design: .monospaced)).foregroundStyle(Palette.muted)
-                field("Minutes", text: $minutesText)
+                field("Minutes", text: Binding(get: { minutesText }, set: { minutesText = $0; update() }))
             }
             BuddyActionFlow(spacing: 6) {
                 ForEach([25, 45, 60], id: \.self) { value in
                     Button("\(value)m") { hoursText = String(value / 60); minutesText = String(value % 60); update() }
                         .buttonStyle(.plain).padding(.horizontal, 7).frame(minHeight: 32)
-                        .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.soft, radius: 7)
+                        .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.soft, radius: 7)
                 }
             }
-        }.onChange(of: hoursText) { _, _ in update() }.onChange(of: minutesText) { _, _ in update() }
+        }.onChange(of: minutes) { _, value in
+            if locallyWrittenMinutes == value { locallyWrittenMinutes = nil; return }
+            // Another task or draft can replace the bound duration while this
+            // editor stays mounted. Refresh both fields without rewriting it.
+            hoursText = String(max(0, value) / 60)
+            minutesText = String(max(0, value) % 60)
+        }
     }
     private func field(_ title: String, text: Binding<String>) -> some View {
         HStack(spacing: 5) {
@@ -353,8 +360,12 @@ struct TaskDurationDraftFields: View {
         }
     }
     private func update() {
-        guard let hours = Int(hoursText), let part = Int(minutesText),
-              let duration = TaskFocusSession.duration(hours: hours, minutes: part) else { minutes = 0; return }
-        minutes = duration
+        let value: Int
+        if let hours = Int(hoursText), let part = Int(minutesText),
+           let duration = TaskFocusSession.duration(hours: hours, minutes: part) { value = duration }
+        else { value = 0 }
+        guard minutes != value else { return }
+        locallyWrittenMinutes = value
+        minutes = value
     }
 }

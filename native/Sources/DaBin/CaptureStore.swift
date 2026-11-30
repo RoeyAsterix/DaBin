@@ -576,7 +576,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         task.notificationState = reminderAt == nil ? "none" : "pending"
         task.projectName = normalizedProjectName(projectName)
         task.previewState = "ready"
-        if let planning { task.setTaskPlanning(normalizedPlanning(planning, for: task)) }
+        if let planning { task.setTaskPlanning(TaskPlanningPolicy.normalizingRecurrence(planning, for: task)) }
         // The task and desired reminder are committed together before becoming visible.
         try failureInjector?(.beforeMetadataSave)
         try persist(task)
@@ -613,8 +613,9 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     func setTaskCompleted(_ capture: Capture, completed: Bool, at now: Date = Date()) throws -> Capture? {
         guard capture.isTask, capture.isCompleted != completed else { return nil }
         try requireCurrent(capture)
+        try requireReminderRevisionAdvance(capture)
         let old = (capture.isCompleted, capture.reminderRevision, capture.notificationState, capture.updatedAt, capture.taskPlanning)
-        let successor = completed ? recurrenceSuccessor(for: capture, at: now) : nil
+        let successor = completed ? TaskPlanningPolicy.recurrenceSuccessor(for: capture, at: now) : nil
         var planning = capture.taskPlanning ?? TaskPlanning()
         planning.completedAt = completed ? now : nil
         if completed { planning.focusSession = planning.focusSession?.paused(at: now) }
@@ -653,13 +654,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         guard capture.isTask, planning.isValid else {
             throw CaptureStoreError.invalidOriginal("Check the task dates, estimate, and checklist before saving.")
         }
-        var value = normalizedPlanning(planning, for: capture)
-        // Completion history and occurrence identity are store-owned, not editable fields.
-        value.completedAt = capture.taskPlanning?.completedAt
-        value.previousOccurrenceID = capture.taskPlanning?.previousOccurrenceID
-        value.nextOccurrenceID = capture.taskPlanning?.nextOccurrenceID
-        // A stale form may not restart or overwrite a separately committed timer.
-        value.focusSession = capture.taskPlanning?.focusSession
+        let value = TaskPlanningPolicy.editedPlanning(planning, for: capture)
         guard capture.taskPlanning != value else { return }
         let old = (capture.taskPlanning, capture.updatedAt)
         capture.setTaskPlanning(value)
@@ -745,71 +740,6 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             for (task, planning, updatedAt) in previous { task.setTaskPlanning(planning); task.updatedAt = updatedAt }
             throw error
         }
-    }
-
-    private func recurrenceSuccessor(for capture: Capture, at now: Date) -> Capture? {
-        guard let previous = capture.taskPlanning, previous.recurrence != .none,
-              previous.nextOccurrenceID == nil else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: capture.captureTimeZoneID) ?? .current
-        let plannedDate = previous.plannedDay.flatMap { TaskPlanningPolicy.date(for: $0, calendar: calendar) }
-        let currentAnchor = plannedDate
-            ?? previous.deadline ?? capture.reminderAt ?? capture.capturedAt
-        let anchor = previous.recurrenceAnchor ?? currentAnchor
-        // A completed occurrence represents its entire planned day. An afternoon
-        // cadence must not recreate that same day when the user finishes at noon.
-        let occurrenceEnd = plannedDate.flatMap {
-            calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: $0))?.addingTimeInterval(-0.001)
-        } ?? currentAnchor
-        guard let nextDate = previous.recurrence.nextDate(after: anchor, notBefore: max(now, occurrenceEnd), calendar: calendar) else { return nil }
-        let dayOffset = calendar.dateComponents([.day], from: calendar.startOfDay(for: currentAnchor),
-                                                to: calendar.startOfDay(for: nextDate)).day ?? 1
-        func shifted(_ date: Date?) -> Date? { date.flatMap { calendar.date(byAdding: .day, value: dayOffset, to: $0) } }
-        var next = previous
-        next.plannedDay = CaptureCalendar.dayString(nextDate, timeZone: calendar.timeZone)
-        next.deadline = shifted(previous.deadline)
-        next.order = nil
-        next.completedAt = nil
-        next.focusSession = nil
-        next.previousOccurrenceID = capture.id
-        next.nextOccurrenceID = nil
-        next.recurrenceAnchor = anchor
-        next.checklist = previous.checklist.map { TaskChecklistItem(text: $0.text) }
-        // The next occurrence reuses known content provenance, but is a new
-        // manual task, never another automatic capture or a duplicated file.
-        let receipt = CaptureReceiptContext(origin: .manual, automaticActionID: nil,
-            sourceApplicationName: capture.sourceApplicationName,
-            sourceApplicationBundleIdentifier: capture.sourceApplicationBundleIdentifier)
-        let successor = Capture(capturedAt: now, timeZone: calendar.timeZone, kind: .task,
-                                originalURL: capture.originalURL,
-                                originalText: capture.originalText ?? capture.title, title: capture.title,
-                                sourceFilePath: capture.sourceFilePath, sourceURL: capture.sourceURL,
-                                receipt: receipt)
-        successor.previewState = "ready"
-        successor.comment = capture.comment
-        successor.setCommentEntries(capture.commentThread)
-        successor.projectName = capture.projectName
-        successor.setTaskPlanning(next)
-        let reminder = shifted(capture.reminderAt)
-        successor.reminderAt = reminder.flatMap { $0 > now ? $0 : nil }
-        successor.reminderTimeZoneID = successor.reminderAt == nil ? nil : capture.reminderTimeZoneID
-        successor.reminderRevision = successor.reminderAt == nil ? 0 : 1
-        successor.notificationState = successor.reminderAt == nil ? "none" : "pending"
-        return successor
-    }
-
-    private func normalizedPlanning(_ planning: TaskPlanning, for capture: Capture) -> TaskPlanning {
-        var value = planning
-        if value.recurrence == .none { value.recurrenceAnchor = nil }
-        else if capture.taskPlanning?.recurrence != value.recurrence
-            || capture.taskPlanning?.plannedDay != value.plannedDay
-            || capture.taskPlanning?.recurrenceAnchor == nil {
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = TimeZone(identifier: capture.captureTimeZoneID) ?? .current
-            value.recurrenceAnchor = value.plannedDay.flatMap { TaskPlanningPolicy.date(for: $0, calendar: calendar) }
-                ?? value.deadline ?? capture.reminderAt ?? capture.capturedAt
-        } else { value.recurrenceAnchor = capture.taskPlanning?.recurrenceAnchor }
-        return value
     }
 
     func setMinimized(_ capture: Capture, minimized: Bool) throws {
@@ -1111,6 +1041,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     func moveToTrash(_ capture: Capture) throws {
         try requireCurrent(capture)
         let family = captureFamily(for: capture)
+        for member in family { try requireReminderRevisionAdvance(member) }
         let before = family.map(CaptureSnapshot.init)
         let timestamp = Date()
         for member in family {
@@ -1147,6 +1078,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         let family = [capture] + trashedCaptures.filter {
             $0.parentTaskID == capture.id && $0.deletedAt == capture.deletedAt
         }
+        for member in family { try requireReminderRevisionAdvance(member) }
         let before = family.map(CaptureSnapshot.init)
         for member in family {
             member.deletedAt = nil
@@ -1825,6 +1757,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         let previouslyCustomTitle = capture.hasCustomTitle
         let zone = reminderAt == nil ? nil : reminderTimeZoneID
         if capture.reminderAt != reminderAt || capture.reminderTimeZoneID != zone {
+            try requireReminderRevisionAdvance(capture)
             capture.reminderRevision += 1
             capture.notificationState = capture.isTask && capture.isCompleted ? "completed" : (reminderAt == nil ? "none" : "pending")
         }
@@ -1850,15 +1783,8 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         }
         capture.reminderAt = reminderAt
         capture.reminderTimeZoneID = zone
-        if var planning {
-            planning = normalizedPlanning(planning, for: capture)
-            planning.completedAt = capture.taskPlanning?.completedAt
-            planning.previousOccurrenceID = capture.taskPlanning?.previousOccurrenceID
-            planning.nextOccurrenceID = capture.taskPlanning?.nextOccurrenceID
-            planning.focusSession = capture.taskPlanning?.focusSession
-            // Manual ordering is owned by Today, not by an older detail draft.
-            planning.order = planning.plannedDay == capture.taskPlanning?.plannedDay ? capture.taskPlanning?.order : nil
-            capture.setTaskPlanning(planning)
+        if let planning {
+            capture.setTaskPlanning(TaskPlanningPolicy.editedPlanning(planning, for: capture, preservingManualOrder: true))
         }
         capture.updatedAt = Date()
         do { try failureInjector?(.beforeMetadataSave); try persist(capture); objectWillChange.send() }
@@ -2086,6 +2012,15 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         try requireManagementReady()
         guard capture.deletedAt == nil, captures.contains(where: { $0 === capture }), !pendingRemovalIDs.contains(capture.id) else {
             throw CaptureStoreError.invalidOriginal("This capture is no longer in the current archive.")
+        }
+    }
+
+    /// A restored revision may already use the largest representable value.
+    /// Never wrap and reuse an old notification occurrence, or partly mutate
+    /// a task family before discovering that one member cannot advance.
+    private func requireReminderRevisionAdvance(_ capture: Capture) throws {
+        guard capture.reminderRevision < Int.max else {
+            throw CaptureStoreError.invalidOriginal("This capture's reminder state cannot be updated safely.")
         }
     }
 

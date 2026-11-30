@@ -465,6 +465,7 @@ private actor PreviewOwnershipLoader {
         let controller = CornerController(state: state, input: input, placementDefaults: defaults,
             theme: ThemeSettings(defaults: defaults, systemDarkMode: false),
             animateRobotTransitions: false, robotReduceMotion: { false })
+        controller.startWindowObservation()
         defer { controller.shutdown() }
         let resizePreview = state.onCapturePreviewZoomChanged
         var requests = 0
@@ -1090,6 +1091,23 @@ private actor PreviewOwnershipLoader {
                     type: .scrollWheel), stage: "native-scroll-ended")
                 try expect(input.owner == nil, "The native text scroll releases its existing document owner")
             }
+            if capture.kind == .text {
+                let beforeInside = callbacks, previewStart = zoom.scale
+                for phase in [NSEvent.Phase.began, .changed, .ended] {
+                    try await deliver(event(phase, point: inside()), stage: "fixed-text-pinch")
+                }
+                for kind in [NSEvent.EventType.smartMagnify, .scrollWheel] {
+                    let inputEvent = PreviewOwnershipEvent(window: controller.board, point: inside(), phase: [],
+                        type: kind, scrollDelta: 1, flags: kind == .scrollWheel ? .command : [])
+                    try await deliver(inputEvent, stage: "fixed-text-smart-or-wheel")
+                }
+                try await deliver(event(.began, point: outside()), stage: "fixed-text-padding")
+                try await deliver(event(.ended, point: inside(), delta: 0), stage: "fixed-text-padding-ended")
+                try expect(!zoom.isEnabled && zoom.scale == previewStart && callbacks == beforeInside
+                    && state.workspaceZoom.factor == 1 && input.owner == nil,
+                    "Pinch, smart magnify and modified wheel over a text caption leave both reading and workspace scale intact")
+                continue
+            }
             // Workspace layout can recompute an image/PDF's Fit scale without
             // any preview gesture. Fix the preview at 100% for this exact-scale
             // ownership check; the following inside case still starts in Fit.
@@ -1182,6 +1200,22 @@ private actor PreviewOwnershipLoader {
         let image = try pixels()
         let first = try await store.importData(png(image), filename: "Fictional-preview-ownership.png")
         let second = try store.capture(text: "Fictional second capture for independent history state.")[0]
+        for kind in CaptureKind.allCases {
+            let sample = Capture(kind: kind, title: "Fictional eligibility fixture")
+            sample.thumbnailRelativePath = "Previews/generated-thumbnail.png"
+            let zoom = state.captureZoomState(for: sample)
+            let expected = kind == .image || kind == .pdf
+            try expect(zoom.isEnabled == expected && kind.supportsPreviewZoom == expected,
+                "The original \(kind.rawValue) type determines zoom eligibility even when a generated thumbnail is present")
+            if !expected {
+                let initialScale = zoom.scale
+                zoom.zoomIn()
+                zoom.showNative100()
+                zoom.zoom(by: 2, isContinuous: true)
+                try expect(zoom.mode == .fit && zoom.scale == initialScale && !zoom.canZoomIn && !zoom.canZoomOut,
+                    "Blocked preview actions cannot change the scale or mode of a \(kind.rawValue) capture")
+            }
+        }
         try checkModelAndHistory(state: state, first: first, second: second)
         try await checkLoaderRetry(root: root, pixels: image)
         guard let screen = NSScreen.screens.first else { throw NSError(domain: "PreviewZoomOwnershipTests", code: 908,

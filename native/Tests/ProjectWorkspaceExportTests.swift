@@ -1,5 +1,109 @@
 import AppKit
 import Foundation
+import Darwin
+import CryptoKit
+
+/// Inspect the ZIP container independently of Apple's permissive filename
+/// decoder. These small fixtures use ordinary (non-ZIP64) central directories.
+private enum ZIPPortabilityFixture {
+    static let metadataNames = ["com.dabin.zip-fixture", "com.apple.ResourceFork"]
+
+    static func seedPrivateMetadata(_ url: URL) throws {
+        let payload = Data("Private fixture metadata must stay out of exports".utf8)
+        for name in metadataNames {
+            let result = payload.withUnsafeBytes {
+                setxattr(url.path, name, $0.baseAddress, $0.count, 0, 0)
+            }
+            guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        }
+    }
+
+    static func hasNoPrivateMetadata(_ url: URL) -> Bool {
+        metadataNames.allSatisfy {
+            getxattr(url.path, $0, nil, 0, 0, 0) == -1 && errno == ENOATTR
+        }
+    }
+
+
+    /// Retain only explicitly requested fictional evidence. Expected hashes come
+    /// from fixture inputs, never from decoding the ZIP under test.
+    static func retain(_ archive: URL, label: String, names: Set<String>, payloads: [String: Data]) throws {
+        guard let path = ProcessInfo.processInfo.environment["DABIN_ZIP_PORTABILITY_OUTPUT"] else { return }
+        let output = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+        let bytes = try Data(contentsOf: archive)
+        let filename = label + "-unicode.zip"
+        try bytes.write(to: output.appendingPathComponent(filename), options: .atomic)
+        let report: [String: Any] = [
+            "archive": filename, "archiveSHA256": hash(bytes),
+            "expectedUTF8Members": names.sorted(),
+            "expectedPayloadSHA256": payloads.mapValues(hash),
+            "payloadHashScope": "Independent fictional input bytes and authored summary/notes; manifest.json semantics are checked by the native suite."
+        ]
+        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output.appendingPathComponent(label + "-unicode-manifest.json"), options: .atomic)
+    }
+
+    static func verify(_ url: URL, expectedNames: Set<String>) throws -> Int {
+        let bytes = [UInt8](try Data(contentsOf: url))
+        var checks = 0
+        func require(_ condition: Bool, _ message: String) throws {
+            checks += 1
+            guard condition else { throw NSError(domain: "ZIPPortabilityFixture", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: message]) }
+        }
+        func integer(_ offset: Int, _ width: Int) throws -> Int {
+            try require(offset >= 0 && offset <= bytes.count - width, "ZIP integer stays within the fixture")
+            return (0..<width).reduce(0) { $0 | Int(bytes[offset + $1]) << ($1 * 8) }
+        }
+        try require(bytes.count >= 22, "ZIP contains its end directory record")
+        let end = try stride(from: bytes.count - 22, through: max(0, bytes.count - 65_557), by: -1).first {
+            try integer($0, 4) == 0x06054b50 && $0 + 22 + integer($0 + 20, 2) == bytes.count
+        }
+        try require(end != nil, "ZIP ends with a complete central directory")
+        let endOffset = end!
+        let count = try integer(endOffset + 10, 2)
+        let directorySize = try integer(endOffset + 12, 4)
+        var cursor = try integer(endOffset + 16, 4)
+        try require(count < 65_535 && cursor + directorySize == endOffset,
+                    "Small ZIP fixture has a bounded ordinary central directory")
+        var names = Set<String>()
+        for _ in 0..<count {
+            try require(try integer(cursor, 4) == 0x02014b50, "Each central header has its ZIP signature")
+            let flags = try integer(cursor + 8, 2)
+            let nameLength = try integer(cursor + 28, 2)
+            let extraLength = try integer(cursor + 30, 2)
+            let commentLength = try integer(cursor + 32, 2)
+            let local = try integer(cursor + 42, 4)
+            let nameStart = cursor + 46, nameEnd = nameStart + nameLength
+            try require(nameEnd <= endOffset, "Central filename remains inside its directory")
+            let nameBytes = Array(bytes[nameStart..<nameEnd])
+            let decoded = String(bytes: nameBytes, encoding: .utf8)
+            try require(decoded != nil, "Every generated ZIP name is valid UTF-8")
+            let name = decoded!
+            try require(names.insert(name).inserted, "ZIP does not duplicate member paths")
+            try require(!name.split(separator: "/").contains { $0 == "__MACOSX" || $0.hasPrefix("._") },
+                        "Export ZIP omits AppleDouble and resource metadata entries")
+            try require(try integer(local, 4) == 0x04034b50, "Central entry points to its local header")
+            let localFlags = try integer(local + 6, 2)
+            let localNameLength = try integer(local + 26, 2)
+            try require(localFlags == flags && localNameLength == nameLength
+                        && local + 30 + localNameLength <= cursor, "Local and central metadata agree")
+            try require(Array(bytes[(local + 30)..<(local + 30 + localNameLength)]) == nameBytes,
+                        "Local and central filenames are identical")
+            if nameBytes.contains(where: { $0 >= 0x80 }) {
+                try require(flags & 0x0800 != 0 && localFlags & 0x0800 != 0,
+                            "Unicode ZIP names declare UTF-8 in both central and local headers")
+            }
+            cursor = nameEnd + extraLength + commentLength
+        }
+        try require(cursor == endOffset && names == expectedNames,
+                    "ZIP contains exactly the expected portable paths")
+        return checks
+    }
+}
+
 
 /// Synthetic project archives and a private pasteboard only. The installed
 /// archive, global clipboard, and network are never accessed by this suite.
@@ -21,6 +125,10 @@ import Foundation
     @MainActor static func selectedBundle(_ document: ProjectWorkspaceExportDocument, name: String, root: URL) async throws -> URL {
         let destination = root.appendingPathComponent(name + ".zip")
         try await ProjectWorkspaceExport.export(document, to: destination)
+        let paths = ["DaBin project/", "DaBin project/Items/", "DaBin project/Project.md", "DaBin project/manifest.json"]
+            + document.items.map { "DaBin project/" + $0.contentPath }
+            + (document.notes == nil ? [] : ["DaBin project/Notes.md"])
+        checks += try ZIPPortabilityFixture.verify(destination, expectedNames: Set(paths))
         let unpacked = root.appendingPathComponent(name + "-unpacked")
         let extract = Process()
         extract.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
@@ -49,7 +157,7 @@ import Foundation
         try files.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: root) }
         let store = try CaptureStore(root: root.appendingPathComponent("Archive"))
-        let project = "Launch / test: kit"
+        let project = "--Studio שלום / test: kit"
         let otherProject = "Unrelated project"
         let date = ISO8601DateFormatter().date(from: "2026-10-03T11:22:33Z")!
         let zone = TimeZone(secondsFromGMT: 7_200)!
@@ -57,8 +165,13 @@ import Foundation
         let link = try store.capture(text: "https://example.invalid/reference?q=two#anchor", at: date, timeZone: zone)[0]
         let task = try store.createTask(text: "Review first draft", at: date, timeZone: zone)
         let original = Data("Synthetic saved original bytes; not a real PDF".utf8)
-        let first = try await store.importData(original, filename: "Brief.pdf", at: date, timeZone: zone)
-        let second = try await store.importData(Data("Second PDF fixture".utf8), filename: "Brief.pdf", at: date, timeZone: zone)
+        let unicodeName = "Brief cafe\u{301} שלום العربية 日本語 🧪.pdf"
+        let first = try await store.importData(original, filename: unicodeName, at: date, timeZone: zone)
+        let second = try await store.importData(Data("Second PDF fixture".utf8), filename: unicodeName, at: date, timeZone: zone)
+        let managedFirst = store.managedURL(for: first)!
+        try ZIPPortabilityFixture.seedPrivateMetadata(managedFirst)
+        try expect(!ZIPPortabilityFixture.hasNoPrivateMetadata(managedFirst),
+                   "The project fixture has private metadata to exclude from its ZIP")
         let longName = String(repeating: "資料", count: 100) + ".pdf"
         let longFile = try await store.importData(Data("Long name fixture".utf8), filename: longName, at: date, timeZone: zone)
         let unrelated = try store.capture(text: "This must never enter the exported project", at: date, timeZone: zone)[0]
@@ -159,6 +272,17 @@ import Foundation
 
         let destination = root.appendingPathComponent("Launch.zip")
         try await ProjectWorkspaceExport.export(document, to: destination)
+        let expectedZIPNames = Set(["DaBin project/", "DaBin project/Items/", "DaBin project/Project.md", "DaBin project/Notes.md", "DaBin project/manifest.json"]
+            + document.items.map { "DaBin project/" + $0.contentPath })
+        checks += try ZIPPortabilityFixture.verify(destination, expectedNames: expectedZIPNames)
+        var expectedZIPPayloads = ["DaBin project/Project.md": Data(document.summary.utf8),
+                                  "DaBin project/Notes.md": Data(notes.utf8)]
+        for item in document.items {
+            let capture = ordered.first { $0.id == item.id }!
+            expectedZIPPayloads["DaBin project/" + item.contentPath] = try store.managedURL(for: capture)
+                .map { try Data(contentsOf: $0) } ?? Data((capture.originalText ?? capture.originalURL ?? capture.title).utf8)
+        }
+        try ZIPPortabilityFixture.retain(destination, label: "project", names: expectedZIPNames, payloads: expectedZIPPayloads)
         try expect(files.fileExists(atPath: destination.path), "Background export publishes a ZIP")
         let unpacked = root.appendingPathComponent("Unpacked")
         let extract = Process()
@@ -168,6 +292,8 @@ import Foundation
         try expect(extract.terminationStatus == 0, "The ZIP opens using macOS's native ZIP reader")
         let bundle = unpacked.appendingPathComponent("DaBin project")
         try expect(try Data(contentsOf: bundle.appendingPathComponent(document.items[3].contentPath)) == original, "ZIP saved-original bytes match the managed copy")
+        try expect(ZIPPortabilityFixture.hasNoPrivateMetadata(bundle.appendingPathComponent(document.items[3].contentPath)),
+                   "Project ZIP retains original bytes and Unicode name without private xattrs or resource forks")
         try expect(try read(bundle.appendingPathComponent(document.items[2].contentPath)) == note.originalText, "Individual capture text preserves whitespace and line endings")
         try expect(try read(bundle.appendingPathComponent(document.items[1].contentPath)) == link.originalURL, "Individual link preserves query and fragment")
         try expect(try read(bundle.appendingPathComponent("Notes.md")) == notes, "Scratchpad is also a separately editable Markdown file")
@@ -205,8 +331,39 @@ import Foundation
         let previousChange = board.changeCount
         try rejects({ try ProjectWorkspaceExport.copyItems(captures: [], store: store, pasteboard: board) }, "Empty copy is rejected before touching the pasteboard")
         try expect(board.changeCount == previousChange, "Failed preparation preserves private clipboard contents")
+        // A review freezes original bytes, not just a list of live paths.
+        let cancelledPreparation = Task { @MainActor in
+            try await ProjectWorkspaceExport.prepareForReview(selection)
+        }
+        cancelledPreparation.cancel()
+        var preparationCancelled = false
+        do { _ = try await cancelledPreparation.value } catch is CancellationError { preparationCancelled = true }
+        try expect(preparationCancelled, "Cancelled preflight stops before staging or returning an exportable document")
+        let reviewed = try await ProjectWorkspaceExport.prepareForReview(selection)
+        try expect(reviewed.isReady && reviewed.rows.count == 2
+            && reviewed.rows[1].detail.hasPrefix("Saved copy"),
+            "Pre-export review lists exactly the selected items and distinguishes saved files")
+        let notesReview = try await ProjectWorkspaceExport.prepareForReview(noteSelection)
+        try expect(notesReview.isReady && notesReview.rows.map(\.filename) == ["Notes.md"],
+            "A selected project note has its own explicit inclusion row")
         let managed = store.managedURL(for: first)!
+        try Data("Tuesday replacement must never enter Monday's reviewed ZIP".utf8).write(to: managed, options: .atomic)
+        let reviewedBundle = try await selectedBundle(reviewed.document, name: "Reviewed-exact-copy", root: root)
+        try expect(try Data(contentsOf: reviewedBundle.appendingPathComponent(reviewed.document.items[1].contentPath)) == original,
+            "Review then overwrite exports the exact reviewed copy, never the replacement")
+        let reviewedCollision = root.appendingPathComponent("Reviewed-collision.zip")
+        try rejects({ try ProjectWorkspaceExport.write(reviewed.document, to: reviewedCollision, checkpoint: { _ in
+            try Data("Concurrent reviewed destination".utf8).write(to: reviewedCollision)
+        }) }, "Reviewed ZIP publication also rejects a concurrent destination")
+        try expect(try read(reviewedCollision) == "Concurrent reviewed destination",
+            "Reviewed export never replaces a file created during ZIP preparation")
         try files.removeItem(at: managed)
+        let afterRemoval = try await selectedBundle(reviewed.document, name: "Reviewed-removed-source", root: root)
+        try expect(try Data(contentsOf: afterRemoval.appendingPathComponent(reviewed.document.items[1].contentPath)) == original,
+            "Removing the source after review does not invalidate retained outgoing bytes")
+        let unavailableReview = try await ProjectWorkspaceExport.prepareForReview(selection)
+        try expect(!unavailableReview.isReady && unavailableReview.rows[1].problem != nil,
+            "A missing original is visibly unavailable and blocks an incomplete reviewed export")
         try rejects({ _ = try ProjectWorkspaceExport.document(project: project, captures: [first], store: store, scope: .selection) }, "Missing saved original is reported before presenting an incomplete export")
         let missing = root.appendingPathComponent("Missing.zip")
         try rejects({ try ProjectWorkspaceExport.write(selection, to: missing) }, "A file disappearing after the snapshot aborts the entire export")
@@ -218,6 +375,27 @@ import Foundation
         try files.createSymbolicLink(at: managed, withDestinationURL: outside)
         try rejects({ try ProjectWorkspaceExport.write(selection, to: missing) }, "A substituted symbolic original is never followed")
         try expect(try read(outside) == "Never export this symlink target" && !files.fileExists(atPath: missing.path), "Rejected path preserves external target and destination")
+        let referenceReceipt: [String: Any] = ["schemaVersion": 1, "source": "Codex",
+            "workspace": root.appendingPathComponent("Workspace").path,
+            "threadID": "9b91b052-c37e-41bd-a4ef-e057b165566e", "threadTitle": "Proposal",
+            "turnID": "reference-review", "occurredAt": "2026-11-19T10:00:00Z",
+            "prompt": "Prepare the short proposal with the fixed budget",
+            "outputs": [["id": "proposal", "path": "proposal.pdf", "operation": "created"]]]
+        let importedReferences = try await store.importAIWork(
+            AIWorkReceipt.decode(JSONSerialization.data(withJSONObject: referenceReceipt)), projectName: nil)
+        let reference = importedReferences[0]
+        try store.setAIApproval(AIWorkApproval(reason: "Client approved the proposal"), for: reference, replacing: nil)
+        let referenceDocument = try ProjectWorkspaceExport.document(project: nil, captures: [reference], store: store, scope: .selection)
+        let referenceReview = try await ProjectWorkspaceExport.prepareForReview(referenceDocument)
+        try expect(referenceReview.isReady && referenceReview.rows[0].approval?.hasPrefix("Approved") == true
+            && referenceReview.rows[0].detail.contains("Reference details only")
+            && referenceReview.rows[0].filename.hasSuffix(".txt"),
+            "An approved reference visibly exports explanatory text, never an implied retained PDF")
+        try expect(referenceDocument.summary.contains("Reference only — the historical file is not included."),
+            "Copied export brief distinguishes approval from unavailable historical bytes")
+        let referenceBundle = try await selectedBundle(referenceReview.document, name: "Approved-reference-only", root: root)
+        try expect(try read(referenceBundle.appendingPathComponent(referenceDocument.items[0].contentPath))
+            .contains("Historical file version unavailable."), "Reference export explains that no historical original is included")
         print("PASS: \(checks) project ZIP, ordering, metadata, notes, scope, safe publication, missing-original, and private clipboard checks")
     }
 }

@@ -22,6 +22,7 @@ struct ReMarkableSyncTests {
         try await obsoletePDFConflict(root)
         try stagingCleanup(root)
         try await backup(root)
+        try await restoredTrashedNotebook(root)
         print("PASS: \(checks) reMarkable one-way sync, removal, restart, replacement recovery and backup checks")
     }
 
@@ -321,5 +322,46 @@ struct ReMarkableSyncTests {
             "Backup retains stable notebook identity")
         try expect(try Data(contentsOf: restored.managedURL(for: restoredCapture)!) == expected,
             "Backup restores the current versioned PDF")
+    }
+
+    private static func restoredTrashedNotebook(_ root: URL) async throws {
+        let source = root.appendingPathComponent("Restored notebook library")
+        try OriginalFileStorage.ensurePrivateDirectory(source)
+        let pdfURL = source.appendingPathComponent("Proof.pdf")
+        try pdf(pdfURL, tone: 0.2)
+        let originalBytes = try Data(contentsOf: pdfURL)
+        let store = try CaptureStore(root: root.appendingPathComponent("Original notebook archive"))
+        let sync = ReMarkableSyncController(store: store)
+        try sync.connect(folder: source)
+        await sync.waitForSync()
+        sync.disconnect()
+        guard let notebook = store.captures.first else { throw CaptureStoreError.emptyInput }
+        try store.moveToTrash(notebook)
+        let backup = root.appendingPathComponent("Recently Deleted.dabinbackup")
+        try store.exportBackup(to: backup)
+
+        try pdf(pdfURL, tone: 0.8)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)],
+            ofItemAtPath: pdfURL.path)
+        let newBytes = try Data(contentsOf: pdfURL)
+        let restored = try CaptureStore(root: root.appendingPathComponent("Restored notebook archive"))
+        _ = try restored.restoreBackup(from: backup)
+        let reconnected = ReMarkableSyncController(store: restored)
+        defer { reconnected.stop() }
+        try reconnected.connect(folder: source)
+        await reconnected.waitForSync()
+        guard let removed = restored.trashedCaptures.first, let removedURL = restored.managedURL(for: removed)
+        else { throw CaptureStoreError.emptyInput }
+        try expect(restored.captures.isEmpty && removed.id == notebook.id,
+            "Reconnecting after backup keeps the previously deleted notebook in Recently Deleted")
+        try expect(try Data(contentsOf: removedURL) == originalBytes,
+            "Sync keeps the trashed copy intact while its source changes")
+        try restored.restoreFromTrash(removed)
+        reconnected.syncNow()
+        await reconnected.waitForSync()
+        guard let active = restored.currentCapture(id: notebook.id), let activeURL = restored.managedURL(for: active)
+        else { throw CaptureStoreError.emptyInput }
+        try expect(try Data(contentsOf: activeURL) == newBytes,
+            "The first sync after restoring the deleted notebook picks up edits made to its source")
     }
 }

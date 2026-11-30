@@ -52,7 +52,26 @@ struct ThemeSettingsTests {
         return result
     }
 
+    @MainActor private static func checkCommandTextInsets() throws {
+        let insets = DaBinBubbleShape.contentInsets(for: .command)
+        // A wrapped project name grows vertically. Check the interior edge of
+        // the painted rim across both the first and the last line of text.
+        for size in [CGSize(width: 60, height: 28), CGSize(width: 138, height: 32),
+                     CGSize(width: 130, height: 60), CGSize(width: 198, height: 340)] {
+            for pressure: CGFloat in [0, 0.34, 1] {
+                let rect = CGRect(origin: .zero, size: size)
+                let interior = DaBinBubbleShape(role: .command, pressure: pressure).inset(by: 2.2).path(in: rect)
+                for x in stride(from: insets.leading, through: size.width - insets.trailing, by: 1) {
+                    for y in [insets.top, size.height - insets.bottom] {
+                        try expect(interior.contains(CGPoint(x: x, y: y)), "Command text crosses the rim at \(x), \(y) in \(size)")
+                    }
+                }
+            }
+        }
+    }
+
     @MainActor static func main() throws {
+        try checkCommandTextInsets()
         let suiteName = "DaBin.ThemeSettingsTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -71,24 +90,60 @@ struct ThemeSettingsTests {
         try expect(defaults.persistentDomain(forName: suiteName) == nil,
                    "Reading an unset preference does not create any persisted settings")
 
+        try expect(settings.textSize == .standard && EnvironmentValues().daBinTextSize == .standard,
+                   "An existing profile and an unconfigured view keep the standard font size")
+        for size in DaBinTextSize.allCases {
+            settings.setTextSize(size)
+            let relaunched = ThemeSettings(defaults: defaults, systemDarkMode: true, offersBubbleStyle: true)
+            try expect(relaunched.textSize == size, "Text size survives relaunch in either theme")
+            let zoom = WorkspaceZoomLayout(factor: 2, textSize: size)
+            let standard = WorkspaceZoomLayout(factor: 2)
+            try expect(zoom.fontSize(14) == size.points(standard.fontSize(14))
+                       && zoom.lineSpacing(3) == size.points(standard.lineSpacing(3))
+                       && zoom.fontSize(14, maximum: 15) == size.points(15),
+                       "The preference scales text and line spacing after workspace zoom caps")
+            try expect(zoom.factor == standard.factor && zoom.columns(for: 1050) == standard.columns(for: 1050)
+                       && zoom.value(120) == standard.value(120) && zoom.hitTarget(32) == standard.hitTarget(32),
+                       "The same workspace geometry and hit targets apply to every text size")
+        }
+        for invalid in ["future value" as Any, 101] {
+            defaults.set(invalid, forKey: ThemeSettings.textSizeKey)
+            try expect(ThemeSettings(defaults: defaults, systemDarkMode: false).textSize == .standard,
+                       "A malformed or unknown size falls back to standard")
+        }
+        settings.setTextSize(.standard)
+        try expect(defaults.integer(forKey: ThemeSettings.textSizeKey) == 100,
+                   "Choosing 100 percent restores and persists the standard size")
+
         let local = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true)
-        try expect(local.workspaceStyle == .classic, "Existing profiles keep the classic workspace")
+        try expect(local.workspaceStyle == .orbit, "The redesigned workspace is the default")
         local.setWorkspaceStyle(.bubble)
         try expect(local.workspaceStyle == .bubble, "The local theme changes live")
         try expect(ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true).workspaceStyle == .bubble,
                    "Bubble is restored by the next local launch")
         let standard = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: false)
         standard.setWorkspaceStyle(.bubble)
-        try expect(standard.workspaceStyle == .classic && defaults.string(forKey: ThemeSettings.workspaceStyleKey) == "bubble",
+        try expect(standard.workspaceStyle == .orbit && defaults.string(forKey: ThemeSettings.workspaceStyleKey) == "bubble",
                    "An ordinary build ignores and preserves the local preview preference")
         local.setWorkspaceStyle(.classic)
         try expect(ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true).workspaceStyle == .classic,
                    "Returning to Classic is also persisted")
         defaults.set("unknown", forKey: ThemeSettings.workspaceStyleKey)
-        try expect(ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true).workspaceStyle == .classic,
-                   "An unknown style falls back to Classic")
+        try expect(ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: true).workspaceStyle == .orbit,
+                   "An unknown style falls back to Orbit")
 
         defaults.removeObject(forKey: ThemeSettings.workspaceStyleKey)
+        for (legacy, expected) in [("classic", WorkspaceStyle.classic), ("bubble", .orbit)] {
+            defaults.set(legacy, forKey: ThemeSettings.legacyWorkspaceStyleKey)
+            let migrated = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: false)
+            try expect(migrated.workspaceStyle == expected && migrated.availableWorkspaceStyles == [.orbit, .classic],
+                       "Legacy preferences resolve predictably in the Store build")
+            migrated.setWorkspaceStyle(expected == .classic ? .orbit : .classic)
+            let restored = ThemeSettings(defaults: defaults, systemDarkMode: false, offersBubbleStyle: false)
+            try expect(restored.workspaceStyle == migrated.workspaceStyle, "The newer choice wins across launches")
+            defaults.removeObject(forKey: ThemeSettings.workspaceStyleKey)
+        }
+        defaults.removeObject(forKey: ThemeSettings.legacyWorkspaceStyleKey)
 
         try expect(settings.showTooltips,
                    "Tooltips start enabled without requiring a stored preference")
@@ -169,7 +224,7 @@ struct ThemeSettingsTests {
         try expect(ThemeSettings.normalizedHex(settings.selectedHex) != nil, "Grayscale color spaces can be stored")
         try expect(Set(defaults.persistentDomain(forName: suiteName)!.keys)
                    == [ThemeSettings.defaultsKey, ThemeSettings.boardOpacityKey, ThemeSettings.darkModeKey,
-                       ThemeSettings.showTooltipsKey, "unrelated"],
+                       ThemeSettings.showTooltipsKey, ThemeSettings.textSizeKey, "unrelated"],
                    "Appearance changes store only their dedicated preferences")
 
         try expect(hex(ThemeSettings.resolvedAccentColor(for: ThemeSettings.defaultHex, dark: false)) == "6D5387", "Light default accent matches the original app")

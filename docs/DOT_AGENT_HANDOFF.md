@@ -1,12 +1,12 @@
 # DaBin Dot testing and improvement handoff
 
-Prepared for Roey on 3 October 2026. This is a proposed assignment and access plan. Saving it does not grant permissions, start a Dot task, connect accounts, or schedule recurring work. The assignment becomes operative when Roey gives it to Dot.
+Original assignment prepared for Roey on 3 October 2026; product-flow notes updated 29 November 2026. This is a proposed assignment and access plan. Saving it does not grant permissions, start a Dot task, connect accounts, or schedule recurring work. The assignment becomes operative when Roey gives it to Dot.
 
 Use Dot to coordinate the work and a local Codex task on the connected Mac to build, test, inspect and improve the native application. Code and UI evidence must come from the same verified candidate. The goal is a reliable, easy-to-understand local capture and project app with a playful robot, without adding unnecessary controls.
 
 ## Assignment to give Dot
 
-> Take responsibility for one complete DaBin testing and improvement cycle. Read this handoff on my connected Mac at `/Users/roeylibfeld/Documents/KARI Creatives/DaBin/docs/DOT_AGENT_HANDOFF.md` and follow its scope. You may create and coordinate local DaBin Codex tasks, inspect the code, edit DaBin source/tests/docs, build candidates, and run isolated tests without repeatedly asking about routine implementation choices. Coordinate one writer and one build/test runner per checkout, and serialize GUI/focus tests across the whole Mac; use independent review where useful.
+> Take responsibility for one complete DaBin testing and improvement cycle. Read `docs/DOT_AGENT_HANDOFF.md` in the verified current DaBin checkout and follow its scope. You may create and coordinate local DaBin Codex tasks, inspect the code, edit DaBin source/tests/docs, build candidates, and run isolated tests without repeatedly asking about routine implementation choices. Coordinate one writer and one build/test runner per checkout, and serialize GUI/focus tests across the whole Mac; use independent review where useful.
 >
 > First confirm the current source, built, installed and running versions, preserve existing uncommitted work, and establish a fresh baseline. Reproduce and fix important bugs, freezes and usability problems, then repeat the affected real user journeys. Prioritize data integrity and responsiveness, clear capture/search/project/task flows, and enjoyable camera-island behavior. Simplify the UI when it reduces effort. Propose substantial new features or a major visual redesign separately, with evidence of the benefit.
 >
@@ -16,9 +16,9 @@ Use Dot to coordinate the work and a local Codex task on the connected Mac to bu
 
 ## Establish the current baseline
 
-Repository: `/Users/roeylibfeld/Documents/KARI Creatives/DaBin`.
+Use the verified DaBin repository root: the checkout directory containing `README.md` and `native/`. Resolve repository-relative paths and run commands in this document from that root. Confirm the checkout and candidate identity before working; the version table below is historical evidence, not the current release state.
 
-This is native SwiftUI/AppKit, Core Animation and Core Data, with an ARM64/macOS 14+ target. Use the installed Swift/Xcode tools and repository scripts. This is not the HTML design prototype.
+This is native SwiftUI/AppKit and Core Animation, with local file-backed capture storage and an ARM64/macOS 14+ target. Use the installed Swift/Xcode tools and repository scripts. This is not the HTML design prototype.
 
 Read-only observation on **3 October 2026 at 19:02 Asia/Jerusalem**:
 
@@ -35,6 +35,18 @@ Read-only observation on **3 October 2026 at 19:02 Asia/Jerusalem**:
 Refresh all these facts at the start. Other tasks may be working on DaBin. Older README version labels and old successful reports are not authority for today's source. The September island preview and locked-session failures are historical; do not assume the Mac is still locked or the same installation blocker persists.
 
 The observed failure is in `native/build/qa/runs/20261003T155912825428Z/`. Determine whether the expected accessible control, navigation state or production implementation is wrong; do not simply weaken the assertion. A reentrant AppKit table warning remains in recent project-view fixtures. It is a lead to investigate, not proof of a freeze or proof that performance is healthy.
+
+## Current interface and flow notes
+
+These describe the current source candidate. Final regression testing, installation and distribution status must be established separately.
+
+- **Orbit navigation:** the top toolbar contains the robot/logo, recording and app controls. Project selection and permanent Search share the next row; Projects, Tasks and Captions act as tabs below it. Search finds saved DaBin content, with project, type, source and date filters. It does not search every file on the Mac.
+- **Projects lobby:** cards lead with supported image/PDF/content previews, with the producing prompt below an AI file preview. Selection remains upper-left; Shelf pin and More are separate actions. A single mouse click in a wide workspace selects its right-hand inspector; a double click opens the item. Compact clicks and accessibility Open actions open it directly. Ordinary image/PDF cards have a separate full-screen control below the preview; AI files use the existing verified inspector/thread reader.
+- **Approved versus retained:** Approved records a user decision. Saved copy identifies retained historical bytes that are checked before reading or exporting. Reference only means the exact historical file was not retained. Opening a source conversation or locating its current file must never silently replace the approved copy. Task attachments retain the same file identity and preview.
+- **Comments:** card menus open Comments (or Add comment for an empty weekly batch). Saved comments appear below task content; each saved entry has its own Edit/Delete actions. Opening the thread is not the same action as editing an existing entry. Unposted text is a recoverable draft; Post comment/Save comment commits that reply.
+- **Voice captions:** choose Voice recording under +. Mac audio and the optional microphone are explicit recording sources. The setup shows consent/privacy and session-limit notices before Start; optional speech-model setup follows Start. Recording does not require downloading a transcription model. English transcription runs locally after model installation; the model-download host still receives the download request, as disclosed in the app.
+- **Two different exports:** Capture history produces a complete day/week **text report across all projects and types**, including captures hidden by current filters. Original files are not included. Shelf/handoff and selected-card ZIP exports instead review the chosen visible records and exact retained file copies; hidden client items and later arrivals must not join the export. Preserve the previewed scope through Copy brief and Save ZIP.
+- **Settings copy:** the Codex option is Filter imported Codex file types. It retains the existing per-project file-type choices and can be disabled to import all eligible types again. Do not expose its internal setting name as product terminology.
 
 Read these sources before deciding what to change:
 
@@ -67,7 +79,7 @@ Enable and review app access under the desktop app's Computer Use settings. macO
 
 For the first desktop run, arrange an unlocked, logged-in session. Optional Locked Use is a separate owner decision; do not turn it on, change sleep/security settings, or attempt to bypass a lock automatically. If GUI access is unavailable, continue source/isolated checks and leave GUI verification explicitly pending.
 
-DaBin itself does **not** need Full Disk Access, Accessibility, Screen Recording, camera or microphone access for its current core behavior. Its screenshot channel watches a user-selected folder; it does not record the display. Selected import/export folders and optional reminder notifications are distinct app permissions. Mock notifications first; ask the owner to handle any real OS permission prompt needed for end-to-end testing. See `native/Resources/DaBin.entitlements` and the native guide.
+DaBin's core capture/search/project behavior does **not** need Full Disk Access, Accessibility, camera or microphone access. Auto Capture watches clipboard changes and a user-selected screenshot folder; it does not record the display. Optional voice recording separately requests the macOS audio-recording and microphone permissions needed for the selected sources. Selected import/export folders and reminder notifications are distinct permissions. Mock permissions/notifications first; ask the owner to handle any real OS permission prompt needed for end-to-end testing. See `native/Resources/DaBin.entitlements` and the native guide.
 
 Optional custom rules can permit routine DaBin edits and tests while reserving live installation, external publication and private-data changes for review. Rules do not grant missing computer/plugin access or override required confirmations. Configure them under **Settings → Personalization → Custom rules** if desired. [Official Dot controls](https://learn.chatgpt.com/docs/dots/controls).
 
@@ -106,7 +118,7 @@ Some DaBin panels exclude capture and have returned blank screenshots even when 
 From the repository root, inspect the scripts and inventory before executing:
 
 ```sh
-cd '/Users/roeylibfeld/Documents/KARI Creatives/DaBin'
+cd "$(git rev-parse --show-toplevel)"
 git status --short
 python3 native/scripts/run_qa.py --list
 python3 native/scripts/run_qa.py --only HeaderInteractionTests

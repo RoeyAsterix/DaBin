@@ -12,7 +12,135 @@ import Foundation
 }
 
 @main struct TaskFocusTests {
-    @MainActor static func main() throws {
+    /// Pump native timer/notification delivery without requiring a visible app.
+    @MainActor private static func pumpEvents() {
+        _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
+    }
+
+    @MainActor private static func settleEvents() async throws {
+        for _ in 0..<8 {
+            pumpEvents()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    @MainActor private static func wait(_ message: String, until condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition() {
+            guard Date() < deadline else {
+                throw NSError(domain: "TaskFocusTests", code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "Timed out: " + message])
+            }
+            pumpEvents()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    @MainActor private static func verifyLifecycle(_ root: URL,
+        expect: (Bool, String) throws -> Void) async throws {
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { store.cancelArchiveRepair() }
+        var clock = Date()
+        let applicationEvents = NotificationCenter(), workspaceEvents = NotificationCenter()
+        let expired = try store.createTask(text: "Expired before construction", planning: TaskPlanning(effortMinutes: 1))
+        try store.setTaskFocus(expired, session: TaskFocusSession(remainingSeconds: 60,
+            endAt: clock.addingTimeInterval(-1)))
+        let original = expired.taskPlanning?.focusSession
+        let coordinator = TaskFocusCoordinator(store: store, applicationEvents: applicationEvents,
+            workspaceEvents: workspaceEvents, now: { clock })
+        defer { coordinator.shutdown() }
+        var announced: [UUID] = []
+        coordinator.onExpired = { announced.append(contentsOf: $0.map(\.id)) }
+
+        _ = try store.createNote(text: "A pre-start store publication")
+        applicationEvents.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        workspaceEvents.post(name: NSWorkspace.didWakeNotification, object: nil)
+        try await settleEvents()
+        try expect(expired.taskPlanning?.focusSession == original && announced.isEmpty
+                   && !coordinator.hasScheduledExpiry,
+                   "Construction and pre-start events neither edit an expired countdown nor schedule a timer")
+        let beforeStart = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { beforeStart.cancelArchiveRepair() }
+        try expect(beforeStart.currentCapture(id: expired.id)?.taskPlanning?.focusSession == original,
+                   "An expired countdown remains unchanged on disk before start")
+
+        coordinator.start(); coordinator.start()
+        try await wait("Startup reconciles the saved expiry") { announced.contains(expired.id) }
+        try await settleEvents()
+        let afterStart = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { afterStart.cancelArchiveRepair() }
+        try expect(announced == [expired.id] && expired.taskPlanning?.focusSession?.completedAlertID != nil
+                   && afterStart.currentCapture(id: expired.id)?.taskPlanning == expired.taskPlanning,
+                   "Idempotent start reconciles and durably announces the saved expiry exactly once")
+
+        let timed = try store.createTask(text: "Nearest native timer", planning: TaskPlanning(effortMinutes: 1))
+        try store.setTaskFocus(timed, session: TaskFocusSession(remainingSeconds: 60,
+            endAt: clock.addingTimeInterval(0.2)))
+        try await wait("A live task arms the native expiry timer") { coordinator.hasScheduledExpiry }
+        clock = clock.addingTimeInterval(1)
+        try await wait("Native timer reconciles the nearest deadline") { announced.contains(timed.id) }
+        try expect(announced.filter { $0 == timed.id }.count == 1
+                   && timed.taskPlanning?.focusSession?.isRunning == false,
+                   "The started native timer expires its exact task once")
+
+        let activated = try store.createTask(text: "Application activation", planning: TaskPlanning(effortMinutes: 1))
+        try store.setTaskFocus(activated, session: TaskFocusSession(remainingSeconds: 60,
+            endAt: clock.addingTimeInterval(3_600)))
+        try await wait("Activation fixture is armed") { coordinator.hasScheduledExpiry }
+        try await settleEvents()
+        clock = clock.addingTimeInterval(3_601)
+        applicationEvents.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        try await wait("Injected application event reconciles a clock jump") { announced.contains(activated.id) }
+        try expect(activated.taskPlanning?.focusSession?.isRunning == false,
+                   "Application events come from the injected event center")
+
+        let waking = try store.createTask(text: "Workspace wake", planning: TaskPlanning(effortMinutes: 1))
+        try store.setTaskFocus(waking, session: TaskFocusSession(remainingSeconds: 60,
+            endAt: clock.addingTimeInterval(3_600)))
+        try await wait("Wake fixture is armed") { coordinator.hasScheduledExpiry }
+        try await settleEvents()
+        clock = clock.addingTimeInterval(3_601)
+        workspaceEvents.post(name: NSWorkspace.didWakeNotification, object: nil)
+        try await wait("Injected workspace event reconciles a wake") { announced.contains(waking.id) }
+        try expect(waking.taskPlanning?.focusSession?.isRunning == false,
+                   "Workspace events come from their separately injected event center")
+
+        let stopped = try store.createTask(text: "Retained after shutdown", planning: TaskPlanning(effortMinutes: 1))
+        try store.setTaskFocus(stopped, session: TaskFocusSession(remainingSeconds: 60,
+            endAt: clock.addingTimeInterval(3_600)))
+        try await wait("Shutdown fixture owns a real timer") { coordinator.hasScheduledExpiry }
+        let stoppedValue = stopped.taskPlanning?.focusSession
+        coordinator.shutdown(); coordinator.shutdown(); coordinator.start()
+        clock = clock.addingTimeInterval(3_601)
+        applicationEvents.post(name: .NSSystemClockDidChange, object: nil)
+        workspaceEvents.post(name: NSWorkspace.didWakeNotification, object: nil)
+        _ = try store.createNote(text: "A later store publication")
+        coordinator.reconcile(at: clock)
+        try await settleEvents()
+        let afterShutdown = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { afterShutdown.cancelArchiveRepair() }
+        try expect(!coordinator.hasScheduledExpiry && stopped.taskPlanning?.focusSession == stoppedValue
+                   && afterShutdown.currentCapture(id: stopped.id)?.taskPlanning?.focusSession == stoppedValue,
+                   "Terminal shutdown cancels its timer and ignores later events, publications and commands")
+
+        let queuedStore = try CaptureStore(root: root.appendingPathComponent("Queued"), repairArchiveOnOpen: false)
+        defer { queuedStore.cancelArchiveRepair() }
+        let queued = try queuedStore.createTask(text: "Canceled startup", planning: TaskPlanning(effortMinutes: 1))
+        try queuedStore.setTaskFocus(queued, session: TaskFocusSession(remainingSeconds: 60,
+            endAt: clock.addingTimeInterval(-1)))
+        let queuedValue = queued.taskPlanning?.focusSession
+        let canceled = TaskFocusCoordinator(store: queuedStore, applicationEvents: applicationEvents,
+            workspaceEvents: workspaceEvents, now: { clock })
+        canceled.start(); canceled.shutdown()
+        try await settleEvents()
+        let afterCanceled = try CaptureStore(root: queuedStore.root, repairArchiveOnOpen: false)
+        defer { afterCanceled.cancelArchiveRepair() }
+        try expect(queued.taskPlanning?.focusSession == queuedValue && !canceled.hasScheduledExpiry
+                   && afterCanceled.currentCapture(id: queued.id)?.taskPlanning?.focusSession == queuedValue,
+                   "Shutdown invalidates a startup refresh that has not reached its main-actor turn")
+    }
+
+    @MainActor static func main() async throws {
         var checks = 0
         func expect(_ value: Bool, _ message: String) throws {
             checks += 1
@@ -20,6 +148,7 @@ import Foundation
         }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinFocus-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
+        try await verifyLifecycle(root.appendingPathComponent("Lifecycle"), expect: expect)
         let store = try CaptureStore(root: root.appendingPathComponent("Live"))
         let preferences = UserDefaults(suiteName: "DaBinFocus.\(UUID())")!
         let previews = PreviewService(store: store, defaults: preferences)
@@ -61,6 +190,7 @@ import Foundation
         try expect(reopenedTask.taskPlanning?.focusSession == task.taskPlanning?.focusSession, "Restart preserves countdown without resetting time")
         var expiryEvents = 0
         let lifecycle = TaskFocusCoordinator(store: store)
+        defer { lifecycle.shutdown() }
         lifecycle.onExpired = { expiryEvents += $0.count }
         lifecycle.reconcile(at: now.addingTimeInterval(1800))
         try expect(task.taskPlanning?.focusSession?.remainingSeconds == 0
@@ -71,6 +201,7 @@ import Foundation
         try expect(second.taskPlanning?.focusSession?.isRunning == true, "Independent longer task remains running")
         lifecycle.reconcile(at: now.addingTimeInterval(1801))
         try expect(expiryEvents == 1, "Repeated reconciliation does not write or announce expired sessions again")
+        try expect(!lifecycle.hasScheduledExpiry, "An explicit reconciliation does not start background timers")
         try expect(state.toggleTaskFocus(task, at: now.addingTimeInterval(1802)), "An elapsed timer restarts")
         try expect(task.taskPlanning?.focusSession?.remainingSeconds == 1500, "Restart restores configured full duration")
         let previous = task.taskPlanning

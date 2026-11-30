@@ -85,7 +85,7 @@ private struct Fixtures: Decodable { let entries: [FixtureEntry]; let cases: [Fi
     }
 
     @MainActor private static func checkTextFilterAndSearch() throws {
-        try expect(CaptureFilter.allCases == [.all, .text, .links, .files, .media, .tasks],
+        try expect(CaptureFilter.allCases == [.all, .text, .links, .files, .media, .tasks, .pdfs, .images, .voice],
                    "Text filter is immediately before Links in the visible filter order")
         try expect(CaptureFilter.text.includes(.text), "Text filter accepts plain-text captures")
         for kind in CaptureKind.allCases where kind != .text {
@@ -233,6 +233,18 @@ private struct Fixtures: Decodable { let entries: [FixtureEntry]; let cases: [Fi
         for (name, kind) in fileCases { try expect(CaptureClassifier.fileKind(filename: name) == kind, "File kind for \(name)") }
         try expect(CaptureFilter.files.includes(.ai) && !CaptureFilter.files.includes(.text), "File filter scope")
         try expect(CaptureFilter.media.includes(.image) && CaptureFilter.media.includes(.video), "Media filter scope")
+        let audio = Capture(kind: .file, originalFilename: "Review.m4a", title: "Fictional review")
+        try expect(!CaptureFilter.voice.includes(audio), "An imported audio file is distinct from a voice caption")
+        audio.setVoiceMetadata(VoiceCaptionMetadata(duration: 20, sources: [.microphone]))
+        try expect(CaptureFilter.voice.includes(audio) && CaptureFilter.files.includes(audio), "A recorded voice memo is reachable under Voice and Files")
+        for (path, expected) in [("client/Reviewed.PDF", CaptureFilter.pdfs), ("client/Proof.PNG", .images)] {
+            let work = AIWorkMetadata(source: "Codex", workspace: "Fictional", threadID: "sample",
+                threadTitle: "Sample", parentThreadID: nil, turnID: "one", occurredAt: Date(), prompt: "Create a proof",
+                outputID: "output", path: path, operation: "created")
+            let reference = Capture(kind: .text, title: "Proof", aiWork: work)
+            try expect(expected.includes(reference) && CaptureFilter.files.includes(reference) && !CaptureFilter.text.includes(reference),
+                       "A reference-only AI file filters by its recorded deliverable type")
+        }
         try checkTextFilterAndSearch()
         try checkTasksFilterAndSearch()
         try checkCachedOriginalSearch()

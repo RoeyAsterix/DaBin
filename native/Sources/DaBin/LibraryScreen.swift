@@ -34,8 +34,12 @@ struct LibraryScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if workspace.mode != .collection || state.libraryProject == nil
-                || tutorialTargets.contains(.projectModes) { controls }
+            if workspaceStyle == .orbit {
+                if tutorialTargets.contains(.projectModes) { modeStrip }
+                if workspace.mode != .scratchpad && (workspace.mode != .collection || workspace.showsOrbitProjectBoard || state.libraryProject == nil) {
+                    orbitFilters
+                }
+            } else if workspace.mode != .collection || state.libraryProject == nil || tutorialTargets.contains(.projectModes) { controls }
             if let error = workspace.error {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .font(.system(size: 11)).foregroundStyle(Palette.task)
@@ -49,7 +53,9 @@ struct LibraryScreen: View {
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else { ScratchpadView(state: state, workspace: workspace) }
             } else if workspace.mode == .collection {
-                if let project = state.libraryProject {
+                if workspaceStyle == .orbit && workspace.showsOrbitProjectBoard {
+                    OrbitProjectBoard(state: state)
+                } else if let project = state.libraryProject {
                     ProjectWorkspaceView(state: state, project: project, showsSearchEntry: false).id(project)
                 } else {
                     ExplorerScreen(state: state, showsSearchEntry: false)
@@ -77,30 +83,7 @@ struct LibraryScreen: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) {
-                ForEach(WorkspaceMode.allCases) { mode in
-                    Button { state.navigateWorkspaceMode(mode) } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: mode.symbol).font(.system(size: 13, weight: .medium)).accessibilityHidden(true)
-                            Text(mode.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                        }.padding(.horizontal, workspaceStyle == .bubble ? 5 : 0)
-                         .frame(maxWidth: .infinity, minHeight: 32)
-                            .contentShape(RoundedRectangle(cornerRadius: 10))
-                    }.buttonStyle(.plain).disabled(state.isNavigationBlocked)
-                        .foregroundStyle(workspace.mode == mode ? Palette.foreground : Palette.muted)
-                        .background {
-                            if workspaceStyle == .bubble {
-                                if workspace.mode == mode { DaBinBubbleSurface(tint: accent, role: .control) }
-                            } else { RoundedRectangle(cornerRadius: 7).fill(workspace.mode == mode ? Palette.surface : .clear) }
-                        }
-                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(workspaceStyle == .classic && workspace.mode == mode ? Palette.line : .clear, lineWidth: 0.6))
-                        .accessibilityLabel(mode.title).accessibilityIdentifier("workspace-mode-\(mode.rawValue)")
-                        .accessibilityAddTraits(workspace.mode == mode ? .isSelected : [])
-                        .buddyHelp(mode == .scratchpad ? "Autosaving notes for this project" : "Open \(mode.title)")
-                }
-            }
-            .padding(3).background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 9))
-            .daBinTutorialAnchor(.projectModes)
+            modeStrip
             if workspace.mode != .scratchpad {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 4) {
@@ -115,6 +98,50 @@ struct LibraryScreen: View {
                 }
             }
         }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
+    }
+
+    private var modeStrip: some View {
+        HStack(spacing: 4) {
+                ForEach(WorkspaceMode.allCases) { mode in
+                    Button { state.navigateWorkspaceMode(mode) } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: mode.symbol).font(.system(size: 13, weight: .medium)).accessibilityHidden(true)
+                            Text(mode.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                        }.padding(.horizontal, workspaceStyle.usesRoundedSurfaces ? 5 : 0)
+                         .frame(maxWidth: .infinity, minHeight: 32)
+                            .contentShape(RoundedRectangle(cornerRadius: 10))
+                    }.buttonStyle(.plain).disabled(state.isNavigationBlocked)
+                        .foregroundStyle(workspace.mode == mode ? Palette.foreground : Palette.muted)
+                        .background {
+                            if workspaceStyle.usesRoundedSurfaces {
+                                if workspace.mode == mode { DaBinBubbleSurface(tint: accent, role: .control) }
+                            } else { RoundedRectangle(cornerRadius: 7).fill(workspace.mode == mode ? Palette.surface : .clear) }
+                        }
+                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(workspaceStyle == .classic && workspace.mode == mode ? Palette.line : .clear, lineWidth: 0.6))
+                        .accessibilityLabel(mode.title).accessibilityIdentifier("workspace-mode-\(mode.rawValue)")
+                        .accessibilityAddTraits(workspace.mode == mode ? .isSelected : [])
+                        .buddyHelp(mode == .scratchpad ? "Autosaving notes for this project" : "Open \(mode.title)")
+                }
+            }
+            .padding(3).background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 9))
+            .daBinTutorialAnchor(.projectModes)
+    }
+
+    private var orbitFilters: some View {
+        HStack(spacing: 6) {
+            DaBinMenu(.filters) {
+                ForEach(CaptureFilter.allCases) { filter in
+                    DaBinMenuAction(filter.title, systemImage: state.filter == filter ? "checkmark" : filter.buddySymbol) {
+                        state.filter = filter
+                    }
+                }
+            } label: { Label(state.filter == .all ? "All types" : state.filter.title, systemImage: "line.3.horizontal.decrease") }
+                .accessibilityLabel("Filter project cards by type")
+            Spacer(minLength: 0)
+            metadataFilterControls
+        }
+        .font(.system(size: 11, weight: .medium))
+        .padding(.horizontal, 12).padding(.vertical, 2)
     }
 
     private var metadataFilterControls: some View {
@@ -182,12 +209,12 @@ struct LibraryScreen: View {
                     .accessibilityIdentifier("workspace-export-shelf")
                     .buddyHelp("Review the \(items.count) shown Shelf items before copying or exporting")
             }.disabled(shelfCapture.isBusy)
-        }.padding(workspaceStyle == .bubble ? 8 : 12)
+        }.padding(workspaceStyle.usesRoundedSurfaces ? 8 : 12)
             .background {
-                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card).opacity(targeted ? 1 : 0.7) }
+                if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .card).opacity(targeted ? 1 : 0.7) }
                 else { RoundedRectangle(cornerRadius: 12).fill(accent.opacity(targeted ? 0.13 : 0.04)) }
             }
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : accent.opacity(targeted ? 0.7 : 0.2), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : accent.opacity(targeted ? 0.7 : 0.2), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
             .padding(.horizontal, 16).padding(.bottom, 8)
             .onDrop(of: TaskAttachmentTypes.identifiers, isTargeted: $targeted) { shelfCapture.receive($0) }
             .accessibilityElement(children: .contain)

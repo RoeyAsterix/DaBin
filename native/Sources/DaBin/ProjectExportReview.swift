@@ -26,8 +26,16 @@ struct ReviewedFileExport: Sendable {
 @MainActor enum ProjectExportReview {
     typealias ReviewDocument = @MainActor (ProjectWorkspaceExportDocument) async throws -> ProjectWorkspaceExportDocument?
 
+    private static func presentingWorkspace() -> NSWindow? {
+        // Accessibility can invoke Export without making the nonactivating
+        // workspace key. Never attach its review to a robot, menu or save panel.
+        if let workspace = NSApp.keyWindow as? DailyCapturePanel, workspace.isVisible { return workspace }
+        // orderedWindows is the scripting list and omits panels such as the workspace.
+        return NSApp.windows.first { $0 is DailyCapturePanel && $0.isVisible }
+    }
+
     static func present(_ document: ProjectWorkspaceExportDocument) async throws -> ProjectWorkspaceExportDocument? {
-        let parent = NSApp.keyWindow ?? NSApp.mainWindow
+        let parent = presentingWorkspace()
         let prepared = try await ProjectWorkspaceExport.prepareForReview(document)
         try Task.checkCancellation()
         let summary = document.scope.title + " · " + (document.project ?? "Across projects")
@@ -38,7 +46,7 @@ struct ReviewedFileExport: Sendable {
     }
 
     static func files(_ entries: [ShelfExportEntry], scope: String) async throws -> ReviewedFileExport? {
-        let parent = NSApp.keyWindow ?? NSApp.mainWindow
+        let parent = presentingWorkspace()
         try Task.checkCancellation()
         let worker = Task.detached(priority: .utility) {
             var staged: [ShelfExportEntry] = []

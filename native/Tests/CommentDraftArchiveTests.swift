@@ -1,11 +1,20 @@
+import Combine
 import Foundation
+
+@MainActor private final class WeakCachedDraft {
+    weak var draft: CaptureDraft?
+    weak var publisher: ObservableObjectPublisher?
+    init(_ draft: CaptureDraft) { self.draft = draft; publisher = draft.objectWillChange }
+}
 
 @MainActor private final class CommentDraftNotifications: ReminderNotificationClient {
     private(set) var calls = 0
+    private(set) var permissionRequests = 0
+    private(set) var additions = 0
     func authorization() async -> ReminderAuthorization { calls += 1; return .denied }
-    func requestAuthorization() async throws -> Bool { calls += 1; return false }
+    func requestAuthorization() async throws -> Bool { calls += 1; permissionRequests += 1; return false }
     func pending() async -> [ScheduledReminder] { calls += 1; return [] }
-    func add(_ reminder: ScheduledReminder) async throws { calls += 1 }
+    func add(_ reminder: ScheduledReminder) async throws { calls += 1; additions += 1 }
     func removePending(_ identifiers: [String]) { calls += 1 }
     func removeDelivered(_ identifiers: [String]) { calls += 1 }
 }
@@ -26,7 +35,116 @@ import Foundation
         try composerIntegration(root.appendingPathComponent("AppState"))
         try await captionTitleIntegration(root.appendingPathComponent("CaptionTitles"))
         try pendingChecklistIntegration(root.appendingPathComponent("Checklist"))
+        try await cleanDraftCacheIntegration(root.appendingPathComponent("CleanDraftCache"))
         print("PASS: \(checks) draft recovery checks; legacy compatibility, oversized project-note recovery, malformed-key preservation, composer/edit identity, posting/failure and unrelated task-draft preservation.")
+    }
+
+    @MainActor private static func cleanDraftCacheIntegration(_ root: URL) async throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let captures = (0..<600).map { index in
+            Capture(capturedAt: Date(timeIntervalSince1970: 1_760_000_000 + Double(index)),
+                kind: index.isMultiple(of: 2) ? .text : .task,
+                originalText: "Fictional cache record \(index)", title: "Fictional cache record \(index)")
+        }
+        try CaptureRepository(root: root).save(captures)
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let suite = "DaBin.CleanDraftCache.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.set(false, forKey: PreviewService.linkPreviewPreference)
+        defer { defaults.removePersistentDomain(forName: suite); store.cancelArchiveRepair() }
+        let previews = PreviewService(store: store, defaults: defaults)
+        defer { previews.shutdown() }
+        let client = CommentDraftNotifications()
+        func makeState() -> AppState {
+            AppState(store: store, previews: previews,
+                reminders: ReminderService(store: store, client: client),
+                reMarkableSync: ReMarkableSyncController(store: store, defaults: defaults),
+                aiWorkSync: AIWorkSyncController(store: store, defaults: defaults))
+        }
+        let state = makeState()
+        defer { state.shutdownNotificationPresentation(); state.focusSessions.shutdown(); state.autoCapture.shutdown() }
+        let weakDrafts = store.captures.map { WeakCachedDraft(state.detailDraft(for: $0)) }
+        try expect(weakDrafts.filter { $0.draft != nil }.count <= 100 && weakDrafts[0].draft == nil,
+                   "Browsing clean records retains only a bounded recent editor cache")
+        try expect(weakDrafts.filter { $0.draft == nil }.allSatisfy { $0.publisher == nil },
+                   "Evicted clean editors release their Combine publishers instead of retaining session-long subscriptions")
+        try expect(!state.hasUnsavedDrafts, "Cache retirement never invents authored edits")
+        let reserved = Array(store.captures.prefix(20))
+        let externalCapture = reserved[0]
+        let externalEditor = state.detailDraft(for: externalCapture)
+        let dirtyCapture = reserved.first { $0.isTask && $0.id != externalCapture.id }!
+        let pendingTitle = String(repeating: "x", count: 2_001)
+        let pendingChecklist = String(repeating: "s", count: 501)
+        let pendingComment = "  Pending reply — café שלום\nSecond line"
+        let expectedCommentID = UUID()
+        let weakDirty: WeakCachedDraft
+        do {
+            let dirty = state.detailDraft(for: dirtyCapture)
+            dirty.title = pendingTitle
+            dirty.pendingChecklistText = pendingChecklist
+            dirty.commentComposer = pendingComment
+            dirty.editingCommentID = expectedCommentID
+            dirty.reminderEnabled = true
+            dirty.reminderDate = Date().addingTimeInterval(3_600)
+            weakDirty = WeakCachedDraft(dirty)
+        }
+        let historyCapture = reserved[4]
+        state.openCaptureDetails(historyCapture.id)
+        let historyDraft = WeakCachedDraft(state.selectedDraft!)
+        state.selectedDraft!.taskDetailExpandedSections = ["comments"]
+        state.openCaptureDetails(reserved[5].id)
+        let conversion = reserved.first { !$0.isTask && ![externalCapture.id, dirtyCapture.id,
+            historyCapture.id, reserved[5].id].contains($0.id) }!
+        state.convertToTask(conversion)
+        let convertedDraft = WeakCachedDraft(state.detailDraft(for: conversion))
+        func churn() {
+            for capture in store.captures.dropFirst(20) { _ = state.detailDraft(for: capture) }
+        }
+        churn()
+        try expect(state.detailDraft(for: externalCapture) === externalEditor,
+                   "An externally retained task or extended editor keeps its identity across cache pressure")
+        state.back()
+        try expect(historyDraft.draft != nil && state.selectedDraft === historyDraft.draft
+                   && state.selectedDraft?.taskDetailExpandedSections == ["comments"],
+                   "Clean history restores the same editor and disclosure state after cache pressure")
+        try expect(convertedDraft.draft != nil && state.canUndoTaskConversion,
+                   "The last conversion keeps its clean undo owner outside the recent cache")
+        convertedDraft.draft!.pendingChecklistText = "Pending conversion step"
+        try expect(!state.canUndoTaskConversion, "Pending edits still block conversion undo after cache pressure")
+        externalEditor.commentComposer = "An edit made after the other clean records were visited"
+        state.flushPendingDraftsForWindowInteraction()
+        let recovery = DraftArchive(root: root).load()!
+        let recoveredExternal = recovery.details.first { $0.captureID == externalCapture.id }
+        let recoveredDirty = recovery.details.first { $0.captureID == dirtyCapture.id }
+        try expect(recoveredExternal?.commentComposer == externalEditor.commentComposer,
+                   "The retained editor's observers still persist edits made after cache pressure")
+        try expect(weakDirty.draft != nil && recoveredDirty?.title?.count == 2_001
+                   && recoveredDirty?.pendingChecklistText?.count == 501
+                   && recoveredDirty?.commentComposer == pendingComment
+                   && recoveredDirty?.editingCommentID == expectedCommentID
+                   && recoveredDirty?.reminderEnabled == true && state.removalDiscardsEdits(dirtyCapture),
+                   "Dirty, invalid, comment-edit and reminder work stays recoverable and deletion-protected")
+        let reopened = makeState()
+        defer { reopened.shutdownNotificationPresentation(); reopened.focusSessions.shutdown(); reopened.autoCapture.shutdown() }
+        let restored = reopened.detailDraft(for: dirtyCapture)
+        try expect(restored.title == pendingTitle && restored.pendingChecklistText == pendingChecklist
+                   && restored.commentComposer == pendingComment && restored.editingCommentID == expectedCommentID,
+                   "Cache pressure does not change exact draft recovery after restart")
+        let retiredCapture = reserved[19]
+        let retiredEditor = state.detailDraft(for: retiredCapture)
+        await state.removeCapture(retiredCapture)
+        state.persistDrafts()
+        let recoveryURL = root.appendingPathComponent("Drafts.json")
+        let before = try FileManager.default.attributesOfItem(atPath: recoveryURL.path)[.systemFileNumber] as? NSNumber
+        retiredEditor.commentComposer = "A detached deleted editor must not schedule another archive write"
+        state.flushPendingDraftsForWindowInteraction()
+        try await Task.sleep(for: .milliseconds(200))
+        let after = try FileManager.default.attributesOfItem(atPath: recoveryURL.path)[.systemFileNumber] as? NSNumber
+        try expect(before != nil && before == after
+                   && DraftArchive(root: root).load()?.details.contains { $0.captureID == retiredCapture.id } == false,
+                   "Deleting an externally held editor retires its observers and queued persistence without resurrection")
+        try expect(client.permissionRequests == 0 && client.additions == 0,
+                   "Draft-cache checks never request notification permission or schedule reminders")
     }
 
     @MainActor private static func boundedRecoveryFiles(_ root: URL) throws {

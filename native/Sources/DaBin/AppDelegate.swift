@@ -8,7 +8,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var application: ApplicationCoordinator?
     private let reopenDailyOverride: (() -> Void)?
     private var isFinishingVoiceForQuit = false
-    private let voiceQuit = VoiceQuitCoordinator()
 
     init(reopenDaily: (() -> Void)? = nil) {
         reopenDailyOverride = reopenDaily
@@ -39,30 +38,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if let state = application?.state,
-           state.voiceRecording.hasActiveSession || state.voiceTranscription.isBusy || voiceQuit.isRunning || isFinishingVoiceForQuit {
+        if let application,
+           application.voiceTermination.needsQuiescence || isFinishingVoiceForQuit {
             guard !isFinishingVoiceForQuit else { return .terminateCancel }
             isFinishingVoiceForQuit = true
-            let recordingWasActive = state.voiceRecording.hasActiveSession
+            let state = application.state
             Task { @MainActor [weak self] in
                 guard let self else {
                     sender.reply(toApplicationShouldTerminate: false)
                     return
                 }
-                let outcome = await self.voiceQuit.wait {
-                    if recordingWasActive { await state.voiceRecording.stopAndSave() }
-                    // The interruption callback may already own the save. Keep
-                    // its transaction ahead of transcription shutdown, even if
-                    // this quit attempt times out while that work continues.
-                    await VoiceQuitCoordinator.waitUntilSaved(state.voiceRecording.$isSaving)
-                    await state.voiceTranscription.shutdown()
-                    return !state.voiceRecording.hasActiveSession &&
-                        (!recordingWasActive || state.voiceRecording.savedCaptureID != nil || state.voiceRecording.phase == .idle)
-                }
+                let outcome = await application.prepareForTermination()
                 self.isFinishingVoiceForQuit = false
                 sender.reply(toApplicationShouldTerminate: false)
-                if outcome == .completed(true), !self.voiceQuit.isRunning,
-                   !state.voiceRecording.hasActiveSession, !state.voiceTranscription.isBusy {
+                if outcome == .completed(true), application.voiceTermination.isQuiescent {
                     // Re-enter normal draft/import checks only for this live
                     // attempt. A late producer completion never auto-quits.
                     sender.terminate(nil)
@@ -104,8 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         application?.state.persistDrafts()
-        application?.state.voiceTranscription.cancel()
-        application?.shutdown()
+        application?.processWillTerminate()
         application = nil
     }
 

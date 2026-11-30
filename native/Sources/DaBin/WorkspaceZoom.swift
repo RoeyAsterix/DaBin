@@ -28,6 +28,7 @@ import Combine
         }
     }
     private static var pending: [ObjectIdentifier: PendingFrame] = [:]
+    private static var applying: [ObjectIdentifier: PendingFrame] = [:]
 
     static func apply(frame: NSRect, to window: NSWindow, coalescing: Bool = false,
                       willApply: @escaping () -> Void = {}, didApply: @escaping () -> Void = {}) {
@@ -92,7 +93,8 @@ import Combine
     /// Every commit or cancellation invalidates that view again, so no pending
     /// content update can be lost when a gesture ends or its frame is replaced.
     static func deferLayoutIfResizing(_ view: NSView) -> Bool {
-        guard let window = view.window, let request = pending[ObjectIdentifier(window)],
+        guard let window = view.window,
+              let request = pending[ObjectIdentifier(window)] ?? applying[ObjectIdentifier(window)],
               request.window === window else { return false }
         request.deferredLayouts[ObjectIdentifier(view)] = WeakLayoutView(view)
         return true
@@ -100,9 +102,21 @@ import Combine
     static func hasPendingFrame(for window: NSWindow) -> Bool { pending[ObjectIdentifier(window)] != nil }
 
     private static func commit(_ request: PendingFrame) {
-        request.invalidateDeferredLayouts()
         guard let window = request.window, window.frame != request.frame,
-              request.previewIsCurrent?() != false else { return }
+              request.previewIsCurrent?() != false else {
+            request.invalidateDeferredLayouts()
+            return
+        }
+        let id = ObjectIdentifier(window)
+        let previous = applying[id]
+        applying[id] = request
+        defer {
+            applying[id] = previous
+            request.invalidateDeferredLayouts()
+        }
+        // NSWindow can synchronously lay out its content while changing frame.
+        // Keep the same ownership through that traversal, then invalidate the
+        // host once at its final size. A newly queued resize keeps its own entry.
         request.willApply()
         window.setFrame(request.frame, display: false)
         request.didApply()

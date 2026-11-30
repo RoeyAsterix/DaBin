@@ -12,6 +12,7 @@ struct TodayTaskCard: View {
     var onMove: (Int, Int) -> Void = { _, _ in }
     var onOpen: (() -> Void)? = nil
     var isPreviewed = false
+    var showsInlineOrbitDetail = false
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
@@ -31,21 +32,11 @@ struct TodayTaskCard: View {
     }
 
     var body: some View {
-        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble) { cardContent }
-        .captureCardPadding(style: workspaceStyle, role: capture.isTask ? .task : .card, classic: 12)
-        .captureCardOpenBackground(state: state, capture: capture, open: onOpen)
-        .projectCardBackground(workspace: state.workspace,
-                               projectName: workspaceStyle == .bubble ? ExplorerQuery.project(of: capture, in: state.store.captures) : nil,
-                               cornerRadius: 12, bubbleRole: capture.isTask ? .task : .card, completed: capture.isCompleted)
-        .overlay {
-            if workspaceStyle == .classic {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(isPreviewed ? accent : running ? accent.opacity(0.55) : Palette.line,
-                                  lineWidth: isPreviewed ? 1.8 : running ? 1 : 0.7)
-                    .allowsHitTesting(false)
-            } else if isPreviewed {
-                DaBinBubbleShape(role: capture.isTask ? .task : .card)
-                    .strokeBorder(accent, lineWidth: 1.8).allowsHitTesting(false)
+        Group {
+            if workspaceStyle == .orbit {
+                orbitCard
+            } else {
+                standardCard
             }
         }
         .workspaceZoomItem("capture:" + capture.id.uuidString)
@@ -58,6 +49,123 @@ struct TodayTaskCard: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: capture.isCompleted)
     }
 
+    private var standardCard: some View {
+        CaptureCardWidthLayout(fitsContent: workspaceStyle.usesRoundedSurfaces) { cardContent }
+        .captureCardPadding(style: workspaceStyle, role: capture.isTask ? .task : .card, classic: 12)
+        .captureCardOpenBackground(state: state, capture: capture, open: onOpen)
+        .projectCardBackground(workspace: state.workspace,
+                               projectName: workspaceStyle.usesRoundedSurfaces ? ExplorerQuery.project(of: capture, in: state.store.captures) : nil,
+                               cornerRadius: 12, bubbleRole: capture.isTask ? .task : .card, completed: capture.isCompleted)
+        .overlay {
+            if workspaceStyle == .classic {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isPreviewed ? accent : running ? accent.opacity(0.55) : Palette.line,
+                                  lineWidth: isPreviewed ? 1.8 : running ? 1 : 0.7)
+                    .allowsHitTesting(false)
+            } else if isPreviewed {
+                DaBinBubbleShape(role: capture.isTask ? .task : .card)
+                    .strokeBorder(accent, lineWidth: 1.8).allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var orbitCard: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .top, spacing: 5) {
+                CaptionSelectionButton(state: state, captures: [capture])
+                Button {
+                    if let onOpen { onOpen() } else { state.openCapture(capture.id) }
+                } label: {
+                    orbitSummary
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 35, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).layoutPriority(1)
+                .accessibilityValue(isPreviewed ? "Showing details" : "")
+                .accessibilityIdentifier("\(capture.isTask ? "today-plan-task" : "today-follow-up-open")-\(capture.id.uuidString)")
+                completion
+                more
+            }
+            if showsInlineOrbitDetail {
+                Divider()
+                OrbitTaskInlineDetail(state: state, capture: capture)
+            }
+            CaptureConversionUndo(state: state, capture: capture)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .captureCardOpenBackground(state: state, capture: capture, open: onOpen)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.surface))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(isPreviewed ? accent.opacity(0.7) : Palette.line.opacity(0.6))
+                .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private var orbitSummary: some View {
+        let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: attachments)
+        if let media, media.aiWork?.path != nil {
+            AIWorkSavedCardFile(store: state.store, capture: media, showsRetention: false) { content, retention in
+                HStack(spacing: 8) {
+                    Group {
+                        if case .image(let decoded) = content {
+                            Image(decorative: decoded.image, scale: 1).resizable().scaledToFit()
+                        } else { Image(systemName: "doc").foregroundStyle(Palette.muted) }
+                    }
+                    .frame(width: zoom.value(34), height: zoom.value(36)).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        orbitHeading
+                        if case .loading = content {
+                            Text("Checking saved copy…").daBinFont(11).foregroundStyle(Palette.muted)
+                        } else {
+                            Text(verbatim: retention.label).daBinFont(11).foregroundStyle(Palette.muted)
+                        }
+                        if media.aiApproval != nil {
+                            Label("Approved", systemImage: "checkmark.seal").daBinFont(11).foregroundStyle(Palette.completed)
+                        }
+                    }
+                }
+            }
+        } else {
+            HStack(spacing: 8) {
+                if let media {
+                    CaptureCardThumbnail(store: state.store, capture: media, compactFallback: true)
+                        .frame(width: zoom.value(34), height: zoom.value(36))
+                        .clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
+                }
+                orbitHeading
+            }
+        }
+    }
+
+    private var orbitHeading: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: title).daBinFont(13, weight: .semibold)
+                .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
+                .strikethrough(capture.isCompleted).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if let schedule = orbitSchedule {
+                Text(verbatim: schedule).daBinFont(11).foregroundStyle(Palette.muted)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var orbitSchedule: String? {
+        if let deadline = capture.taskPlanning?.deadline {
+            return "Due " + deadline.formatted(date: .abbreviated, time: .shortened)
+        }
+        if let day = capture.taskPlanning?.plannedDay {
+            let label = plannedToday ? "Today" : prettyDay(day)
+            return label + (capture.taskPlanning?.plannedTime.map { " · " + $0 } ?? "")
+        }
+        if let reminder = capture.reminderAt {
+            return "Reminder · " + reminder.formatted(date: .abbreviated, time: .shortened)
+        }
+        return nil
+    }
+
     private var cardContent: some View {
         let header = CaptureCardHeader(state: state, capture: capture, showsIdentity: !hasSteps, open: onOpen) {
             CaptionSelectionButton(state: state, captures: [capture])
@@ -68,8 +176,8 @@ struct TodayTaskCard: View {
             showsMedia: false, showsAttachments: false, hasInlineTaskSteps: hasSteps,
             openIdentifier: "\(capture.isTask ? "today-plan-task" : "today-follow-up-open")-\(capture.id.uuidString)",
             open: onOpen, openComments: onOpen)
-        return VStack(alignment: .leading, spacing: workspaceStyle == .bubble ? 2 : 7) {
-            if workspaceStyle == .bubble {
+        return VStack(alignment: .leading, spacing: workspaceStyle.usesRoundedSurfaces ? 2 : 7) {
+            if workspaceStyle.usesRoundedSurfaces {
                 BubbleCardFace(header: header) { preview } details: {
                     text
                     if hasSteps { steps }
@@ -120,7 +228,7 @@ struct TodayTaskCard: View {
             else { state.completeFollowUp(capture) }
         } label: {
             if capture.isTask {
-                TaskCompletionSwitchLabel(isCompleted: capture.isCompleted, showsActionLabel: true)
+                TaskCompletionSwitchLabel(isCompleted: capture.isCompleted, showsActionLabel: workspaceStyle != .orbit)
             } else {
                 ZStack {
                     Circle().strokeBorder(Palette.muted.opacity(0.7), lineWidth: 1.4)
@@ -214,6 +322,53 @@ struct TodayTaskCard: View {
     }
 }
 
+/// Only the expanded row mounts a comment draft. It shares the native task
+/// editor's recoverable draft and opens the same originals as the detail pane.
+@MainActor private struct OrbitTaskInlineDetail: View {
+    let state: AppState
+    @ObservedObject var capture: Capture
+    @State private var draft: CaptureDraft?
+
+    var body: some View {
+        let children = state.store.attachments(for: capture)
+        let text = CaptureCardPreviewPolicy.contentText(capture, attachments: children)
+        VStack(alignment: .leading, spacing: 10) {
+            CaptureCardMedia(state: state, capture: capture, attachments: children)
+            if !text.isEmpty && text != CaptureCardPreviewPolicy.title(capture) {
+                Text(verbatim: text).daBinFont(13).textSelection(.enabled)
+                    .lineLimit(6).fixedSize(horizontal: false, vertical: true)
+            }
+            if let draft {
+                CaptureDetailPanels(state: state, capture: capture, draft: draft,
+                                    selection: .constant(.comments), showsTabs: false, inlineComments: true)
+            }
+            if let checklist = capture.taskPlanning?.checklist, !checklist.isEmpty {
+                TaskCardSteps(capture: capture, items: checklist) { item, done in
+                    state.setTaskChecklistItem(capture, itemID: item, completed: done)
+                }
+            }
+            CaptureCardAttachmentMenu(state: state, capture: capture, resolvedAttachments: children)
+            if capture.isTask && !capture.isCompleted {
+                TaskFocusControls(state: state, capture: capture, showsSchedule: false, taskCardStyle: true)
+            }
+            BuddyActionFlow(spacing: 8) {
+                Button(capture.isTask ? "Open task" : "Open follow-up", systemImage: "arrow.up.right") {
+                    state.openCapture(capture.id)
+                }.accessibilityIdentifier("orbit-task-action-open-" + capture.id.uuidString)
+                if capture.isTask {
+                    Button("Plan & steps", systemImage: "checklist") { state.openCapture(capture.id, focus: "task") }
+                        .accessibilityIdentifier("orbit-task-action-plan-" + capture.id.uuidString)
+                }
+                Button("Reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
+                    .accessibilityIdentifier("orbit-task-action-reminder-" + capture.id.uuidString)
+            }.buttonStyle(OrbitTaskDetailActionStyle())
+        }
+        .task(id: capture.id) { draft = state.detailDraft(for: capture) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("orbit-task-detail-" + capture.id.uuidString)
+    }
+}
+
 @MainActor private struct TaskCardSteps: View {
     @ObservedObject var capture: Capture
     let items: [TaskChecklistItem]
@@ -252,5 +407,17 @@ struct TodayTaskCard: View {
         .font(.system(size: zoom.fontSize(12, maximum: 18)))
         .onChange(of: capture.isMinimized) { _, _ in expanded = nil }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// Readable task actions wrap as whole controls at compact widths and high zoom.
+private struct OrbitTaskDetailActionStyle: ButtonStyle {
+    @Environment(\.daBinAccent) private var accent
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.daBinFont(13, weight: .medium)
+            .padding(.horizontal, 11).padding(.vertical, 8).frame(minHeight: 38)
+            .foregroundStyle(accent)
+            .background(accent.opacity(configuration.isPressed ? 0.18 : 0.08), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(accent.opacity(0.18)))
     }
 }

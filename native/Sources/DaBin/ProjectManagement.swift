@@ -141,11 +141,7 @@ enum ProjectManagementError: LocalizedError {
     /// Round-trip the versioned payload, rather than rebuilding a Capture,
     /// which would migrate optional legacy fields as an unrelated side effect.
     static func reassigned(_ snapshot: CaptureSnapshot, project: String?, updatedAt: Date) throws -> CaptureSnapshot {
-        let encoder = JSONEncoder()
-        var object = try JSONSerialization.jsonObject(with: encoder.encode(snapshot)) as! [String: Any]
-        object["projectName"] = project
-        object["updatedAt"] = updatedAt.timeIntervalSinceReferenceDate
-        return try JSONDecoder().decode(CaptureSnapshot.self, from: JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]))
+        try CaptureSnapshotPayload.reassigned(snapshot, project: project, updatedAt: updatedAt)
     }
 }
 

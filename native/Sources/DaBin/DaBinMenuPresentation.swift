@@ -79,6 +79,7 @@ private struct BubbleMenuRequest {
     let panel: AnyView
     let preferredEdge: Edge
     let dismiss: () -> Void
+    let ownsInput: () -> Bool
     var formIsPresented: (() -> Bool)?
     var relinquish: (() -> Void)?
 }
@@ -278,7 +279,10 @@ private struct BubbleHeaderMenu: View {
         let region = CGRect(x: placement.origin, y: headerBottom + 3, width: width, height: height)
         ZStack(alignment: .topLeading) {
             if activeID == request.id {
-                BubbleMenuOutsideClick(regions: [anchor, region], dismiss: request.relinquish ?? request.dismiss)
+                BubbleMenuOutsideClick(regions: [anchor, region],
+                    consumePrimaryClickIn: board.map { CGRect(x: $0.minX, y: headerBottom, width: $0.width,
+                                                              height: max(0, $0.maxY - headerBottom)) },
+                    ownsInput: request.ownsInput, dismiss: request.relinquish ?? request.dismiss)
                     .accessibilityHidden(true)
             }
             ScrollView(.vertical) {
@@ -395,19 +399,19 @@ private struct DaBinPopoverAnchor<Panel: View>: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let inline = options && hasHost && style == .bubble
+        let inline = options && hasHost && style.usesRoundedSurfaces
         // Always apply the same modifiers to the originating control. Its
         // keyboard focus and its enclosing native text editor survive a switch.
         content
             .background {
-                if !inline && (style == .bubble || returnClosesForm) {
+                if !inline && (style.usesRoundedSurfaces || returnClosesForm) {
                     BubblePopoverAnchorWindow(owner: owner).frame(width: 0, height: 0).accessibilityHidden(true)
                 }
             }
             .popover(isPresented: Binding(get: { presented && !inline }, set: { if !inline { presented = $0 } }),
                      arrowEdge: edge) {
                 DaBinPopoverSurface(content: panel().daBinBubbleMenuHost(
-                    formPresented: (style == .bubble || returnClosesForm) && !handlesMenuKeys ? $presented : nil,
+                    formPresented: (style.usesRoundedSurfaces || returnClosesForm) && !handlesMenuKeys ? $presented : nil,
                     returnClosesForm: returnClosesForm))
                     .environment(\.bubblePopoverOwner, owner)
                     .environment(\.daBinWorkspaceStyle, style)
@@ -421,6 +425,7 @@ private struct DaBinPopoverAnchor<Panel: View>: ViewModifier {
                     panel: AnyView(panel().environment(\.daBinWorkspaceStyle, style)
                         .environment(\.daBinAccent, accent).environment(\.colorScheme, scheme)),
                     preferredEdge: edge, dismiss: { if id == presentationID { presented = false } },
+                    ownsInput: { presented && id == presentationID },
                     formIsPresented: handlesMenuKeys ? nil : { presented && id == presentationID })])
             }
             .onChange(of: presented) { _, open in
@@ -512,7 +517,9 @@ private struct BubbleMenuLayer: View {
         }
         .background {
             if activeID == request.id {
-                BubbleMenuOutsideClick(dismiss: request.relinquish ?? request.dismiss)
+                BubbleMenuOutsideClick(regions: [anchor, CGRect(x: placement.origin, y: y, width: w, height: h)],
+                    consumePrimaryClickIn: CGRect(origin: .zero, size: board),
+                    ownsInput: request.ownsInput, dismiss: request.relinquish ?? request.dismiss)
                     .accessibilityHidden(true)
             }
         }
@@ -553,7 +560,9 @@ private struct BubbleResizeMarker: NSViewRepresentable {
 
         static func contains(_ pointInWindow: NSPoint, in window: NSWindow) -> Bool {
             guard let marker = markers.object(forKey: window), !marker.isHiddenOrHasHiddenAncestor else { return false }
-            return marker.visibleRect.contains(marker.convert(pointInWindow, from: nil))
+            // In a SwiftUI host visibleRect can extend to the entire board.
+            // Only the visible portion of the actual Expand control is exempt.
+            return marker.bounds.intersection(marker.visibleRect).contains(marker.convert(pointInWindow, from: nil))
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -1031,8 +1040,8 @@ private struct DaBinPopoverSurface<Content: View>: View {
         content
             .offset(y: revealed || reduceMotion ? 0 : -3)
             .opacity(revealed || reduceMotion ? 1 : 0.8)
-            .background(workspaceStyle == .bubble ? Color.clear : Palette.surface)
-            .presentationBackground(workspaceStyle == .bubble ? Palette.bubbleBackdrop : Palette.surface)
+            .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.surface)
+            .presentationBackground(workspaceStyle.usesRoundedSurfaces ? Palette.bubbleBackdrop : Palette.surface)
             .onAppear {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { revealed = true }
             }
@@ -1046,6 +1055,7 @@ enum DaBinMenuHeading: String, CaseIterable {
     case capture = "Capture actions", task = "Task actions", project = "Project actions", moreActions = "More actions"
     case projectChoice = "Choose a project", grouping = "Group captures", filters = "Filter captures"
     case attachments = "Attachments", files = "Saved files", taskChoice = "Attach to task"
+    case views = "Workspace views"
     case export = "Export and manage", timelineExport = "Timeline export", date = "Saved date"
     case source = "Source application", origin = "Capture origin", formatting = "Text and font"
     case aiTool = "AI tool", mcpServer = "MCP server"
@@ -1088,7 +1098,7 @@ struct DaBinChoiceMenu<Value: Hashable>: View {
     }
 
     var body: some View {
-        if style == .bubble && hasHost {
+        if style.usesRoundedSurfaces && hasHost {
             HStack(spacing: 5) {
                 if showsTitle { Text(title).accessibilityHidden(true) }
                 DaBinMenu(heading) {
@@ -1199,7 +1209,7 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
     }
 
     var body: some View {
-        if let navigation, workspaceStyle == .bubble {
+        if let navigation, workspaceStyle.usesRoundedSurfaces {
             Button {
                 navigation.push(heading.rawValue, AnyView(content()))
             } label: {
@@ -1212,7 +1222,7 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
             }
             .buttonStyle(BubbleMenuButtonStyle(dismiss: {}, selected: navigation.selected, submenu: heading.rawValue))
             .accessibilityLabel(heading.rawValue)
-        } else if workspaceStyle == .bubble, let attachment, attachment.heading == heading {
+        } else if workspaceStyle.usesRoundedSurfaces, let attachment, attachment.heading == heading {
             Button {
                 if attachment.isOpen { attachment.dismiss() }
                 else { attachment.present(AnyView(content()), accent) { triggerFocused = true } }
@@ -1220,7 +1230,7 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
             .buttonStyle(.plain)
             .focused($triggerFocused)
             .onAppear { attachment.registerFocusReturn { triggerFocused = true } }
-        } else if workspaceStyle == .bubble && hasHost {
+        } else if workspaceStyle.usesRoundedSurfaces && hasHost {
             Button {
                 if presented { closeMenu() }
                 else {
@@ -1252,6 +1262,7 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
                     .environment(\.daBinWorkspaceStyle, workspaceStyle)
                 return .init(requests: [BubbleMenuRequest(id: menuID, anchor: anchor, panel: AnyView(panel),
                                           preferredEdge: .bottom, dismiss: close,
+                                          ownsInput: { presented && menuID == presentationID },
                                           relinquish: {
                                               if presented && menuID == presentationID {
                                                   grid?.floating.release(source: sourceID)
@@ -1278,7 +1289,7 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
                 content()
             } label: {
                 label().background {
-                    if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control).opacity(0.65) }
+                    if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .control).opacity(0.65) }
                 }
             }
         }
@@ -1306,7 +1317,7 @@ private struct DaBinMenuAppearance: ViewModifier {
         content.onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { note in
             guard let menu = note.object as? NSMenu, DaBinMenuArtwork.owns(menu) else { return }
             DaBinMenuArtwork.apply(to: menu, accent: ThemeSettings.accentNSColor(for: theme.selectedHex),
-                                   dark: theme.darkModeEnabled, reduceMotion: reduceMotion, bubble: theme.workspaceStyle == .bubble)
+                                   dark: theme.darkModeEnabled, reduceMotion: reduceMotion, bubble: theme.workspaceStyle.usesRoundedSurfaces)
         }
     }
 }

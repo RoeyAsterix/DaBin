@@ -134,6 +134,7 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
         for retreating in [false, true] {
             let controller = CornerController(state: state, input: InputService(store: store),
                 placementDefaults: nil, robotReduceMotion: { false })
+            controller.startWindowObservation()
             defer { controller.shutdown() }
             var opens = 0
             controller.onWillOpenBoard = { opens += 1 }
@@ -141,7 +142,8 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
             // Fictional hardware makes the moving-island fixture independent of
             // whether this machine's selected display has a physical notch.
             let housing = CGRect(x: screen.frame.midX - 72, y: screen.frame.maxY - 34, width: 144, height: 34)
-            let layout = QuietOrbitLayout(cameraIsland: housing, displayFrame: screen.frame)!
+            let layout = QuietOrbitLayout(cameraIsland: housing, displayFrame: screen.frame,
+                visibleFrame: screen.visibleFrame, safeAreaTop: screen.safeAreaInsets.top)!
             controller.bin.setFrame(layout.panelFrame, display: true)
             let perch: QuietOrbitPerch = retreating ? .left : .bottom
             controller.robot.presentCompanion(from: .top, orbit: layout, perch: perch)
@@ -246,6 +248,7 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
         defer { state.robotPlacement.setHome(previousHome) }
         let corner = CornerController(state: state, input: InputService(store: store),
             placementDefaults: nil, robotReduceMotion: { false })
+        corner.startWindowObservation()
         defer { corner.shutdown() }
         corner.reveal(on: screen, corner: .topRight)
         let body = corner.robot.bodyBounds
@@ -268,6 +271,7 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
         state.robotPlacement.setExternalCorner(.topRight)
         let controller = CornerController(state: state, input: InputService(store: store),
             placementDefaults: nil, animateRobotTransitions: false, robotReduceMotion: { true })
+        controller.startWindowObservation()
         defer { controller.shutdown() }
         var opens = 0
         controller.onWillOpenBoard = { opens += 1 }
@@ -307,6 +311,7 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
     private static func nativePanelLevels(state: AppState, store: CaptureStore) throws {
         let controller = CornerController(state: state, input: InputService(store: store),
             placementDefaults: nil, animateRobotTransitions: false, robotReduceMotion: { true })
+        controller.startWindowObservation()
         defer { controller.shutdown() }
         var islandPanels = 0
         for screen in NSScreen.screens {
@@ -324,9 +329,10 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
                 pointer: NSPoint(x: frame.midX, y: frame.minY + 10))
             guard controller.companionRevealTarget == .cameraIsland else { continue }
             islandPanels += 1
-            try expect(controller.bin.level.rawValue > NSWindow.Level.mainMenu.rawValue
-                && controller.board.level == .floating,
-                "The real island panel receives clicks above the menu bar while its workspace stays floating")
+            try expect(controller.bin.level == .floating && controller.board.level == .floating
+                && controller.bin.frame.maxY <= min(screen.visibleFrame.maxY,
+                    CornerGeometry.cameraIslandRect(on: screen)!.minY),
+                "The real island panel stays below the menu bar without outranking app shortcuts")
             let orbit = controller.robot.orbitLayout!
             let region = orbit.interactionRegions(for: controller.robot.orbitPerch, local: true).first!
             let offset = controller.robot.orbitContentOffset
@@ -347,6 +353,141 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
     private static func frameInScreen(_ view: NSView, window: NSWindow) -> NSRect {
         window.convertToScreen(view.convert(view.bounds, to: nil))
     }
+
+    private static func safeTransitionStageGeometry() throws {
+        let panel = DaBinPanel(contentRect: CGRect(x: -4000, y: -4000, width: 20, height: 20),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        for origin in [CGPoint.zero, CGPoint(x: -1800, y: -250), CGPoint(x: 1600, y: 800)] {
+            let display = CGRect(origin: origin, size: CGSize(width: 1512, height: 982))
+            let camera = CGRect(x: display.midX - 66, y: display.maxY - 32, width: 132, height: 32)
+            for reservedTop in [CGFloat(32), 48, 64] {
+                let layout = QuietOrbitLayout(cameraIsland: camera, displayFrame: display,
+                    visibleFrame: display, safeAreaTop: reservedTop)!
+                let allowed = layout.usableFrame
+                let source = layout.visibleRobotFrame(for: .upperRight)
+                for destination in [CGRect(x: display.midX - 200, y: allowed.maxY - 550, width: 400, height: 550), allowed] {
+                    let stage = CornerGeometry.robotTransitionStageFrame(source: source, destination: destination,
+                        handoff: source.insetBy(dx: -12, dy: -12),
+                        outset: RobotAppFrameView.transitionStageOutset, allowedFrame: allowed)
+                    try expect(stage.maxY <= allowed.maxY && allowed.contains(stage)
+                               && stage.contains(destination) && stage.contains(source),
+                               "Compact/full transition endpoints keep their exact size while all padding stays below the menu bar")
+                    panel.cameraStageDisplayFrame = allowed
+                    panel.setFrame(stage, display: false)
+                    try expect(panel.frame.maxY <= allowed.maxY && allowed.contains(panel.frame),
+                               "The actual native stage honors reserved menu space at positive and negative display origins")
+                }
+            }
+        }
+        panel.cameraStageDisplayFrame = nil
+        try expect(CornerGeometry.robotTransitionStageFrame(source: .zero, destination: .zero,
+            handoff: nil, outset: 18, allowedFrame: .zero).isEmpty,
+            "No usable island content cannot produce a native stage inside the menu bar")
+    }
+
+    private static func islandMenuBarTransitions(state: AppState, store: CaptureStore) async throws {
+        let previousHome = state.robotPlacement.home
+        let previousQuiet = state.quickAccessSettings.quietMode
+        state.robotPlacement.setHome(.cameraIsland)
+        state.quickAccessSettings.setQuietMode(false)
+        defer {
+            state.robotPlacement.setHome(previousHome)
+            state.quickAccessSettings.setQuietMode(previousQuiet)
+        }
+        var physicalScreens = 0
+        for screen in NSScreen.screens {
+            guard let camera = CornerGeometry.cameraIslandRect(on: screen) else { continue }
+            let allowed = QuietOrbitLayout(cameraIsland: camera, displayFrame: screen.frame,
+                visibleFrame: screen.visibleFrame, safeAreaTop: screen.safeAreaInsets.top)!.usableFrame
+            physicalScreens += 1
+            for weekly in [false, true] {
+                for expanded in [false, true] {
+                    if weekly { state.openWeekly() } else { state.openDaily() }
+                    let controller = CornerController(state: state, input: InputService(store: store),
+                        placementDefaults: nil, robotReduceMotion: { false })
+                    controller.startWindowObservation()
+                    defer { controller.shutdown() }
+                    controller.reveal(on: screen, target: .cameraIsland)
+                    controller.showBoard()
+                    func clear(_ label: String) throws {
+                        if controller.board.isVisible {
+                            try expect(controller.board.frame.maxY <= allowed.maxY,
+                                       "\(label) actual native window never enters the menu-bar band")
+                        }
+                        if controller.board.cameraStageDisplayFrame != nil {
+                            try expect(allowed.contains(controller.board.frame),
+                                       "\(label) full transition stage remains in its usable screen region")
+                        }
+                    }
+                    for _ in 0..<12 { try clear("Opening"); await wait(0.035) }
+                    if expanded { controller.toggleExpandedWindow() }
+                    controller.appFrame.layoutSubtreeIfNeeded()
+                    let contentSize = controller.captureHostingView.frame.size
+                    controller.dismiss()
+                    for _ in 0..<4 { try clear("Closing"); await wait(0.035) }
+                    controller.showBoard()
+                    for _ in 0..<14 { try clear("Interrupted/reopened"); await wait(0.035) }
+                    try expect(controller.board.isVisible && controller.captureHostingView.frame.size == contentSize
+                               && controller.board.cameraStageDisplayFrame == nil,
+                               "The settled daily/weekly workspace preserves content geometry and releases temporary display constraints")
+                    controller.dismiss()
+                    for _ in 0..<14 { try clear("Final close"); await wait(0.035) }
+                    try expect(!controller.board.isVisible && controller.board.cameraStageDisplayFrame == nil,
+                               "Completed island close removes its window and cannot trap later cross-display movement")
+                }
+            }
+        }
+        print("ISLAND_MENU_BAR_TRANSITION_COVERAGE actualNotchedDisplays=\(physicalScreens); synthetic native stages cover other origins")
+    }
+
+    private static func staleIslandDisplayCannotOwnTransition(screen: NSScreen,
+                                                               state: AppState, store: CaptureStore) async throws {
+        let previousHome = state.robotPlacement.home
+        let previousQuiet = state.quickAccessSettings.quietMode
+        state.robotPlacement.setHome(.corners)
+        state.quickAccessSettings.setQuietMode(false)
+        defer {
+            state.robotPlacement.setHome(previousHome)
+            state.quickAccessSettings.setQuietMode(previousQuiet)
+        }
+        state.openDaily()
+        let oldDisplay = screen.frame.offsetBy(dx: -screen.frame.width * 2, dy: -screen.frame.height)
+        let oldCamera = CGRect(x: oldDisplay.midX - 66, y: oldDisplay.maxY - 32, width: 132, height: 32)
+        let previousDisplay = QuietOrbitLayout(cameraIsland: oldCamera, displayFrame: oldDisplay)!
+        let oldSameScreen = QuietOrbitLayout(cameraIsland: CGRect(x: screen.frame.midX - 66,
+            y: screen.frame.maxY - 8, width: 132, height: 8), displayFrame: screen.frame)!
+        for (label, stale) in [("previous display", previousDisplay), ("older menu/Dock bounds on the same display", oldSameScreen)] {
+            let controller = CornerController(state: state, input: InputService(store: store),
+                placementDefaults: nil, robotReduceMotion: { true })
+            controller.startWindowObservation()
+            defer { controller.shutdown() }
+            controller.reveal(on: screen, corner: .topRight)
+            // The retained renderer owns its physical camera, not current
+            // display placement, menu-bar size or Dock geometry.
+            controller.robot.configureOrbit(stale, perch: .bottom)
+            controller.showBoard()
+            let visible = screen.visibleFrame
+            let top = min(visible.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
+            let allowed = CGRect(x: visible.minX, y: visible.minY, width: visible.width,
+                                 height: max(0, top - visible.minY))
+            let destination = frameInScreen(controller.appFrame, window: controller.board)
+            try expect(controller.board.isVisible && allowed.contains(controller.board.frame)
+                       && controller.board.frame.contains(destination),
+                       "A retained \(label) cannot clip, hide or move the current workspace into the menu bar")
+            try expect(controller.board.cameraStageDisplayFrame.map {
+                allowed.contains($0) && $0.maxY <= top
+            } == true, "The native transition constraint refreshes current visible/safe-area bounds")
+            if stale.displayFrame != screen.frame {
+                try expect(!stale.usableFrame.intersects(controller.board.frame),
+                           "Previous-display ownership cannot pull a transition back to that display")
+            }
+            await wait(0.3)
+            try expect(controller.board.isVisible && controller.board.cameraStageDisplayFrame == nil,
+                       "A stale-layout handoff settles visibly and releases its temporary display constraint")
+        }
+    }
     private static func checkTransitionStage(_ controller: CornerController,
                                              source: NSRect, destination: NSRect) throws {
         guard let stage = controller.board.contentView else {
@@ -356,9 +497,19 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
         let padding = RobotAppFrameView.transitionStageOutset
         try expect(stage !== controller.appFrame && controller.appFrame.superview === stage,
                    "A separate native stage hosts the existing app frame during movement")
-        try expect(controller.board.frame.contains(source.insetBy(dx: -padding, dy: -padding))
-                   && controller.board.frame.contains(destination.insetBy(dx: -padding, dy: -padding)),
-                   "The real window reserves stroke and overshoot room around both transition endpoints")
+        let allowed = controller.board.cameraStageDisplayFrame
+        let sourcePadding = allowed.map { source.insetBy(dx: -padding, dy: -padding).intersection($0) }
+            ?? source.insetBy(dx: -padding, dy: -padding)
+        let destinationPadding = allowed.map { destination.insetBy(dx: -padding, dy: -padding).intersection($0) }
+            ?? destination.insetBy(dx: -padding, dy: -padding)
+        try expect(controller.board.frame.contains(sourcePadding)
+                   && controller.board.frame.contains(destinationPadding),
+                   "The real window reserves endpoint overshoot within its permitted content region")
+        if let allowed {
+            try expect(allowed.contains(controller.board.frame)
+                       && controller.board.contentView?.layer?.masksToBounds == true,
+                       "The entire native island transition and its artwork are clipped below the menu bar")
+        }
         try expect(frameInScreen(controller.appFrame, window: controller.board) == destination,
                    "Stage padding does not move the hosted application's intended screen coordinates")
         try expect(controller.appFrame.frame.size == destination.size
@@ -425,6 +576,7 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
             throw NSError(domain: "RobotWindowTransitionTests", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "A display is required"])
         }
+        try safeTransitionStageGeometry()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinRobotWindow-\(UUID().uuidString)")
         let suite = "DaBinRobotWindow.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -433,6 +585,7 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
         let previews = PreviewService(store: store, defaults: defaults)
         let state = AppState(store: store, previews: previews, reminders: ReminderService(store: store, client: RobotWindowNotificationClient()))
         let controller = CornerController(state: state, input: InputService(store: store), placementDefaults: nil, robotReduceMotion: { false })
+        controller.startWindowObservation()
         defer {
             controller.shutdown(); previews.shutdown()
             defaults.removePersistentDomain(forName: suite)
@@ -544,7 +697,7 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
         let closingStage = controller.board.contentView
         let closingStageFrame = controller.board.frame
         let closingAppFrame = controller.appFrame.frame
-        controller.openDaily()
+        controller.showBoard()
         try expect(controller.robotLifecycle.state == .preparingToExpand && controller.appFrame.isTransitioning
                    && controller.robotLifecycle.generation > closingGeneration,
                    "A late-close reopen reverses the visible presentation and invalidates the close generation")
@@ -570,14 +723,14 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
         await wait(RobotAppFrameView.closeDuration + 0.15)
         try expect(!controller.board.isVisible && controller.robotLifecycle.state == .hidden, "Reverse transformation hides the app")
         try expect(closeCount == 1, "Pending feedback resumes once after fully closing")
-        controller.openDaily()
+        controller.showBoard()
         await wait(0.08)
         controller.dismiss()
         await wait(RobotAppFrameView.closeDuration + 0.15)
         try expect(!controller.board.isVisible && !controller.appFrame.isTransitioning, "Close cancels a pending opening")
         try expect(controller.robotLifecycle.state == .hidden, "Interrupted opening reaches a clean closed state")
         try expect(closeCount == 2, "Canceling an opening resumes feedback exactly once after its own close")
-        controller.openDaily()
+        controller.showBoard()
         await wait(0.08)
         NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
         await wait(0.12)
@@ -590,16 +743,24 @@ final class RobotWindowTransitionTests: NSObject, NSApplicationDelegate {
         await wait(RobotAppFrameView.closeDuration + 0.15)
         try expect(closeCount == 3, "The final normal close resumes feedback exactly once")
         controller.openDaily()
+        try expect(controller.board.isVisible && controller.robotLifecycle.state == .fullScreen
+                   && !controller.appFrame.isTransitioning && !state.navigationWindowInteractionBlocked,
+                   "A Finder, menu or shortcut reopen gives immediate access to the existing workspace")
+        controller.dismiss()
+        await wait(RobotAppFrameView.closeDuration + 0.15)
+        controller.showBoard()
         await wait(0.06)
         controller.shutdown()
         try expect(!controller.board.isVisible && !controller.bin.isVisible, "Shutdown removes windows immediately")
         await wait(max(RobotAppFrameView.openDuration, RobotAppFrameView.closeDuration) + 0.15)
         try expect(controller.isShutDown && !controller.board.isVisible && !controller.appFrame.isTransitioning,
                    "No delayed work resurrects a terminated controller")
-        try expect(closeCount == 3, "Shutdown invalidates delayed callbacks without replaying close feedback")
+        try expect(closeCount == 4, "Shutdown invalidates delayed callbacks without replaying close feedback")
         try await immediateCompanionClicks(screen: screen, state: state, store: store)
         try continuedClickSequenceChecks(screen: screen, state: state, store: store)
         try nativePanelLevels(state: state, store: store)
+        try await islandMenuBarTransitions(state: state, store: store)
+        try await staleIslandDisplayCannotOwnTransition(screen: screen, state: state, store: store)
         print("PASS \(checks) robot window transition checks")
     }
 }

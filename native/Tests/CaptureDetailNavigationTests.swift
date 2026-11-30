@@ -445,12 +445,15 @@ import SwiftUI
         menu.items.flatMap { item in [item] + (item.submenu.map(menuItems) ?? []) }
     }
     private static func perform(_ item: NSMenuItem) throws {
-        guard let menu = item.menu else { throw NSError(domain: "CaptureDetailNavigationTests", code: 5) }
+        guard let menu = item.menu else {
+            throw NSError(domain: "CaptureDetailNavigationTests", code: 5,
+                userInfo: [NSLocalizedDescriptionKey: "The native menu was dismissed before dispatching " + item.title])
+        }
         try expect(item.isEnabled && item.action != nil, "Native menu item \(item.title) exposes an enabled action")
         menu.performActionForItem(at: menu.index(of: item))
     }
     private static var bubbleMenus: Bool {
-        checkingBubble || EnvironmentValues().daBinWorkspaceStyle == .bubble
+        checkingBubble || EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces
     }
 
     private static func openBubbleMenu(_ host: NSView, id: String) async throws {
@@ -472,7 +475,7 @@ import SwiftUI
                 throw NSError(domain: "CaptureDetailNavigationTests", code: 27,
                               userInfo: [NSLocalizedDescriptionKey: "Missing native menu option: " + title])
             }
-            try perform(item)
+            try withExtendedLifetime(menu) { try perform(item) }
         }
         await settle(host)
     }
@@ -1048,7 +1051,6 @@ import SwiftUI
             await settle(host)
             try expect(services.copies.count == 1 && services.copies[0].items.count == 1,
                        "One Copy activation writes exactly one synthetic payload through the injected spy")
-            var classicOriginal: NSMenuItem?, classicTrash: NSMenuItem?
             if bubbleMenus {
                 try await openBubbleMenu(host, id: "detail-actions-more")
                 for id in ["detail-action-open-original", "detail-action-folder", "capture-trash-" + capture.id.uuidString] {
@@ -1070,9 +1072,8 @@ import SwiftUI
                 let trash = menuItems(more).first { $0.title == "Trash" || $0.title.contains("Recently Deleted") }
                 try expect(original != nil && folder != nil && trash != nil,
                            "More preserves original, saved folder and reversible trash destinations")
-                try perform(folder!); await settle(host)
-                classicOriginal = original
-                classicTrash = trash
+                try withExtendedLifetime(more) { try perform(folder!) }
+                await settle(host)
             }
             try expect(services.openedFolders.count == 1 && services.openedFolders[0].path.hasPrefix(services.root.path),
                        "Saved folder menu action uses only the disposable archive and injected opener once")
@@ -1093,13 +1094,11 @@ import SwiftUI
                 "Show original cannot copy another payload; actual copy count: \(services.copies.count)")
             try expect(services.openedFolders.count == 1,
                 "Show original cannot open an unrelated folder; actual folder count: \(services.openedFolders.count)")
-            if let classicOriginal { try perform(classicOriginal); await settle(host) }
-            else { try await menuAction(host, trigger: "detail-actions-more", title: "Open original", bubbleID: "detail-action-open-original") }
+            try await menuAction(host, trigger: "detail-actions-more", title: "Open original", bubbleID: "detail-action-open-original")
             try expect(services.state.status?.severity == .error && capture.attachmentRelativePath != nil,
                        "Open original's safe missing-file error preserves the capture's original metadata")
             try Services.imageData().write(to: originalURL)
-            if let classicTrash { try perform(classicTrash); await settle(host) }
-            else { try await menuAction(host, trigger: "detail-actions-more", title: "Trash", bubbleID: "capture-trash-" + capture.id.uuidString) }
+            try await menuAction(host, trigger: "detail-actions-more", title: "Trash", bubbleID: "capture-trash-" + capture.id.uuidString)
             try expect(services.state.pendingRemoval?.id == capture.id && services.store.trashedCaptures.isEmpty,
                        "Trash menu action requests confirmation without deleting the fixture")
             services.state.pendingRemoval = nil
@@ -1145,14 +1144,14 @@ import SwiftUI
             let origin = scroll.contentView.bounds.origin
             let owner = services.state.captureZoomState(for: capture)
             owner.zoomIn(); await settle(host)
-            try expect(owner.mode == .custom && services.state.captureZoomState(for: capture) === owner,
-                       "Detail immediately uses the retained per-item preview zoom owner")
+            try expect(!owner.isEnabled && owner.mode == .fit && services.state.captureZoomState(for: capture) === owner,
+                       "Detail keeps the text reader at its original scale")
             for section in ["comments", "reminder", "details", "preview"] {
                 try await select(section, in: host)
                 let current = try await find(host, id: "capture-preview-text-body")
                 try expect((current.object as? NSTextView).map(ObjectIdentifier.init) == identity
-                    && reader.string == fullText && reader.selectedRange() == selected && owner.mode == .custom,
-                           "Switching to \(section) keeps the original native reader, selection and preview zoom")
+                    && reader.string == fullText && reader.selectedRange() == selected && owner.mode == .fit,
+                           "Switching to \(section) keeps the original native reader, selection and reading scale")
             }
             try expect(origin.y > 0 && scroll.contentView.bounds.origin.y > 0,
                        "Inspector navigation retains a nonzero reading position in the long capture")
@@ -1169,10 +1168,10 @@ import SwiftUI
             let reloadedNode = try await find(host, id: "capture-preview-text-body")
             guard let reloaded = reloadedNode.object as? NSTextView else { throw NSError(domain: "CaptureDetailNavigationTests", code: 28) }
             try expect(ObjectIdentifier(reloaded) != identity && reloaded.string == fullText
-                && reloaded.selectedRange() == savedSelection && owner.mode == .custom
+                && reloaded.selectedRange() == savedSelection && owner.mode == .fit
                 && services.state.captureZoomState(for: capture) === owner
                 && abs(owner.textReadingOrigin.y - savedReadingOrigin.y) < 1,
-                       "Explicit native Reload recreates the reader while preserving per-item zoom, selection and reading position")
+                       "Explicit native Reload recreates the reader while preserving the reading scale, selection and reading position")
             draft.commentComposer = "Unposted fictional reply retained on fresh open"
             try await select("comments", in: host)
             services.state.openCapture(capture.id); await settle(host)
@@ -1616,7 +1615,7 @@ import SwiftUI
             var closeCount = 0
             window.setContentSize(NSSize(width: 620, height: 520))
             host.rootView = AnyView(CaptureExtendedScreen(state: services.state, capture: task, draft: draft, theme: theme,
-                zoom: services.state.captureZoomState(for: task), onClose: { closeCount += 1 }))
+                zoomForPrimary: { _ in services.state.captureZoomState(for: task) }, onClose: { closeCount += 1 }))
             await settle(host)
             _ = try await find(host, id: "extended-capture-canvas")
             _ = try await find(host, id: "extended-capture-side-panel")

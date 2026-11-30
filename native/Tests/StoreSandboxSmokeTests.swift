@@ -139,15 +139,46 @@ import Security
                    "Production day export includes both saved actions and the comment")
         try expect(try Data(contentsOf: exported) == day.utf8Data, "The sandbox can publish and reread its own day export")
         let zip = root.appendingPathComponent("FictionalCollection.zip")
-        try ShelfExport.write(ShelfExport.entries(for: store.captures, store: store), to: zip)
+        let entries = try ShelfExport.entries(for: store.captures, store: store)
+        try ShelfExport.write(entries, to: zip)
         let zipBytes = try Data(contentsOf: zip)
         try expect(zipBytes.count > 4 && Array(zipBytes.prefix(4)) == [0x50, 0x4b, 0x03, 0x04],
                    "Production collection ZIP export publishes a readable archive inside the container")
+        let extracted = root.appendingPathComponent("Extracted collection", isDirectory: true)
+        try files.createDirectory(at: extracted, withIntermediateDirectories: false)
+        let extraction = Process()
+        extraction.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        extraction.arguments = ["-xf", zip.path, "-C", extracted.path]
+        let extractionErrors = Pipe()
+        extraction.standardError = extractionErrors
+        try extraction.run()
+        let errorData = extractionErrors.fileHandleForReading.readDataToEndOfFile()
+        extraction.waitUntilExit()
+        evidence["collectionExtractionStderr"] = String(decoding: errorData, as: UTF8.self)
+        try expect(extraction.terminationStatus == 0, "The sandbox can extract its own production ZIP export")
+        let collection = extracted.appendingPathComponent("DaBin collection", isDirectory: true)
+        let topLevelNames = try files.contentsOfDirectory(atPath: extracted.path)
+        let memberNames = try files.contentsOfDirectory(atPath: collection.path).sorted()
+        try expect(topLevelNames == ["DaBin collection"] && memberNames == entries.map(\.name).sorted(),
+                   "The exported ZIP contains exactly the chosen member names with no additional files")
+        guard let originalEntry = entries.first(where: { $0.source == managed }) else {
+            throw CaptureStoreError.importVerificationFailed
+        }
+        let exportedOriginal = try Data(contentsOf: collection.appendingPathComponent(originalEntry.name))
+        try expect(exportedOriginal == receipt.original,
+                   "The extracted ZIP contains the exact retained original bytes")
+        for entry in entries where entry.source == nil {
+            let exportedText = try Data(contentsOf: collection.appendingPathComponent(entry.name))
+            try expect(exportedText == Data((entry.text ?? "").utf8),
+                       "The extracted text member matches the chosen export text exactly")
+        }
         try expect(try Data(contentsOf: managed) == receipt.original && note.originalText == receipt.body,
                    "Export preserves the saved originals")
         evidence["dayExportSHA256"] = hash(day.utf8Data)
         evidence["collectionZIPBytes"] = zipBytes.count
         evidence["collectionZIPSHA256"] = hash(zipBytes)
+        evidence["collectionMemberNames"] = memberNames
+        evidence["extractedOriginalSHA256"] = hash(exportedOriginal)
         // Cleanup is restricted to the exact root created in the first phase.
         try files.removeItem(at: root)
         evidence["syntheticArchiveRemoved"] = true

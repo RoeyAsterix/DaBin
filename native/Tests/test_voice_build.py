@@ -300,7 +300,7 @@ class LocalVoiceBuildRootTests(unittest.TestCase):
             self.assertTrue((stage / "DaBin.app/Contents/Info.plist").is_file())
             self.assertEqual((outside / "preserved").read_bytes(), b"unrelated original")
             self.assertEqual({path.name for path in outside.iterdir()}, {"preserved"})
-            self.assertEqual([str(call.args[0][1]) for call in commands.call_args_list], ["swiftc", "dsymutil"])
+            self.assertEqual([str(call.args[0][1]) for call in commands.call_args_list], ["clang", "swiftc", "dsymutil"])
             self.assertFalse((repository / "build/DaBin.app").exists(), "The fixture stops before publishing an app")
 
     def test_local_builder_passes_canonical_owned_root_to_voice_staging(self):

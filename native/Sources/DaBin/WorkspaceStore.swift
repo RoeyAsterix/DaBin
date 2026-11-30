@@ -360,6 +360,9 @@ enum WorkspaceError: LocalizedError {
 
 @MainActor
 final class WorkspaceStore: ObservableObject {
+    /// A navigation choice for this session. Both presentations use the same archive.
+    @Published var showsOrbitProjectBoard = true
+
     /// Keep parsed state and its exact stored representation together when a
     /// transaction must later prove that the same authored workspace remains.
     struct StoredSnapshot {
@@ -374,10 +377,16 @@ final class WorkspaceStore: ObservableObject {
     // A shelf pin or navigation change leaves the searchable content intact.
     private(set) var snippetSearchRevision: UInt = 0
     private(set) var noteSearchRevision: UInt = 0
+    private(set) var cardVisibilityRevision: UInt = 0
     @Published private(set) var snapshot = WorkspaceSnapshot() {
         didSet {
             if oldValue.snippetNames != snapshot.snippetNames { snippetSearchRevision &+= 1 }
             if oldValue.scratchpads != snapshot.scratchpads { noteSearchRevision &+= 1 }
+            if oldValue.archivedCaptureIDs != snapshot.archivedCaptureIDs
+                || oldValue.archivedProjects != snapshot.archivedProjects
+                || oldValue.archivedNoteProjectKeys != snapshot.archivedNoteProjectKeys {
+                cardVisibilityRevision &+= 1
+            }
             if oldValue.archivedCaptureIDs != snapshot.archivedCaptureIDs {
                 archivedCaptureIDs = Set(snapshot.archivedCaptureIDs ?? [])
             }

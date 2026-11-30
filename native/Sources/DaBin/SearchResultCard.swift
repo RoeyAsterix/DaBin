@@ -74,7 +74,7 @@ struct SearchResultCard: View {
     @State private var copiedNote = false
 
     var body: some View {
-        CaptureCardWidthLayout(fitsContent: workspaceStyle == .bubble && item.captureEntry?.capture.aiWork == nil) { cardContent }
+        CaptureCardWidthLayout(fitsContent: workspaceStyle.usesRoundedSurfaces && item.captureEntry?.capture.aiWork == nil) { cardContent }
     }
 
     private var cardContent: some View {
@@ -109,9 +109,10 @@ struct SearchResultCard: View {
                     AIWorkCardButton(action: { openContent(capture) }) {
                         AIWorkCardTile(store: state.store, capture: capture, compact: !expanded || capture.isMinimized,
                                        matchedPrompt: excerpt?.label == "Prompt" ? excerpt?.text : nil,
-                                       showsFallbackPrompt: excerpt == nil, opensTask: capture.isTask)
+                                       showsFallbackPrompt: excerpt == nil)
                             .contentShape(Rectangle())
                     }
+                        .captureDragSource(state: state, capture: capture)
                         .accessibilityHint(capture.isTask ? "Open this task" : "Open the saved AI work in DaBin")
                         .accessibilityIdentifier("search-select-\(capture.id.uuidString)")
                 } else {
@@ -122,7 +123,7 @@ struct SearchResultCard: View {
             }.focusable().focused(focus, equals: item.id)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             if capture.aiWork != nil {
-                AIWorkCardDownload(state: state, capture: capture)
+                AIWorkCardActions(state: state, capture: capture)
             }
             if let excerpt, excerpt.label != "Prompt",
                capture.aiWork != nil || excerpt.text != CaptureCardPreviewPolicy.contentText(capture) {
@@ -134,17 +135,9 @@ struct SearchResultCard: View {
                         .lineLimit(capture.aiWork == nil ? 3 : 2).foregroundStyle(Palette.muted)
                 }.allowsHitTesting(false)
             }
-            if capture.aiWork != nil && (capture.aiApproval != nil || capture.isTask) {
-                BuddyActionFlow(spacing: 8) {
-                    if capture.aiApproval != nil {
-                        AIWorkApprovalBadge(state: state, displayed: capture, approved: capture)
-                    }
-                    if capture.isTask {
-                        AIWorkThreadLink(state: state, capture: capture) {
-                            Label("View chat", systemImage: "bubble.left")
-                        }
-                    }
-                }.font(.system(size: zoom.fontSize(12))).foregroundStyle(accent)
+            if capture.aiWork != nil && capture.aiApproval != nil {
+                AIWorkApprovalBadge(state: state, displayed: capture, approved: capture)
+                    .font(.system(size: zoom.fontSize(12))).foregroundStyle(accent)
             }
             BuddyActionFlow(spacing: 6) {
                 ProjectReceiptLayout {
@@ -167,9 +160,9 @@ struct SearchResultCard: View {
                                       open: { openContent(capture) }, select: { selectContent(capture) })
             .projectCardBackground(workspace: state.workspace, projectName: project, cornerRadius: 12,
                                    baseColor: selected ? Palette.soft : Palette.surface, bubbleRole: capture.isTask ? .task : .card, completed: capture.isCompleted)
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : (selected ? accent.opacity(0.7) : Palette.line), lineWidth: selected ? 1.2 : 0.7))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : (selected ? accent.opacity(0.7) : Palette.line), lineWidth: selected ? 1.2 : 0.7))
             .overlay(alignment: .topTrailing) {
-                if workspaceStyle == .bubble, selected {
+                if workspaceStyle.usesRoundedSurfaces, selected {
                     Circle().fill(accent).frame(width: 6, height: 6)
                         .padding(DaBinBubbleShape.contentInsets(for: .card))
                         .allowsHitTesting(false).accessibilityHidden(true)
@@ -220,7 +213,7 @@ struct SearchResultCard: View {
                         Text("Project note")
                         if state.workspace.isNoteArchived(project: note.projectName) { Label("Archived", systemImage: "archivebox") }
                     }.font(.system(size: zoom.fontSize(10))).foregroundStyle(Palette.muted)
-                }.frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, minHeight: 32, alignment: .leading)
+                }.frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, minHeight: 32, alignment: .leading)
                     .contentShape(Rectangle()).multilineTextAlignment(.leading)
             }.buttonStyle(.plain).focusable().focused(focus, equals: item.id)
                 .accessibilityIdentifier("search-select-\(item.id)")
@@ -238,11 +231,11 @@ struct SearchResultCard: View {
         }.captureCardPadding(style: workspaceStyle, role: .card, classic: 10)
             .background {
                 Button { CaptureCardInteraction.perform(select: selectNote, open: { openNote(note) }) } label: {
-                    Color.clear.contentShape(workspaceStyle == .bubble ? AnyShape(DaBinBubbleShape()) : AnyShape(Rectangle()))
+                    Color.clear.contentShape(workspaceStyle.usesRoundedSurfaces ? AnyShape(DaBinBubbleShape()) : AnyShape(Rectangle()))
                 }.buttonStyle(.plain).focusable(false).accessibilityHidden(true)
             }
             .projectCardBackground(workspace: state.workspace, projectName: note.projectName, cornerRadius: 12)
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line, lineWidth: 0.7))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : Palette.line, lineWidth: 0.7))
             .daBinContextMenu(.note) { noteRemovalItem(note) }
             .task(id: copiedNote) {
                 guard copiedNote else { return }

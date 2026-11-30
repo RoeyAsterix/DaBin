@@ -469,6 +469,27 @@ import SwiftUI
         state.navigationWindowInteractionBlocked = false
     }
 
+    @MainActor private static func longBubbleProject(_ state: AppState, window: NSWindow) async throws {
+        let name = "Fictional North Coast Photography Client Communications and Packaging Delivery " +
+            "for the Winter Collection and Studio Archive"
+        try state.workspace.createProject(name: name, colorHex: "3478D4")
+        var selected: String?
+        let picker = ProjectPickerPanel(state: state, selectedProject: nil, allowsAll: true,
+            onSelect: { project, _ in selected = project }, onDismiss: {})
+            .environment(\.daBinWorkspaceStyle, .bubble)
+        await install(AnyView(picker), in: window)
+        try await type("North Coast", placeholder: "Find a project")
+        let row = try await find(label: "Project " + name)
+        let edit = try await find(id: "project-color-edit-" + name)
+        let next = try await find(id: "project-picker-new")
+        let frame = row.interactionFrame
+        try expect(frame.height > 58 && frame.intersection(edit.interactionFrame).isEmpty
+            && frame.intersection(next.interactionFrame).isEmpty,
+            "A long project search match wraps past two lines and clears its color and New project controls")
+        try await press(label: "Project " + name)
+        try expect(selected == name, "Selecting the wrapped project sends its entire name")
+    }
+
     @MainActor static func main() async throws {
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory); application.finishLaunching()
@@ -502,6 +523,7 @@ import SwiftUI
         try await notesAcrossProjects(state, window: window)
         try await panelPrecommit(state, window: window)
         try await recolorExistingProject(state, window: window, defaults: defaults)
+        try await longBubbleProject(state, window: window)
         state.isBoardVisible = false
         print("PASS: \(checks) native project browsing checks; real Board All/Unfiled/named history, native cross-project Notes/retry, late-blocked selection/creation, custom project colors and metadata-filing isolation")
     }

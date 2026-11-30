@@ -57,10 +57,10 @@ struct TaskDetailContent: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let width = min(780, max(0, geometry.size.width - (workspaceStyle == .bubble ? 20 : 32)))
+            let width = min(780, max(0, geometry.size.width - (workspaceStyle.usesRoundedSurfaces ? 20 : 32)))
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: workspaceStyle == .bubble ? 8 : 14) {
+                    VStack(alignment: .leading, spacing: workspaceStyle.usesRoundedSurfaces ? 8 : 14) {
                         heading.id("task-title")
                             .workspaceZoomItem(TaskDetailScrollAnchor.heading(capture.id))
                         sourceContent(width: width).id("capture-preview")
@@ -124,7 +124,7 @@ struct TaskDetailContent: View {
                             .accessibilityIdentifier("task-detail-sections")
                     }
                     .frame(width: width, alignment: .leading)
-                    .padding(.vertical, workspaceStyle == .bubble ? 7 : 16).frame(maxWidth: .infinity)
+                    .padding(.vertical, workspaceStyle.usesRoundedSurfaces ? 7 : 16).frame(maxWidth: .infinity)
                 }
                 .taskAttachmentDropTarget(state: state, task: capture)
                 .accessibilityIdentifier("task-detail-scroll")
@@ -177,7 +177,7 @@ struct TaskDetailContent: View {
                         isFocused: $titleFocused, placeholder: "Name this task")
                         .background(NavigationEditorRegion(target: .detailTitle))
                         .accessibilityIdentifier("detail-title")
-                    if workspaceStyle == .bubble {
+                    if workspaceStyle.usesRoundedSurfaces {
                         Image(systemName: "hand.draw").font(.system(size: 12))
                             .foregroundStyle(Palette.muted).frame(width: 32, height: 32)
                             .background { DaBinBubbleSurface(tint: accent, role: .orb) }
@@ -195,9 +195,9 @@ struct TaskDetailContent: View {
                         .accessibilityIdentifier("detail-follow-up-title")
                 }
             }
-            .padding(capture.isTask && workspaceStyle == .bubble ? DaBinBubbleShape.contentInsets(for: .task) : EdgeInsets())
+            .padding(capture.isTask && workspaceStyle.usesRoundedSurfaces ? DaBinBubbleShape.contentInsets(for: .task) : EdgeInsets())
             .background {
-                if capture.isTask && workspaceStyle == .bubble {
+                if capture.isTask && workspaceStyle.usesRoundedSurfaces {
                     DaBinBubbleSurface(tint: accent, role: .task, highlighted: titleFocused)
                         .modifier(BubbleCardMotionModifier(completed: capture.isCompleted, task: true))
                 }
@@ -225,8 +225,8 @@ struct TaskDetailContent: View {
             Image(systemName: capture.reminderAt == nil ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 21)).foregroundStyle(capture.reminderAt == nil ? accent : Palette.muted)
                 .frame(width: 32, height: 32)
-                .background { if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb) } }
-                .contentShape(workspaceStyle == .bubble ? AnyShape(Circle()) : AnyShape(Rectangle()))
+                .background { if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .orb) } }
+                .contentShape(workspaceStyle.usesRoundedSurfaces ? AnyShape(Circle()) : AnyShape(Rectangle()))
         }.buttonStyle(.plain).disabled(capture.reminderAt == nil)
             .accessibilityLabel(capture.reminderAt == nil ? "Follow-up completed" : "Complete follow-up")
             .accessibilityHint("Clear this capture's reminder without turning it into a task")
@@ -250,12 +250,14 @@ struct TaskDetailContent: View {
                 AIWorkFilePreview(state: state, item: source,
                     version: source.aiWork.flatMap { state.store.aiWorkThreadHistory(for: $0).version(for: source) },
                     expanded: true, openPreview: {})
-            }.accessibilityIdentifier("task-ai-saved-version")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("task-ai-saved-version")
         } else if source.voiceMetadata != nil {
             VoiceCaptionDetailView(state: state, capture: source)
         } else if CaptureCardPreviewPolicy.hasMedia(source) {
             TaskAttachmentPreview(store: state.store, capture: source,
-                                  height: workspaceStyle == .bubble ? min(188, max(100, width * 0.34)) : min(400, max(180, width * 0.65)),
+                                  height: workspaceStyle.usesRoundedSurfaces ? min(188, max(100, width * 0.34)) : min(400, max(180, width * 0.65)),
                                   onOpenOriginal: { state.openOriginal(source) })
                 .id(source.id.uuidString + "-" + String(previewReloadRevision))
                 .accessibilityIdentifier("detail-pane-preview")
@@ -268,10 +270,10 @@ struct TaskDetailContent: View {
                 Text(showsFullSource ? text : String(text.prefix(4_000))).font(.system(size: zoom.fontSize(14, maximum: 17)))
                     .lineSpacing(4).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
+                    .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, alignment: .leading)
                     .captureCardPadding(style: workspaceStyle, role: .card, classic: 14)
                     .background {
-                        if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+                        if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .card) }
                         else { RoundedRectangle(cornerRadius: 12).fill(Palette.soft) }
                     }
                     .accessibilityIdentifier("task-source-text")

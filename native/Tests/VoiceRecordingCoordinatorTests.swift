@@ -1,9 +1,11 @@
 import AVFoundation
+import Combine
 import Foundation
 
 /// Actual recovery -> recorder publication -> journalled archive import, using
-/// only synthetic PCM in an owned temporary archive. No capture start, devices,
+/// only synthetic PCM in an owned temporary archive. No audio devices,
 /// playback, model helper, user defaults, GUI, network or personal archive.
+/// The rejected setup probe fails before any device or permission request.
 @main @MainActor struct VoiceRecordingCoordinatorTests {
     private static var checks = 0
     private static func expect(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
@@ -27,6 +29,7 @@ import Foundation
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try await recoveryAndSubscriberRace(root.appendingPathComponent("Normal"))
+        try await preparationIdentityBeforeDevices(root.appendingPathComponent("PreparationIdentity"))
         try await interruptedSaveAndRetry(root.appendingPathComponent("Retry"))
         try await liveTimestampReplay(root.appendingPathComponent("LiveReplay"))
         try await taskAndProjectDestinations(root.appendingPathComponent("Projects"))
@@ -97,8 +100,12 @@ import Foundation
         try expect(try pending.discover().map(\.id) == [source.receipt.id], "The actual engine's Voice-UUID directory is discoverable")
         let value = coordinator(store)
         var callbacks = 0, commits = 0
+        var savedOwnerIDs: [UUID] = []
         var busyAtCommit = true
-        value.onSaved = { _ in callbacks += 1 }
+        value.onSaved = { [weak value] _ in
+            callbacks += 1
+            if let id = value?.currentSessionID { savedOwnerIDs.append(id) }
+        }
         store.failureInjector = { stage in
             if stage == .beforeMetadataSave {
                 commits += 1
@@ -109,6 +116,9 @@ import Foundation
         await value.stopAndSave()
         await value.retrySaving()
         try await settle(value)
+        let firstOwnerID = value.currentSessionID
+        try expect(firstOwnerID != nil && savedOwnerIDs == [firstOwnerID!],
+                   "Recovery retains one admitted owner identity through publication, save and retry")
         try expect(store.captures.count == 1 && commits == 1 && callbacks == 1,
                    "Result publication plus explicit recover/stop/retry commits and announces exactly one caption")
         try expect(busyAtCommit, "Recovery never clears busy state while its result subscriber is committing")
@@ -142,6 +152,9 @@ import Foundation
         let second = try await fixture(store, title: "A separate meeting", microphone: false)
         await value.recover(second.receipt)
         try await settle(value)
+        try expect(value.currentSessionID != nil && value.currentSessionID != firstOwnerID
+                   && savedOwnerIDs.last == value.currentSessionID,
+                   "A different recovered recording has a fresh owner identity before its save callback")
         try expect(store.captures.count == 2 && value.savedCaptureID != capture.id && callbacks == 2,
                    "The same coordinator can recover a second meeting after the first finishes")
         let secondCapture = store.captures.first { $0.voiceMetadata?.recordingID == second.receipt.id }!
@@ -158,6 +171,7 @@ import Foundation
         store.failureInjector = { if $0 == .beforeMetadataSave { throw CaptureStoreError.importVerificationFailed } }
         await value.recover(source.receipt)
         try await settle(value)
+        let interruptedOwnerID = value.currentSessionID
         try expect(store.captures.isEmpty && value.savedCaptureID == nil && callbacks == 0, "A failed metadata commit does not pretend the voice caption is saved")
         try expect(value.errorMessage?.contains("kept for recovery") == true, "The user can see that retryable audio was retained")
         try expect(value.statusText == "Recording ready to save", "A failed save never claims that its caption was saved")
@@ -169,6 +183,8 @@ import Foundation
         store.failureInjector = nil
         await value.retrySaving()
         try await settle(value)
+        try expect(interruptedOwnerID != nil && value.currentSessionID == interruptedOwnerID,
+                   "A failed import and its successful retry remain the same recording owner")
         try expect(store.captures.count == 1 && callbacks == 1 && value.errorMessage == nil,
                    "Retry commits once and clears the obsolete failure message")
         try expect(!FileManager.default.fileExists(atPath: source.directory.path), "Retry clears temporary audio only after its successful commit")
@@ -197,6 +213,30 @@ import Foundation
                    "Recovery after a live commit deduplicates using the exact fractional timestamp")
         try expect(reopened.captures[0].capturedAt == source.startDate,
                    "Cleanup recovery cannot truncate the meeting start time")
+    }
+
+    private static func preparationIdentityBeforeDevices(_ root: URL) async throws {
+        let store = try CaptureStore(root: root)
+        let value = coordinator(store)
+        let obstruction = root.appendingPathComponent("VoicePending")
+        let sentinel = Data("Reject setup before any audio device is requested".utf8)
+        try sentinel.write(to: obstruction)
+        var preparingOwnerID: UUID?
+        let observation = value.$phase.sink { [weak value] phase in
+            if phase == .preparing { preparingOwnerID = value?.currentSessionID }
+        }
+        await value.start()
+        observation.cancel()
+        try expect(preparingOwnerID != nil && preparingOwnerID == value.currentSessionID,
+                   "The recording owner exists before the preparing publication and never changes as setup fails")
+        try expect(!value.hasActiveSession && value.recorder.result == nil
+                   && value.recorder.recoverableDirectoryURL == nil && value.errorMessage != nil,
+                   "Rejected setup starts no device recording and retains a visible setup error")
+        try expect(try Data(contentsOf: obstruction) == sentinel,
+                   "Rejected setup preserves the synthetic filesystem obstruction verbatim")
+        value.prepare(project: nil)
+        try expect(value.currentSessionID == nil,
+                   "Explicitly preparing another recording releases the completed or rejected owner identity")
     }
 
     private static func taskAndProjectDestinations(_ root: URL) async throws {

@@ -17,7 +17,7 @@ struct CalendarMonthHeader: View {
                 .foregroundStyle(accent)
                 .frame(width: 30, height: 30)
                 .background {
-                    if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb).padding(2) }
+                    if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .orb).padding(2) }
                     else { RoundedRectangle(cornerRadius: 8).fill(accent.opacity(0.12)) }
                 }
                 .accessibilityHidden(true)
@@ -29,7 +29,7 @@ struct CalendarMonthHeader: View {
                 arrow(-1, id: previousID)
                 arrow(1, id: nextID).disabled(!canAdvance).opacity(canAdvance ? 1 : 0.42)
             }
-            .background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 8))
+            .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 8))
         }
     }
 
@@ -41,7 +41,7 @@ struct CalendarMonthHeader: View {
         }
         .buttonStyle(.plain)
         .background {
-            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb).padding(3) }
+            if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .orb).padding(3) }
         }
         .accessibilityLabel(offset < 0 ? "Previous month" : "Next month")
         .accessibilityIdentifier(id)
@@ -59,7 +59,7 @@ struct CalendarWeekdayHeader: View {
                     .foregroundStyle(Palette.muted).frame(width: 36, height: 22)
             }
         }
-        .background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
+        .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
     }
 }
 
@@ -83,7 +83,7 @@ struct CalendarDayLabel: View {
             .foregroundStyle(adjacentMonth && !selected ? Palette.muted : Palette.foreground)
             .frame(width: 36, height: 36)
             .background {
-                if workspaceStyle == .bubble {
+                if workspaceStyle.usesRoundedSurfaces {
                     if highlightsCell && (selected || hovered) {
                         DaBinBubbleSurface(tint: accent, role: .orb).padding(2).opacity(selected ? 1 : 0.5)
                     }
@@ -94,7 +94,7 @@ struct CalendarDayLabel: View {
             }
             .overlay {
                 let border = focused ? accent : today ? accent.opacity(0.65) : Color.clear
-                if workspaceStyle == .bubble {
+                if workspaceStyle.usesRoundedSurfaces {
                     Circle().strokeBorder(border, lineWidth: focused ? 2 : 1).padding(1)
                 } else {
                     shape.strokeBorder(border, lineWidth: focused ? 2 : 1)
@@ -114,6 +114,7 @@ struct DaBinDateField: View {
     let id: String
     var includesTime = false
     var hidesLabel = false
+    var floatsInBoard = true
     @State private var presented = false
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.daBinAccent) private var accent
@@ -135,13 +136,13 @@ struct DaBinDateField: View {
             }
             .buttonStyle(.plain).foregroundStyle(accent)
             .background {
-                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) }
+                if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .control) }
                 else { RoundedRectangle(cornerRadius: 7).fill(accent.opacity(0.09)) }
             }
             .accessibilityLabel("Choose date for \(title)")
             .accessibilityValue(Text(selection, format: .dateTime.year().month(.wide).day()))
             .accessibilityIdentifier(id)
-            .daBinPopover(isPresented: $presented, arrowEdge: .bottom, floatingChoices: true) {
+            .daBinPopover(isPresented: $presented, arrowEdge: .bottom, floatingChoices: floatsInBoard) {
                 WorkspaceCalendarPicker(date: selection, fieldTitle: title, isPresented: { presented }) { day in
                     selection = Self.replacingDay(in: selection, with: day)
                 } dismiss: { presented = false }

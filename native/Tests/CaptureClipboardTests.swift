@@ -25,6 +25,120 @@ struct CaptureClipboardTests {
     }
 
     @MainActor
+    private static func aiFileCopies(_ root: URL) async throws {
+        let store = try CaptureStore(root: root)
+        defer { store.cancelArchiveRepair() }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let service = CaptureClipboardService(pasteboard: board)
+        let bytes = Data("Retained deliverable, not the prompt".utf8)
+        let promptText = "  Keep this exact prompt ✨\nwith its second line  "
+        let thread = "019abcd1-1c2d-73ef-8c1e-123456789abc"
+        let staging = root.appendingPathComponent("Outgoing")
+        var projectSnapshots: [URL] = []
+        defer { for snapshot in projectSnapshots { try? FileManager.default.removeItem(at: snapshot.deletingLastPathComponent()) } }
+        for source in ["Codex", "Claude", "Figma Make"] {
+            let receipt = AIWorkReceipt(schemaVersion: 1, source: source,
+                workspace: source == "Codex" ? "/Example" : "/" + source,
+                threadID: source == "Figma Make" ? "A1b2C3" : thread,
+                threadTitle: "Export a document", parentThreadID: nil, turnID: "saved",
+                occurredAt: Date(timeIntervalSince1970: 1_795_000_000), prompt: promptText,
+                outputs: [.init(id: "document", path: "Report.txt", operation: source == "Codex" ? "created" : "saved", content: bytes)])
+            guard let saved = try await store.importAIWork(receipt, projectName: nil).first,
+                  let managed = store.managedURL(for: saved), let original = saved.aiWork?.originalSourceURL else {
+                throw CaptureClipboardError.noContent
+            }
+            let payload = try service.copy([saved], managedURL: store.managedURL(for:), stagingRoot: staging)
+            guard case .file(let outgoing) = payload.items.first else { throw CaptureClipboardError.noContent }
+            try expect(outgoing != managed && (try? Data(contentsOf: outgoing)) == bytes,
+                       source + " copies independent verified file bytes, never its producing prompt")
+            try expect(board.string(forType: .fileURL) == outgoing.absoluteString && AppClipboard.isFromDaBin(board),
+                       source + " publishes a native file URL and the origin marker")
+
+            // Project Copy follows the same policy instead of exposing raw archive paths.
+            try ProjectWorkspaceExport.copyItems(captures: [saved], store: store, pasteboard: board)
+            guard let copiedPath = board.string(forType: .fileURL), let projectCopy = URL(string: copiedPath) else {
+                throw CaptureClipboardError.noContent
+            }
+            projectSnapshots.append(projectCopy)
+            try expect(projectCopy != managed && (try? Data(contentsOf: projectCopy)) == bytes,
+                       "Project Copy verifies and snapshots " + source + " deliverables")
+
+            if source == "Codex" {
+                var secondReceipt = receipt
+                secondReceipt.turnID = "second"
+                guard let second = try await store.importAIWork(secondReceipt, projectName: nil).first else {
+                    throw CaptureClipboardError.noContent
+                }
+                let batch = try service.copy([saved, second], managedURL: store.managedURL(for:), stagingRoot: staging)
+                let urls = batch.items.compactMap { item -> URL? in
+                    if case .file(let url) = item { return url }; return nil
+                }
+                try expect(urls.map(\.lastPathComponent) == ["Report.txt", "Report (2).txt"]
+                    && urls.allSatisfy { (try? Data(contentsOf: $0)) == bytes },
+                    "Multiple AI deliverables with the same filename keep distinct ordered filenames")
+                let ordinary = try await store.importData(Data("Ordinary document".utf8), filename: "Report.txt")
+                guard let ordinaryURL = store.managedURL(for: ordinary) else { throw CaptureClipboardError.noContent }
+                for selection in [[saved, ordinary], [ordinary, saved]] {
+                    let mixed = try service.copy(selection, managedURL: store.managedURL(for:), stagingRoot: staging)
+                    let mixedURLs = mixed.items.compactMap { item -> URL? in
+                        if case .file(let url) = item { return url }; return nil
+                    }
+                    let savedIndex = selection[0].id == saved.id ? 0 : 1
+                    let ordinaryIndex = 1 - savedIndex
+                    try expect(mixedURLs.count == 2 && mixedURLs[ordinaryIndex] == ordinaryURL
+                        && mixedURLs[savedIndex].lastPathComponent != ordinaryURL.lastPathComponent
+                        && (try? Data(contentsOf: mixedURLs[savedIndex])) == bytes,
+                        "Mixed AI and ordinary Copy preserves item order and raw ordinary URLs without filename collisions")
+                }
+                try store.convertToTask(second)
+                let taskPayload = try service.copy([second], managedURL: store.managedURL(for:), stagingRoot: staging)
+                guard case .file(let taskCopy) = taskPayload.items.first else { throw CaptureClipboardError.noContent }
+                try expect((try? Data(contentsOf: taskCopy)) == bytes,
+                           "Turning an AI deliverable into a task preserves its file-copy semantics")
+            }
+
+            // Equal-length corruption proves that the digest, not only byte count, is checked.
+            try Data(repeating: 88, count: bytes.count).write(to: managed)
+            let damaged = try service.copy([saved], managedURL: store.managedURL(for:), stagingRoot: staging)
+            try expect(damaged.items == [.webURL(original.absoluteString)]
+                && board.string(forType: .URL) == original.absoluteString && board.string(forType: .fileURL) == nil,
+                source + " copies its original link instead of silently publishing changed historical bytes")
+            try ProjectWorkspaceExport.copyItems(captures: [saved], store: store, pasteboard: board)
+            try expect(board.string(forType: .URL) == original.absoluteString
+                && board.string(forType: .fileURL) == nil && AppClipboard.isFromDaBin(board),
+                "Project Copy has the same corruption fallback and origin marker")
+            try FileManager.default.removeItem(at: managed)
+            try expect((try? Data(contentsOf: outgoing)) == bytes && (try? Data(contentsOf: projectCopy)) == bytes,
+                       "A delayed consumer can read copied bytes after the archive file is changed and removed")
+            let missing = try service.copy([saved], managedURL: store.managedURL(for:), stagingRoot: staging)
+            try expect(missing.items == [.webURL(original.absoluteString)],
+                       source + " retains its actionable original link after the saved file disappears")
+
+            var reference = receipt
+            reference.turnID = "reference"
+            reference.outputs = [.init(id: "document", path: "Report.txt", operation: source == "Codex" ? "referenced" : "saved", content: nil)]
+            guard let card = try await store.importAIWork(reference, projectName: nil).first else {
+                throw CaptureClipboardError.noContent
+            }
+            let referenceCopy = try service.copy([card], managedURL: store.managedURL(for:), stagingRoot: staging)
+            try expect(referenceCopy.items == [.webURL(original.absoluteString)]
+                && board.string(forType: .string) == original.absoluteString,
+                "Reference-only " + source + " files copy the original link, not the prompt")
+
+            var conversation = receipt
+            conversation.turnID = "prompt-only"; conversation.outputs = []
+            guard let prompt = try await store.importAIWork(conversation, projectName: nil).first else {
+                throw CaptureClipboardError.noContent
+            }
+            let promptCopy = try service.copy([prompt], managedURL: store.managedURL(for:), stagingRoot: staging)
+            try expect(promptCopy.items == [.text(promptText)] && board.string(forType: .string) == promptText
+                && board.string(forType: .URL) == nil && board.string(forType: .fileURL) == nil,
+                source + " prompt-only captions preserve their exact text")
+        }
+    }
+
+    @MainActor
     static func main() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("DaBinClipboard-\(UUID())", isDirectory: true)
@@ -204,6 +318,8 @@ struct CaptureClipboardTests {
         let stale = Capture(kind: .text, originalText: "stale", title: "stale")
         try expect(!state.copyCapturesToClipboard([stale]), "A stale card cannot replace the clipboard")
         try expect(state.status?.severity == .error, "A stale card reports visible failure feedback")
+
+        try await aiFileCopies(root.appendingPathComponent("AI file copies"))
 
         print("PASS: \(checks) capture clipboard checks; text, links, tasks, files, batches, native types and failures.")
     }

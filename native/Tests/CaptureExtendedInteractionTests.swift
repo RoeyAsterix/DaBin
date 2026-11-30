@@ -366,6 +366,26 @@ import SwiftUI
                 "Showing a task's attachment keeps the parent identity, pending edits, sidebar and file relationship")
             controller.window.performClose(nil)
         }
+
+        let changingTask = try store.createTask(text: "Fictional changing primary attachment")
+        state.openCapture(changingTask.id)
+        state.openExtendedCapture(changingTask.id)
+        guard let changingHost = controller.window.contentView else { throw NSError(domain: "ExtendedQA", code: 11) }
+        await settle(changingHost)
+        try expect(!controller.zoom.isEnabled, "A plain task starts as a fixed-scale reader")
+        let image = try await store.importData(png, filename: "Changing attachment.png", parentTask: changingTask)
+        for _ in 0..<30 {
+            await settle(changingHost)
+            if imageInput(in: changingHost)?.zoom === controller.zoom { break }
+        }
+        try expect(controller.zoom.isEnabled && imageInput(in: changingHost)?.zoom === controller.zoom,
+            "Attaching an image enables the mounted task's image preview without reopening the task")
+        try store.moveToTrash(image)
+        await settle(changingHost)
+        try expect(!controller.zoom.isEnabled && imageInput(in: changingHost) == nil
+            && nodes(changingHost).contains { $0.identifier == "capture-preview-text-body" },
+            "Removing the image restores the mounted task's fixed text reader and clears image controls")
+        controller.window.performClose(nil)
     }
 
     private static func run() async throws {
@@ -418,11 +438,11 @@ import SwiftUI
         await settle(host)
         extended.window.setContentSize(CGSize(width: 1020, height: 760))
         await settle(host)
-        let plus = try await find(host, id: "capture-zoom-in")
-        try expect(plus.press(), "Zoom-in is keyboard and accessibility actionable")
-        await settle(host)
         let scale = extended.zoom.scale
-        try expect(scale > 1, "Text zoom increases native typography scale")
+        try expect(!extended.zoom.isEnabled && !nodes(host).contains { $0.identifier == "capture-zoom-in" },
+                   "A text capture's standalone reader has no zoom controls")
+        extended.zoom.zoomIn()
+        try expect(extended.zoom.scale == scale, "A zoom request leaves the text reader at its original scale")
         let commentTab = try await find(host, id: "capture-tab-comments")
         let reminderTab = try await find(host, id: "capture-tab-reminder")
         try expect(commentTab.frame.height >= 44 && reminderTab.frame.height >= 44,
@@ -467,7 +487,7 @@ import SwiftUI
         await settle(host)
         try render(host, name: "extended-narrow-comments")
         try await narrowCommentPosting(host, window: extended.window, capture: note, draft: draft, root: root)
-        try expect(extended.zoom.scale == scale, "Responsive reflow preserves custom zoom")
+        try expect(extended.zoom.scale == scale, "Responsive reflow preserves the text reader scale")
         let rememberedFrame = extended.window.frame
         extended.window.cancelOperation(nil)
         await settle(detail)
@@ -487,7 +507,7 @@ import SwiftUI
                 "The disabled standalone window consumes native zoom shortcuts before document responders")
         } else { throw NSError(domain: "ExtendedQA", code: 10) }
         state.workspaceZoom.isZoomEnabled = true
-        try expect(extended.zoom.isEnabled, "Reenabling updates the existing standalone preview")
+        try expect(!extended.zoom.isEnabled, "Reenabling global zoom keeps a text capture at fixed scale")
         extended.window.performClose(nil)
         try render(detail, name: "capture-detail")
         let other = try store.createNote(text: "A second reminder")

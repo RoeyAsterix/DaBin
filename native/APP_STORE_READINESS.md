@@ -1,6 +1,14 @@
 # DaBin — Mac App Store readiness
 
-## Current distribution on 11 November 2026
+## Task calendar candidate on 16 November 2026
+
+The local 0.4.108 (193) release removes the duplicate system date input. Apple introduced two age-rating questions for app updates on 16 November. DaBin supports answering No to both Shared Location and Dating and Relationships. The public submission still needs the owner’s privacy decision and a processed, public-eligible build attached to the matching version. [Current release evidence](../docs/qa/task-calendar-193/REPORT.md) · [Apple’s age-rating update](https://developer.apple.com/news/?id=yxkh08us)
+
+## Production review on 16 November 2026
+
+DaBin 0.4.108 (192) is a signed local candidate for internal testing. It corrects the project-note data loss reproduced on TestFlight build 191. All 167 registered Store Release suites have passing evidence for the same production source. Hold public distribution while sustained Bubble zoom, the minimum-Mac and physical hardware checks, and the public privacy declaration remain open. [Full report and measured budgets](../docs/qa/production-review-192/REPORT.md)
+
+## Distribution on 11 November 2026
 
 App Store Connect lists macOS 0.4.107 (164) as **Waiting for Review**, with ten screenshots and manual release. Build **168** of the same version is **Testing** in the internal Personal Testing group. The current English metadata and reviewer notes describe build 168. The public queue uses the guide and screenshots for build 164. [Candidate metadata](../docs/app-store/metadata-en-US.json)
 

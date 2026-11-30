@@ -19,6 +19,7 @@ struct CaptureZoomStateTests {
 
     static func main() throws {
         try checkZoomDisabled()
+        try checkOriginalMediaEligibility()
         let state = CaptureZoomState()
         try expect(state.mode == .fit && close(state.scale, 1), "Zoom state begins fitted")
 
@@ -184,6 +185,37 @@ struct CaptureZoomStateTests {
         try checkFirstCoupledLetterboxAnchor()
         try checkNaturalPinch()
         print("PASS: \(checks) capture extended-canvas zoom, fit, pan, resize, PDF, text and native-input checks")
+    }
+
+    private static func checkOriginalMediaEligibility() throws {
+        let settings = WorkspaceZoomSettings(defaults: nil)
+        for kind in CaptureKind.allCases {
+            let allowsZoom = kind == .image || kind == .pdf
+            try expect(kind.supportsPreviewZoom == allowsZoom, "Only image and PDF originals support magnification")
+            let state = CaptureZoomState(settings: settings, allowsMagnification: kind.supportsPreviewZoom)
+            state.updateGeometry(viewport: CGSize(width: 200, height: 150), content: CGSize(width: 800, height: 600))
+            var frameChanges = 0
+            state.onUserZoom = { _ in frameChanges += 1 }
+            settings.isZoomEnabled = false
+            settings.isZoomEnabled = true
+            let baseline = state.scale
+            state.zoomIn()
+            if allowsZoom {
+                try expect(state.isEnabled && state.scale > baseline && frameChanges == 1,
+                    "Reenabling zoom restores magnification for \(kind.rawValue)")
+            } else {
+                state.showNative100()
+                state.zoom(by: 2, isContinuous: true)
+                state.adoptNativeScale(1.8)
+                state.toggleFitAnd100()
+                state.increaseTextSize()
+                state.reset()
+                try expect(!state.isEnabled && !state.canZoomIn && !state.canZoomOut && state.mode == .fit
+                    && baseline == 1 && state.scale == baseline && state.textFontSize == CaptureZoomState.defaultTextFontSize
+                    && frameChanges == 0,
+                    "A \(kind.rawValue) reader keeps natural size without sending window-resize requests")
+            }
+        }
     }
 
     private static func checkZoomDisabled() throws {

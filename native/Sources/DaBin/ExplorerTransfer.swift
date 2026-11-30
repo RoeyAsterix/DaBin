@@ -42,10 +42,20 @@ enum ExplorerTransfer {
               }) else {
             throw ExplorerTransferError.unavailableCapture
         }
-        let payload = try CaptureClipboardService(writer: { _ in true }).payload(for: captures, managedURL: store.managedURL(for:))
         var exportedNames = Set<String>()
-        return try zip(captures, payload.items).map { capture, item in
+        return try captures.map { capture in
             let identity = includeInternalReference ? try JSONEncoder().encode([capture.id]) : nil
+            if let transfer = try AIWorkFileTransfer.prepare(capture, source: store.managedURL(for: capture), stagingRoot: stagingRoot, usedNames: &exportedNames) {
+                switch transfer {
+                case .saved(let snapshot):
+                    return NativeCaptureWriter(base: snapshot.url as NSURL, identity: identity,
+                        image: LazyImageRepresentation(url: snapshot.url), fileURL: snapshot.url, snapshot: snapshot)
+                case .original(let url):
+                    return NativeCaptureWriter(base: urlWriter(url), identity: identity, image: nil, fileURL: nil)
+                }
+            }
+            let payload = try CaptureClipboardService(writer: { _ in true }).payload(for: [capture], managedURL: store.managedURL(for:))
+            guard let item = payload.items.first else { throw CaptureClipboardError.noContent }
             let base: NSPasteboardWriting
             switch item {
             case .text(let text): base = text as NSString
@@ -65,7 +75,7 @@ enum ExplorerTransfer {
                 do { _ = try freshRegularFile(url) }
                 catch { throw CaptureClipboardError.missingSavedOriginal(capture.originalFilename ?? capture.title) }
                 let requested = try OutgoingFileSnapshot.exportFilename(capture.originalFilename ?? url.lastPathComponent)
-                let name = uniqueExportFilename(requested, used: &exportedNames)
+                let name = AIWorkFileTransfer.uniqueFilename(requested, used: &exportedNames)
                 let snapshot = try OutgoingFileSnapshot.prepare(source: url, filename: name, stagingRoot: stagingRoot)
                 return NativeCaptureWriter(base: snapshot.url as NSURL, identity: identity,
                     image: LazyImageRepresentation(url: snapshot.url), fileURL: snapshot.url, snapshot: snapshot)
@@ -80,7 +90,15 @@ enum ExplorerTransfer {
             throw ExplorerTransferError.unavailableCapture
         }
         let provider: NSItemProvider
-        switch capture.kind {
+        var usedNames = Set<String>()
+        if let transfer = try AIWorkFileTransfer.prepare(capture, source: store.managedURL(for: capture), stagingRoot: stagingRoot, usedNames: &usedNames) {
+            switch transfer {
+            case .saved(let snapshot): provider = documentProvider(snapshot: snapshot)
+            case .original(let url):
+                provider = NSItemProvider(object: url as NSURL)
+                registerText(url.absoluteString, on: provider)
+            }
+        } else { switch capture.kind {
         case .image, .video, .pdf, .document, .ai, .file:
             guard let url = store.managedURL(for: capture) else {
                 throw CaptureClipboardError.missingSavedOriginal(capture.originalFilename ?? capture.title)
@@ -99,7 +117,7 @@ enum ExplorerTransfer {
                 throw CaptureClipboardError.noContent
             }
             provider = NSItemProvider(object: text as NSString)
-        }
+        } }
         provider.suggestedName = capture.originalFilename ?? capture.title
         if includeInternalReference {
             let identity = try JSONEncoder().encode([capture.id])
@@ -117,6 +135,10 @@ enum ExplorerTransfer {
         do { _ = try freshRegularFile(url) }
         catch { throw ExplorerTransferError.missingDocument(url.lastPathComponent) }
         let snapshot = try OutgoingFileSnapshot.prepare(source: url, filename: filename, stagingRoot: stagingRoot)
+        return documentProvider(snapshot: snapshot)
+    }
+
+    private static func documentProvider(snapshot: OutgoingFileSnapshot) -> NSItemProvider {
         let provider = NSItemProvider(object: snapshot.url as NSURL)
         provider.suggestedName = snapshot.url.lastPathComponent
         let type = UTType(filenameExtension: snapshot.url.pathExtension) ?? .data
@@ -141,6 +163,13 @@ enum ExplorerTransfer {
             }
         }
         return provider
+    }
+
+    private static func urlWriter(_ url: URL) -> NSPasteboardWriting {
+        let item = NSPasteboardItem()
+        item.setString(url.absoluteString, forType: .URL)
+        item.setString(url.absoluteString, forType: .string)
+        return item
     }
 
     /// A retained URL can cache resource values from drag start. Every promised
@@ -228,17 +257,6 @@ enum ExplorerTransfer {
             }
             if let fileURL { do { _ = try ExplorerTransfer.freshRegularFile(fileURL) } catch { return nil } }
             return base.pasteboardPropertyList(forType: type)
-        }
-    }
-
-    private static func uniqueExportFilename(_ filename: String, used: inout Set<String>) -> String {
-        func key(_ value: String) -> String { value.precomposedStringWithCanonicalMapping.lowercased() }
-        if used.insert(key(filename)).inserted { return filename }
-        var index = 2
-        while true {
-            let candidate = OutgoingFileSnapshot.boundedFilename(filename, suffix: " (\(index))")
-            if used.insert(key(candidate)).inserted { return candidate }
-            index += 1
         }
     }
 

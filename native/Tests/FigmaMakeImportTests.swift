@@ -92,6 +92,11 @@ struct FigmaMakeImportTests {
         try expect(first.count == 1 && first[0].projectName == "Atlas", "one item for an exchange with a file")
         guard let item = first.first, let path = store.managedURL(for: item) else { throw Failure(description: "missing saved export") }
         try expect(try Data(contentsOf: path) == v1 && item.aiWork?.assistantReply == draft.reply, "exact user-selected export and reply")
+        try expect(AIWorkDownloadAvailability(capture: item) == .saved, "Figma retained exports expose the saved-file download action")
+        guard let expected = AIWorkFileRetention(capture: item).expectedVerification else { throw Failure(description: "missing download verification") }
+        let downloaded = root.appendingPathComponent("Downloaded-Atlas.svg")
+        try AIWorkDownloadSource.saved(path, expected: expected).writeCopy(filename: "Atlas.svg", to: downloaded)
+        try expect(try Data(contentsOf: downloaded) == v1, "Figma download exports the exact retained bytes")
         try expect(item.aiWork?.threadTitle == "Atlas planner" && item.aiWork?.operation == "saved", "manual export provenance")
         try expect(item.aiWork?.figmaDeliverableURL == editor?.locationURL && item.aiWork?.prompt == draft.prompt,
                    "prompt-and-file captures also retain the actual Make location")
@@ -234,6 +239,42 @@ struct FigmaMakeImportTests {
         draft.file = nil
         draft.title = "Line\ntwo"
         try expect((try? draft.receipt()) == nil, "reject invalid multiline title before saving")
+        try await verifyRetainedPNG(root: root)
         print("PASS: \(checks) Figma Make checks for link, prompt, dates, snapshots, deduplication, versions, project, task, export and errors")
+    }
+
+    private static func verifyRetainedPNG(root: URL) async throws {
+        // Use the real manual importer and move the result as in the installed
+        // app flow. The Figma editor link is independent of retained PNG bytes.
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGNgYPiPhIjiAACOsw/xs6MvMwAAAABJRU5ErkJggg==")!
+        let source = root.appendingPathComponent("Retained-Figma-preview.png")
+        try png.write(to: source)
+        var draft = FigmaMakeImport(link: "https://www.figma.com/make/RetainedPreview/Client-image")
+        draft.prompt = "Create the client image."
+        draft.reply = "Here is the exported image."
+        draft.file = source
+        let store = try CaptureStore(root: root.appendingPathComponent("PNG-preview-archive"))
+        defer { store.cancelArchiveRepair() }
+        guard let capture = try await store.importAIWork(draft.receipt(), projectName: nil).first else {
+            throw Failure(description: "missing imported PNG")
+        }
+        try store.setOrganization(capture, pinned: false, projectName: "Client images")
+        guard let file = AIWorkConversationFile(store: store, item: capture) else {
+            throw Failure(description: "missing retained PNG preview reference after filing")
+        }
+        let retained = await AIWorkConversationRenderer.shared.verifiedBytes(for: file)
+        try expect(capture.aiWork?.sourceDeliverableURL != nil && retained == png,
+                   "a provider link and project move preserve the exact verified saved PNG")
+        guard case .image(let image, 1) = await AIWorkConversationRenderer.shared.render(file) else {
+            throw Failure(description: "the retained Figma PNG did not render an image")
+        }
+        try expect(image.image.width == 4 && image.image.height == 4,
+                   "a Figma file preview decodes retained image pixels rather than a filename fallback")
+        guard let managed = store.managedURL(for: capture) else { throw Failure(description: "missing saved PNG") }
+        try Data("changed saved image".utf8).write(to: managed)
+        let changed = await AIWorkConversationRenderer.shared.render(file)
+        try expect(!changed.available && AIWorkFileRetention(capture: capture).afterVerification(changed.available) == .unavailable,
+                   "an actual checksum failure remains unavailable even after the image was cached")
+        try expect(try Data(contentsOf: source) == png, "preview verification leaves the selected source unchanged")
     }
 }

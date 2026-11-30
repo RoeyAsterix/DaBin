@@ -149,6 +149,14 @@ import Foundation
         let frame = CGRect(x: -1920, y: -300, width: 1920, height: 1080)
         let visible = frame.insetBy(dx: 12, dy: 24)
         let housing = CGRect(x: frame.midX - 70, y: frame.maxY - 32, width: 140, height: 32)
+        let trigger = CornerGeometry.cameraIslandTriggerFrame(cameraIsland: housing, visible: visible)
+        try expect(trigger.minX == housing.minX && trigger.maxX == housing.maxX
+                   && !trigger.contains(CGPoint(x: housing.minX - 1, y: housing.midY))
+                   && !trigger.contains(CGPoint(x: housing.maxX + 1, y: housing.midY)),
+                   "Approaching an app shortcut on either side cannot reveal the island robot")
+        try expect(trigger.contains(CGPoint(x: housing.midX, y: housing.midY))
+                   && trigger.contains(CGPoint(x: housing.midX, y: housing.minY - 6)),
+                   "The physical island and its centered underside remain discoverable")
         for builtIn in [false, true] {
             let screen = AutoCaptureRobotScreen(displayID: 42, frame: frame, visibleFrame: visible,
                 safeAreaTop: 32, isBuiltIn: builtIn, cameraIslandRect: housing)
@@ -188,6 +196,7 @@ import Foundation
         let theme = ThemeSettings(defaults: defaults, systemDarkMode: false)
         let controller = CornerController(state: state, input: InputService(store: store), placementDefaults: defaults,
             theme: theme, animateRobotTransitions: false, robotReduceMotion: { true })
+        controller.startWindowObservation()
         defer {
             controller.shutdown(); previews.shutdown(); service.shutdown()
             state.focusSessions.shutdown(); state.shutdownNotificationPresentation(); store.cancelArchiveRepair()
@@ -221,6 +230,16 @@ import Foundation
                     let frame = CornerGeometry.robotFrame(target: controller.companionRevealTarget, on: screen)
                     try expect(controller.bin.frame == frame,
                                "The actual native panel matches the normalized target geometry")
+                    if controller.companionRevealTarget == .cameraIsland,
+                       let housing = CornerGeometry.cameraIslandRect(on: screen) {
+                        let menuBottom = min(housing.minY, screen.visibleFrame.maxY)
+                        try expect(controller.bin.frame.maxY <= menuBottom && controller.bin.level == .floating,
+                                   "The real island window never covers or outranks a menu-bar app shortcut")
+                        let region = controller.bin.convertToScreen(controller.robot.convert(
+                            controller.robot.interactionBounds, to: nil))
+                        try expect(region.maxY <= menuBottom,
+                                   "The actual robot's click/drop regions stay below the macOS menu bar")
+                    }
                     if controller.companionRevealTarget != .cameraIsland {
                         try expect(controller.robot.orbitLayout == nil,
                                    "A corner reveal removes stale camera-island artwork")

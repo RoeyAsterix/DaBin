@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 import time
 from project_inventory import ROOT, TARGET, sources, resources, hashes, fingerprint, decoder_inputs, decoder_compile_command
+from check_architecture import inspect as inspect_architecture
 
 NONFOCUS = ["ProjectFileArchiveTests", "ExplorerTransferTests", "ExplorerQueryTests", "CaptureProvenanceTests", "TaskFocusTests", "ProjectPickerTests", "QuickAccessTests", "ProductFoundationTests", "ConnectedWorkflowTests", "WorkInboxTests", "WorkspaceTests", "ManualCaptureLifecycleTests", "ArchiveRecoveryTests", "ArchiveBackupTests", "ThemeSettingsTests", "PrivacyInformationTests", "DomainTests", "ArchiveLayoutTests",
             "ArchiveStoreTests", "DeferredArchiveRepairTests", "RepositoryBatchTests", "CaptureRemovalTests", "ServiceTests", "QAStorageScopedSaveTests",
@@ -61,6 +62,9 @@ NONFOCUS += ["CaptureOriginalFolderTests", "TaskPagePolicyTests", "CaptureCardPr
 NONFOCUS += ["ProjectManagementTests", "CardManagementTests", "ManagementRecoveryTests"]
 NONFOCUS += ["BackupRestoreRecoveryTests", "IndexedTextSnippetSelectionTests"]
 NONFOCUS += ["NormalizedBodySearchTests", "BoundedTextSearchTests"]
+NONFOCUS.append("WorkspaceLazyRowGroupsTests")
+NONFOCUS.append("WorkspaceScrollerReservationTests")
+NONFOCUS.append("DesktopPresentationTests")
 WINDOW.append("ProjectManagementInteractionTests")
 NONFOCUS += ["VoiceAudioRecorderTests", "VoiceCaptionStorageTests", "VoiceRecordingCoordinatorTests", "VoiceTranscriptionLifecycleTests", "VoiceQuitCoordinatorTests"]
 NONFOCUS.append("TaskAttachmentDropTests")
@@ -88,6 +92,7 @@ WINDOW.append("AutoRecordIndicatorTests")
 WINDOW.append("TimelineCalendarTests")
 WINDOW.append("TodayTaskCardTests")
 WINDOW.append("WeeklyLayoutTests")
+WINDOW.extend(["OrbitHeaderInteractionTests", "OrbitProjectBoardTests"])
 WINDOW.append("DailyGridLayoutTests")
 NONFOCUS.append("NavigationHistoryTests")
 WINDOW += ["WorkspaceZoomTests", "WorkspaceZoomLayoutTests", "WorkspaceInputTests", "WorkspaceZoomPerformanceTests", "ViewportLifecycleTests"]
@@ -114,6 +119,9 @@ WINDOW.append("RobotPlacementTests")
 # These native event loops can return before an async test finishes. A zero
 # exit status is accepted only with their post-fixture, post-cleanup marker.
 NATIVE_COMPLETION_MARKERS = {
+    "DesktopPresentationTests": "COMPLETE: DesktopPresentationTests finished every fixture and cleanup",
+    "OrbitHeaderInteractionTests": "COMPLETE: OrbitHeaderInteractionTests finished every fixture and cleanup",
+    "OrbitProjectBoardTests": "COMPLETE: OrbitProjectBoardTests finished every fixture and cleanup",
     "AIWorkConversationUITests": "COMPLETE: AIWorkConversationUITests finished every fixture and cleanup",
     "VoiceRecordingRobotTests": "COMPLETE: VoiceRecordingRobotTests finished every fixture and cleanup",
     "VoiceUIInteractionTests": "COMPLETE: VoiceUIInteractionTests finished every fixture and cleanup",
@@ -423,6 +431,7 @@ def operation(arguments, log, timeout, environment=None):
 def input_snapshot(selected):
     paths = sources() + resources() + decoder_inputs(ROOT) + [ROOT / f"Tests/{name}.swift" for name in selected]
     paths += [ROOT / "scripts/run_qa.py", ROOT / "scripts/test.sh", ROOT / "scripts/project_inventory.py",
+              ROOT / "scripts/check_architecture.py", ROOT / "scripts/swift_source_scan.py",
               ROOT / "Resources/Info.plist", ROOT / "Resources/DaBin.entitlements"]
     if "DomainTests" in selected:
         paths.append(ROOT / "Handoff/implementation/search-cases.json")
@@ -660,17 +669,26 @@ def main():
               "swiftVersion": compiler, "sdkVersion": sdk_version,
               "os": capture(["sw_vers"]), "architecture": platform.machine(),
               "guiSessionRequirement": "Window suites require an unlocked, logged-in macOS session; focus failures remain failures.",
-              "defaultWorkspaceStyle": "bubble" if args.bubble_theme else "classic",
+              "defaultWorkspaceStyle": "bubble" if args.bubble_theme else "orbit",
               "fixtureRoot": fixture_root,
               "fixtureScope": "Copied test-wrapper temporary roots only; not default product storage/resource qualification"
                   if fixture_root else "Unmodified Foundation temporary-directory behavior",
               "requestedSuiteNames": selected, "status": "running", "suites": []}
     checkpoint_report(report, run_dir, args.report_output, initial=True)
+    architecture = inspect_architecture(ROOT)
+    architecture_path = run_dir / "architecture.json"
+    architecture_path.write_text(json.dumps(architecture, indent=2) + "\n")
+    report["architectureGuard"] = {"status": architecture["status"],
+        "findings": architecture["findings"], "sourceFingerprint": architecture["sourceFingerprint"],
+        "report": str(architecture_path.relative_to(ROOT))}
+    checkpoint_report(report, run_dir, args.report_output)
     module_inputs = {"sources": hashes(sources(False)), "decoder": hashes(decoder_inputs(ROOT)), "compiler": compiler,
                      "sdk": sdk_version, "target": TARGET, "configuration": args.configuration,
                      "distribution": args.distribution, "compileDefinitions": definitions,
                      "runner": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-                     "inventory": hashlib.sha256((ROOT / "scripts/project_inventory.py").read_bytes()).hexdigest()}
+                     "inventory": hashlib.sha256((ROOT / "scripts/project_inventory.py").read_bytes()).hexdigest(),
+                     "architectureGuard": {name: hashlib.sha256((ROOT / "scripts" / name).read_bytes()).hexdigest()
+                                           for name in ("check_architecture.py", "swift_source_scan.py")}}
     cache = ROOT / "build/qa-cache" / (args.distribution + "-" + fingerprint(module_inputs))
     cache.mkdir(parents=True, exist_ok=True)
     (ROOT / "build/ModuleCache").mkdir(exist_ok=True)
@@ -691,7 +709,10 @@ def main():
               "-module-cache-path", ROOT / "build/ModuleCache", "-I", cache, "-warnings-as-errors",
               "-framework", "AVKit",
               *definition_flags, "-parse-as-library", *optimization]
-    if cache_valid(cache_stamp, [library, module], module_inputs):
+    if architecture["status"] != "passed":
+        module_result = {"status": "blocked_by_architecture_failure", "cached": False, "seconds": 0,
+                         "log": str(architecture_path.relative_to(ROOT))}
+    elif cache_valid(cache_stamp, [library, module], module_inputs):
         module_result = {"status": "passed", "cached": True, "seconds": 0}
     else:
         print(f"Compiling {args.distribution} {args.configuration} test module ({len(sources(False))} production sources)…", flush=True)
@@ -717,9 +738,11 @@ def main():
             continue
         suite = {"name": name, "requiresWindowFocus": name in WINDOW}
         if module_result["status"] != "passed":
-            suite["status"] = "blocked_by_compile_failure"
+            architecture_failed = module_result["status"] == "blocked_by_architecture_failure"
+            suite["status"] = "blocked_by_architecture_failure" if architecture_failed else "blocked_by_compile_failure"
             report["suites"].append(suite)
-            print(f"BLOCKED {name}: production module did not compile", flush=True)
+            reason = "architecture ownership contract failed" if architecture_failed else "production module did not compile"
+            print(f"BLOCKED {name}: {reason}", flush=True)
             checkpoint_report(report, run_dir, args.report_output)
             continue
         test = ROOT / f"Tests/{name}.swift"

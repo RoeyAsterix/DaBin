@@ -40,7 +40,7 @@ struct DailyScreen: View {
         let cards = day.cards
         CaptionSelectionScope(state: state, captures: day.captures,
                               contextID: "daily-" + CaptureCalendar.dayString(state.selectedDay),
-                              showsSelectionPrompt: workspaceStyle != .bubble) {
+                              showsSelectionPrompt: workspaceStyle == .classic) {
         VStack(spacing: 0) {
             if cards.isEmpty {
                 VStack(spacing: 4) {
@@ -70,7 +70,7 @@ struct DailyScreen: View {
                         retainedColumns: zoom.isInteracting ? restingColumnCount : nil)
                     // Pack small neighbours by their actual width on a narrow board.
                     // On a wide board, a change of media type must not start a new row.
-                    let compactBubbles = workspaceStyle == .bubble && layout.columnCount == 1
+                    let compactBubbles = workspaceStyle.usesRoundedSurfaces && layout.columnCount == 1
                     let bubbleRows = compactBubbles ? BubbleDayRows(cards: cards, columns: 1) : nil
                     ScrollView {
                         Group {
@@ -88,7 +88,7 @@ struct DailyScreen: View {
                                 }.scrollTargetLayout()
                             } else {
                                 LazyVGrid(columns: layout.columns, alignment: .leading,
-                                          spacing: workspaceStyle == .bubble ? 8 : max(0, layout.spacing - 12)) {
+                                          spacing: workspaceStyle.usesRoundedSurfaces ? 8 : max(0, layout.spacing - 12)) {
                                     ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
                                         dailyCard(card, index: index)
                                             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -97,8 +97,8 @@ struct DailyScreen: View {
                                 }.scrollTargetLayout()
                             }
                         }
-                        .padding(.horizontal, workspaceStyle == .bubble ? 14 : layout.horizontalPadding)
-                        .padding(.top, workspaceStyle == .bubble ? 3 : 0)
+                        .padding(.horizontal, workspaceStyle.usesRoundedSurfaces ? 14 : layout.horizontalPadding)
+                        .padding(.top, workspaceStyle.usesRoundedSurfaces ? 3 : 0)
                         .padding(.bottom, 8)
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("daily-grid")
@@ -137,7 +137,7 @@ struct DailyScreen: View {
 
     private func dailyCard(_ card: CaptureFeedCard, index: Int?) -> some View {
         feedCard(card)
-            .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .topLeading)
+            .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, alignment: .topLeading)
             .environment(\.bubbleStackIndex, index)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("daily-card-" + (card.captures.first?.id.uuidString ?? ""))
@@ -153,7 +153,7 @@ struct DailyScreen: View {
                 GroupedCaptureCard(state: state, group: captureCard)
                     .workspaceZoomItem("capture:" + captureCard.primary.id.uuidString)
             } else {
-                CaptureRow(state: state, capture: captureCard.primary, featured: false)
+                CaptureRow(state: state, capture: captureCard.primary, featured: false, compactCaptionLayout: true)
             }
         case .automaticHour(let group):
             HourlyCaptureCard(state: state, group: group)

@@ -150,14 +150,18 @@ import QuartzCore
             visibleFrame: CGRect(x: 0, y: 0, width: 40, height: 30), safeAreaTop: 0, isBuiltIn: false)
         try expect(TaskTimerRobotGeometry.panelFrame(on: invalid).isEmpty, "Invalid display geometry cannot order a timer panel")
         for screen in [display, external] {
+            let menuBottom = screen.isBuiltIn
+                ? min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaTop) : screen.visibleFrame.maxY
             for corner in ScreenCorner.allCases {
                 let frame = TaskTimerRobotGeometry.panelFrame(on: screen, target: .corner(corner))
                 try expect(screen.visibleFrame.contains(frame)
+                           && frame.size == CGSize(width: 960, height: 480)
+                           && frame.maxY <= menuBottom
                            && (corner.isRight ? frame.maxX == screen.visibleFrame.maxX - 12
                                              : frame.minX == screen.visibleFrame.minX + 12)
-                           && (corner.isTop ? frame.maxY == screen.visibleFrame.maxY - 12
+                           && (corner.isTop ? frame.maxY == menuBottom - 12
                                            : frame.minY == screen.visibleFrame.minY + 12),
-                           "Reminder placement uses the selected \(corner) even when a physical island exists")
+                           "Reminder placement preserves its selected \(corner) and scale below both visible and physical menu-bar limits")
             }
         }
     }

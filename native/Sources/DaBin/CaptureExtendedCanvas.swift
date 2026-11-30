@@ -52,12 +52,12 @@ struct ExtendedCaptureCanvas: View {
                 CaptureZoomPassiveInputSurface(zoom: zoom, isPDF: false)
             }
         }
-        .padding(workspaceStyle == .bubble ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets())
+        .padding(workspaceStyle.usesRoundedSurfaces ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets())
         .background {
-            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .card) }
+            if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .card) }
             else { Palette.surface }
         }
-        .clipShape(workspaceStyle == .bubble ? AnyShape(DaBinBubbleShape(role: .card))
+        .clipShape(workspaceStyle.usesRoundedSurfaces ? AnyShape(DaBinBubbleShape(role: .card))
                    : AnyShape(RoundedRectangle(cornerRadius: 12, style: .continuous)))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Extended capture: \(capture.title)")

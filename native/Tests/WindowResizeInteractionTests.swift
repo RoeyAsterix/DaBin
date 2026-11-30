@@ -60,7 +60,16 @@ import Foundation
         }
     }
 
-    @MainActor static func main() throws {
+    @MainActor static func main() {
+        do {
+            try verifyWindowInteractions()
+        } catch {
+            fputs("Window resize QA failed: \(error.localizedDescription)\n", stderr)
+            exit(1)
+        }
+    }
+
+    @MainActor private static func verifyWindowInteractions() throws {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         app.finishLaunching()
@@ -86,6 +95,7 @@ import Foundation
         let controller = CornerController(state: state, input: input, placementDefaults: defaults,
             theme: theme,
             animateRobotTransitions: false, robotReduceMotion: { true })
+        controller.startWindowObservation()
         defer { controller.shutdown(); previews.shutdown() }
         let screens = NSScreen.screens.filter {
             $0.visibleFrame.width >= BoardResizeGeometry.minimumSize.width + 120
@@ -119,6 +129,7 @@ import Foundation
         let board = controller.board
         let initial = baseFrame(on: screen)
         let corners: [BoardResizeGeometry.Edge] = [[.left, .top], [.right, .top], [.left, .bottom], [.right, .bottom]]
+        try verifyMenuDuringResize(controller: controller, screen: screen)
         for (index, corner) in corners.enumerated() {
             state.openDaily()
             controller.resizeBoardFromUser(to: initial)
@@ -205,8 +216,8 @@ import Foundation
         let oldLevel = board.level
         let oldStyle = theme.workspaceStyle
         let visible = screen.visibleFrame
-        let fixture = CGRect(origin: CGPoint(x: floor(visible.minX + 45), y: floor(visible.minY + 45)),
-                             size: baseFrame(on: screen).size)
+        var fixture = CGRect(origin: CGPoint(x: floor(visible.minX + 45), y: floor(visible.minY + 45)),
+                             size: BoardResizeGeometry.minimumSize)
         let backing = NSPanel(contentRect: fixture.insetBy(dx: -28, dy: -28),
                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         backing.isReleasedWhenClosed = false
@@ -214,6 +225,9 @@ import Foundation
         backing.backgroundColor = .windowBackgroundColor
         backing.hasShadow = false
         backing.hidesOnDeactivate = false
+        // The workspace can join a full-screen Space. Its hit-test backing
+        // must accompany it there or even an unobstructed grip looks blocked.
+        backing.collectionBehavior = board.collectionBehavior
         // Keep both overlapping windows owned by this fixture, even when the
         // developer has an unrelated floating window elsewhere on the screen.
         backing.level = .popUpMenu
@@ -236,9 +250,6 @@ import Foundation
         frame.layoutSubtreeIfNeeded()
         settle()
         try expect(theme.workspaceStyle == .bubble, "Native resize fixture presents Bubble chrome")
-        try expect(NSWindow.windowNumber(at: CGPoint(x: fixture.minX - 12, y: fixture.midY),
-                                          belowWindowWithWindowNumber: 0) == backing.windowNumber,
-                   "The operating system selects the owned background window outside the board")
         if postDrags {
             try expect(CGPreflightPostEventAccess(), "End-to-end resize input needs event-posting permission")
             try expect(NSEvent.pressedMouseButtons == 0, "End-to-end resize begins with the pointer released")
@@ -265,21 +276,61 @@ import Foundation
             ("inner top", CGPoint(x: topX, y: content.maxY - 2), .top),
             ("top drag band", CGPoint(x: topX, y: topDrag.midY), [])
         ]
-        for grip in grips {
-            if board.frame != fixture {
+        // Native prompts or notifications can cover one corner of an otherwise
+        // visible fixture. Move only our two test windows. An exposed backing
+        // panel is eligible here: the per-grip assertion below must still fail
+        // if the app passes a mouse event through a transparent pixel.
+        let right = floor(visible.maxX - fixture.width - 45), top = floor(visible.maxY - fixture.height - 45)
+        let center = CGPoint(x: floor(visible.midX - fixture.width / 2), y: floor(visible.midY - fixture.height / 2))
+        let locations = [fixture.origin, CGPoint(x: right, y: fixture.minY), CGPoint(x: fixture.minX, y: top),
+                         CGPoint(x: right, y: top), center]
+        func placeFixture(at origin: CGPoint) {
+            if fixture.origin != origin || board.frame != fixture {
+                fixture.origin = origin
+                backing.setFrame(fixture.insetBy(dx: -28, dy: -28), display: true)
                 controller.resizeBoardFromUser(to: fixture)
                 controller.finishBoardResize()
                 frame.layoutSubtreeIfNeeded()
                 settle()
             }
+        }
+        for grip in grips {
+            let dx: CGFloat = grip.edge.isEmpty || grip.edge.contains(.right) ? 13 : grip.edge.contains(.left) ? -13 : 0
+            let dy: CGFloat = grip.edge.isEmpty || grip.edge.contains(.top) ? 11 : grip.edge.contains(.bottom) ? -11 : 0
+            var blockedLocations: [String] = []
+            func hit(at point: CGPoint, allowing windows: [Int]) -> Bool {
+                let owner = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+                guard !windows.contains(owner) else { return true }
+                blockedLocations.append("\(point)=\(owner)")
+                return false
+            }
+            let hasClearLocation = locations.contains { origin in
+                placeFixture(at: origin)
+                let owned = [board.windowNumber, backing.windowNumber]
+                let outside = CGPoint(x: fixture.minX - 12, y: fixture.midY)
+                guard hit(at: outside, allowing: [backing.windowNumber]) else { return false }
+                let start = screenPoint(grip.point, in: frame)
+                guard hit(at: start, allowing: owned) else { return false }
+                guard postDrags else { return true }
+                let end = CGPoint(x: start.x + dx, y: start.y + dy)
+                return hit(at: end, allowing: owned)
+            }
+            try expect(hasClearLocation, "Resize QA needs an unobstructed location for the \(grip.name) grip. " +
+                       "Board \(board.windowNumber) (active Space \(board.isOnActiveSpace)), " +
+                       "backing \(backing.windowNumber) (active Space \(backing.isOnActiveSpace)), " +
+                       "WindowServer hits \(blockedLocations.joined(separator: ", "))")
             let start = screenPoint(grip.point, in: frame)
             try expect(NSWindow.windowNumber(at: start, belowWindowWithWindowNumber: board.windowNumber)
                        == backing.windowNumber, "The owned background covers the Bubble \(grip.name) target")
-            try expect(NSWindow.windowNumber(at: start, belowWindowWithWindowNumber: 0) == board.windowNumber,
-                       "The WindowServer selects DaBin over the owned window at its Bubble \(grip.name)")
+            let hit = NSWindow.windowNumber(at: start, belowWindowWithWindowNumber: 0)
+            if hit != board.windowNumber {
+                let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(hit)) as? [[String: Any]]
+                let owner = info?.first?[kCGWindowOwnerName as String] as? String ?? "unknown"
+                print("Resize probe \(grip.name) at \(start): hit \(hit) (\(owner)), board \(board.windowNumber), backing \(backing.windowNumber), frame \(board.frame)")
+                fflush(stdout)
+            }
+            try expect(hit == board.windowNumber, "The WindowServer selects DaBin over the owned window at its Bubble \(grip.name)")
             guard postDrags else { continue }
-            let dx: CGFloat = grip.edge.isEmpty || grip.edge.contains(.right) ? 13 : grip.edge.contains(.left) ? -13 : 0
-            let dy: CGFloat = grip.edge.isEmpty || grip.edge.contains(.top) ? 11 : grip.edge.contains(.bottom) ? -11 : 0
             let finish = CGPoint(x: start.x + dx, y: start.y + dy)
             let ownerAtFinish = NSWindow.windowNumber(at: finish, belowWindowWithWindowNumber: 0)
             try expect(ownerAtFinish == board.windowNumber || ownerAtFinish == backing.windowNumber,
@@ -291,6 +342,46 @@ import Foundation
             try expect(board.frame == expected,
                        "The system-delivered \(grip.name) drag produces \(expected); received \(board.frame)")
         }
+    }
+
+    /// Drive the production outside-click monitor and frame through the app's
+    /// event dispatcher. The fixture owns the window and has no real cards.
+    @MainActor private static func verifyMenuDuringResize(controller: CornerController, screen: NSScreen) throws {
+        let board = controller.board
+        let frame = controller.appFrame
+        let original = baseFrame(on: screen)
+        controller.resizeBoardFromUser(to: original)
+        controller.finishBoardResize()
+        frame.layoutSubtreeIfNeeded()
+        let menu = BubbleMenuOutsideClick.Bounds(frame: NSRect(x: 36, y: 64, width: 64, height: 32))
+        menu.regions = [menu.bounds]
+        var dismissals = 0
+        menu.dismiss = { dismissals += 1 }
+        frame.addSubview(menu)
+        defer { menu.removeFromSuperview() }
+        let corner = CGPoint(x: frame.bounds.maxX - 2, y: frame.bounds.minY + 2)
+        let start = screenPoint(corner, in: frame)
+        let finish = CGPoint(x: start.x + 36, y: start.y - 24)
+        NSApp.sendEvent(event(.leftMouseDown, at: start, in: board))
+        NSApp.sendEvent(event(.leftMouseDragged, at: finish, in: board))
+        NSApp.sendEvent(event(.leftMouseUp, at: finish, in: board))
+        try expect(board.frame.width > original.width && board.frame.height > original.height,
+                   "Dragging a corner with the menu open resizes both dimensions")
+        try expect(dismissals == 0, "Starting a real corner resize must keep the open menu (dismissals=\(dismissals))")
+        let band = BoardResizeGeometry.dragRegion(in: frame.bounds)
+        let outside = screenPoint(CGPoint(x: band.minX + 10, y: band.midY), in: frame)
+        NSApp.sendEvent(event(.leftMouseDown, at: outside, in: board))
+        NSApp.sendEvent(event(.leftMouseUp, at: outside, in: board))
+        try expect(dismissals == 1, "An ordinary outside click still dismisses the menu exactly once (dismissals=\(dismissals))")
+        // This mounted monitor represents an open hover menu with no keyboard
+        // selection. The first Escape still belongs to it before the whole board.
+        guard let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: board.windowNumber,
+            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)
+        else { throw CocoaError(.coderValueNotFound) }
+        NSApp.sendEvent(escape)
+        try expect(dismissals == 2 && board.isVisible && controller.robotLifecycle.state == .fullScreen,
+                   "Escape dismisses the active menu before hiding the board")
     }
 
     private static func postNativeMouse(_ type: CGEventType, at point: CGPoint, marker: Int64 = 0) throws {
@@ -384,11 +475,11 @@ import Foundation
         try expect(theme.workspaceStyle == .bubble && board.frame == sourceFrame && zoom.factor == 2, "Present a 400-point-wide Bubble board at 200% on display one")
 
         func findHandle(_ view: NSView, wordmark: Bool) -> WindowDragHandleView? {
-            if let grip = view as? WindowDragHandleView, wordmark ? grip.onClick != nil : grip.showsGrip,
-               !grip.isHiddenOrHasHiddenAncestor, !grip.visibleRect.isEmpty { return grip }
+            if let handle = view as? WindowDragHandleView, (handle.onClick != nil) == wordmark,
+               !handle.isHiddenOrHasHiddenAncestor, handle.visibleRect.width >= 12 { return handle }
             return view.subviews.lazy.compactMap { findHandle($0, wordmark: wordmark) }.first
         }
-        for (handle, target, display) in [("Search grip", targetFrame, destination), ("Search grip", sourceFrame, source),
+        for (handle, target, display) in [("header space", targetFrame, destination), ("header space", sourceFrame, source),
                                           ("robot head", targetFrame, destination), ("robot head", sourceFrame, source),
                                           ("DaBin wordmark", targetFrame, destination), ("DaBin wordmark", sourceFrame, source)] {
             frame.layoutSubtreeIfNeeded()
@@ -502,6 +593,7 @@ import Foundation
         let restored = CornerController(state: state, input: input, placementDefaults: defaults,
             theme: ThemeSettings(defaults: defaults, systemDarkMode: false),
             animateRobotTransitions: false, robotReduceMotion: { true })
+        restored.startWindowObservation()
         defer { restored.shutdown() }
         restored.showBoard(immediate: true)
         try expect(restored.defaultWorkspaceSize == size && restored.board.frame.size == size,
@@ -685,12 +777,23 @@ import Foundation
         try expect(state.navigationWindowInteractionBlocked && controller.isBoardReleaseWatchdogActive,
                    "Resize watchdog keeps ownership while the physical left button remains pressed")
         let whileHeld = board.frame
+        let applications = controller.boardFrameApplicationCount
+        for delta in [2, 4, 6] {
+            let pointer = CGPoint(x: first.finish.x + CGFloat(delta), y: first.finish.y - CGFloat(delta))
+            frame.mouseDragged(with: event(.leftMouseDragged, at: pointer, in: board))
+        }
         let later = CGPoint(x: first.finish.x + 8, y: first.finish.y - 6)
         frame.mouseDragged(with: event(.leftMouseDragged, at: later, in: board))
-        try expect(board.frame.width > whileHeld.width && board.frame.height > whileHeld.height,
-                   "Pressed-button admission retains the actual native resize session")
+        try expect(board.frame == whileHeld && controller.boardFrameApplicationCount == applications
+                   && WorkspaceZoomWindowRendering.hasPendingFrame(for: board),
+                   "Four more native drag events in one turn queue a single resize")
         controller.finishBoardResizeIfReleased(pressedMouseButtons: 0)
         let released = board.frame
+        let expected = BoardResizeGeometry.resized(whileHeld, edge: [.right, .bottom],
+            delta: CGPoint(x: 8, y: -6), visible: screen.visibleFrame)
+        try expect(released == expected && controller.boardFrameApplicationCount == applications + 1
+                   && !WorkspaceZoomWindowRendering.hasPendingFrame(for: board),
+                   "A missing mouse-up flushes just the latest native frame before persistence")
         try expect(!state.navigationWindowInteractionBlocked && !controller.isBoardReleaseWatchdogActive,
                    "Lost resize release clears native ownership, navigation blocker and watchdog")
         try expect(defaults.array(forKey: CornerController.boardSizeKey) as? [Double]
@@ -722,8 +825,18 @@ import Foundation
         frame.mouseUp(with: event(.leftMouseUp, at: automatic.finish, in: board))
 
         let clean = try begin()
-        frame.mouseUp(with: event(.leftMouseUp, at: clean.finish, in: board))
+        let lastDrawn = board.frame
+        let beforeRelease = controller.boardFrameApplicationCount
+        frame.mouseDragged(with: event(.leftMouseDragged,
+            at: CGPoint(x: clean.finish.x + 4, y: clean.finish.y - 3), in: board))
+        let releasePoint = CGPoint(x: clean.finish.x + 10, y: clean.finish.y - 8)
+        frame.mouseUp(with: event(.leftMouseUp, at: releasePoint, in: board))
         let cleanReleased = board.frame
+        let expectedRelease = BoardResizeGeometry.resized(lastDrawn, edge: [.right, .bottom],
+            delta: CGPoint(x: 10, y: -8), visible: screen.visibleFrame)
+        try expect(cleanReleased == expectedRelease && controller.boardFrameApplicationCount == beforeRelease + 1
+                   && !WorkspaceZoomWindowRendering.hasPendingFrame(for: board),
+                   "Mouse-up uses its final pointer position even when a different drag frame was queued")
         try expect(!state.navigationWindowInteractionBlocked && !controller.isBoardReleaseWatchdogActive,
                    "A new normal corner gesture works after watchdog recovery and removes its timer at mouse-up")
         settle()
@@ -731,9 +844,12 @@ import Foundation
                    "A finished normal resize leaves no delayed watchdog activity")
 
         let cancelled = try begin()
+        frame.mouseDragged(with: event(.leftMouseDragged,
+            at: CGPoint(x: cancelled.finish.x + 3, y: cancelled.finish.y - 3), in: board))
         NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
         let afterDisplayChange = board.frame
-        try expect(!state.navigationWindowInteractionBlocked && !controller.isBoardReleaseWatchdogActive,
+        try expect(!state.navigationWindowInteractionBlocked && !controller.isBoardReleaseWatchdogActive
+                   && !WorkspaceZoomWindowRendering.hasPendingFrame(for: board),
                    "Display cancellation clears the resize watchdog and navigation blocker")
         frame.mouseDragged(with: event(.leftMouseDragged,
             at: CGPoint(x: cancelled.finish.x + 35, y: cancelled.finish.y - 35), in: board))

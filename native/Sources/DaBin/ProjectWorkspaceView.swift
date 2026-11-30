@@ -3,7 +3,7 @@ import Combine
 import UniformTypeIdentifiers
 
 /// One project, including task attachments and its live scratchpad. The grid
-/// uses recycled native List rows; no hidden inspector or offscreen thumbnails.
+/// uses bounded lazy card groups; no hidden inspector or offscreen thumbnails.
 enum ProjectWorkspaceItem: Identifiable {
     case capture(Capture), note(WorkspaceScratchpad)
     var id: String {
@@ -115,6 +115,8 @@ private struct ProjectWorkspaceRows {
     let rows: [ProjectWorkspaceRow]
     let rowIDs: [String]
     let groups: [[String]]
+    let byID: [String: ProjectWorkspaceRow]
+    let rowByItemID: [String: String]
 }
 
 /// Grid columns have equal widths. Propose that final width directly to each
@@ -183,8 +185,8 @@ private struct ProjectWorkspaceRowLayout: Layout {
 }
 
 /// Keep sorting/filtering work tied to archive/workspace changes, not every
-/// magnification tick. Cached rows retain Capture identities and native List
-/// virtualization; thumbnail requests remain independent of layout scale.
+/// magnification tick. Cached rows retain Capture identities and bounded lazy
+/// groups; thumbnail requests remain independent of layout scale.
 @MainActor private final class ProjectWorkspaceContentCache {
     private var subscriptions: [AnyCancellable] = []
     private var key: String?
@@ -262,14 +264,16 @@ private struct ProjectWorkspaceRowLayout: Layout {
             let anchor = key.packsSmallCards ? group[group.count - 1] : group[0]
             return ProjectWorkspaceRow(id: anchor, items: group.compactMap { visibleLookup[$0] })
         }
-        let result = ProjectWorkspaceRows(rows: rows, rowIDs: rows.map(\.id), groups: groups)
+        let result = ProjectWorkspaceRows(rows: rows, rowIDs: rows.map(\.id), groups: groups,
+            byID: Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) }),
+            rowByItemID: Dictionary(uniqueKeysWithValues: rows.flatMap { row in row.items.map { ($0.id, row.id) } }))
         layouts[key] = result
         return result
     }
 }
 
 /// Actions resolve the latest project snapshot at invocation time. Keeping
-/// this holder stable avoids rebuilding native List content just to replace
+/// this holder stable avoids rebuilding rich card content just to replace
 /// closures during a zoom. Bindings preserve the parent's focus and sheets;
 /// the context does not retain the view or this holder through a callback.
 @MainActor private final class ProjectWorkspaceBrowserActions {
@@ -331,12 +335,12 @@ private struct ProjectWorkspaceRowLayout: Layout {
         context.focus.wrappedValue = item.id
     }
 
-    func open(_ item: ProjectWorkspaceItem, showsInspector: Bool) {
+    func open(_ item: ProjectWorkspaceItem, showsInspector: Bool, inspectsAI: Bool) {
         let modifiers = activationModifiers
         if modifiers.contains(.command) || modifiers.contains(.shift) { select(item); return }
         let context = current
         let opensConversation = item.capture.map { $0.aiWork != nil && !$0.isTask } ?? false
-        if !opensConversation && CaptureCardInteraction.previewsInInspector(showsInspector) {
+        if (!opensConversation || inspectsAI) && CaptureCardInteraction.previewsInInspector(showsInspector) {
             if context.presentation.previewedItemID != item.id { context.presentation.previewedItemID = item.id }
             return
         }
@@ -474,6 +478,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
 /// boundary only keeps the row's zoom spacing from replacing card callbacks
 /// and focus controls that have otherwise retained the same content/state.
 @MainActor private struct ProjectWorkspaceBrowserCard: View, Equatable {
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let item: ProjectWorkspaceItem
     let itemID: String
     let inputs: ProjectWorkspaceBrowserInputs
@@ -489,7 +494,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         ProjectWorkspaceCard(state: state, item: item, selected: inputs.selection.contains(itemID),
             compact: inputs.compact, color: inputs.color, focus: focus,
             previewed: inputs.showsInspector && inputs.previewedItemID == itemID, relatedApproval: actions.relatedApproval(for: item),
-            open: { actions.open(item, showsInspector: inputs.showsInspector) }, select: { actions.select(item) }, details: { actions.details(item) },
+            open: { actions.open(item, showsInspector: inputs.showsInspector, inspectsAI: workspaceStyle == .orbit) }, select: { actions.select(item) }, details: { actions.details(item) },
             makeTask: { actions.makeTasks([item]) }, drag: { try actions.drag(item) })
     }
 }
@@ -513,6 +518,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             ForEach(row.items) { item in
                 ProjectWorkspaceBrowserCard(item: item, itemID: item.id, inputs: inputs,
                     state: state, actions: actions, focus: focus).equatable()
+                    .workspaceZoomItem(item.id)
             }
             if !inputs.packsSmallCards {
                 ForEach(0..<max(0, inputs.columns - row.items.count), id: \.self) { _ in
@@ -520,18 +526,16 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
                 }
             }
         }
-        // Each native row host precedes the List's table in the responder
-        // chain. Handle Select All here, before the table consumes it as a
-        // native row-selection command unrelated to our capture selection.
+        // Keep Select All in the card's responder chain, where focus and
+        // the project's visible selection identities are available.
         .onCommand(#selector(NSText.selectAll(_:))) {
             actions.selectAllFromKeyboard()
         }
     }
 }
 
-/// Native List structure is independent of each typography tick. Its children
-/// and viewport bridge observe live zoom themselves, so automatic card height,
-/// resize anchoring and the native focus/key loop continue to update normally.
+/// Bounded lazy groups keep rich cards scoped to the viewport. Each card keeps
+/// its own semantic anchor, focus and actions through column reflow and zoom.
 @MainActor private struct ProjectWorkspaceBrowser: View, Equatable {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let layout: ProjectWorkspaceRows
@@ -543,54 +547,41 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.inputs == rhs.inputs }
 
-    private func viewportContext(grouping: String) -> ExplorerViewportContext {
-        ExplorerViewportContext(project: inputs.project, unfiledOnly: false, dailyFiles: false,
-            query: "", filter: inputs.filter, pinnedOnly: false, dateFilter: inputs.dateFilter,
-            source: nil, origin: "all", grouping: grouping, selectedID: nil)
+    @State private var scrollPosition: String?
+
+    private var navigationContext: String {
+        "project-\(inputs.project)-\(inputs.filter)-\(inputs.dateFilter)-\(state.navigationRestorationRevision)"
     }
 
     var body: some View {
-        List {
-            if layout.rows.isEmpty {
-                VStack(spacing: 8) {
-                    if inputs.emptyProject {
-                        EmptyProjectMessage(project: inputs.project, sync: state.aiWorkSync)
-                    } else {
-                        EmptyMessage(symbol: "folder", title: "No matching items", message: "Try another filter or show the complete project.")
-                    }
-                    if !inputs.emptyProject {
-                        Button("Show all items") { actions.resetFilters() }
-                            .frame(minHeight: 32).accessibilityIdentifier("project-reset-filters")
-                    }
-                }.listRowSeparator(.hidden).listRowBackground(Color.clear)
-            }
-            ForEach(layout.rows) { row in
-                ProjectWorkspaceBrowserRow(row: row, inputs: inputs, state: state, actions: actions, focus: focus)
-                    .listRowInsets(inputs.packsSmallCards ? EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10)
+        BoundedLazyColumn(rowIDs: layout.rowIDs.isEmpty ? ["project-empty"] : layout.rowIDs,
+            position: $scrollPosition, contextID: navigationContext, historyAnchor: inputs.historyAnchor,
+            store: store, onAnchor: { actions.recordHistory($0) }, marksRows: false,
+            rowIDForAnchor: { layout.rowByItemID[$0] }, revealID: inputs.focusedItem,
+            reservesLegacyScroller: workspaceStyle == .classic) { id in
+                if let row = layout.byID[id] {
+                    ProjectWorkspaceBrowserRow(row: row, inputs: inputs, state: state, actions: actions, focus: focus)
+                        .padding(inputs.packsSmallCards ? EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10)
                                                       : EdgeInsets(top: 5, leading: 16, bottom: 7, trailing: 16))
-                    .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                } else {
+                    VStack(spacing: 8) {
+                        if inputs.emptyProject {
+                            EmptyProjectMessage(project: inputs.project, sync: state.aiWorkSync)
+                        } else {
+                            EmptyMessage(symbol: "folder", title: "No matching items", message: "Try another filter or show the complete project.")
+                            Button("Show all items") { actions.resetFilters() }
+                                .frame(minHeight: 32).accessibilityIdentifier("project-reset-filters")
+                        }
+                    }.padding(.horizontal, 16).padding(.vertical, 5)
+                }
             }
-        }.listStyle(.plain).scrollContentBackground(.hidden)
             .transaction { $0.animation = nil; $0.disablesAnimations = true }
-            .background {
-                ExplorerViewport(store: store, rowIDs: layout.rowIDs,
-                    context: viewportContext(grouping: "project-\(inputs.columns)-\(inputs.compact)-newest"),
-                    handlesZoom: false, reservesLegacyScroller: workspaceStyle == .classic)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
-            .background {
-                WorkspaceZoomViewport(groups: layout.groups, historyAnchor: inputs.historyAnchor,
-                    onHistoryAnchor: { actions.recordHistory($0) },
-                    // Navigation changes re-arm history; final zoom column
-                    // reflow keeps its live focal anchor until settling ends.
-                    historyContext: viewportContext(grouping: "project-navigation"))
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
             .accessibilityIdentifier("project-items")
     }
+
 }
 
-/// Only a change in column count regroups the native list. The cards still
+/// Only a change in column count regroups the card rows. The cards still
 /// receive every width proposal for text wrapping and preview sizing.
 @MainActor struct ProjectGridColumns<Content: View>: View {
     let compact: Bool
@@ -629,7 +620,7 @@ private struct ProjectColumnMeasurement: ViewModifier {
 
     var body: some View {
         ProjectGridColumns(compact: compact) { columns in
-            let layout = contentCache.layout(columns: columns, bubble: workspaceStyle == .bubble && !compact)
+            let layout = contentCache.layout(columns: columns, bubble: workspaceStyle.usesRoundedSurfaces && !compact)
             content(layout, columns)
                 .bubbleMenuGrid(cardMenus)
         }
@@ -774,7 +765,7 @@ private struct ProjectColumnMeasurement: ViewModifier {
                 }
             }.daBinFont(11).foregroundStyle(Palette.muted).padding(.horizontal, 18).padding(.vertical, 8)
         }
-        .background(workspaceStyle == .bubble ? Color.clear : Palette.background)
+        .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.background)
         .overlay { if targeted { RoundedRectangle(cornerRadius: 12).strokeBorder(color, lineWidth: 2).allowsHitTesting(false) } }
         .onDrop(of: ExplorerTransfer.acceptedTypeIdentifiers, isTargeted: $targeted) { intake.receive($0, project: project) }
         .onChange(of: visibleIDs) { _, ids in
@@ -988,7 +979,7 @@ private struct ProjectColumnMeasurement: ViewModifier {
         let inputs = ProjectWorkspaceBrowserInputs(actionsID: ObjectIdentifier(browserActions),
             stateID: ObjectIdentifier(state), storeID: ObjectIdentifier(store), revision: contentCache.visibleRevision,
             project: project, filter: filter.rawValue, dateFilter: dateFilterKey, columns: columns,
-            packsSmallCards: workspaceStyle == .bubble && !usesCompactList && columns == 1, compact: usesCompactList,
+            packsSmallCards: workspaceStyle.usesRoundedSurfaces && !usesCompactList && columns == 1, compact: usesCompactList,
             showsInspector: showsInspector, previewedItemID: presentation.previewedItemID, selection: selection, selectionAnchor: selectionAnchor, focusedItem: focusedItem,
             historyAnchor: presentation.viewport, color: color, emptyProject: emptyProject,
             busy: busy, navigationBlocked: state.isNavigationBlocked)

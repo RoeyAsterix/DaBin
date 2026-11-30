@@ -45,7 +45,28 @@ import Foundation
         try expect(controller.isPlaying && position > 0 && position < controller.duration,
                    "Expected a progress update during playback. Position \(position) of \(controller.duration)s, "
                        + "playing=\(controller.isPlaying), observing=\(controller.hasProgressObserver), "
-                       + "error=\(controller.errorMessage ?? "none")")
+                       + "requested=\(controller.playbackRequested), error=\(controller.errorMessage ?? "none"); "
+                       + nativePlaybackDiagnostics(controller))
+    }
+
+    /// Read the existing private player only when reporting the fixture state.
+    /// No production diagnostic API, playback mutation or timing change is needed.
+    private static func nativePlaybackDiagnostics(_ controller: VoiceCaptionPlaybackController) -> String {
+        func field(_ name: String, in value: Any) -> Any? {
+            guard let stored = Mirror(reflecting: value).children.first(where: { $0.label == name })?.value else { return nil }
+            let reflected = Mirror(reflecting: stored)
+            return reflected.displayStyle == .optional ? reflected.children.first?.value : stored
+        }
+        guard let resources = field("resources", in: controller),
+              let player = field("player", in: resources) as? AVPlayer else {
+            return "nativePlayer=unavailable through fixture reflection"
+        }
+        let item = player.currentItem
+        return "nativeTime=\(player.currentTime().seconds), rate=\(player.rate), "
+            + "timeControlStatus=\(player.timeControlStatus.rawValue), "
+            + "waitingReason=\(player.reasonForWaitingToPlay?.rawValue ?? "none"), "
+            + "playerStatus=\(player.status.rawValue), itemStatus=\(item.map { String($0.status.rawValue) } ?? "none"), "
+            + "playerError=\(player.error?.localizedDescription ?? "none"), itemError=\(item?.error?.localizedDescription ?? "none")"
     }
 
     static func main() async {

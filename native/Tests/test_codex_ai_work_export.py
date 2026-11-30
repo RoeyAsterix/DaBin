@@ -236,8 +236,134 @@ class ExporterTests(unittest.TestCase):
         self.assertEqual(base64.b64decode(by_path["pricing.txt"]["contentBase64"]), b"revised price\n")
 
 
+def run_fixture_process(arguments, *, env, cwd, timeout, input=None):
+    """Run a fixture command and stop its descendants before deleting its home.
+
+    A live Codex CLI can start background Git/cache work even for history reads.
+    Keep a separate group leader unreaped until cleanup finishes, so the group
+    ID cannot be recycled after the command exits. Never match process names.
+    """
+    guardian = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env=env, cwd=cwd, process_group=0,
+    )
+    try:
+        return subprocess.run(arguments, env=env, cwd=cwd, timeout=timeout,
+                              input=input, capture_output=True, text=True, check=True,
+                              process_group=guardian.pid)
+    finally:
+        # The guardian is still owned and unreaped through both signals, even
+        # when subprocess.run has already reaped the successful command.
+        try:
+            os.killpg(guardian.pid, signal.SIGTERM)
+            time.sleep(0.1)
+            try:
+                os.killpg(guardian.pid, signal.SIGKILL)
+            except PermissionError:
+                # TERM may have left no signalable members. Require the same
+                # reaping and whole-group disappearance checks below.
+                pass
+        except ProcessLookupError:
+            pass
+        finally:
+            guardian.wait(timeout=5)
+            guardian.stdin.close()
+        deadline = time.monotonic() + 2
+        while True:
+            try:
+                os.killpg(guardian.pid, 0)
+            except ProcessLookupError:
+                break
+            except PermissionError:
+                # An unqueryable group is inconclusive, not proof of exit.
+                # Keep the same bounded wait and require ESRCH before cleanup.
+                pass
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Owned fixture descendants did not exit after group cleanup")
+            time.sleep(0.01)
+
+
+class FixtureProcessLifecycleTests(unittest.TestCase):
+    def exercise(self, outcome, ignore_term=True):
+        with tempfile.TemporaryDirectory(prefix="DaBinCodexProcessQA-") as temporary:
+            root = Path(temporary)
+            identity, heartbeat = root / "child.json", root / "heartbeat"
+            child = root / "child.py"
+            child.write_text(textwrap.dedent("""
+                import json, os, signal, sys, time
+                from pathlib import Path
+                if sys.argv[3] == 'ignore': signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                Path(sys.argv[1]).write_text(json.dumps({'pid': os.getpid(), 'group': os.getpgrp()}))
+                while True:
+                    Path(sys.argv[2]).write_text(str(time.monotonic_ns()))
+                    time.sleep(0.01)
+            """))
+            parent = root / "parent.py"
+            parent.write_text(textwrap.dedent("""
+                import subprocess, sys, time
+                from pathlib import Path
+                subprocess.Popen([sys.executable, sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[5]],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                deadline = time.monotonic() + 5
+                while not Path(sys.argv[3]).exists():
+                    if time.monotonic() >= deadline: raise RuntimeError('Child did not start')
+                    time.sleep(0.01)
+                print('fixture stdout', flush=True)
+                print('fixture stderr', file=sys.stderr, flush=True)
+                if sys.argv[4] == 'timeout': time.sleep(30)
+                raise SystemExit(7 if sys.argv[4] == 'error' else 0)
+            """))
+            unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                         start_new_session=True)
+            try:
+                arguments = [sys.executable, str(parent), str(child), str(identity),
+                             str(heartbeat), outcome, "ignore" if ignore_term else "default"]
+                if outcome == "success":
+                    result = run_fixture_process(arguments, env=dict(os.environ), cwd=root, timeout=2)
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "fixture stdout\n")
+                    self.assertEqual(result.stderr, "fixture stderr\n")
+                elif outcome == "error":
+                    with self.assertRaises(subprocess.CalledProcessError) as raised:
+                        run_fixture_process(arguments, env=dict(os.environ), cwd=root, timeout=2)
+                    self.assertEqual(raised.exception.returncode, 7)
+                    self.assertEqual(raised.exception.stdout, "fixture stdout\n")
+                    self.assertEqual(raised.exception.stderr, "fixture stderr\n")
+                else:
+                    with self.assertRaises(subprocess.TimeoutExpired) as raised:
+                        run_fixture_process(arguments, env=dict(os.environ), cwd=root, timeout=2)
+                    self.assertEqual(raised.exception.timeout, 2)
+                owned = json.loads(identity.read_text())
+                last = heartbeat.read_bytes()
+                time.sleep(0.1)
+                self.assertEqual(heartbeat.read_bytes(), last, "The delayed writer must stop before cleanup")
+                with self.assertRaises(ProcessLookupError):
+                    os.killpg(owned["group"], 0)
+                self.assertIsNone(unrelated.poll(), "Another process group must remain untouched")
+            finally:
+                unrelated.terminate()
+                unrelated.wait(timeout=2)
+
+    def test_success_stops_delayed_descendant_and_preserves_output(self):
+        self.exercise("success")
+
+    def test_success_reaps_normally_terminating_descendant(self):
+        self.exercise("success", ignore_term=False)
+
+    def test_error_stops_delayed_descendant_and_preserves_failure(self):
+        self.exercise("error")
+
+    def test_timeout_stops_delayed_descendant_and_preserves_timeout(self):
+        self.exercise("timeout")
+
+
 def emit_codex_fixture(root):
-    """Run the installed CLI offline on synthetic records and leave receipts for native integration QA."""
+    """Read synthetic records using the live CLI, without a model or personal home.
+
+    The installed CLI may start background network/cache work; owned process
+    groups contain that lifecycle but do not establish an offline guarantee.
+    """
     if not root.is_absolute() or (root.exists() and any(root.iterdir())):
         raise ValueError("Choose a new or empty absolute fixture directory")
     root.mkdir(parents=True, exist_ok=True)
@@ -278,11 +404,11 @@ def emit_codex_fixture(root):
         {"method": "initialized"},
         {"method": "thread/list", "id": 2, "params": {"cwd": str(workspace)}},
     ]
-    subprocess.run(["codex", "app-server", "--listen", "stdio://"], env=env, cwd=root, timeout=20,
-                   input="".join(json.dumps(r) + "\n" for r in seed), capture_output=True, text=True, check=True)
-    result = subprocess.run([sys.executable, str(SCRIPT), "--workspace", str(workspace),
-                             "--output", str(receipts), "--include-history"], check=True,
-                            env=env, cwd=root, capture_output=True, text=True, timeout=40)
+    run_fixture_process(["codex", "app-server", "--listen", "stdio://"], env=env, cwd=root, timeout=20,
+                        input="".join(json.dumps(r) + "\n" for r in seed))
+    result = run_fixture_process([sys.executable, str(SCRIPT), "--workspace", str(workspace),
+                                  "--output", str(receipts), "--include-history"],
+                                 env=env, cwd=root, timeout=40)
     if len(list(receipts.glob("*.dabin-ai.json"))) != 2:
         raise RuntimeError("The isolated app-server did not export the two fixture turns: " + result.stdout)
     return {"workspace": str(workspace), "receipts": str(receipts), "threadID": thread_id,

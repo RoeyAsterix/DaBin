@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import Darwin
 
 @MainActor
@@ -412,19 +413,20 @@ struct WeeklyStateTests {
         state.openWeekly()
         try expect(keys(state.weeklyDays) == ["2023-12-28", "2023-12-29", "2023-12-30", "2023-12-31", "2024-01-01", "2024-01-02", "2024-01-03"],
                    "A sparse week retains the complete seven-date navigation range")
-        let active = ["2023-12-28", "2024-01-01", "2024-01-03"]
+        let active = ["2023-12-28", "2024-01-01"]
         try expect(keys(state.weeklyActiveDays) == active,
-                   "A sparse week identifies its three nonconsecutive active dates")
+                   "A date with only a task has no Captions calendar activity")
         try expect(keys(state.weeklyVisibleDays) == active,
-                   "A sparse week renders only its three populated dates in chronological order")
+                   "A sparse week renders its two caption dates in chronological order")
+        try expect(state.dailyCaptureSnapshot.captures.isEmpty
+                   && state.taskPageSections.completed.flatMap(\.items).contains { $0.id == task.id },
+                   "A task-only day is empty in Captions and its task remains in Tasks")
         for filter in CaptureFilter.allCases {
             state.filter = filter
             let expected: [String]
             switch filter {
-            case .all: expected = active
-            case .text: expected = ["2023-12-28", "2024-01-01"]
-            case .tasks: expected = ["2024-01-03"]
-            case .links, .files, .media: expected = []
+            case .all, .text, .tasks: expected = active
+            case .links, .files, .media, .pdfs, .images, .voice: expected = []
             }
             try expect(keys(state.weeklyActiveDays) == active && keys(state.weeklyVisibleDays) == expected,
                        "The \(filter.title) filter shows only matching populated dates without changing the activity count")
@@ -442,7 +444,7 @@ struct WeeklyStateTests {
         try expect(state.weeklyVisibleDays.isEmpty && state.weeklyDays == selectedDates,
                    "Removing the last matching capture hides its column without changing the selected dates")
         state.filter = .all
-        try expect(keys(state.weeklyVisibleDays) == ["2023-12-28", "2023-12-30", "2024-01-01", "2024-01-03"],
+        try expect(keys(state.weeklyVisibleDays) == ["2023-12-28", "2023-12-30", "2024-01-01"],
                    "Clearing the filter restores the remaining populated dates")
         _ = try store.remove(note)
         try expect(keys(state.weeklyVisibleDays) == active,
@@ -450,19 +452,24 @@ struct WeeklyStateTests {
 
         state.filter = .tasks
         let carry = try store.createTask(text: "Sparse carried task", at: date("2023-12-27 09:00"))
-        try expect(keys(state.weeklyVisibleDays) == ["2024-01-03"],
-                   "An unfinished task captured outside the week never invents receipts on later dates")
+        try expect(keys(state.weeklyVisibleDays) == active && state.captionFilter == .all,
+                   "A stale Tasks filter leaves Captions unfiltered, and older tasks add no activity")
         try store.setTaskCompleted(carry, completed: true)
-        try expect(keys(state.weeklyVisibleDays) == ["2024-01-03"],
+        try expect(keys(state.weeklyVisibleDays) == active,
                    "Completing an older task does not change which dates have captured receipts")
         let scheduled = try store.createTask(text: "Sparse reminder task", at: date("2023-12-27 09:00"))
         try store.update(scheduled, comment: "Keep the reminder day visible", reminderAt: date("2024-01-02 10:00"),
                          reminderTimeZoneID: TimeZone.current.identifier)
-        try expect(keys(state.weeklyVisibleDays) == ["2024-01-03"],
-                   "An older task's reminder date does not create a second capture receipt")
+        try expect(keys(state.weeklyVisibleDays) == active,
+                   "An older task's reminder date adds no Captions activity")
         try store.setTaskCompleted(scheduled, completed: true)
-        try expect(keys(state.weeklyVisibleDays) == ["2024-01-03"] && state.weeklyDays == selectedDates,
+        try expect(keys(state.weeklyVisibleDays) == active && state.weeklyDays == selectedDates,
                    "Completing the reminder task leaves receipt dates and calendar selection unchanged")
+        state.openSearch()
+        state.filter = .tasks
+        state.query = "Sparse completed task"
+        try expect(state.searchGroups.flatMap(\.entries).filter(\.isMatch).map(\.id) == [task.id],
+                   "Global Search can still find a completed task by title")
     }
 
     @MainActor private static func checkDateSelectionModel() throws {
@@ -531,7 +538,7 @@ struct WeeklyStateTests {
                    "Only populated selected dates render; empty selected dates and unselected active dates stay hidden")
         for filter in CaptureFilter.allCases {
             state.filter = filter
-            let visible = filter == .all || filter == .text ? ["2024-01-01", "2024-01-04"] : []
+            let visible = state.captionFilter == .all || state.captionFilter == .text ? ["2024-01-01", "2024-01-04"] : []
             try expect(keys(state.weeklyActiveDays) == ["2024-01-01", "2024-01-04"]
                        && keys(state.weeklyVisibleDays) == visible && keys(state.weeklyDays) == expected,
                        "\(filter.title) filtering hides dates without matching cards while preserving the selection and activity count")
@@ -606,6 +613,21 @@ struct WeeklyStateTests {
         try state.workspace.createProject(name: "Northstar", colorHex: "CC9966")
         let pdf = try await store.importData(Data("Fictional document bytes".utf8),
             filename: "Project brief.pdf", at: firstDay, projectName: "Luma")
+        state.selectedDay = firstDay
+        try expect(ids(state.inboxCaptions) == [pdf.id]
+                   && ids(state.dailyCaptureSnapshot.captures) == [pdf.id]
+                   && ids(state.weeklyCaptureSnapshot.visibleCaptures) == [pdf.id],
+                   "Inbox, Day and Week initially show the new caption")
+        try store.convertToTask(pdf)
+        try expect(state.inboxCaptions.isEmpty && state.dailyCaptureSnapshot.captures.isEmpty
+                   && state.weeklyCaptureSnapshot.visibleCaptures.isEmpty
+                   && state.taskPageSections.today.flatMap(\.items).contains { $0.id == pdf.id && $0.kind == .pdf },
+                   "In-place conversion immediately removes the caption from all three modes and lists it in Tasks")
+        try store.undoTaskConversion(pdf, previousParentID: nil)
+        try expect(ids(state.inboxCaptions) == [pdf.id]
+                   && ids(state.dailyCaptureSnapshot.captures) == [pdf.id]
+                   && ids(state.weeklyCaptureSnapshot.visibleCaptures) == [pdf.id],
+                   "Undo restores the same caption to Inbox, Day and Week")
         try store.convertToTask(pdf)
         try store.setTaskPlanning(pdf, planning: TaskPlanning(plannedDay: "2024-01-03", deadline: date("2024-01-05 14:00")))
         try store.update(pdf, comment: "Fictional project context", reminderAt: date("2024-01-04 10:00"),
@@ -615,11 +637,11 @@ struct WeeklyStateTests {
         let unfiled = try store.capture(text: "Unfiled reference", at: date("2024-01-03 09:00"))[0]
         let other = try store.createTask(text: "Northstar sprint", at: date("2024-01-04 11:00"), projectName: "Northstar")
         let before = try encodedCaptures(store)
-        let expectedIDs = Set([pdf.id, attachment.id, unfiled.id, other.id])
+        let expectedIDs = Set([attachment.id, unfiled.id])
         for _ in 0..<25 {
             let snapshot = state.weeklyCaptureSnapshot
-            try expect(Set(ids(snapshot.visibleCaptures)) == expectedIDs && snapshot.visibleCaptures.count == 4,
-                       "Repeated weekly renders show four receipts once, without carrying the PDF task forward")
+            try expect(Set(ids(snapshot.visibleCaptures)) == expectedIDs && snapshot.visibleCaptures.count == expectedIDs.count,
+                       "Repeated weekly renders show each non-task receipt once")
             try expect(snapshot.days.allSatisfy { day in day.captures.allSatisfy { $0.captureDay == day.id } },
                        "Planned, deadline and reminder dates never move or repeat a saved receipt")
         }
@@ -627,22 +649,23 @@ struct WeeklyStateTests {
         try expect(afterReading == before, "Reading the grouped week never mutates stored records")
 
         state.libraryProject = "Luma"
-        try expect(Set(ids(state.weeklyCaptureSnapshot.visibleCaptures)) == [pdf.id, attachment.id],
-                   "The shared project scope limits weekly receipts to the chosen project and its attachments")
-        try expect(ids(state.projectReceiptCaptures(for: firstDay)) == [pdf.id],
-                   "Day and Week agree on project-scoped receipt membership")
+        try expect(ids(state.weeklyCaptureSnapshot.visibleCaptures) == [attachment.id],
+                   "The shared project scope keeps the attachment caption in its task's project")
+        try expect(state.projectReceiptCaptures(for: firstDay).isEmpty,
+                   "Day and Week both omit the converted PDF")
         try store.setOrganization(pdf, pinned: false, projectName: "Northstar")
         try expect(state.weeklyCaptureSnapshot.visibleCaptures.isEmpty,
                    "Moving a task out of the selected project immediately moves its attachment receipts too")
         state.libraryProject = "Northstar"
-        try expect(Set(ids(state.weeklyCaptureSnapshot.visibleCaptures)) == [pdf.id, attachment.id, other.id],
-                   "Changing projects immediately includes the moved task family without stale cached membership")
+        try expect(ids(state.weeklyCaptureSnapshot.visibleCaptures) == [attachment.id]
+                   && Set(state.taskPageSections.today.flatMap(\.items).map(\.id)) == [pdf.id, other.id],
+                   "Changing projects moves the attachment caption and keeps both parent tasks in Tasks")
         _ = try store.manageCards(captureIDs: [pdf.id], notes: [], action: .archive, workspace: state.workspace)
-        try expect(ids(state.weeklyCaptureSnapshot.visibleCaptures) == [other.id],
-                   "Archiving a task removes its family from Week immediately")
+        try expect(state.weeklyCaptureSnapshot.visibleCaptures.isEmpty,
+                   "Archiving a task removes its attachment from Week immediately")
         _ = try store.manageCards(captureIDs: [pdf.id], notes: [], action: .restore, workspace: state.workspace)
-        try expect(Set(ids(state.weeklyCaptureSnapshot.visibleCaptures)) == [pdf.id, attachment.id, other.id],
-                   "Restoring a task returns each family receipt to its original date once")
+        try expect(ids(state.weeklyCaptureSnapshot.visibleCaptures) == [attachment.id],
+                   "Restoring a task returns its attachment caption to its original date")
         state.libraryProject = nil
         state.workspace.explorerUnfiledOnly = true
         try expect(ids(state.weeklyCaptureSnapshot.visibleCaptures) == [unfiled.id],
@@ -658,6 +681,27 @@ struct WeeklyStateTests {
                    "Restoring a project repopulates the week without duplicate cards")
         try expect(client.permissionRequests == 0 && client.scheduled.isEmpty,
                    "Receipt filtering never requests notification access or reschedules tasks")
+        // Window sizing and Daily must use the same project-scoped feed.
+        let isolatedDay = date("2025-02-05 12:00")
+        _ = try store.capture(text: "One visible receipt", at: isolatedDay, projectName: "Frame A")
+        state.selectedDay = isolatedDay
+        state.libraryProject = "Frame A"
+        state.filter = .all
+        let height = CornerGeometry.dailyPanelHeight(for: state)
+        // Mimic a synchronous layout listener reading the old @Published array.
+        let listener = state.objectWillChange.sink { _ in _ = state.dailyCaptureSnapshot }
+        defer { listener.cancel() }
+        _ = try store.capture(text: "Receipt in a hidden project", at: isolatedDay, projectName: "Frame B")
+        _ = try store.capture(text: "Another hidden receipt", at: isolatedDay, projectName: "Frame B")
+        try expect(state.dailyCaptureSnapshot.cards.count == 1 && height < 560
+                   && CornerGeometry.dailyPanelHeight(for: state) == height,
+                   "Receipts in another project neither add Daily cards nor enlarge the window")
+        _ = try store.capture(text: "New receipt in the visible project", at: isolatedDay, projectName: "Frame A")
+        try expect(state.dailyCaptureSnapshot.cards.count == 2,
+                   "Synchronous layout during insertion cannot preserve the old project feed")
+        state.libraryProject = nil
+        try expect(state.dailyCaptureSnapshot.cards.count == 4 && CornerGeometry.dailyPanelHeight(for: state) == 560,
+                   "All projects includes all four rows and respects the window height cap")
     }
 
     @MainActor private static func checkLargeReceiptSnapshot() throws {
@@ -706,17 +750,17 @@ struct WeeklyStateTests {
         try store.setTaskCompleted(completed, completed: true)
         let sameDay = try store.createTask(text: "Created and due on the same day", at: date("2024-01-01 12:00"))
         try store.update(sameDay, comment: "Same-day context", reminderAt: date("2024-01-01 14:00"), reminderTimeZoneID: TimeZone.current.identifier)
-        let laterTask = try store.createTask(text: "Task after the viewed range", at: date("2024-01-04 09:00"))
+        _ = try store.createTask(text: "Task after the viewed range", at: date("2024-01-04 09:00"))
         let link = try store.capture(text: "https://example.invalid/weekly", at: date("2023-12-30 16:00"))[0]
         let document = try await store.importData(Data("Fictional weekly document".utf8), filename: "Weekly-fixture.txt", at: date("2023-12-31 16:00"))
         let imageBytes = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6pAAAAABJRU5ErkJggg==")!
         let image = try await store.importData(imageBytes, filename: "Weekly-fixture.png", at: date("2024-01-02 16:00"))
         let expected: [[UUID]] = [
-            [notes[0].id, scheduled.id],
-            [notes[1].id, completed.id],
+            [notes[0].id],
+            [notes[1].id],
             [notes[2].id, link.id],
             [notes[3].id, document.id],
-            [notes[4].id, sameDay.id],
+            [notes[4].id],
             [notes[5].id, image.id],
             [notes[6].id]
         ]
@@ -743,8 +787,8 @@ struct WeeklyStateTests {
             try expect(state.isTaskAtTop(carry, on: day), "The separate daily task helper still carries unfinished tasks to \(dayKeys[index])")
             try expect(state.isTaskAtTop(scheduled, on: day) == (dayKeys[index] == "2024-01-01"),
                        "The scheduled task is promoted only on its reminder date")
-            try expect(!captures.contains { $0.id == laterTask.id } && !state.isTaskAtTop(completed, on: day),
-                       "Weekly columns exclude later receipts and never promote completed tasks")
+            try expect(!captures.contains(where: \.isTask) && !state.isTaskAtTop(completed, on: day),
+                       "Weekly captions exclude all tasks and the daily task helper never promotes completed tasks")
         }
         try expect(state.selectedDay == selectedBeforeReading && state.weekEndingDay == rangeBeforeReading,
                    "Reading all seven columns does not mutate Daily or Weekly navigation")
@@ -752,11 +796,11 @@ struct WeeklyStateTests {
             state.filter = filter
             let visible: [String]
             switch filter {
-            case .all, .text: visible = dayKeys
-            case .tasks: visible = ["2023-12-28", "2023-12-29", "2024-01-01"]
+            case .all, .text, .tasks: visible = dayKeys
             case .links: visible = ["2023-12-30"]
             case .files: visible = ["2023-12-31"]
-            case .media: visible = ["2024-01-02"]
+            case .media, .images: visible = ["2024-01-02"]
+            case .pdfs, .voice: visible = []
             }
             try expect(keys(state.weeklyVisibleDays) == visible && keys(state.weeklyActiveDays) == dayKeys
                        && keys(state.weeklyDays) == dayKeys,
@@ -769,12 +813,11 @@ struct WeeklyStateTests {
             case .text: try expect(ids(values) == notes.map(\.id), "Text filter applies across the whole week")
             case .links: try expect(ids(values) == [link.id], "Links filter applies across the whole week")
             case .files: try expect(ids(values) == [document.id], "Files filter applies across the whole week")
-            case .media: try expect(ids(values) == [image.id], "Media filter applies across the whole week")
+            case .media, .images: try expect(ids(values) == [image.id], "Image and media filters find the sample image across the whole week")
+            case .pdfs, .voice: try expect(values.isEmpty, "Unmatched exact file types leave the week empty")
             case .tasks:
-                try expect(values.allSatisfy(\.isTask) && values.contains { $0.id == completed.id }
-                           && values.filter { $0.id == scheduled.id }.count == 1 && values.filter { $0.id == sameDay.id }.count == 1
-                           && !values.contains { $0.id == carry.id },
-                           "Tasks filter shows completed and scheduled receipts once, on their original dates")
+                try expect(ids(values) == expected.flatMap { $0 } && state.filter == .tasks,
+                           "Captions ignore the shared Tasks filter without changing it for other surfaces")
             }
         }
         state.filter = .all

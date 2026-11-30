@@ -321,7 +321,7 @@ enum WorkspaceInputPolicy {
                !event.modifierFlags.intersection([.command, .option]).isEmpty { return .consumed }
         }
         guard let window, event.window === window, window.isVisible, !blocked,
-              window.isKeyWindow || theme?.workspaceStyle == .bubble else { return .consumed }
+              window.isKeyWindow || (theme?.workspaceStyle.usesRoundedSurfaces == true) else { return .consumed }
         guard !consumed, routedGestureEvent === event, routedGestureBelongsToDocument else { return .consumed }
         if let view {
             guard view.window === window, !view.isHiddenOrHasHiddenAncestor else { return .native }
@@ -346,7 +346,7 @@ enum WorkspaceInputPolicy {
         // AppKit can target a visible nonactivating panel under the pointer
         // while the application underneath retains keyboard focus.
         let pointerGesture = event.type == .magnify || event.type == .scrollWheel
-        guard window.isKeyWindow || (pointerGesture && theme?.workspaceStyle == .bubble) else { return false }
+        guard window.isKeyWindow || (pointerGesture && (theme?.workspaceStyle.usesRoundedSurfaces == true)) else { return false }
         if (event.type == .otherMouseDown || event.type == .otherMouseUp),
            let command = WorkspaceInputPolicy.auxiliaryButton(event.buttonNumber) {
             if lastCommandEvent == EventIdentity(event) { return true }

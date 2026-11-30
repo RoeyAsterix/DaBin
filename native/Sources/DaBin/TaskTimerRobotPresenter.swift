@@ -307,7 +307,8 @@ private final class TaskTimerRobotPanel: NSPanel {
             return
         }
         guard presentationScreen != screen || presentationTarget != target || panel.frame != frame else { return }
-        (panel as? TaskTimerRobotPanel)?.stageDisplayFrame = screen.frame
+        (panel as? TaskTimerRobotPanel)?.stageDisplayFrame = target == .cameraIsland
+            ? AutoCaptureRobotGeometry.islandStageBounds(on: screen) : screen.frame
         panel.setFrame(frame, display: false)
         configureIslandHome(on: screen)
         content.updatePlacement(target: target, usesLegacyEntrance: targetProvider == nil)
@@ -384,7 +385,8 @@ private final class TaskTimerRobotPanel: NSPanel {
         guard !frame.isEmpty else { return }
         if current == nil, !pending.isEmpty { current = pending.removeFirst() }
         guard let current else { return }
-        (panel as? TaskTimerRobotPanel)?.stageDisplayFrame = screen.frame
+        (panel as? TaskTimerRobotPanel)?.stageDisplayFrame = target == .cameraIsland
+            ? AutoCaptureRobotGeometry.islandStageBounds(on: screen) : screen.frame
         panel.setFrame(frame, display: false)
         configureIslandHome(on: screen)
         presentationScreen = screen
@@ -410,7 +412,7 @@ private final class TaskTimerRobotPanel: NSPanel {
 
     private func configureIslandHome(on screen: AutoCaptureRobotScreen) {
         guard let island = AutoCaptureRobotGeometry.cameraIsland(on: screen),
-              let layout = QuietOrbitLayout(cameraIsland: island, displayFrame: screen.frame) else { return }
+              let layout = QuietOrbitLayout(cameraIsland: island, displayFrame: screen.frame, visibleFrame: screen.visibleFrame, safeAreaTop: screen.safeAreaTop) else { return }
         let perch = layout.visibleRobotFrame(for: islandPerch?() ?? .right)
         let home = panel.convertPoint(fromScreen: CGPoint(x: perch.midX, y: perch.midY))
         content.setIslandHome(content.convert(home, from: nil))

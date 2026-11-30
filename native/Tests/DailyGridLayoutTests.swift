@@ -163,7 +163,7 @@ import SwiftUI
     }
 
     private static func feed(_ state: AppState) -> [CaptureFeedCard] {
-        HourlyCaptureFeed.cards(from: state.receiptCaptures(for: state.selectedDay), filter: state.filter)
+        state.dailyCaptureSnapshot.cards
     }
 
     private static func primary(_ card: CaptureFeedCard) -> Capture {
@@ -185,6 +185,9 @@ import SwiftUI
     private static func checkGrid(_ view: NSView, window: NSWindow, state: AppState,
                                   context: String, expectedColumns: Int? = nil) throws -> [String: Any] {
         let all = nodes(view), cards = feed(state)
+        let taskIDs = Set(state.store.captures.filter(\.isTask).map { "daily-card-" + $0.id.uuidString })
+        try expect(!all.contains { $0.identifier.map(taskIDs.contains) ?? false },
+                   "\(context): Tasks have no daily card in the Captions accessibility tree")
         let viewport = window.convertToScreen(view.convert(view.bounds, to: nil))
         if let diagnosticOutput {
             let diagnostic: [String: Any] = ["context": context, "viewport": NSStringFromRect(viewport),
@@ -207,24 +210,38 @@ import SwiftUI
             return (card, frame)
         }
         let row = rendered.filter { abs($0.1.maxY - firstFrame.maxY) < 2 }
-        if let expectedColumns {
+        let bubble = EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces
+        // Wide Bubble rows must also use every available column, even when
+        // a file appears between two text captures in the feed.
+        if let expectedColumns, !bubble || expectedColumns > 1 {
             try expect(row.count == min(cards.count, expectedColumns),
                        "\(context): Expected \(expectedColumns) top-aligned cards in first row, found \(row.count)")
         }
         try expect(!row.isEmpty, "\(context): At least one card occupies the visible first row")
-        if view.bounds.width >= 800 {
+        if !bubble && view.bounds.width >= 800 {
             try expect(row.count >= 2, "\(context): Expanded Daily uses side-by-side cards")
-        } else if view.bounds.width <= 420 {
+        } else if !bubble && view.bounds.width <= 420 {
             try expect(row.count == 1, "\(context): Compact Daily stays readable as one column")
         }
         try expect(row.map { $0.0.id } == Array(cards.prefix(row.count)).map(\.id),
                    "\(context): Newest-first feed order follows the first row without regrouping content")
         try expect(zip(row, row.dropFirst()).allSatisfy { $0.0.1.maxX <= $0.1.1.minX - 1 },
                    "\(context): Adjacent cards are separated and never overlap")
-        try expect(row.allSatisfy { abs($0.1.width - firstFrame.width) < 2 },
-                   "\(context): Responsive columns have equal widths")
-        try expect(row.allSatisfy { $0.1.width >= 270 || view.bounds.width < 350 },
-                   "\(context): Cards retain readable widths")
+        if bubble {
+            for (index, entry) in rendered.enumerated() {
+                try expect(entry.1.width >= 64 && entry.1.height >= 32, "\(context): Each bubble keeps room for its controls")
+                for neighbor in rendered.dropFirst(index + 1) {
+                    let intersection = entry.1.intersection(neighbor.1)
+                    try expect(intersection.isNull || intersection.width < 1 || intersection.height < 1,
+                               "\(context): Bubble card bounds overlap between \(entry.0.id) and \(neighbor.0.id)")
+                }
+            }
+        } else {
+            try expect(row.allSatisfy { abs($0.1.width - firstFrame.width) < 2 },
+                       "\(context): Responsive columns have equal widths")
+            try expect(row.allSatisfy { $0.1.width >= 270 || view.bounds.width < 350 },
+                       "\(context): Cards retain readable widths")
+        }
         for (_, frame) in rendered {
             try expect(frame.minX >= viewport.minX - 1 && frame.maxX <= viewport.maxX + 1,
                        "\(context): Rendered card stays in the horizontal viewport: \(frame)")
@@ -344,6 +361,41 @@ import SwiftUI
             if case .automaticHour(let group) = $0 { return group }; return nil
         }).first else { throw failure("Fictional automatic actions did not form an hour") }
         for capture in batch { try store.setMinimized(capture, minimized: true) }
+        // A viewport restored to the second caption in a packed row must go
+        // to that row. Each archive receipt keeps exactly one display position.
+        let original = feed(state)
+        try expect(!original.flatMap(\.captures).contains { $0.id == task.id }
+                   && state.taskPageSections.today.flatMap(\.items).contains { $0.id == task.id },
+                   "Today's task appears in Tasks while the Daily feed contains only captions")
+        for columns in [1, 2, 3, 5] {
+            let packed = BubbleDayRows(cards: original, columns: columns)
+            try expect(packed.rows.flatMap { $0.cards.map(\.id) } == original.map(\.id),
+                       "Bubble rows retain all captures in archive order")
+            try expect(packed.rows.allSatisfy { row in
+                row.cards.allSatisfy { packed.anchor(for: $0.id) == row.id }
+            }, "Every Bubble capture can restore its containing row")
+        }
+        let textRun = original.filter {
+            if case let .capture(group) = $0 { return !group.primary.isTask && group.primary.kind == .text && !group.isImportedBatch }
+            return false
+        }
+        try expect(textRun.count >= 3, "The packing regression has multiple adjacent text captures")
+        for count in 2..<textRun.count {
+            let previous = Array(textRun.suffix(count)), next = Array(textRun.suffix(count + 1))
+            let before = BubbleDayRows(cards: previous, columns: 1), after = BubbleDayRows(cards: next, columns: 1)
+            try expect(previous.allSatisfy { before.anchor(for: $0.id) == after.anchor(for: $0.id) },
+                       "Prepending an automatic clipboard item retains all existing bubble row identities")
+            for row in after.rows {
+                try expect(after.firstItem(inRow: row.id) == row.cards.first?.id,
+                           "Manual scroll history saves the first visible capture in a packed row")
+            }
+        }
+        state.showCaptureDay(primary(textRun[1]))
+        try expect(state.dailyScrollID == textRun[1].id &&
+                   state.workspaceViewport?.itemID == "capture:" + primary(textRun[1]).id.uuidString,
+                   "Show in Day materializes the group and records the exact requested caption marker")
+        state.workspaceViewport = nil
+        state.dailyScrollID = nil
         let baseline = try snapshots(store.captures)
         let output = ProcessInfo.processInfo.environment["DABIN_DAY_LAYOUT_QA_OUTPUT"].map { URL(fileURLWithPath: $0) }
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/qa/day-grid")

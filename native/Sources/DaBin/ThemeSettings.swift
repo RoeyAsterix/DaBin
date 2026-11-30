@@ -6,9 +6,10 @@ private struct DaBinAccentKey: EnvironmentKey {
 }
 
 enum WorkspaceStyle: String, CaseIterable, Identifiable {
-    case classic, bubble
+    case orbit, classic, bubble
     var id: Self { self }
-    var title: String { self == .classic ? "Classic" : "Bubble" }
+    var title: String { rawValue.capitalized }
+    var usesRoundedSurfaces: Bool { self != .classic }
 }
 
 /// The percentage applies to text only. Workspace magnification owns card and window geometry.
@@ -57,7 +58,7 @@ private struct WorkspaceStyleKey: EnvironmentKey {
     // Standalone UI fixtures inherit the same style as the local board.
     static let defaultValue = WorkspaceStyle.bubble
     #else
-    static let defaultValue = WorkspaceStyle.classic
+    static let defaultValue = WorkspaceStyle.orbit
     #endif
 }
 
@@ -109,10 +110,12 @@ final class ThemeSettings: ObservableObject {
     nonisolated static let showTooltipsKey = "DaBin.showTooltips.v1"
 
     nonisolated static let textSizeKey = "DaBin.textSize.v1"
-    nonisolated static let workspaceStyleKey = "DaBin.workspaceStyle.v1"
+    nonisolated static let workspaceStyleKey = "DaBin.workspaceStyle.v2"
+    nonisolated static let legacyWorkspaceStyleKey = "DaBin.workspaceStyle.v1"
     nonisolated static let localBubbleThemeEnabled =
         Bundle.main.object(forInfoDictionaryKey: "DaBinLocalBubbleTheme") as? Bool == true
 
+    var availableWorkspaceStyles: [WorkspaceStyle] { offersBubbleStyle ? [.orbit, .classic, .bubble] : [.orbit, .classic] }
     let offersBubbleStyle: Bool
     @Published private(set) var textSize: DaBinTextSize
     @Published private(set) var workspaceStyle: WorkspaceStyle
@@ -127,7 +130,7 @@ final class ThemeSettings: ObservableObject {
         // Only the test binary seeds the local persona. An explicit style or
         // capability fixture below can still exercise Classic and persistence.
         self.init(defaults: defaults, systemDarkMode: systemDarkMode, offersBubbleStyle: true)
-        if defaults.object(forKey: Self.workspaceStyleKey) == nil { workspaceStyle = .bubble }
+        if defaults.object(forKey: Self.workspaceStyleKey) == nil && defaults.object(forKey: Self.legacyWorkspaceStyleKey) == nil { workspaceStyle = .bubble }
         #else
         self.init(defaults: defaults, systemDarkMode: systemDarkMode, offersBubbleStyle: Self.localBubbleThemeEnabled)
         #endif
@@ -138,9 +141,15 @@ final class ThemeSettings: ObservableObject {
         self.defaults = defaults
         self.offersBubbleStyle = offersBubbleStyle
         textSize = (defaults.object(forKey: Self.textSizeKey) as? Int).flatMap(DaBinTextSize.init(rawValue:)) ?? .standard
-        workspaceStyle = offersBubbleStyle
-            ? (defaults.string(forKey: Self.workspaceStyleKey).flatMap(WorkspaceStyle.init(rawValue:)) ?? .classic)
-            : .classic
+        if let stored = defaults.string(forKey: Self.workspaceStyleKey),
+           let choice = WorkspaceStyle(rawValue: stored), choice != .bubble || offersBubbleStyle {
+            workspaceStyle = choice
+        } else if defaults.object(forKey: Self.workspaceStyleKey) == nil,
+                  defaults.string(forKey: Self.legacyWorkspaceStyleKey) == WorkspaceStyle.classic.rawValue {
+            workspaceStyle = .classic
+        } else {
+            workspaceStyle = .orbit
+        }
         showTooltips = defaults.object(forKey: Self.showTooltipsKey) as? Bool ?? true
         selectedHex = Self.normalizedHex(defaults.string(forKey: Self.defaultsKey) ?? "") ?? Self.defaultHex
         if let saved = defaults.object(forKey: Self.boardOpacityKey) as? NSNumber,
@@ -169,7 +178,7 @@ final class ThemeSettings: ObservableObject {
     }
 
     func setWorkspaceStyle(_ style: WorkspaceStyle) {
-        guard offersBubbleStyle, workspaceStyle != style else { return }
+        guard availableWorkspaceStyles.contains(style), workspaceStyle != style else { return }
         workspaceStyle = style
         defaults.set(style.rawValue, forKey: Self.workspaceStyleKey)
     }

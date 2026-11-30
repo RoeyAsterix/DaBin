@@ -43,7 +43,8 @@ private final class WeeklyWindowNotificationClient: ReminderNotificationClient {
         let state = AppState(store: store, previews: previews,
                              reminders: ReminderService(store: store, client: WeeklyWindowNotificationClient()))
         let controller = CornerController(state: state, input: InputService(store: store), placementDefaults: defaults, animateRobotTransitions: false)
-        defer { controller.dismiss(); previews.cancelNetwork() }
+        controller.startWindowObservation()
+        defer { controller.shutdown(); previews.cancelNetwork() }
         state.openDaily()
         controller.openDaily()
         state.selectedDay = Calendar.current.date(byAdding: .day, value: -30, to: Date())!
@@ -67,6 +68,10 @@ private final class WeeklyWindowNotificationClient: ReminderNotificationClient {
             expect(controller.board.frame == expanded,
                    "Filtering an empty \(filter.title) week keeps the full view")
         }
+        // Calendar navigation must preserve Tasks regardless of the order of
+        // available file filters, which can grow as preview types are added.
+        state.filter = .tasks
+        settle()
         state.selectTimelineMode(.daily)
         settle()
         expect(state.route == .daily && state.dailyCaptures.isEmpty && state.filter == .tasks
@@ -111,7 +116,8 @@ private final class WeeklyWindowNotificationClient: ReminderNotificationClient {
             reminders: ReminderService(store: store, client: WeeklyWindowNotificationClient()))
         let controller = CornerController(state: state, input: InputService(store: store),
             placementDefaults: defaults, animateRobotTransitions: false)
-        defer { controller.dismiss(); previews.cancelNetwork() }
+        controller.startWindowObservation()
+        defer { controller.shutdown(); previews.cancelNetwork() }
         state.openDaily()
         controller.showBoard(immediate: true)
         settle()
@@ -256,6 +262,8 @@ private final class WeeklyWindowNotificationClient: ReminderNotificationClient {
             defaults.set(saved, forKey: CornerController.boardPlacementKey)
             let state = AppState(store: store, previews: previews, reminders: reminders)
             let controller = CornerController(state: state, input: InputService(store: store), placementDefaults: defaults, animateRobotTransitions: false)
+            controller.startWindowObservation()
+            defer { controller.shutdown() }
             state.openDaily()
             controller.openDaily()
             settle()

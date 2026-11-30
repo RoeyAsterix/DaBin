@@ -111,54 +111,56 @@ private final class ExplorerResponsivenessWatchdog: @unchecked Sendable {
         try expect(ContinuousClock.now - started < .seconds(3), "Explorer settles without starving the run loop during \(phase)")
     }
 
-    private static func scrollView(in view: NSView) -> NSScrollView? {
-        if let scroll = view as? NSScrollView, scroll.bounds.height > 80 { return scroll }
-        return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+    private static func viewport(in view: NSView) -> WorkspaceLazyViewportView? {
+        if let viewport = view as? WorkspaceLazyViewportView { return viewport }
+        return view.subviews.lazy.compactMap { viewport(in: $0) }.first
     }
 
-    private static func tableView(in view: NSView) -> NSTableView? {
-        if let table = view as? NSTableView { return table }
-        return view.subviews.lazy.compactMap { tableView(in: $0) }.first
-    }
-
-    /// Inspect only existing native rows. Asking for every logical row's AX
-    /// subtree or calling rowView(makeIfNecessary: true) would materialize the
-    /// content this regression is supposed to prove stays viewport-bounded.
-    private static func checkNativeRows(in view: NSView, captures: Int, phase: String) throws -> Int {
-        guard let table = tableView(in: view) else {
+    /// Native marker frames describe only mounted bounded groups. Reading them
+    /// never asks accessibility to instantiate offscreen capture cards.
+    private static func checkNativeRows(in view: NSView, captures: [Capture], phase: String) throws -> Int {
+        guard let viewport = viewport(in: view), let scroll = viewport.scrollView else {
             throw NSError(domain: "AutoCaptureExplorerResponsivenessTests", code: 3,
-                userInfo: [NSLocalizedDescriptionKey: "Explorer must use the native reusable table during \(phase)"])
+                userInfo: [NSLocalizedDescriptionKey: "Explorer must retain its bounded native viewport during \(phase)"])
         }
-        var available = 0
-        var availableIndexes: [Int] = []
-        table.enumerateAvailableRowViews { _, index in
-            available += 1
-            availableIndexes.append(index)
-        }
-        try expect(table.numberOfRows >= captures, "Native Explorer keeps all logical captures during \(phase)")
-        try expect(available > 0 && available < max(24, captures / 2),
-            "Native Explorer materializes fewer than half its rows during \(phase), not a growing full archive (\(available)/\(table.numberOfRows))")
-        print("ROWS: \(phase); logical=\(table.numberOfRows), available=\(available), indices=\(availableIndexes.sorted())")
-        return available
+        let captureIDs = Set(captures.map { "capture:" + $0.id.uuidString })
+        let logical = viewport.logicalRowIDs.filter { $0.hasPrefix("capture:") }
+        let materialized = viewport.materializedRows.filter { captureIDs.contains($0.key) }
+        try expect(logical.count == captureIDs.count && Set(logical) == captureIDs,
+            "Explorer retains every logical capture exactly once during \(phase)")
+        try expect(!materialized.isEmpty && materialized.count <= 64 && materialized.count < captures.count,
+            "Explorer keeps at most 64 mounted capture cards during \(phase), independent of archive growth (\(materialized.count)/\(captures.count))")
+        try expect(materialized.values.contains { $0.intersects(scroll.contentView.bounds) },
+            "At least one materialized capture intersects the actual native clip during \(phase)")
+        print("ROWS: \(phase); logical=\(logical.count), materialized=\(materialized.count)")
+        return materialized.count
     }
 
-    private static func checkRegroupSelection(in view: NSView, state: AppState, previousTable: NSTableView?) throws {
-        guard let table = tableView(in: view), let selected = state.workspace.selectedCaptureID else {
+    private static func checkRegroupSelection(in view: NSView, state: AppState, previousRows: [String]) throws {
+        guard let viewport = viewport(in: view), let scroll = viewport.scrollView,
+              let selected = state.workspace.selectedCaptureID else {
             throw NSError(domain: "AutoCaptureExplorerResponsivenessTests", code: 4,
-                userInfo: [NSLocalizedDescriptionKey: "Regrouping must retain a native table and selected capture"])
+                userInfo: [NSLocalizedDescriptionKey: "Regrouping must retain the native viewport and selected capture"])
         }
-        try expect(table !== previousTable, "Deliberate regrouping replaces the complete native table")
         let items = ExplorerQuery.items(state.store.captures, workspace: state.workspace, project: state.libraryProject,
             filter: state.filter, pinnedOnly: state.libraryPinnedOnly)
-        let rows: [UUID?] = ExplorerQuery.sections(items, grouping: state.workspace.explorerGrouping)
-            .flatMap { [Optional<UUID>.none] + $0.captures.map { Optional($0.id) } }
-        guard let index = rows.firstIndex(where: { $0 == selected }) else {
-            throw NSError(domain: "AutoCaptureExplorerResponsivenessTests", code: 5,
-                userInfo: [NSLocalizedDescriptionKey: "Regrouped capture identity is missing"])
+        let rows = ExplorerQuery.sections(items, grouping: state.workspace.explorerGrouping).flatMap { section in
+            ["section:" + section.id] + section.captures.map { "capture:" + $0.id.uuidString }
         }
-        try expect(table.rowView(atRow: index, makeIfNecessary: false) != nil
-            && table.rect(ofRow: index).intersects(table.visibleRect),
-            "The new \(state.workspace.explorerGrouping.rawValue) table brings the remembered selected capture into view")
+        try expect(viewport.logicalRowIDs == rows && rows != previousRows,
+            "Deliberate regrouping updates the complete logical order and group headers")
+        guard let frame = viewport.materializedRows["capture:" + selected.uuidString] else {
+            let diagnostic = [
+                "logicalIndex=\(viewport.logicalRowIDs.firstIndex(of: "capture:" + selected.uuidString) ?? -1)",
+                "clip=\(scroll.contentView.bounds), materialized=\(viewport.materializedRows.count)",
+                "anchor=\(String(describing: WorkspaceZoomScrollAnchors.remember(near: viewport)))",
+                "history=\(String(describing: state.workspaceViewport))"
+            ].joined(separator: "; ")
+            throw NSError(domain: "AutoCaptureExplorerResponsivenessTests", code: 5,
+                userInfo: [NSLocalizedDescriptionKey: "The regrouped selected capture did not materialize; " + diagnostic])
+        }
+        try expect(frame.intersects(scroll.contentView.bounds),
+            "The new \(state.workspace.explorerGrouping.rawValue) grouping brings the remembered selected capture into the actual native clip")
     }
 
     private static func fixturePNG() throws -> Data {
@@ -197,6 +199,9 @@ private final class ExplorerResponsivenessWatchdog: @unchecked Sendable {
         state.isBoardVisible = true
         state.workspace.explorerGrouping = .type
         state.workspace.mode = .collection
+        // This fixture targets the supported Explorer browser rather than the
+        // Orbit project overview, which has its own navigation/performance QA.
+        state.workspace.showsOrbitProjectBoard = false
         state.openLibrary()
         let png = try fixturePNG()
         let baseDate = Date(timeIntervalSince1970: 1_791_000_000)
@@ -260,8 +265,8 @@ private final class ExplorerResponsivenessWatchdog: @unchecked Sendable {
         try await settle(appFrame, phase: "80 initial captures begin live local previews", watchdog: watchdog)
         try expect(window.frame.maxX < 0 && !window.isKeyWindow && !window.isMainWindow,
                    "All UI remains offscreen, non-key, and non-main")
-        try expect(scrollView(in: hosting)?.window === window, "Initial Explorer scroll view belongs to the fixture window")
-        var maximumNativeRows = try checkNativeRows(in: hosting, captures: store.captures.count, phase: "initial 80 captures")
+        try expect(viewport(in: hosting)?.scrollView?.window === window, "Initial Explorer scroll view belongs to the fixture window")
+        var maximumNativeRows = try checkNativeRows(in: hosting, captures: store.captures, phase: "initial 80 captures")
         var scrolledChecks = 0
         let widths: [CGFloat] = [699, 701, 260, 300, 1_300, 700, 701, 360, 760, 699, 701, 700, 320, 260, 1_300, 380]
         for (burst, width) in widths.enumerated() {
@@ -271,9 +276,9 @@ private final class ExplorerResponsivenessWatchdog: @unchecked Sendable {
             try await settle(appFrame, phase: "width \(width) before burst \(burst)", watchdog: watchdog)
             try expect(hosting.frame.size == boardSize,
                        "Board width \(width) remains exact inside the live robot wrapper")
-            // Grouping replaces the native table. Never keep scrolling a
-            // detached table from an earlier grouping and count it as coverage.
-            guard let scroll = scrollView(in: hosting) else {
+            // Resolve the current native clip after each regrouping or resize;
+            // a detached scroll view must never count as interaction coverage.
+            guard let scroll = viewport(in: hosting)?.scrollView else {
                 throw NSError(domain: "AutoCaptureExplorerResponsivenessTests", code: 2,
                     userInfo: [NSLocalizedDescriptionKey: "Current Explorer scroll view missing in burst \(burst)"])
             }
@@ -309,12 +314,12 @@ private final class ExplorerResponsivenessWatchdog: @unchecked Sendable {
             // sequence relevant to the sampled installed-app layout hang.
             // Earlier synthetic baselines passed; this is stress coverage,
             // not a claim that the original failure was reproduced here.
-            let previousTable = tableView(in: hosting)
+            let previousRows = viewport(in: hosting)?.logicalRowIDs ?? []
             if burst == 5 { state.workspace.explorerGrouping = .date }
             if burst == 10 { state.workspace.explorerGrouping = .type }
             try await settle(appFrame, phase: "preview completion burst \(burst)", watchdog: watchdog)
             if burst == 5 || burst == 10 {
-                try checkRegroupSelection(in: hosting, state: state, previousTable: previousTable)
+                try checkRegroupSelection(in: hosting, state: state, previousRows: previousRows)
             }
             tooltip.dismiss()
             if burst == 11 {
@@ -333,7 +338,7 @@ private final class ExplorerResponsivenessWatchdog: @unchecked Sendable {
             }
             try expect(Set(store.captures.map(\.id)) == expectedIDs, "Every durable automatic capture remains present after burst \(burst)")
             maximumNativeRows = max(maximumNativeRows,
-                try checkNativeRows(in: hosting, captures: store.captures.count, phase: "burst \(burst)"))
+                try checkNativeRows(in: hosting, captures: store.captures, phase: "burst \(burst)"))
         }
         try expect(scrolledChecks >= 8, "Most bursts exercise a genuinely scrollable Explorer")
         let pendingDeadline = ContinuousClock.now.advanced(by: .seconds(6))
@@ -349,6 +354,6 @@ private final class ExplorerResponsivenessWatchdog: @unchecked Sendable {
         watchdog.beat("reopening isolated archive")
         let reopened = try CaptureStore(root: root)
         try expect(Set(reopened.captures.map(\.id)) == expectedIDs, "All automatic captures remain durable after reopening")
-        print("PASS: \(checks) Explorer responsiveness checks; production DailyCaptureHostingView and RobotAppFrameView, actual BoardView, 128 automatic captures, late local previews, 16 insertion bursts, selected-middle-image scrolling, mixed paste trails/tasks, exact narrow/wide breakpoint resizing, visible tooltip overlay, native close/reopen and interrupted reversal. Native table had at most \(maximumNativeRows) simultaneously available row views. Background 8-second run-loop watchdog remained healthy.")
+        print("PASS: \(checks) Explorer responsiveness checks; production DailyCaptureHostingView and RobotAppFrameView, actual BoardView, 128 automatic captures, late local previews, 16 insertion bursts, selected-middle-image scrolling, mixed paste trails/tasks, exact narrow/wide breakpoint resizing, visible tooltip overlay, native close/reopen and interrupted reversal. Native grouped viewport had at most \(maximumNativeRows) simultaneously materialized capture cards. Background 8-second run-loop watchdog remained healthy.")
     }
 }

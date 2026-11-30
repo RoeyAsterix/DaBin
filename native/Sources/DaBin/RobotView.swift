@@ -18,6 +18,9 @@ final class RobotView: NSView {
     var onDaily: (() -> Void)?
     var onDismiss: (() -> Void)?
     var onDrop: ((NSPasteboard) -> Void)?
+    /// Check admission both during hover and at release, so a workspace
+    /// operation cannot turn an accepted-looking drop into a silent no-op.
+    var canAcceptDrop: (() -> Bool)?
     var onDragState: ((Bool) -> Void)?
     var onFocus: (() -> Void)?
     var onHoverChange: (() -> Void)?
@@ -389,7 +392,7 @@ final class RobotView: NSView {
         menu.insertItem(.sectionHeader(title: DaBinMenuHeading.robotActions.title), at: 0)
         DaBinMenuArtwork.apply(to: menu, accent: ThemeSettings.accentNSColor(for: theme.selectedHex),
                               dark: theme.darkModeEnabled, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                              bubble: theme.workspaceStyle == .bubble)
+                              bubble: theme.workspaceStyle.usesRoundedSurfaces)
         return menu
     }
 
@@ -416,7 +419,8 @@ final class RobotView: NSView {
 
     private func acceptsDrop(_ sender: NSDraggingInfo) -> Bool {
         containsInteraction(convert(sender.draggingLocation, from: nil))
-            && onDrop != nil && sender.draggingSourceOperationMask.contains(.copy)
+            && onDrop != nil && (canAcceptDrop?() ?? true)
+            && sender.draggingSourceOperationMask.contains(.copy)
             && InputService.canReceive(sender.draggingPasteboard)
     }
 
@@ -588,8 +592,12 @@ final class RobotView: NSView {
                 islandTuckOffset = CGPoint(x: orbitPerch.isMirrored ? -dx : dx,
                                            y: (renderer.midY - tucked.midY) / scale)
                 let gripOffset: CGFloat = entrance == .top ? (orbitPerch.isMirrored ? 20 : -20) * scale : 0
+                // A taller menu bar can end below the measured housing. The
+                // first eyes and gripping hand belong to the usable edge,
+                // never to the reserved pixels above this native stage.
+                let lipY = min(camera.minY, bounds.maxY)
                 let contact = CGPoint(x: min(camera.maxX, max(camera.minX, renderer.midX + gripOffset)),
-                                      y: min(camera.maxY, max(camera.minY, renderer.midY)))
+                                      y: min(camera.maxY, max(lipY, renderer.midY)))
                 let designX = 32 + (contact.x - renderer.midX) / scale
                 grip = CGPoint(x: orbitPerch.isMirrored ? 64 - designX : designX,
                                y: 39 - (contact.y - renderer.midY) / scale)
@@ -783,10 +791,7 @@ final class RobotView: NSView {
 
 
 private extension QuietOrbitPerch {
-    var companionEntrance: RobotEntrance {
-        switch self {
-        case .upperLeft, .left, .right, .upperRight: return .left   // Left-side artwork is mirrored.
-        case .lowerLeft, .bottom, .lowerRight: return .top
-        }
-    }
+    // Every island approach emerges beneath the safe edge. Mirroring still
+    // selects the gripping hand, without putting the first eyes beside the bar.
+    var companionEntrance: RobotEntrance { .top }
 }

@@ -4,15 +4,66 @@ import Darwin
 /// An immutable revision first prepares searchable body text. Snippet rows are
 /// added only when requested. Packed strings and fixed-width ranges restore
 /// exact matching and original spelling within the shared cache budgets.
-final class SearchTextIndex {
+// Source/key/cache are immutable. preparationLock serializes this index's
+// preparation and counter; eviction callbacks use only BackingSlot's separate
+// lock, never another index's preparationLock while a cache insert is running.
+final class SearchTextIndex: @unchecked Sendable {
     private let source: String
     private let key = UUID()
-    private var backing: SearchTextBacking?
+    private let cache: SearchTextCache
+    private let backing: BackingSlot
+    private let preparationLock = NSLock()
+    private var preparations = 0
     /// Diagnostic count of expensive preparation, excluding cache/backing reads.
-    private(set) var preparationCount = 0
+    var preparationCount: Int {
+        preparationLock.lock(); defer { preparationLock.unlock() }
+        return preparations
+    }
 
-    init(_ source: String) { self.source = source }
-    deinit { SearchTextCache.shared.remove(key) }
+    init(_ source: String, cache: SearchTextCache = .shared, backingBudget: SearchTextBackingBudget = .shared) {
+        self.source = source
+        self.cache = cache
+        self.backing = BackingSlot(budget: backingBudget)
+    }
+    deinit { cache.remove(key) }
+
+    /// Independent callback state avoids lock cycles across two indices being
+    /// evicted by concurrent inserts. A revision rejects delayed body-only
+    /// eviction results after the index has prepared its full snippet rows.
+    private final class BackingSlot: @unchecked Sendable {
+        private let lock = NSLock()
+        private let budget: SearchTextBackingBudget
+        private var generation = UUID()
+        private var value: SearchTextBacking?
+
+        init(budget: SearchTextBackingBudget) { self.budget = budget }
+
+        func restored() -> (generation: UUID, value: PreparedSearchText?) {
+            lock.lock()
+            let saved = (generation, value)
+            lock.unlock()
+            return (saved.0, saved.1?.read())
+        }
+
+        func beginPreparation() -> UUID {
+            lock.lock(); defer { lock.unlock() }
+            generation = UUID()
+            value = nil
+            return generation
+        }
+
+        func preserve(_ prepared: PreparedSearchText, generation expected: UUID) {
+            lock.lock()
+            let admitted = generation == expected && value == nil
+            lock.unlock()
+            guard admitted, let result = SearchTextBacking(prepared, budget: budget) else { return }
+            // Compression/file I/O above must not hold this slot or the global
+            // cache lock. A newer preparation may have won while it ran.
+            lock.lock(); defer { lock.unlock() }
+            guard generation == expected, value == nil else { return }
+            value = result
+        }
+    }
 
     func contains(_ word: String) -> Bool {
         guard !word.isEmpty, !word.contains(where: \.isWhitespace) else {
@@ -58,27 +109,32 @@ final class SearchTextIndex {
     }
 
     private func prepared(needsSnippets: Bool = false) -> PreparedSearchText {
-        let cached = SearchTextCache.shared.value(for: key)
+        preparationLock.lock(); defer { preparationLock.unlock() }
+        let cached = cache.value(for: key)
         if let cached, !needsSnippets || cached.includesSnippetRows { return cached }
         // A small body can remain cached when its upgraded snippet index is
         // too large for the expanded budget. Prefer a compatible backing over
         // that incomplete cache entry before considering another preparation.
-        let restored = backing?.read()
-        if let restored, !needsSnippets || restored.includesSnippetRows { return retain(restored) }
+        let saved = backing.restored()
+        let restored = saved.value
+        if let restored, !needsSnippets || restored.includesSnippetRows {
+            return retain(restored, generation: saved.generation)
+        }
         let available = cached ?? restored
         // Search visits every body, while excerpts are needed only for matches.
         // Defer original-line scanning and ranking until an excerpt is requested.
         // A body-only backing cannot stand in for the upgraded snippet index.
-        backing = nil
-        preparationCount += 1
-        return retain(PreparedSearchText(source: source, includeSnippetRows: needsSnippets, reusingBody: available))
+        let generation = backing.beginPreparation()
+        preparations += 1
+        return retain(PreparedSearchText(source: source, includeSnippetRows: needsSnippets, reusingBody: available),
+            generation: generation)
     }
 
-    private func retain(_ value: PreparedSearchText) -> PreparedSearchText {
-        let retained = SearchTextCache.shared.insert(value, for: key) { [weak self] evicted in
-            if let self, self.backing == nil { self.backing = SearchTextBacking(evicted) }
+    private func retain(_ value: PreparedSearchText, generation: UUID) -> PreparedSearchText {
+        let retained = cache.insert(value, for: key) { [weak backing = self.backing] evicted in
+            backing?.preserve(evicted, generation: generation)
         }
-        if !retained && backing == nil { backing = SearchTextBacking(value) }
+        if !retained { backing.preserve(value, generation: generation) }
         return value
     }
 }
@@ -103,7 +159,7 @@ struct PreviousRawDataLineCache {
     }
 }
 
-struct PreparedSearchText {
+struct PreparedSearchText: Sendable {
     private static let rowBytes = 5 * MemoryLayout<UInt64>.size
     private static let headerBytes = 4 + 3 * MemoryLayout<UInt64>.size
     let text: String
@@ -172,7 +228,13 @@ struct PreparedSearchText {
         var foldedLines: [String: Int] = [:]
         var originals = Set<String>()
         var previousRawData = PreviousRawDataLineCache()
-        let original = source as NSString
+        // Repeated NSRange reads on a UTF8-backed Swift NSString repeatedly
+        // bridge its character storage. One Foundation UTF16 copy keeps line
+        // scanning linear while preserving exact source offsets and spelling.
+        let original = Array(source.utf16).withUnsafeBufferPointer { units in
+            guard let base = units.baseAddress else { return NSString() }
+            return NSString(characters: base, length: units.count)
+        }
         let trimSet = CharacterSet.whitespacesAndNewlines.inverted
         var start = 0
         while start < original.length {

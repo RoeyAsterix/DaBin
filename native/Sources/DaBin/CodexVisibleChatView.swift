@@ -4,8 +4,8 @@ import SwiftUI
 @MainActor
 struct CodexVisibleChatView: View {
     let load: () async throws -> [CodexVisibleMessage]
+    let close: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @FocusState private var findFocused: Bool
     @State private var messages: [CodexVisibleMessage]?
     @State private var error: String?
@@ -28,14 +28,14 @@ struct CodexVisibleChatView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    AIWorkSourceIcon(source: "Codex", size: 25).accessibilityHidden(true)
-                    Text("Original Codex chat").daBinFont(17, weight: .semibold).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 3)
-                    Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button(action: close) { Label("Back", systemImage: "chevron.backward") }
+                        .buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+                        .accessibilityLabel("Back from full Codex chat")
                         .accessibilityIdentifier("codex-original-close")
+                    Spacer(minLength: 3)
+                    AIWorkSourceIcon(source: "Codex", size: 19).accessibilityHidden(true)
+                    Text("Full Codex chat").daBinFont(17, weight: .semibold).accessibilityAddTraits(.isHeader)
                 }
-                Text("Read from your connected Codex history.")
-                    .daBinFont(12).foregroundStyle(.secondary)
                 if let messages, !messages.isEmpty {
                     HStack(spacing: 6) {
                         Button { findFocused = true } label: { Image(systemName: "magnifyingglass") }
@@ -80,7 +80,6 @@ struct CodexVisibleChatView: View {
                 Spacer()
             }
         }
-        .frame(minWidth: 310, idealWidth: 520, maxWidth: 760, minHeight: 285, idealHeight: 575, maxHeight: 780)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("codex-original-chat")
         .task(id: reload) {
@@ -110,7 +109,7 @@ struct CodexVisibleChatView: View {
                 matchIndex = 0
                 completedSearch = search
             } catch {
-                // The sheet or the query changed while this search was running.
+                // The reader closed or the query changed while this search was running.
             }
         }
     }

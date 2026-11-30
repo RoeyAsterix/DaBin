@@ -94,6 +94,11 @@ struct ClaudeChatImportTests {
         let old = try unwrap(stored.first)
         let managed = try unwrap(store.managedURL(for: old))
         try require(try Data(contentsOf: managed) == original, "saved bytes survive newer attachment")
+        try require(AIWorkDownloadAvailability(capture: old) == .saved, "Claude retained attachments expose the saved-file download action")
+        let downloaded = folder.appendingPathComponent("Downloaded-Cover.pdf")
+        let expected = try unwrap(AIWorkFileRetention(capture: old).expectedVerification)
+        try AIWorkDownloadSource.saved(managed, expected: expected).writeCopy(filename: "Cover.pdf", to: downloaded)
+        try require(try Data(contentsOf: downloaded) == original, "Claude download exports retained bytes after the source file changes")
         let duplicate = try await ClaudeChatImport.attachmentReceipt(for: a.provenance(for: nil), file: pdf)
         do {
             _ = try await store.importAIWork(duplicate, projectName: "Atlas")

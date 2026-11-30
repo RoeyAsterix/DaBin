@@ -395,7 +395,7 @@ struct DetailScreen: View {
                             Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                         }
                         .padding(.horizontal, 10).frame(minHeight: 36)
-                        .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: accent.opacity(0.08), radius: 8)
+                        .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: accent.opacity(0.08), radius: 8)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).foregroundStyle(accent)
@@ -435,7 +435,7 @@ struct DetailScreen: View {
         VStack(alignment: .leading, spacing: 4) {
             // Reflow the existing controls so a resize keeps the open timer
             // popover and its unsaved duration attached to the same button.
-            BuddyActionFlow(spacing: workspaceStyle == .bubble ? 4 : 8) {
+            BuddyActionFlow(spacing: workspaceStyle.usesRoundedSurfaces ? 4 : 8) {
                 CaptureProjectPickerButton(state: state, capture: capture)
                 if capture.aiWork != nil {
                     AIWorkThreadLink(state: state, capture: capture) {
@@ -469,7 +469,7 @@ struct DetailScreen: View {
 
     private func sectionNavigation(layout: DetailLayout) -> some View {
         let compact = layout.contentWidth < 470
-        let row = workspaceStyle == .bubble ? AnyLayout(BuddyActionFlow(spacing: 3)) : AnyLayout(HStackLayout(spacing: 2))
+        let row = workspaceStyle.usesRoundedSurfaces ? AnyLayout(BuddyActionFlow(spacing: 3)) : AnyLayout(HStackLayout(spacing: 2))
         return row {
             ForEach([CapturePageSection.preview, .reminder, .comments, .details]) { section in
                 let selected = pageSection == section || (section == .details && pageSection == .text)
@@ -477,10 +477,10 @@ struct DetailScreen: View {
                     Text(section.title)
                         .font(.system(size: compact ? 11 : controlFont, weight: selected ? .bold : .medium))
                         .lineLimit(1).minimumScaleFactor(0.85)
-                        .padding(.horizontal, workspaceStyle == .bubble ? 8 : compact ? 2 : 8)
-                        .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, minHeight: 32)
+                        .padding(.horizontal, workspaceStyle.usesRoundedSurfaces ? 8 : compact ? 2 : 8)
+                        .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, minHeight: 32)
                         .foregroundStyle(selected ? accent : Palette.muted)
-                        .taskControlSurface(bubble: workspaceStyle == .bubble, tint: selected ? accent : Palette.muted, classic: selected ? accent.opacity(0.14) : .clear, radius: 7)
+                        .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: selected ? accent : Palette.muted, classic: selected ? accent.opacity(0.14) : .clear, radius: 7)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -542,7 +542,7 @@ struct DetailScreen: View {
             }.font(.system(size: zoom.fontSize(11, maximum: 13))).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Group {
-                if workspaceStyle == .bubble {
+                if workspaceStyle.usesRoundedSurfaces {
                     Button(action: saveChanges) {
                         Text("Save changes").font(.system(size: 12, weight: .semibold))
                             .padding(.horizontal, 10).frame(minHeight: 32)
@@ -555,7 +555,7 @@ struct DetailScreen: View {
             }
                 .controlSize(.regular).disabled(!draft.hasChanges).keyboardShortcut("s", modifiers: .command)
                 .accessibilityIdentifier("detail-save")
-        }.padding(.horizontal, 13).padding(.vertical, workspaceStyle == .bubble ? 3 : 13)
+        }.padding(.horizontal, 13).padding(.vertical, workspaceStyle.usesRoundedSurfaces ? 3 : 13)
             .overlay(alignment: .top) { if workspaceStyle == .classic { Rectangle().fill(Palette.line).frame(height: 1) } }
     }
 
@@ -617,7 +617,7 @@ struct DetailScreen: View {
     private var actionRail: some View {
         // Keep the two original-content actions adjacent while allowing the
         // secondary actions to wrap together in a narrow window.
-        let spacing: CGFloat = workspaceStyle == .bubble ? 4 : 6
+        let spacing: CGFloat = workspaceStyle.usesRoundedSurfaces ? 4 : 6
         return BuddyActionFlow(spacing: spacing) {
             HStack(spacing: spacing) { originalActions }.fixedSize()
             focusAction
@@ -630,7 +630,7 @@ struct DetailScreen: View {
         compactAction("Copy", symbol: "doc.on.doc", title: "Copy capture") { state.copyCapturesToClipboard([capture]) }
             .accessibilityIdentifier("detail-action-copy")
         if hasOriginal {
-            compactAction(workspaceStyle == .bubble ? "Original" : "Show original", symbol: "arrow.up.forward.square", title: "Show original") {
+            compactAction(workspaceStyle.usesRoundedSurfaces ? "Original" : "Show original", symbol: "arrow.up.forward.square", title: "Show original") {
                 state.openOriginal(capture)
             }.accessibilityIdentifier("detail-action-show-original")
         }
@@ -686,9 +686,9 @@ struct DetailScreen: View {
 
     private func compactActionLabel(_ label: String, symbol: String) -> some View {
         Label(label, systemImage: symbol).font(.system(size: controlFont, weight: .medium))
-            .padding(.horizontal, 8).frame(minHeight: workspaceStyle == .bubble ? 27 : 32)
-            .contentShape(workspaceStyle == .bubble ? AnyShape(DaBinBubbleShape(role: .control)) : AnyShape(RoundedRectangle(cornerRadius: 7)))
-            .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.soft, radius: 7)
+            .padding(.horizontal, 8).frame(minHeight: workspaceStyle.usesRoundedSurfaces ? 27 : 32)
+            .contentShape(workspaceStyle.usesRoundedSurfaces ? AnyShape(DaBinBubbleShape(role: .control)) : AnyShape(RoundedRectangle(cornerRadius: 7)))
+            .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.soft, radius: 7)
             .frame(minHeight: 32).contentShape(Rectangle())
     }
 

@@ -137,16 +137,16 @@ import SwiftUI
         pumpRunLoop()
     }
     @MainActor private static func pumpRunLoop() { RunLoop.main.run(until: Date().addingTimeInterval(0.08)) }
-    @MainActor private static func nodes(_ view: NSView) -> [RedesignAXNode] {
-        view.layoutSubtreeIfNeeded()
+    @MainActor private static func nodes(_ root: NSObject) -> [RedesignAXNode] {
+        (root as? NSView)?.layoutSubtreeIfNeeded()
         var seen = Set<ObjectIdentifier>(); var result: [RedesignAXNode] = []
         func visit(_ value: Any, depth: Int) {
             guard depth < 50, let object = value as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { return }
             let node = RedesignAXNode(object: object); result.append(node)
             node.children.forEach { visit($0, depth: depth + 1) }
         }
-        visit(view, depth: 0)
-        NSAccessibility.unignoredChildren(from: [view]).forEach { visit($0, depth: 0) }
+        visit(root, depth: 0)
+        NSAccessibility.unignoredChildren(from: [root]).forEach { visit($0, depth: 0) }
         return result
     }
     @MainActor private static func allNodes() -> [RedesignAXNode] {
@@ -266,14 +266,24 @@ import SwiftUI
         await settle()
     }
 
-    /// Materialize the real SwiftUI NSMenu through its visible label. Cancel
-    /// tracking before dispatch so the assertion owns exactly one native action.
-    @MainActor private static func cardMenu(_ capture: Capture, window: NSWindow) async throws -> NSMenu {
+    private enum CardMenu {
+        case classic(NSMenu)
+        case bubble
+    }
+
+    /// Open the card’s own More control. Classic tracks an NSMenu; Bubble exposes
+    /// an in-board menu whose nested pages have their own accessible buttons.
+    @MainActor private static func cardMenu(_ capture: Capture, window: NSWindow) async throws -> CardMenu {
         let target = try await find(id: "capture-more-\(capture.id.uuidString)")
         let frame = target.interactionFrame
         try expect(frame.width >= 31.5 && frame.height >= 31.5
             && window.frame.insetBy(dx: -1, dy: -1).contains(frame),
             "The card's native More target remains visible and at least 32 points")
+        if EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces {
+            try click(frame, in: window)
+            _ = try await find(id: "bubble-action-menu")
+            return .bubble
+        }
         let tracking = MenuTracking(window: window)
         let center = NotificationCenter.default
         let began = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { notification in
@@ -299,7 +309,7 @@ import SwiftUI
         }
         try expect(!tracking.timedOut && tracking.ended.contains(ObjectIdentifier(menu)),
             "Native More tracking ends before a menu item is invoked")
-        return menu
+        return .classic(menu)
     }
 
     @MainActor private static func menuItem(_ menu: NSMenu, title: String, id: String? = nil) throws -> NSMenuItem {
@@ -313,11 +323,43 @@ import SwiftUI
         return item
     }
 
+    /// Search only the current Bubble page: project controls and Copy may also
+    /// occur on the card underneath it.
+    private static func bubbleMenuButton(_ title: String, id: String? = nil) async throws -> RedesignAXNode {
+        let panel = try await find(id: "bubble-action-menu")
+        let buttons = nodes(panel.object).filter { ($0.value("accessibilityRole") as? String) == "AXButton" }
+        guard let button = buttons.first(where: { id == nil ? $0.label == title : $0.identifier == id }) else {
+            throw missing("Bubble menu item " + title + "; available " + buttons.map { ($0.label ?? "") + "/" + ($0.identifier ?? "") }.joined(separator: ", "))
+        }
+        try expect(button.isEnabled && button.interactionFrame.width > 0 && button.interactionFrame.height > 0,
+                   "The Bubble menu item is enabled and actionable: \(title)")
+        return button
+    }
+
+    private static func moreAction(_ menu: CardMenu, title: String, id: String? = nil) async throws -> () throws -> Void {
+        switch menu {
+        case .classic(let native):
+            let item = try menuItem(native, title: title, id: id)
+            return { native.performActionForItem(at: native.index(of: item)) }
+        case .bubble:
+            let button = try await bubbleMenuButton(title, id: id)
+            return { try expect(button.press(), "The Bubble menu button dispatches \(title)") }
+        }
+    }
+
+    private static func moreActionsPage(_ menu: CardMenu) async throws {
+        if case .bubble = menu {
+            try expect(try await bubbleMenuButton(DaBinMenuHeading.moreActions.rawValue).press(), "Open the Bubble More actions page")
+            await settle()
+        }
+    }
+
     @MainActor private static func cardAction(_ capture: Capture, title: String, id: String? = nil,
                                               window: NSWindow) async throws {
         let menu = try await cardMenu(capture, window: window)
-        let item = try menuItem(menu, title: title, id: id)
-        menu.performActionForItem(at: menu.index(of: item))
+        if title != "Turn into task" && title != "Copy" { try await moreActionsPage(menu) }
+        let perform = try await moreAction(menu, title: title, id: id)
+        try perform()
         await settle()
     }
 
@@ -518,10 +560,11 @@ import SwiftUI
         try expect(capture.taskPlanning?.focusSession?.isRunning == true, "The native More Start action starts the persisted focus session")
         try await cardAction(capture, title: "Minimize capture", window: window)
         let minimizedMenu = try await cardMenu(capture, window: window)
-        let minimizedPause = try menuItem(minimizedMenu, title: "Pause focus", id: "task-focus-menu-\(capture.id.uuidString)")
+        try await moreActionsPage(minimizedMenu)
+        let minimizedPause = try await moreAction(minimizedMenu, title: "Pause focus", id: "task-focus-menu-\(capture.id.uuidString)")
         try expect(capture.isMinimized, "A minimized running capture retains its enabled native More Pause action")
         try snapshot(hosting, at: evidence.appendingPathComponent("task-running-minimized-380.png"))
-        minimizedMenu.performActionForItem(at: minimizedMenu.index(of: minimizedPause))
+        try minimizedPause()
         await settle()
         let pausedSeconds = capture.taskPlanning?.focusSession?.remainingSeconds ?? 0
         try expect(capture.taskPlanning?.focusSession?.isRunning == false
@@ -701,7 +744,7 @@ import SwiftUI
             }
             for prefix in ["task-focus-duration-", "task-focus-play-"] {
                 let id = prefix + capture.id.uuidString
-                if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+                if EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces {
                     let control = try await find(id: id)
                     try expect(card.interactionFrame.insetBy(dx: -1, dy: -1).contains(control.interactionFrame)
                                && control.interactionFrame.width >= 25 && control.interactionFrame.height >= 24,
@@ -712,13 +755,27 @@ import SwiftUI
                 }
             }
             let menu = try await cardMenu(capture, window: window)
-            _ = try menuItem(menu, title: "Copy", id: CaptureCopyButton.accessibilityIdentifier(for: [capture]))
-            _ = try menuItem(menu, title: "Source and file details")
-            _ = try menuItem(menu, title: "Focus and schedule task")
-            _ = try menuItem(menu, title: "Resume focus", id: "task-focus-menu-\(capture.id.uuidString)")
-            _ = try menuItem(menu, title: "Move to Recently Deleted")
-            try expect(menu.items.contains { $0.title == "File to project" && $0.isEnabled && !$0.isHidden && $0.submenu != nil },
-                "The same narrow More menu retains its native project-assignment submenu")
+            _ = try await moreAction(menu, title: "Copy", id: CaptureCopyButton.accessibilityIdentifier(for: [capture]))
+            try await moreActionsPage(menu)
+            _ = try await moreAction(menu, title: "Source and file details")
+            _ = try await moreAction(menu, title: "Focus and schedule task")
+            _ = try await moreAction(menu, title: "Resume focus", id: "task-focus-menu-\(capture.id.uuidString)")
+            _ = try await moreAction(menu, title: "Move to Recently Deleted")
+            switch menu {
+            case .classic(let native):
+                try expect(native.items.contains { $0.title == "File to project" && $0.isEnabled && !$0.isHidden && $0.submenu != nil },
+                           "The narrow Classic More menu retains its native project-assignment submenu")
+            case .bubble:
+                try expect(try await bubbleMenuButton("Back to previous menu").press(), "Return to the Bubble capture actions")
+                await settle()
+                try expect(try await bubbleMenuButton(DaBinMenuHeading.projectChoice.rawValue).press(), "Open the Bubble project choices")
+                await settle()
+                let originalProject = capture.projectName
+                try expect(try await bubbleMenuButton(originalProject ?? "Unfiled").press(), "Choose the task’s current project in the actual submenu")
+                await settle()
+                try expect(capture.projectName == originalProject && !allNodes().contains { $0.identifier == "bubble-action-menu" },
+                           "Filing from the narrow Bubble menu returns to the same card")
+            }
             try expect(capture.isPinned && capture.taskPlanning?.priority == .high
                 && capture.taskPlanning?.focusSession == previousPlanning.focusSession,
                 "Narrow reflow preserves pin, priority and the exact paused focus session")
@@ -727,6 +784,96 @@ import SwiftUI
         try state.store.setTaskPlanning(capture, planning: previousPlanning)
         try state.store.setOrganization(capture, pinned: previousPinned, projectName: capture.projectName)
         window.setContentSize(NSSize(width: 380, height: 430)); await settle()
+    }
+
+    private static func checkBoardDeletion(root: URL, defaults: UserDefaults) async throws {
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let app = ApplicationCoordinator(store: store, defaults: defaults, notificationClient: RedesignReminderClient())
+        defer { app.shutdown() }
+        let state = app.state
+        let panel = app.corners.board
+        let host = app.corners.captureHostingView
+        let target = try store.capture(text: "A disposable caption")[0]
+        let other = try store.createTask(text: "Keep this task")
+        state.openCapture(other.id)
+        let draft = state.selectedDraft!
+        draft.commentComposer = "Still writing this reply"
+        state.newTaskDraft.text = "Unfinished second task"
+        state.openDaily()
+        state.isBoardVisible = true
+        app.corners.appFrame.setVisible(true)
+        panel.makeKeyAndOrderFront(nil)
+        defer { panel.orderOut(nil) }
+        await settle()
+
+        func clickControl(_ id: String) async throws {
+            let target = try await find(id: id)
+            try click(target.interactionFrame, in: panel)
+            await settle()
+        }
+        func answer(_ title: String) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            var confirmation: (NSWindow, NSButton)?
+            while ContinuousClock.now < deadline {
+                if let sheet = panel.attachedSheet, let content = sheet.contentView,
+                   let button = nodes(content).compactMap({ $0.object as? NSButton }).first(where: {
+                       $0.title == title && $0.window === sheet && $0.isEnabled && $0.cell?.isEnabled != false
+                           && $0.action != nil && !$0.isHiddenOrHasHiddenAncestor && !$0.visibleRect.isEmpty
+                   }) {
+                    confirmation = (sheet, button)
+                    break
+                }
+                try await Task.sleep(for: .milliseconds(35))
+            }
+            guard let (sheet, button) = confirmation else { throw missing("Enabled confirmation button " + title) }
+            button.performClick(nil)
+            let dismissal = ContinuousClock.now + .seconds(3)
+            while (panel.attachedSheet === sheet || sheet.isVisible) && ContinuousClock.now < dismissal {
+                try await Task.sleep(for: .milliseconds(35))
+            }
+            try expect(panel.attachedSheet !== sheet && !sheet.isVisible, "The \(title) button dismisses its own sheet")
+            await settle()
+        }
+
+        try await clickControl("caption-select-" + target.id.uuidString)
+        try await clickControl("caption-delete-selected")
+        try await answer("Cancel")
+        try expect(state.pendingCardManagement == nil && store.trashedCaptures.isEmpty, "Cancel keeps the selected card")
+        try await clickControl("caption-delete-selected")
+        try await answer("Delete")
+        for _ in 0..<10 where !store.trashedCaptures.contains(where: { $0.id == target.id }) { await settle() }
+        try expect(store.captures.map(\.id) == [other.id] && store.trashedCaptures.map(\.id) == [target.id],
+                   "Clicking the confirmation moves only the intended card")
+        try expect(draft.commentComposer == "Still writing this reply" && state.newTaskDraft.text == "Unfinished second task",
+                   "Both unrelated drafts survive the confirmation")
+        let reopened = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { reopened.cancelArchiveRepair() }
+        try expect(reopened.trashedCaptures.map(\.id) == [target.id], "The deletion survives an archive reopen")
+        state.showTrash()
+        await settle()
+        try await clickControl("trash-restore-" + target.id.uuidString)
+        for _ in 0..<10 where !store.trashedCaptures.isEmpty { await settle() }
+        try expect(store.trashedCaptures.isEmpty && store.captures.contains { $0.id == target.id },
+                   "The native Recently Deleted restore button returns the same card")
+        state.openCapture(target.id)
+        let restored = state.selectedCapture!
+        state.selectedDraft?.commentComposer = "Unposted reply on the card being deleted"
+        state.requestRemoval(restored)
+        await settle()
+        guard let warning = panel.attachedSheet?.contentView else { throw missing("single-card confirmation") }
+        try expect(nodes(warning).contains { $0.label?.contains("Unsaved edits on this card or its attachments will be discarded") == true },
+                   "Single-card deletion explains the effect on unfinished edits before committing")
+        try await answer("Move to Recently Deleted")
+        for _ in 0..<10 where !store.trashedCaptures.contains(where: { $0.id == target.id }) { await settle() }
+        state.persistDrafts()
+        try expect(store.trashedCaptures.map(\.id) == [target.id], "The single-card confirmation deletes its intended card")
+        guard let recoveredDrafts = DraftArchive(root: root).load() else { throw missing("Saved draft archive after deletion") }
+        try expect(!recoveredDrafts.details.contains { $0.captureID == target.id }, "Deleting a card discards its unfinished edits")
+        try expect(recoveredDrafts.details.contains { $0.captureID == other.id && $0.commentComposer == "Still writing this reply" },
+                   "The unrelated card’s unfinished reply survives on disk")
+        try expect(draft.commentComposer == "Still writing this reply" && state.newTaskDraft.text == "Unfinished second task",
+                   "The unrelated reply and unfinished task survive in memory")
+        try expect(host.window === panel, "The production host survives cancel, delete and restore")
     }
 
     private static func run() async throws {
@@ -754,6 +901,8 @@ import SwiftUI
         try await checkProjectPicker(state: state, window: window, evidence: evidence)
         try await checkCapture(state: state, window: window, evidence: evidence,
                                clipboardWrites: { clipboardPayloads })
+        window.orderOut(nil)
+        try await checkBoardDeletion(root: root.appendingPathComponent("Confirmations"), defaults: defaults)
         state.isBoardVisible = false
         print("PASS: \(checks) native redesign interaction checks")
         print("Redesign screenshots: \(evidence.path)")

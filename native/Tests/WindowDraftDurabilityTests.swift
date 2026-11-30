@@ -94,6 +94,7 @@ import Foundation
             controller = CornerController(state: state, input: input, placementDefaults: defaults,
                 theme: ThemeSettings(defaults: defaults, systemDarkMode: false),
                 animateRobotTransitions: false, robotReduceMotion: { true })
+            controller.startWindowObservation()
             controller.board.sharingType = .none
             controller.bin.sharingType = .none
         }

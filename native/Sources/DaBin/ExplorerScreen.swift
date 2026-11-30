@@ -55,7 +55,7 @@ struct ProjectPreviewPlaceholder: View {
         VStack(spacing: 10) {
             Image(systemName: "sidebar.right").font(.system(size: 30, weight: .light)).foregroundStyle(accent)
             Text("Choose an item to preview").font(.system(size: 15, weight: .medium))
-            Text("Double-click a card to open it.")
+            Text("Click to preview. Double-click to open.")
                 .font(.system(size: 12)).foregroundStyle(Palette.muted)
         }.padding(24)
     }
@@ -88,8 +88,9 @@ private struct ExplorerBrowserScope: Equatable {
     @State private var reviewingExport = false
     @State private var exportCandidates: [HandoffExportCandidate] = []
     @State private var lastBrowserScope: ExplorerBrowserScope?
+    @State private var browserPosition: String?
     @State private var lastBrowserRestorationRevision: UInt = 0
-    @FocusState private var keyboardSelection: UUID?
+    @State private var keyboardFocus = ExplorerKeyboardFocusRequests()
 
     init(state: AppState, showsSearchEntry: Bool = true) {
         self.state = state
@@ -168,11 +169,12 @@ private struct ExplorerBrowserScope: Equatable {
                 scope: "Visible Explorer items · Current filters apply", candidates: exportCandidates,
                 close: { reviewingExport = false })
         }
-        .onDisappear { exportTask?.cancel(); reviewingExport = false }
+        .onDisappear { exportTask?.cancel(); reviewingExport = false; keyboardFocus.cancelPending() }
         .onChange(of: scopeKey) { _, _ in exportTask?.cancel(); reviewingExport = false }
         .task(id: documentRefreshKey) { await refreshDocuments() }
-        .onChange(of: keyboardSelection) { _, id in
-            if let id { workspace.selectedCaptureID = id }
+        .onChange(of: state.globalSearchFocusRequest) { _, _ in keyboardFocus.cancelPending() }
+        .onChange(of: state.route) { _, route in
+            if route != .library { keyboardFocus.cancelPending() }
         }
         .onReceive(store.objectWillChange.debounce(for: .milliseconds(100), scheduler: RunLoop.main)) { _ in
             if workspace.explorerShowsDailyFiles { documentRefreshRevision &+= 1 }
@@ -190,8 +192,8 @@ private struct ExplorerBrowserScope: Equatable {
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Search everything saved in DaBin")
                 .accessibilityIdentifier("explorer-search")
-                .padding(8).background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line))
+                .padding(8).background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : Palette.line))
             ProjectFolderButton(state: state, project: state.libraryProject)
         }.disabled(intake.isBusy || state.isArchiveOperationRunning)
             .padding(.horizontal, 16).padding(.bottom, 8)
@@ -211,108 +213,71 @@ private struct ExplorerBrowserScope: Equatable {
     }
 
     private func browser(expanded: Bool, presentation: ExplorerPresentation) -> some View {
-        ScrollViewReader { proxy in
-            // Native list rows keep rich card subtrees scoped to the viewport.
-            // Each identity has one fixed root, even when switching grouping.
-            List {
+        let rows = presentation.browserRows
+        let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+        let daysByID = Dictionary(uniqueKeysWithValues: presentation.dailyFiles.map { ($0.id, $0) })
+        let ids = workspace.explorerShowsDailyFiles ? presentation.dailyFiles.map(\.id) : rows.map(\.id)
+        let context = "explorer-" + scopeKey + ":" + state.filter.rawValue + ":" + workspace.dateFilter.rawValue
+            + ":" + (workspace.sourceApplication ?? "") + ":" + workspace.originFilter.rawValue
+        keyboardFocus.updateContext(context)
+        return BoundedLazyColumn(rowIDs: ids.isEmpty ? ["explorer-empty"] : ids,
+            position: $browserPosition, contextID: context,
+            historyAnchor: isDeliberateBrowserChange ? nil : state.workspaceViewport,
+            store: store, onAnchor: { state.workspaceViewport = $0 }, marksRows: false,
+            revealID: workspace.selectedCaptureID.map { ExplorerBrowserRow.captureID($0) },
+            batchConfiguration: .compact) { id in
                 Group {
-                    if workspace.explorerShowsDailyFiles {
-                        if presentation.dailyFiles.isEmpty { empty }
-                        ForEach(presentation.dailyFiles) { day in
-                            dailyRow(day, expanded: expanded)
-                        }
-                    } else if presentation.items.isEmpty { empty }
-                    else {
-                        // Each lazy-list identity owns exactly one visible row.
-                        // A section must not expand into a changing number of
-                        // sibling views while automatic captures are prepended.
-                        ForEach(presentation.browserRows) { row in
-                            VStack(alignment: .leading, spacing: 0) {
-                                switch row {
-                                case .section(let section):
-                                    HStack {
-                                        Label(section.title, systemImage: section.symbol)
-                                        Spacer()
-                                    }.font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.muted)
-                                        .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 5)
-                                case .capture(let capture):
-                                    ExplorerCaptureRow(state: state, workspace: workspace, capture: capture, focus: $keyboardSelection, showsInspector: expanded) {
-                                        workspace.selectedCaptureID = capture.id
-                                        // A plain button inside macOS List can
-                                        // select without becoming a keyboard
-                                        // responder. Keep arrows/Return on the
-                                        // chosen card instead of the window.
-                                        keyboardSelection = capture.id
-                                    }
-                                        .onMoveCommand { direction in
-                                            let ordered = presentation.orderedItems
-                                            guard direction == .up || direction == .down,
-                                                  let index = ordered.firstIndex(where: { $0.id == (workspace.selectedCaptureID ?? capture.id) }) else { return }
-                                            let target = min(ordered.count - 1, max(0, index + (direction == .down ? 1 : -1)))
-                                            workspace.selectedCaptureID = ordered[target].id
-                                            keyboardSelection = ordered[target].id
-                                            proxy.scrollTo(ExplorerBrowserRow.captureID(ordered[target].id), anchor: .center)
-                                        }
-                                        .onKeyPress(.return) {
-                                            state.openCapture(workspace.selectedCaptureID ?? capture.id)
-                                            return .handled
-                                        }
+                    if let day = daysByID[id], workspace.explorerShowsDailyFiles {
+                        dailyRow(day, expanded: expanded).workspaceZoomItem(day.id)
+                    } else if let row = byID[id], !workspace.explorerShowsDailyFiles {
+                        VStack(alignment: .leading, spacing: 0) {
+                            switch row {
+                            case .section(let section):
+                                HStack {
+                                    Label(section.title, systemImage: section.symbol)
+                                    Spacer()
+                                }.font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.muted)
+                                    .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 5)
+                            case .capture(let capture):
+                                ExplorerKeyboardCaptureRow(state: state, workspace: workspace, capture: capture,
+                                    focusRequests: keyboardFocus, contextID: context, showsInspector: expanded)
+                                .onMoveCommand { direction in
+                                    let ordered = presentation.orderedItems
+                                    guard direction == .up || direction == .down,
+                                          let index = ordered.firstIndex(where: { $0.id == (workspace.selectedCaptureID ?? capture.id) }) else { return }
+                                    let target = min(ordered.count - 1, max(0, index + (direction == .down ? 1 : -1)))
+                                    workspace.selectedCaptureID = ordered[target].id
+                                    keyboardFocus.request(ordered[target].id, contextID: context)
+                                    browserPosition = ExplorerBrowserRow.captureID(ordered[target].id)
                                 }
+                                .onKeyPress(.return) {
+                                    state.openCapture(workspace.selectedCaptureID ?? capture.id)
+                                    return .handled
+                                }
+                                .workspaceZoomItem(row.id)
                             }
                         }
-                    }
-                }
-                .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
+                    } else { empty }
+                }.padding(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            // Incoming captures must not animate estimated native row heights
-            // while the user reads an existing card away from the list's top.
-            // Keep this local to the browser; robot/window motion is unaffected.
-            .transaction { transaction in
-                transaction.animation = nil
-                transaction.disablesAnimations = true
-            }
-            .background {
-                ExplorerViewport(store: store, rowIDs: workspace.explorerShowsDailyFiles
-                    ? presentation.dailyFiles.map(\.id) : presentation.browserRows.map(\.id),
-                    context: ExplorerViewportContext(project: state.libraryProject,
-                        unfiledOnly: workspace.explorerUnfiledOnly, dailyFiles: workspace.explorerShowsDailyFiles,
-                        query: "", filter: state.filter.rawValue,
-                        pinnedOnly: false, dateFilter: workspace.dateFilter.rawValue,
-                        source: workspace.sourceApplication, origin: workspace.originFilter.rawValue,
-                        grouping: workspace.explorerGrouping.rawValue, selectedID: workspace.selectedCaptureID),
-                    historyAnchor: isDeliberateBrowserChange ? nil : state.workspaceViewport,
-                    onHistoryAnchor: { state.workspaceViewport = $0 })
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
+            .transaction { $0.animation = nil; $0.disablesAnimations = true }
             .task(id: scopeKey) {
-                // An explicit project/grouping change keeps its remembered
-                // selected item in view. Back
-                // and Forward restore their own item/offset instead, including
-                // when that snapshot also changes the grouping.
+                // A deliberate scope change reveals its selected item. Back
+                // restores its own semantic row and exact within-card offset.
                 let changed = isDeliberateBrowserChange
                 lastBrowserScope = browserScope
                 lastBrowserRestorationRevision = state.navigationRestorationRevision
                 if changed { state.workspaceViewport = nil }
-                await Task.yield()
-                guard !Task.isCancelled, changed || state.workspaceViewport == nil else { return }
-                if !workspace.explorerShowsDailyFiles, let id = workspace.selectedCaptureID,
-                   presentation.items.contains(where: { $0.id == id }) {
-                    proxy.scrollTo(ExplorerBrowserRow.captureID(id), anchor: .center)
-                } else if let first = workspace.explorerShowsDailyFiles
-                    ? presentation.dailyFiles.first?.id : presentation.browserRows.first?.id {
-                    proxy.scrollTo(first, anchor: .top)
+                if !changed, let anchor = state.workspaceViewport {
+                    browserPosition = anchor.itemID
+                } else if !workspace.explorerShowsDailyFiles, let id = workspace.selectedCaptureID,
+                          presentation.items.contains(where: { $0.id == id }) {
+                    browserPosition = ExplorerBrowserRow.captureID(id)
+                } else {
+                    browserPosition = ids.first
                 }
             }
-            // Regrouping deliberately changes the whole row order. Recreate
-            // the native table (and viewport coordinator) instead of asking
-            // AppKit to move every variable-height row inside its delegate.
-            // Normal capture insertions keep the same table and stable IDs.
-            .id(workspace.explorerGrouping)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var empty: some View {
@@ -342,9 +307,9 @@ private struct ExplorerBrowserScope: Equatable {
                         .font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
                 }
                 if workspaceStyle == .classic { Spacer(minLength: 0) }
-            }.padding(10).frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
+            }.padding(10).frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, alignment: .leading)
                 .background {
-                    if workspaceStyle == .bubble {
+                    if workspaceStyle.usesRoundedSurfaces {
                         DaBinBubbleSurface(tint: day.projectName.flatMap { workspace.projectColorHex(for: $0) }.map(ProjectColorChoice.color(for:)) ?? accent, role: .card)
                     } else { RoundedRectangle(cornerRadius: 10).fill(documentID == day.id ? accent.opacity(0.1) : Palette.surface) }
                 }
@@ -408,7 +373,7 @@ private struct ExplorerBrowserScope: Equatable {
                 .accessibilityIdentifier("explorer-export-visible")
                 .buddyHelp("Save the items shown by your current filters as a ZIP")
                 .disabled((workspace.explorerShowsDailyFiles ? presentation.dailyFiles.isEmpty : presentation.items.isEmpty) || exporting || intake.isBusy)
-        }.padding(.horizontal, 12).padding(.vertical, 3).background(workspaceStyle == .bubble ? Color.clear : Palette.surface).overlay(alignment: .top) { Rectangle().fill(workspaceStyle == .bubble ? Color.clear : Palette.line).frame(height: 1) }
+        }.padding(.horizontal, 12).padding(.vertical, 3).background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.surface).overlay(alignment: .top) { Rectangle().fill(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.line).frame(height: 1) }
     }
 
     private func refreshDocuments() async {
@@ -550,4 +515,117 @@ private struct ExplorerDailyPreview: View {
             return String(decoding: data, as: UTF8.self) + (data.count == 64_000 ? "\n\nPreview shortened. Open the daily file to read everything." : "")
         } catch { return "The daily file is unavailable. Try refreshing the archive." }
     }
+}
+
+/// Native focus changes settle in a later SwiftUI transaction. Keep that state
+/// in the affected row, rather than invalidating every rich card in the browser.
+@MainActor private struct ExplorerKeyboardCaptureRow: View {
+    let state: AppState
+    let workspace: WorkspaceStore
+    let capture: Capture
+    let focusRequests: ExplorerKeyboardFocusRequests
+    let contextID: String
+    let showsInspector: Bool
+    @State private var registrationID = UUID()
+    @FocusState private var focusedCapture: UUID?
+
+    var body: some View {
+        ExplorerCaptureRow(state: state, workspace: workspace, capture: capture,
+            focus: $focusedCapture, showsInspector: showsInspector) {
+                workspace.selectedCaptureID = capture.id
+                focusRequests.request(capture.id, contextID: contextID, allowsTextEntryHandoff: true)
+            }
+            .onChange(of: contextID, initial: true) { _, _ in
+                focusRequests.register(capture.id, registrationID: registrationID, contextID: contextID) {
+                    [weak owner = focusRequests, focus = $focusedCapture, captureID = capture.id] request, allowsTextEntryHandoff in
+                    guard owner?.isCurrent(request, allowsTextEntryHandoff: allowsTextEntryHandoff) == true else { return }
+                    focus.wrappedValue = captureID
+                }
+            }
+            .onChange(of: focusedCapture) { _, id in
+                if id == capture.id, focusRequests.acceptsNativeFocus(capture.id, contextID: contextID) {
+                    workspace.selectedCaptureID = capture.id
+                }
+            }
+            .onKeyPress(.tab) {
+                focusRequests.cancelPending()
+                return .ignored
+            }
+            .onDisappear { focusRequests.unregister(capture.id, registrationID: registrationID) }
+    }
+}
+
+/// Only explicit clicks or Arrow navigation request focus. A delayed row mount
+/// may fulfill the latest request, but restoration and new search typing cannot.
+/// This coordinator deliberately publishes no native-focus acknowledgments.
+@MainActor private final class ExplorerKeyboardFocusRequests {
+    struct Request: Equatable {
+        let captureID: UUID
+        let contextID: String
+        let generation: UInt64
+    }
+    private struct Registration {
+        let id: UUID
+        let contextID: String
+        let focus: (Request, Bool) -> Void
+    }
+    private var contextID: String?
+    private var generation: UInt64 = 0
+    private var pending: Request?
+    private var registrations: [UUID: Registration] = [:]
+
+    func updateContext(_ contextID: String) {
+        guard self.contextID != contextID else { return }
+        self.contextID = contextID
+        cancelPending()
+        registrations.removeAll()
+    }
+    func request(_ captureID: UUID, contextID: String, allowsTextEntryHandoff: Bool = false) {
+        guard self.contextID == contextID else { return }
+        generation &+= 1
+        let request = Request(captureID: captureID, contextID: contextID, generation: generation)
+        pending = request
+        // Only the synchronous click on this mounted row may hand off an
+        // active field editor. Arrow bursts must not enqueue native focus commits
+        // for intermediate rows before their latest request can be checked.
+        if allowsTextEntryHandoff, let row = registrations[captureID], row.contextID == contextID {
+            row.focus(request, true)
+        } else {
+            scheduleFocus(request)
+        }
+    }
+    func register(_ captureID: UUID, registrationID: UUID, contextID: String, focus: @escaping (Request, Bool) -> Void) {
+        guard self.contextID == contextID else { return }
+        registrations[captureID] = Registration(id: registrationID, contextID: contextID, focus: focus)
+        if let pending, pending.captureID == captureID { scheduleFocus(pending) }
+    }
+    private func scheduleFocus(_ request: Request) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isCurrent(request, allowsTextEntryHandoff: false),
+                  let row = self.registrations[request.captureID],
+                  row.contextID == request.contextID else { return }
+            // Resolve the current mounted row only after newer navigation and
+            // native text-entry intent have had a chance to cancel this request.
+            row.focus(request, false)
+        }
+    }
+    func unregister(_ captureID: UUID, registrationID: UUID) {
+        if registrations[captureID]?.id == registrationID { registrations[captureID] = nil }
+    }
+    func isCurrent(_ request: Request, allowsTextEntryHandoff: Bool) -> Bool {
+        guard pending == request, contextID == request.contextID else { return false }
+        guard allowsTextEntryHandoff || !textEntryHasFocus else { cancelPending(); return false }
+        return true
+    }
+    func acceptsNativeFocus(_ captureID: UUID, contextID: String) -> Bool {
+        guard self.contextID == contextID, !textEntryHasFocus else { return false }
+        if let pending, pending.captureID != captureID { return false }
+        pending = nil
+        return true
+    }
+    func cancelPending() {
+        generation &+= 1
+        pending = nil
+    }
+    private var textEntryHasFocus: Bool { NSApp.keyWindow?.firstResponder is NSTextView }
 }

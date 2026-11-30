@@ -55,6 +55,36 @@ import Foundation
             "Undated tasks join Today without a separate Unplanned tasks section")
         try expect(unplanned.taskPlanning?.plannedDay == nil && unplanned.taskPlanning?.order == nil,
             "Displaying an undated task in Today does not schedule or reorder it")
+        var workspace = WorkspaceSnapshot()
+        workspace.projectOrder = ["Other", "Studio"]
+        let allProjects = TaskPageSections(captures: values + [planned], project: nil, todayKey: "2026-10-12",
+                                          now: now, calendar: calendar, isVisible: { $0.id != overdue.id })
+        let projectGroups = TaskPageSections.projects(in: allProjects.today, workspace: workspace)
+        try expect(projectGroups.map(\.project) == ["Other", "Studio", nil],
+                   "Orbit honors Manage Projects order and keeps Unfiled last")
+        try expect(projectGroups.first?.items.map(\.id) == [other.id] && projectGroups.last?.items.map(\.id) == [unfiled.id],
+                   "Each task or reminder is filed under its real owner")
+        let studio = projectGroups[1]
+        try expect(studio.items.map(\.id) == ids(allProjects.today).filter { id in
+            values.first { $0.id == id }?.projectName == "Studio"
+        }, "Orbit preserves planning priority and original UUIDs inside a project")
+        try expect(!studio.items.contains { $0.id == deleted.id || $0.id == child.id || $0.id == overdue.id }
+                   && studio.items.filter { $0.id == planned.id }.count == 1,
+                   "Archived, deleted, child and duplicate records cannot enter a second project group")
+        for scope in ["today", "later", "done"] {
+            let section = allProjects.sections(for: scope)
+            let rows = TaskPageSections.projects(in: section, workspace: workspace).flatMap { $0.items.map(\.id) }
+            try expect(Set(rows) == Set(ids(section)) && rows.count == ids(section).count,
+                       "Grouping preserves the exact membership of the \(scope) view")
+        }
+        let selection = CaptionSelection()
+        selection.selectAll(in: projectGroups.flatMap(\.items))
+        let visible = projectGroups.filter { $0.id != studio.id }.flatMap(\.items)
+        selection.reconcile(with: visible)
+        try expect(selection.selectedIDs == Set([other.id, unfiled.id]),
+                   "Folding Studio removes its rows from copy, export, archive and delete")
+        try expect(TaskPageSections.projects(in: page.upcoming, workspace: workspace).map(\.id) == [studio.id],
+                   "The project picker and Upcoming tab restrict groups before rendering")
         let undatedOnly = TaskPageSections(captures: [unplanned], project: "Studio", todayKey: "2026-10-12", now: now, calendar: calendar)
         try expect(undatedOnly.today.count == 1 && undatedOnly.today.first?.title == "Today"
             && ids(undatedOnly.today) == [unplanned.id], "Today remains populated when there are only undated tasks")
@@ -98,6 +128,18 @@ import Foundation
         let exact = TaskPageSections(captures: [boundary], project: "Studio", todayKey: "2026-10-12", now: now, calendar: calendar)
         try expect(exact.today.isEmpty && ids(exact.upcoming) == [boundary.id],
                    "A deadline exactly now is not overdue and a midnight reminder belongs to the next day")
+
+        let laterReminder = Capture(capturedAt: now.addingTimeInterval(60), timeZone: .gmt,
+                                    kind: .text, originalText: "Later", title: "Later")
+        laterReminder.projectName = "Studio"; laterReminder.reminderAt = now.addingTimeInterval(3_600)
+        let nextReminder = Capture(capturedAt: now, timeZone: .gmt,
+                                   kind: .text, originalText: "Next", title: "Next")
+        nextReminder.projectName = "Studio"; nextReminder.reminderAt = now.addingTimeInterval(600)
+        let chronological = TaskPageSections(captures: [laterReminder, nextReminder], project: "Studio",
+                                              todayKey: "2026-10-12", now: now, calendar: calendar)
+        try expect(ids(chronological.today) == [nextReminder.id, laterReminder.id]
+            && ids(chronological.upcoming) == [nextReminder.id, laterReminder.id],
+            "Today and Upcoming put the next reminder first, regardless of archive input or capture time")
 
         var plan = TaskPlanning(plannedDay: "2026-10-13", plannedTime: "10:30", deadline: now.addingTimeInterval(86_400),
                                 priority: .high, effortMinutes: 25, recurrence: .weekly,

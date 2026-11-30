@@ -21,8 +21,16 @@ struct BoardView: View {
     @StateObject private var tutorial: DaBinTutorialController
     @State private var settingsCategory = SettingsCategory.capture
     @State private var showCalendar = false
+    @State private var lastOrbitCaptionRoute: BoardRoute = .daily
     @FocusState private var searchFocused: Bool
+    @State private var searchClearFocusReturn: SearchClearFocusReturn?
     @Namespace private var primaryTabBubble
+
+    private struct SearchClearFocusReturn {
+        let route: BoardRoute
+        let navigationRevision: UInt
+        let windowNumber: Int?
+    }
 
     init(state: AppState, theme: ThemeSettings? = nil,
          dayExportController: DayExportActionController? = nil,
@@ -36,7 +44,8 @@ struct BoardView: View {
     }
 
     private var accent: Color { theme.accent }
-    private var bubble: Bool { theme.workspaceStyle == .bubble }
+    private var bubble: Bool { theme.workspaceStyle.usesRoundedSurfaces }
+    private var orbit: Bool { theme.workspaceStyle == .orbit }
     private var windowContour: BoardWindowContour { BoardWindowContour(bubble: bubble) }
     private var solidFrame: Bool { reduceTransparency || colorSchemeContrast == .increased }
     private var isTimeline: Bool { state.route == .daily || state.route == .weekly }
@@ -138,6 +147,7 @@ struct BoardView: View {
             Text("The notes move to Recently Deleted, where you can restore them. Saved copies and other project items are kept.")
         }
         .onExitCommand {
+            searchClearFocusReturn = nil
             if tutorial.isPresented { tutorial.finish(in: state) }
             else if state.handleProjectManagementBack() { return }
             else if state.handleAIWorkThreadBack() { return }
@@ -145,13 +155,17 @@ struct BoardView: View {
             else { state.onDismiss?() }
         }
         .onChange(of: state.aiWorkThreadCaptureID) { _, id in
-            if id != nil { searchFocused = false; tooltipController.dismiss() }
+            if id != nil { searchClearFocusReturn = nil; searchFocused = false; tooltipController.dismiss() }
         }
         .onChange(of: state.route) { _, route in
+            let clearReturn = searchClearFocusReturn
+            searchClearFocusReturn = nil
+            let keepsSearchFocus = clearReturn.map { canRetainSearchFocus($0, arrivingAt: route) } ?? false
+            if [.daily, .weekly, .inbox].contains(route) { lastOrbitCaptionRoute = route }
             tooltipController.dismiss()
             guard tutorial.isPresented else {
                 if route != .settings { settingsCategory = .capture }
-                searchFocused = route == .search
+                searchFocused = route == .search || keepsSearchFocus
                 return
             }
             searchFocused = false
@@ -165,7 +179,10 @@ struct BoardView: View {
         .onChange(of: theme.showTooltips, initial: true) { _, enabled in tooltipController.setEnabled(enabled) }
         .onChange(of: state.showingProjectManagement) { _, presented in
             tooltipController.dismiss()
-            if presented { searchFocused = false }
+            if presented { searchClearFocusReturn = nil; searchFocused = false }
+        }
+        .onChange(of: tutorial.isPresented) { _, presented in
+            if presented { searchClearFocusReturn = nil }
         }
         .onAppear { [weak state, weak tutorial] in
             tooltipController.setPresentationActive(true)
@@ -179,6 +196,7 @@ struct BoardView: View {
             }
         }
         .onChange(of: state.isBoardVisible) { _, visible in
+            if !visible { searchClearFocusReturn = nil }
             tooltipController.setPresentationActive(visible)
             if !visible && tutorial.isPresented { tutorial.finish(in: state) }
             if visible && state.consumeFirstJobIntro?() == true {
@@ -186,6 +204,7 @@ struct BoardView: View {
             }
         }
         .onDisappear {
+            searchClearFocusReturn = nil
             tooltipController.setPresentationActive(false)
             if tutorial.isPresented { tutorial.finish(in: state) }
             state.onTutorialEscape = nil
@@ -306,16 +325,36 @@ struct BoardView: View {
     }
 
     private func header(searchExample: WalkthroughExample?) -> some View {
-        VStack(spacing: 4) {
+        VStack(spacing: orbit ? 2 : 4) {
             headerToolbar
-            // Keep the editor and its parents mounted on every route. Typing
-            // the first character must not replace the native field editor.
-            HStack(spacing: 6) {
-                historyControls
-                searchField(exampleQuery: searchExample?.query)
-                settingsButton
+            // Keep this editor at the same structural position as its route changes.
+            if orbit {
+                OrbitQueryRow {
+                    projectPicker
+                    searchField(exampleQuery: searchExample?.query)
+                }
+                OrbitSectionTabs(selected: orbitTab, activate: selectOrbitTab) { orbitViewMenu }
+                    .disabled(state.isNavigationBlocked)
+            } else {
+                HStack(spacing: 6) {
+                    historyControls
+                    searchField(exampleQuery: searchExample?.query)
+                    settingsButton
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                classicTabs
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, orbit ? 10 : 12).padding(.vertical, orbit ? 3 : 6)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(bubble ? Color.clear : Palette.surface)
+        .overlay(alignment: .bottom) {
+            if orbit || !bubble { Rectangle().fill(Palette.line).frame(height: 1) }
+        }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("board-header")
+    }
+
+    private var classicTabs: some View {
             HStack(spacing: bubble ? 2 : 4) {
                 navigationButton("Projects", symbol: "folder", selected: state.primaryBoardRoute == .library,
                                  identifier: "primary-workspace") { state.openLibrary() }
@@ -332,17 +371,113 @@ struct BoardView: View {
             .animation(bubble && !reduceMotion ? DaBinBubbleMotion.settle : nil, value: state.primaryBoardRoute)
             .accessibilityElement(children: .contain).accessibilityLabel("Main views")
                 .daBinTutorialAnchor(.mainViews)
-        }.padding(.horizontal, 12).padding(.vertical, 6)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(bubble ? Color.clear : Palette.surface)
-            .overlay(alignment: .bottom) { if !bubble { Rectangle().fill(Palette.line).frame(height: 1) } }
-            .accessibilityElement(children: .contain).accessibilityIdentifier("board-header")
+    }
+
+    private var projectPicker: some View {
+        ExplorerProjectPicker(state: state, workspace: state.workspace, compact: true,
+                              usesSearchScope: state.usesSearchProjectContext,
+                              presentationTitle: walkthroughProjectTitle)
+    }
+
+    private var orbitTab: OrbitWorkspaceTab {
+        let route = state.route == .search ? (state.orbitSearchDestination ?? state.primaryBoardRoute) : state.primaryBoardRoute
+        if route == .reminders { return .tasks }
+        if route == .library, state.workspace.mode != .clipboard && state.workspace.mode != .shelf { return .projects }
+        return .captions
+    }
+
+    private func selectOrbitTab(_ tab: OrbitWorkspaceTab) {
+        guard !state.isNavigationBlocked, !tutorial.isPresented else { return }
+        switch tab {
+        case .projects:
+            if state.workspace.mode == .shelf || state.workspace.mode == .clipboard {
+                state.navigateWorkspaceMode(.collection)
+            }
+            state.selectOrbitDestination(.library)
+        case .tasks: state.selectOrbitDestination(.reminders)
+        case .captions: state.selectOrbitDestination(lastOrbitCaptionRoute)
+        }
+    }
+
+    private var orbitViewTitle: String {
+        switch orbitTab {
+        case .projects:
+            if state.workspace.mode == .scratchpad { return "Notes" }
+            return state.workspace.showsOrbitProjectBoard ? "Board" : "Contents"
+        case .tasks:
+            return state.todayPlanningScope == "later" ? "Upcoming" : state.todayPlanningScope == "done" ? "Completed" : "Today"
+        case .captions:
+            if state.primaryBoardRoute == .library && state.orbitSearchDestination == nil { return state.workspace.mode.title }
+            let route = state.isInboxRoute ? state.route : (state.orbitSearchDestination ?? lastOrbitCaptionRoute)
+            return route == .weekly ? "Week" : route == .inbox ? "All" : "Day"
+        }
+    }
+
+    private var orbitViewMenu: some View {
+        DaBinMenu(.views) {
+            switch orbitTab {
+            case .captions:
+                orbitModeAction("Day", "calendar", "timeline-mode-daily") { openOrbitView(.daily) }
+                orbitModeAction("Week", "calendar.day.timeline.left", "timeline-mode-weekly") { openOrbitView(.weekly) }
+                orbitModeAction("All captures", "tray", "timeline-mode-all", selectedTitle: "All") { openOrbitView(.inbox) }
+                Divider()
+                orbitModeAction("Clipboard", "doc.on.clipboard", "workspace-mode-clipboard") { openOrbitView(.library, mode: .clipboard) }
+                orbitModeAction("Shelf", "pin", "workspace-mode-shelf") { openOrbitView(.library, mode: .shelf) }
+            case .projects:
+                orbitModeAction("Board", "rectangle.3.group", "orbit-mode-board") { openOrbitView(.library, mode: .collection, board: true) }
+                orbitModeAction("Contents", "folder", "workspace-mode-collection") { openOrbitView(.library, mode: .collection, board: false) }
+                orbitModeAction("Notes", "note.text", "workspace-mode-scratchpad") { openOrbitView(.library, mode: .scratchpad) }
+                Divider()
+                DaBinMenuAction("Manage projects…", systemImage: "folder.badge.gearshape") { state.presentProjectManagement() }
+            case .tasks:
+                orbitModeAction("Today", "sun.max", "today-scope-today") { openOrbitTaskScope("today") }
+                orbitModeAction("Upcoming", "calendar", "today-scope-later") { openOrbitTaskScope("later") }
+                orbitModeAction("Completed", "checkmark.circle", "today-scope-done") { openOrbitTaskScope("done") }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(orbitViewTitle).daBinFont(11, weight: .medium).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+            }
+            .foregroundStyle(Palette.muted).padding(.horizontal, 4).frame(minHeight: 28)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .accessibilityLabel("\(orbitTab.title) view, \(orbitViewTitle)")
+        .accessibilityIdentifier("orbit-view-menu")
+        .daBinTutorialAnchor(.todayControls, when: orbitTab == .tasks)
+        .daBinTutorialAnchor(.projectModes, when: orbitTab == .projects)
+        .daBinTutorialAnchor(.timelineModes, when: orbitTab == .captions)
+    }
+
+    private func orbitModeAction(_ title: String, _ symbol: String, _ identifier: String,
+                                 selectedTitle: String? = nil, action: @escaping () -> Void) -> some View {
+        let selected = (selectedTitle ?? title) == orbitViewTitle
+        return DaBinMenuAction(title, systemImage: selected ? "checkmark" : symbol, action: action)
+            .accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier(identifier)
+    }
+
+    private func openOrbitView(_ route: BoardRoute, mode: WorkspaceMode? = nil, board: Bool? = nil) {
+        guard !state.isNavigationBlocked, !tutorial.isPresented else { return }
+        if state.route == .search && !state.query.isEmpty { state.updateOrbitSearch("") }
+        state.beginNavigation()
+        defer { state.endNavigation() }
+        if let mode { state.navigateWorkspaceMode(mode) }
+        if let board { state.workspace.showsOrbitProjectBoard = board }
+        if route == .weekly && state.route != .weekly { state.openWeekly() }
+        else { state.navigate(to: route) }
+    }
+
+    private func openOrbitTaskScope(_ scope: String) {
+        openOrbitView(.reminders)
+        state.todayPlanningScope = scope
     }
 
     /// Route-specific controls live below the stable toolbar, search and tabs.
     /// They may wrap at narrow widths without moving any global control.
     @ViewBuilder private var routeControls: some View {
-        if state.isInboxRoute {
+        if orbit && (state.isInboxRoute || (state.route == .search && orbitTab == .captions)) {
+            orbitCaptionControls
+        } else if state.isInboxRoute {
             timelineControls.padding(.horizontal, 12).padding(.vertical, 6)
         } else if state.route == .search {
             HStack {
@@ -358,21 +493,48 @@ struct BoardView: View {
         }
     }
 
+    private var orbitCaptionControls: some View {
+        let searching = state.route == .search
+        let ai = searching ? state.searchAIWorkFilter : state.timelineAIWorkFilter
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 3) {
+                OrbitCaptureFilters(selection: Binding(get: { searching ? state.filter : state.captionFilter },
+                                                        set: { state.filter = $0 }), aiActive: ai.isActive) {
+                    if searching { state.searchAIWorkFilter = ai.isActive ? AIWorkFilter() : AIWorkFilter(onlyAIWork: true) }
+                    else { state.timelineAIWorkFilter = ai.isActive ? AIWorkFilter() : AIWorkFilter(onlyAIWork: true) }
+                }
+                Spacer(minLength: 0)
+                if searching {
+                    SearchFiltersControl(state: state).daBinTutorialAnchor(.searchFilters)
+                } else {
+                    TimelineAIWorkFilterButton(state: state, accent: accent,
+                                               darkModeEnabled: theme.darkModeEnabled, showsIconOnly: true)
+                }
+            }
+            if isTimeline { timelineDateControls }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 2)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("captions-toolbar")
+    }
+
     /// Every global action keeps one slot even at the 400-point minimum width.
     /// Only the project title truncates; controls never migrate into a menu.
     private var headerToolbar: some View {
         HStack(spacing: bubble ? 1 : 3) {
             logoButton
+            if orbit {
+                historyControls
+                windowDragHandle().frame(minWidth: 9, maxWidth: .infinity).frame(height: 28)
+            }
             RecordingHeaderButton(state: state).daBinTutorialAnchor(.recordControl)
                 .disabled(state.showingProjectManagement).fixedSize()
-            ExplorerProjectPicker(state: state, workspace: state.workspace, compact: true,
-                                  usesSearchScope: state.usesSearchProjectContext,
-                                  presentationTitle: walkthroughProjectTitle)
-                .frame(minWidth: 80, idealWidth: 180, maxWidth: 300, alignment: .leading)
-                .layoutPriority(1)
-            windowDragHandle()
-                .frame(minWidth: 12, maxWidth: .infinity).frame(height: 28).layoutPriority(-1)
+            if !orbit {
+                projectPicker.frame(minWidth: 80, idealWidth: 180, maxWidth: 300, alignment: .leading)
+                    .layoutPriority(1)
+                windowDragHandle().frame(minWidth: 12, maxWidth: .infinity).frame(height: 28).layoutPriority(-1)
+            }
             newTaskButton.daBinTutorialAnchor(.createMenu)
+            if orbit { settingsButton }
             exportManagementMenu
             BuddyIconButton(symbol: "arrow.up.left.and.arrow.down.right", title: "Expand or restore window",
                             tooltipID: "window-expand-tooltip") {
@@ -382,7 +544,7 @@ struct BoardView: View {
                 .daBinTutorialAnchor(.expandWindow)
             SmallIcon(symbol: "xmark", label: "Hide DaBin", size: 28) { state.onDismiss?() }
                 .accessibilityIdentifier("window-close").fixedSize()
-        }.frame(height: 36)
+        }.frame(height: orbit ? 30 : 36)
     }
 
     private var settingsButton: some View {
@@ -410,7 +572,8 @@ struct BoardView: View {
     private var logoButton: some View {
         Button { state.openInbox() } label: {
             DaBinLogo(variant: .compact).accessibilityHidden(true)
-                .frame(width: 68, height: 32, alignment: .leading).contentShape(Rectangle())
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: orbit ? nil : 68, minHeight: 32, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(state.isNavigationBlocked)
             .overlay {
                 // The button retains keyboard and accessibility activation.
@@ -427,7 +590,7 @@ struct BoardView: View {
         HStack(spacing: 1) {
             Button { state.back() } label: {
                 Image(systemName: "arrow.uturn.backward").font(.system(size: 12, weight: .semibold))
-                    .frame(width: 26, height: 28)
+                    .frame(width: orbit ? 21 : 26, height: 28)
                     .contentShape(Rectangle())
             }.disabled(state.showingProjectManagement ? !state.canReturnFromProjectManagement
                        : !state.canGoBack || state.isNavigationBlocked)
@@ -435,7 +598,7 @@ struct BoardView: View {
                 .accessibilityIdentifier("board-back")
             Button { state.forward() } label: {
                 Image(systemName: "arrow.uturn.forward").font(.system(size: 12, weight: .semibold))
-                    .frame(width: 26, height: 28)
+                    .frame(width: orbit ? 21 : 26, height: 28)
                     .contentShape(Rectangle())
             }.disabled(!state.canGoForward || state.isNavigationBlocked)
                 .buddyHelp("Forward (⌘])").accessibilityLabel("Forward")
@@ -444,13 +607,43 @@ struct BoardView: View {
             .accessibilityElement(children: .contain).accessibilityLabel("View history")
     }
 
+    private func updateSearchField(_ text: String, keepingFocus: Bool = false) {
+        let previousRoute = state.route
+        let clearsInput = keepingFocus && previousRoute == .search
+            && !state.query.isEmpty
+            && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        searchClearFocusReturn = nil
+        if orbit { state.updateOrbitSearch(text) } else { state.updateGlobalSearch(text) }
+        if clearsInput, state.route != previousRoute {
+            // Clearing can restore Projects or an Orbit destination. Preserve
+            // this editing interaction, without turning ordinary Back into focus.
+            searchClearFocusReturn = SearchClearFocusReturn(route: state.route,
+                navigationRevision: state.navigationTransitionRevision, windowNumber: NSApp.keyWindow?.windowNumber)
+        }
+    }
+
+    private func canRetainSearchFocus(_ request: SearchClearFocusReturn, arrivingAt route: BoardRoute) -> Bool {
+        guard route == state.route, route == request.route,
+              state.navigationTransitionRevision == request.navigationRevision,
+              state.query.isEmpty, state.isBoardVisible, !tutorial.isPresented,
+              !state.showingProjectManagement, NSApp.isActive,
+              NSApp.keyWindow?.windowNumber == request.windowNumber,
+              NSApp.keyWindow?.attachedSheet == nil, NSApp.modalWindow == nil else { return false }
+        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isEditable {
+            let field = editor.delegate as? NSTextField
+            // A newer, unrelated editor owns its input even if this route still matches.
+            return editor.isFieldEditor && field?.placeholderString == Self.searchPlaceholder
+        }
+        return true
+    }
+
     private func searchField(exampleQuery: String?) -> some View {
         let value = exampleQuery ?? (state.route == .search ? state.query : "")
         return HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted).accessibilityHidden(true)
                 TextField(Self.searchPlaceholder, text: Binding(
                     get: { exampleQuery ?? (state.route == .search ? state.query : "") },
-                    set: { if !tutorial.isPresented { state.updateGlobalSearch($0) } }))
+                    set: { if !tutorial.isPresented { updateSearchField($0, keepingFocus: searchFocused) } }))
                     .textFieldStyle(.plain).daBinFont(13).focused($searchFocused)
                     .accessibilityLabel("Search everything saved in DaBin, \(state.route == .search ? state.searchScopeTitle : "All dates")")
                     .accessibilityIdentifier("global-search")
@@ -461,15 +654,18 @@ struct BoardView: View {
                     }
                 Button {
                     guard !tutorial.isPresented else { return }
-                    state.updateGlobalSearch("")
-                    state.globalSearchFocusRequest &+= 1
-                } label: { Image(systemName: "xmark.circle.fill").frame(width: 16, height: 16) }
+                    updateSearchField("", keepingFocus: true)
+                    if state.route == .search { state.globalSearchFocusRequest &+= 1 }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .frame(width: 24, height: 24).contentShape(Rectangle())
+                }
                     .buttonStyle(.plain).foregroundStyle(Palette.muted)
                     .buddyHelp("Clear search").accessibilityLabel("Clear search")
                     .opacity(value.isEmpty ? 0 : 1)
                     .disabled(value.isEmpty)
                     .accessibilityHidden(value.isEmpty)
-            }.padding(.horizontal, bubble ? 11 : 7).padding(.vertical, 7)
+            }.padding(.horizontal, bubble ? 11 : 7).padding(.vertical, 4)
                 .background {
                     if bubble {
                         Capsule().fill(Palette.bubbleField)
@@ -527,11 +723,15 @@ struct BoardView: View {
                 DaBinMenu(.timelineExport) {
                     let hasDay = DayExportDocument.hasCaptures(captures: state.store.captures, selectedDate: exportDay)
                     let hasWeek = WeekExportDocument.hasCaptures(captures: state.store.captures, selectedDays: state.weeklyDays)
-                    DaBinMenuAction("Copy day · \(exportDay.formatted(.dateTime.month(.abbreviated).day()))", systemImage: "doc.on.doc") { dayExportController.copy(dayDocument) }.disabled(!hasDay)
-                    DaBinMenuAction("Export day · \(exportDay.formatted(.dateTime.month(.abbreviated).day()))…", systemImage: "doc.badge.arrow.up") { reportExport(dayExportController.save(dayDocument)) }.disabled(!hasDay)
-                    DaBinMenuAction("Copy selected week", systemImage: "doc.on.doc.fill") { dayExportController.copy(weekDocument) }.disabled(!hasWeek)
-                    DaBinMenuAction("Export selected week…", systemImage: "square.and.arrow.up") { reportExport(dayExportController.save(weekDocument)) }.disabled(!hasWeek)
-                } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                    Section(TimelineTextReportScope.title) {
+                        Text(TimelineTextReportScope.explanation).font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                        DaBinMenuAction("Copy day · \(exportDay.formatted(.dateTime.month(.abbreviated).day()))", systemImage: "doc.on.doc") { dayExportController.copy(dayDocument) }.disabled(!hasDay)
+                        DaBinMenuAction("Export day · \(exportDay.formatted(.dateTime.month(.abbreviated).day()))…", systemImage: "doc.badge.arrow.up") { reportExport(dayExportController.save(dayDocument)) }.disabled(!hasDay)
+                        DaBinMenuAction("Copy selected week", systemImage: "doc.on.doc.fill") { dayExportController.copy(weekDocument) }.disabled(!hasWeek)
+                        DaBinMenuAction("Export selected week…", systemImage: "square.and.arrow.up") { reportExport(dayExportController.save(weekDocument)) }.disabled(!hasWeek)
+                    }
+                } label: { Label("Capture history", systemImage: "doc.text") }
                 Divider()
             }
             Section("Organize") {
@@ -981,10 +1181,10 @@ private struct BoardCaptureStatus: View {
                     .accessibilityIdentifier("auto-capture-destination")
             }
         }.padding(.horizontal, 16).padding(.vertical, 2).frame(minHeight: 32)
-            .background(workspaceStyle == .bubble ? Palette.bubbleBackdrop.opacity(0.88) : Palette.background)
+            .background(workspaceStyle.usesRoundedSurfaces ? Palette.bubbleBackdrop.opacity(0.88) : Palette.background)
             .overlay(alignment: .top) {
-                Rectangle().fill(workspaceStyle == .bubble ? Palette.bubbleEdge.opacity(0.7) : Palette.line)
-                    .frame(height: workspaceStyle == .bubble ? 0.5 : 1)
+                Rectangle().fill(workspaceStyle.usesRoundedSurfaces ? Palette.bubbleEdge.opacity(0.7) : Palette.line)
+                    .frame(height: workspaceStyle.usesRoundedSurfaces ? 0.5 : 1)
             }
             .daBinTutorialAnchor(.captureDestination)
     }
@@ -997,6 +1197,7 @@ private struct TimelineAIWorkFilterButton: View {
     @ObservedObject var state: AppState
     let accent: Color
     let darkModeEnabled: Bool
+    var showsIconOnly = false
     @State private var isPresented = false
 
     var body: some View {
@@ -1004,7 +1205,10 @@ private struct TimelineAIWorkFilterButton: View {
         let names = [filter.onlyAIWork ? "AI work only" : nil, filter.tool, filter.mcpServer,
                      filter.approvedOnly ? "Approved versions" : nil].compactMap { $0 }.joined(separator: " · ")
         return Button { isPresented.toggle() } label: {
-            Label("AI", systemImage: filter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+            HStack(spacing: 3) {
+                Image(systemName: filter.isActive ? "line.3.horizontal.decrease.circle.fill" : "slider.horizontal.3")
+                if !showsIconOnly { Text("AI") }
+            }
                 .daBinFont(12, weight: .semibold).fixedSize()
                 .padding(.horizontal, 5).frame(minHeight: 28)
                 .foregroundStyle(filter.isActive ? accent : Palette.muted)

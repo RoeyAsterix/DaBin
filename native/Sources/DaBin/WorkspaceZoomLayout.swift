@@ -78,7 +78,7 @@ private struct WorkspaceZoomEnvironment: ViewModifier {
 
     func body(content: Content) -> some View {
         content.environment(\.workspaceZoom, enabled
-            ? WorkspaceZoomLayout(factor: settings.factor, isInteracting: settings.isInteracting, alignsLiveTypography: style == .bubble, textSize: textSize)
+            ? WorkspaceZoomLayout(factor: settings.factor, isInteracting: settings.isInteracting, alignsLiveTypography: style.usesRoundedSurfaces, textSize: textSize)
             : WorkspaceZoomLayout(textSize: textSize))
             .environment(\.workspaceGestureActive, enabled && settings.isInteracting)
     }

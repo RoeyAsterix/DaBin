@@ -218,8 +218,8 @@ class AppStorePreflightTests(unittest.TestCase):
             candidate.validate_output_directory(candidate.ROOT / "build/../Sources/new-candidate")
 
     def test_candidate_refuses_existing_output(self):
-        with tempfile.TemporaryDirectory(prefix="dabin-store-existing-", dir=candidate.ROOT / "build") as directory:
-            with self.assertRaises(ValueError):
+        with tempfile.TemporaryDirectory(prefix="dabin-store-existing-") as directory:
+            with self.assertRaisesRegex(ValueError, "already exists"):
                 candidate.validate_output_directory(Path(directory))
 
     def test_candidate_accepts_new_build_leaf(self):

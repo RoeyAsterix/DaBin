@@ -13,6 +13,52 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import install_app
 
 
+class LocalInstallCommandLineTests(unittest.TestCase):
+    def run_without_installation(self, arguments, expected_exit):
+        output, errors = io.StringIO(), io.StringIO()
+        with contextlib.ExitStack() as stack:
+            # Help and invalid arguments must finish before reading an installed
+            # app, checking processes, copying files or starting a transaction.
+            guards = [
+                stack.enter_context(mock.patch.object(owner, name, side_effect=AssertionError(
+                    'Command-line handling entered installation: ' + name)))
+                for owner, name in (
+                    (install_app.Path, 'home'),
+                    (install_app.subprocess, 'check_output'),
+                    (install_app.subprocess, 'run'),
+                    (install_app, 'copy_tree_without_metadata'),
+                    (install_app, 'rename_without_replacing'),
+                    (install_app, 'verify'),
+                    (install_app.shutil, 'rmtree'),
+                )
+            ]
+            stack.enter_context(mock.patch.object(sys, 'argv', ['install_app.py', *arguments]))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            stack.enter_context(contextlib.redirect_stderr(errors))
+            with self.assertRaises(SystemExit) as stopped:
+                install_app.main()
+            self.assertEqual(stopped.exception.code, expected_exit)
+            for guard in guards:
+                guard.assert_not_called()
+        return output.getvalue(), errors.getvalue()
+
+    def test_help_exits_successfully_without_installation(self):
+        for argument in ('--help', '-h'):
+            with self.subTest(argument=argument):
+                output, errors = self.run_without_installation([argument], 0)
+                self.assertIn('usage:', output)
+                self.assertIn('-h, --help', output)
+                self.assertIn('running-app guard', output)
+                self.assertEqual(errors, '')
+
+    def test_unknown_arguments_are_rejected_without_installation(self):
+        for argument in ('--unknown-option', 'unexpected.app'):
+            with self.subTest(argument=argument):
+                output, errors = self.run_without_installation([argument], 2)
+                self.assertEqual(output, '')
+                self.assertIn('unrecognized arguments: ' + argument, errors)
+
+
 class LocalInstallTransactionTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='DaBinInstallSecurity-')
@@ -68,7 +114,7 @@ class LocalInstallTransactionTests(unittest.TestCase):
              mock.patch.object(install_app.subprocess, 'check_output', return_value=''), \
              contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(ValueError, 'synthetic verification failure'):
-                install_app.main()
+                install_app.main([])
         self.assertEqual((source / 'Contents/Fixture').read_text(), 'new')
         return home, destination
 

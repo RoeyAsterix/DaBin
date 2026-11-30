@@ -1,16 +1,18 @@
 # DaBin documentation
 
+**Get started with DaBin 0.4.108 (189).** Follow the robot in the workspace, or use the illustrated guide to try the same actions yourself. [Illustrated guide](guide/index.html) · [One-minute walkthrough](app-store/distribution-0.4.108-189/Guide/DaBin-walkthrough.mp4) · [Screenshot gallery and release materials](app-store/distribution-0.4.108-189/README.md).
+
 **The local Bubble workspace includes compact captions, task cards and an updated capture menu.** [Screenshots, animation and local QA](qa/bubble-workspace-2026-11-14/REPORT.md).
 
 **DaBin 0.4.108 (180) is available in internal TestFlight.** This build adds caption tabs, comments beneath previews, shelf pins and project filing shortcuts. The guided tour covers reMarkable notebook import. [Release verification](qa/testflight-180-final/README.md) · [Illustrated guide](guide/index.html) · [Store screenshots and videos](app-store/distribution-0.4.108-179/README.md).
 
 **Build 176 introduced the recording control and workspace transition.** The robot carries its visible pose from the camera island into the opening workspace. The header distinguishes Auto Capture and voice recording by symbol, with a pause badge and a steady active indicator under Reduce Motion. [Watch the workspace open and close](qa/record-and-robot-2026-11-13/DaBin-island-round-trip.mp4) · [Build 176 verification record](qa/record-and-robot-2026-11-13/verification-index.json).
 
-**Build 175 introduced cross-display dragging.** Drag the robot head or the six-dot grip beside Search to move DaBin between displays. The installed workspace completed a round trip between a VG27A monitor and the built-in Retina display. [Window test results](qa/window-drag-2026-11-13/drag-release.json) · [Installation and live checks](qa/window-drag-2026-11-13/installed-175.json).
+**Build 175 introduced cross-display dragging.** Drag the robot head to move DaBin between displays. The installed workspace completed a round trip between a VG27A monitor and the built-in Retina display. [Window test results](qa/window-drag-2026-11-13/drag-release.json) · [Installation and live checks](qa/window-drag-2026-11-13/installed-175.json).
 
 **Build 174 introduced reMarkable notebooks.** One-way reMarkable notebooks are available in Settings → Storage. The approved companion connection has 51 imported notebooks and survives app replacement without duplicates. [Current feature report and limits](qa/remarkable-2026-11-12/REPORT.txt) · [Exact verification index](qa/remarkable-2026-11-12/verification-index.json) · [Installed app](qa/remarkable-2026-11-12/installed-174.json). [Internal TestFlight build 173](qa/submission-173-2026-11-12/release-status.json) and its pending App Store draft are unchanged. The full build-173 QA and frozen materials retain their [dated scope](qa/full-qa-172-2026-11-12/REPORT.md).
 
-[reMarkable quick guide (PDF)](DaBin-reMarkable-Quick-Guide.pdf) · [Two-page guide](app-store/distribution-0.4.108-179/Guide/DaBin-Quick-Guide.pdf) · [Animated guide](guide/index.html).
+[reMarkable quick guide (PDF)](DaBin-reMarkable-Quick-Guide.pdf) · [Two-page guide](app-store/distribution-0.4.108-189/Guide/DaBin-Quick-Guide.pdf) · [Animated guide](guide/index.html).
 
 Build 172 includes styled calendars, task comments, focus duration preserved through resizing, single-click project previews in extended windows, and configurable opening dimensions. See the [native guide](../native/README.md) for controls and the [release workflow](RELEASING.md) for build/export validation.
 
@@ -79,7 +81,7 @@ Release notes, walkthroughs, PDF guides and earlier QA reports below preserve th
 - [DaBin 0.4.18 two-second UI messages](RELEASE_NOTES_0.4.18.md)
 - [DaBin 0.4.19 smooth window corners and resize grips](RELEASE_NOTES_0.4.19.md)
 - [Reviewed 0.4.6 candidate notes](RELEASE_NOTES_0.4.6.md)
-- [Current Mac walkthrough](guide/index.html) · [Two-page PDF](app-store/distribution-0.4.107-171-2026-11-11/Guide/DaBin-Quick-Guide.pdf)
+- [Current Mac walkthrough](guide/index.html) · [Two-page PDF](app-store/distribution-0.4.108-189/Guide/DaBin-Quick-Guide.pdf)
 - [Robot-led quick guide (historical PDF)](DaBin-Quick-Guide.pdf)
 - [Friendly product and guide copy](DaBin-Friendly-Copy.txt)
 - [Native app guide](../native/README.md)

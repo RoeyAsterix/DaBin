@@ -57,6 +57,25 @@ enum TimelineExportPeriod: String, Equatable {
     var title: String { rawValue.capitalized }
 }
 
+/// Timeline reports intentionally include the complete receipt history. Keep
+/// that scope visible before copying or saving, distinct from selected-file ZIPs.
+enum TimelineTextReportScope {
+    static let title = "All projects · all types"
+    static let explanation = "Includes captures hidden by filters. Original files are not included."
+}
+
+struct TimelineTextReportScopeDisclosure: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(TimelineTextReportScope.title).font(.system(size: 11, weight: .semibold))
+            Text(TimelineTextReportScope.explanation).font(.system(size: 11)).foregroundStyle(Palette.muted)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("timeline-text-report-scope")
+    }
+}
+
 protocol TimelineTextExportDocument {
     var actionCount: Int { get }
     var text: String { get }
@@ -147,8 +166,9 @@ final class DayExportActionController: ObservableObject {
             AppClipboard.writeString(text)
         }, destinationChooser: { period, filename in
             let panel = NSSavePanel()
-            panel.title = "Export \(period.title)"
+            panel.title = "Export \(period.rawValue) text report"
             panel.prompt = "Export"
+            panel.message = TimelineTextReportScope.title + ". " + TimelineTextReportScope.explanation
             panel.nameFieldStringValue = filename
             panel.allowedContentTypes = [.plainText]
             panel.allowsOtherFileTypes = false
@@ -332,9 +352,11 @@ private struct DayExportPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Export \(document.day)")
+            Text("Text report · \(document.day)")
                 .font(.system(size: 13, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
+
+            TimelineTextReportScopeDisclosure()
 
             exportChoice(title: "Copy Day", symbol: "doc.on.doc", choice: .copy,
                          shortcut: "1", shortcutModifiers: .command,
@@ -409,7 +431,8 @@ private struct DayExportPopover: View {
         .buddyHelp(title)
         .accessibilityLabel(title)
         .accessibilityHint(document.isEmpty ? "Nothing to export" :
-            (choice == .copy ? "Copies this day as plain text" : "Saves this day as a UTF-8 text file"))
+            (choice == .copy ? "Copies this complete day as plain text. " : "Saves this complete day as a UTF-8 text file. ")
+                + TimelineTextReportScope.title + ". " + TimelineTextReportScope.explanation)
     }
 
     private func feedbackColor(_ feedback: DayExportActionFeedback) -> Color {
@@ -456,9 +479,11 @@ struct WeeklyExportPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Download or copy")
+            Text("Day & week text reports")
                 .font(.system(size: 13, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
+
+            TimelineTextReportScopeDisclosure()
 
             WeeklyDayPicker(days: state.weeklyDays, selection: daySelection)
 

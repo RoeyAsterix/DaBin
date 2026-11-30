@@ -51,12 +51,12 @@ import QuartzCore
         let historicalReactions: Set<String> = ["proud-raise", "oversized-unfold", "heavy-pull-down",
             "wrong-side-flip", "spin-to-face", "gentle-bonk", "hang-and-climb", "checkmark-stamp",
             "slide-overshoot", "proud-bow", "mechanical-billboard", "last-moment-catch"]
-        try expect(AutoCaptureSignReaction.allCases.count == 15
+        try expect(AutoCaptureSignReaction.allCases.count == 18
                    && historicalReactions.isSubset(of: Set(AutoCaptureSignReaction.allCases.map(\.rawValue))),
-                   "Three companion celebrations preserve the twelve historical render reactions")
+                   "Six companion celebrations preserve the twelve historical render reactions")
         try expect(Set(AutoCaptureSignReaction.companionReactions.map(\.rawValue))
-                   == Set(["happy-nod", "happy-wiggle", "happy-raise"]),
-                   "Live companion saves rotate among the three requested readable gestures")
+                   == Set(["happy-nod", "happy-wiggle", "happy-raise", "sign-seesaw", "rim-drumroll", "peek-over-sign"]),
+                   "Live companion saves include the three sign games and their original celebrations")
         for theme in [NSAppearance.Name.aqua, .darkAqua] {
             host.appearance = NSAppearance(named: theme)
             let name = theme == .aqua ? "light" : "dark"
@@ -96,6 +96,22 @@ import QuartzCore
                            "Stopping clears layers, payload, and animation tracks")
             }
         }
+        stage.onOpen = {}
+        for entrance: RobotEntrance in [.left, .right] {
+            for reaction: AutoCaptureSignReaction in [.signSeesaw, .rimDrumroll, .peekOverSign] {
+                let performance = AutoCaptureSignPerformance.make(reaction: reaction, entrance: entrance, reduceMotion: false)
+                stage.begin(performance: performance, receipt: AutoCaptureSignReceipt(kind: .clipboard),
+                            islandRect: nil, accent: .systemPurple)
+                for time in [0.32, 0.39, 0.45, 0.52, 0.69] {
+                    stage.applySample(normalizedTime: time)
+                    let point = CGPoint(x: stage.signFrame.midX, y: stage.signFrame.midY)
+                    try expect(!stage.usesIsland && stage.bounds.contains(stage.signFrame) && stage.hasArmConnection
+                               && stage.containsInteraction(point), "The playable sign and its grips stay reachable at the \(entrance) corner")
+                }
+                try render(stage, name: "corner-\(entrance)-\(reaction.rawValue)", directory: directory)
+            }
+        }
+        stage.onOpen = nil
         host.appearance = NSAppearance(named: .darkAqua)
         for reduced in [false, true] {
             let performance = AutoCaptureSignPerformance.make(reaction: .checkmarkStamp, variation: variation,

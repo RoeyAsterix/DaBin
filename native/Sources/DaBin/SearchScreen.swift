@@ -25,11 +25,6 @@ struct SearchScreen: View {
         state.filter != .all || state.searchProject != nil || state.searchUnfiledOnly
             || state.searchSource != nil || state.searchAIWorkFilter.isActive || state.searchScope != .all
     }
-    private var selectedCapture: Capture? {
-        guard let id = state.searchSelectedResultID else { return nil }
-        return state.store.captures.first { $0.deletedAt == nil && "capture:" + $0.id.uuidString == id }
-    }
-
     var body: some View {
         if let example {
             walkthroughResults(example)
@@ -77,6 +72,7 @@ struct SearchScreen: View {
                 if hasFilters {
                     Button("Clear filters") { state.clearSearchFilters() }
                         .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(accent)
+                        .frame(minHeight: 28).contentShape(Rectangle())
                         .accessibilityIdentifier("search-clear-filters")
                 }
             }.padding(.horizontal, 16).padding(.top, 9).padding(.bottom, 7)
@@ -99,7 +95,7 @@ struct SearchScreen: View {
                         : "Try a word from the content, project, comment or checklist.")
             } else {
                 GeometryReader { geometry in
-                    let capture = selectedCapture
+                    let capture = state.selectedSearchCapture
                     let showsPreview = geometry.size.width >= 1_000 && capture != nil
                     let previewWidth = showsPreview ? min(380, geometry.size.width * 0.32) : 0
                     let boardWidth = max(0, geometry.size.width - previewWidth - (showsPreview ? 12 : 0))
@@ -128,8 +124,8 @@ struct SearchScreen: View {
                                 ExplorerInspector(state: state, workspace: state.workspace, capture: capture,
                                                   height: max(200, geometry.size.height - 32), compactHeader: true)
                             }.frame(width: previewWidth)
-                                .background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-                                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line, lineWidth: 0.7))
+                                .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : Palette.line, lineWidth: 0.7))
                                 .accessibilityElement(children: .contain).accessibilityLabel("Selected capture preview")
                                 .accessibilityIdentifier("search-preview")
                         }
@@ -223,12 +219,24 @@ private struct SearchDateColumn: View {
             }.padding(.horizontal, 5).padding(.bottom, 3)
             Text("Saved · notes use edited date").font(.system(size: 10)).foregroundStyle(Palette.muted)
                 .padding(.horizontal, 5).padding(.bottom, 8)
-            ScrollViewReader { proxy in
-                List {
-                    ForEach(group.items) { item in
+            let rows = Dictionary(uniqueKeysWithValues: group.items.map { ($0.id, $0) })
+            let revision = state.searchPositionRevision
+            BoundedLazyColumn(rowIDs: group.items.map(\.id),
+                position: Binding(get: { state.searchColumnScrollIDs[group.day] }, set: { id in
+                    // Native viewport callbacks are deferred out of layout. A
+                    // query refinement must invalidate an older column's write.
+                    guard state.route == .search, state.searchPositionRevision == revision,
+                          let id, rows[id] != nil else { return }
+                    if state.searchColumnScrollIDs[group.day] != id { state.searchColumnScrollIDs[group.day] = id }
+                }), contextID: "search-\(revision)-\(group.day)",
+                historyAnchor: state.searchColumnViewports[group.day], store: state.store,
+                onAnchor: { anchor in
+                    guard state.route == .search, state.searchPositionRevision == revision else { return }
+                    state.searchColumnViewports[group.day] = anchor
+                }, revealID: focus.wrappedValue.flatMap { rows[$0] != nil ? $0 : nil }) { id in
+                    if let item = rows[id] {
                         SearchResultCard(state: state, item: item, expanded: expanded, focus: focus)
-                            .id(item.id).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 10, trailing: 0))
-                            .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                            .padding(.bottom, 10)
                             .onMoveCommand { direction in
                                 guard direction == .up || direction == .down,
                                       let index = group.items.firstIndex(where: { $0.id == (focus.wrappedValue ?? item.id) }) else { return }
@@ -237,30 +245,21 @@ private struct SearchDateColumn: View {
                                 focus.wrappedValue = id
                                 state.searchSelectedResultID = id
                                 state.searchColumnScrollIDs[group.day] = id
-                                proxy.scrollTo(id, anchor: .center)
+                            }
+                            .onKeyPress(.return) {
+                                guard state.route == .search else { return .ignored }
+                                focus.wrappedValue = item.id
+                                state.searchSelectedResultID = item.id
+                                switch item {
+                                case .capture(let entry): state.openCapture(entry.capture.id)
+                                case .note(let note): state.openSearchNote(note)
+                                }
+                                return .handled
                             }
                     }
-                }.listStyle(.plain).scrollContentBackground(.hidden)
-                    .background {
-                        ZStack {
-                            SearchColumnViewport(state: state, day: group.day, rowIDs: group.items.map(\.id))
-                            // Reuse Explorer's bounded native insertion guard:
-                            // a new capture should not move the card being read.
-                            ExplorerViewport(store: state.store, rowIDs: group.items.map(\.id),
-                                context: ExplorerViewportContext(project: state.searchProject,
-                                    unfiledOnly: state.searchUnfiledOnly, dailyFiles: false, query: state.query,
-                                    filter: state.filter.rawValue, pinnedOnly: false, dateFilter: state.searchScopeTitle,
-                                    source: state.searchSource, origin: "all", grouping: group.day, selectedID: nil,
-                                    aiWork: state.searchAIWorkFilter),
-                                historyAnchor: state.searchColumnViewports[group.day],
-                                onHistoryAnchor: { state.searchColumnViewports[group.day] = $0 })
-                        }
-                    }
-                    .onAppear {
-                        let saved = state.searchColumnScrollIDs[group.day]
-                        if let saved, group.items.contains(where: { $0.id == saved }) { proxy.scrollTo(saved, anchor: .top) }
-                    }
-            }
+                }
+                .id(revision)
+
         }.accessibilityElement(children: .contain).accessibilityLabel("\(group.isUndated ? "Undated" : prettyDay(group.day)), \(group.matchCount.formatted()) \(group.matchCount == 1 ? "result" : "results")")
             .accessibilityIdentifier("search-date-column-\(group.day)")
     }
@@ -462,13 +461,6 @@ struct SearchFiltersControl: View {
     }
 
     static func symbol(_ filter: CaptureFilter) -> String {
-        switch filter {
-        case .all: "square.grid.2x2"
-        case .text: "text.alignleft"
-        case .links: "link"
-        case .files: "doc.text"
-        case .media: "photo.on.rectangle"
-        case .tasks: "checkmark"
-        }
+        filter.buddySymbol
     }
 }

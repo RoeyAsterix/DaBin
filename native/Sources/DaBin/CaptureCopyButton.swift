@@ -9,6 +9,7 @@ struct CaptureCopyButton: View {
     let state: AppState
     let captures: [Capture]
     var compact = false
+    var showsTitle = false
 
     @State private var copied = false
     @State private var feedbackGeneration = 0
@@ -35,9 +36,13 @@ struct CaptureCopyButton: View {
 
     var body: some View {
         Button(action: copy) {
-            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+            HStack(spacing: 5) {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                if showsTitle { Text(copied ? "Copied" : "Copy") }
+            }
                 .font(.system(size: compact ? 11 : 12, weight: .medium))
-                .frame(width: 32, height: 32)
+                .padding(.horizontal, showsTitle ? 8 : 0)
+                .frame(minWidth: 32, minHeight: 32)
                 .background(accent.opacity(copied ? 0.2 : 0.11),
                             in: RoundedRectangle(cornerRadius: compact ? 6 : 7, style: .continuous))
                 .contentShape(Rectangle())

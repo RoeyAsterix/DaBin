@@ -63,6 +63,19 @@ enum LocalDOCXTextExtractor {
         return try Package(data: Data(data), limit: limit).read(name)
     }
 
+    /// Only the named cover is eligible. Documents can contain unrelated images,
+    /// attachments and external relationships alongside their published preview.
+    static func readCover(from data: Data, memberNames: [String]) -> Data? {
+        guard !memberNames.isEmpty, data.count <= maximumBytes,
+              let package = try? Package(data: data, limit: maximumBytes) else { return nil }
+        for name in memberNames {
+            guard let member = package.members[name], member.expanded > 0,
+                  member.expanded <= 4 * 1024 * 1024 else { continue }
+            if let image = try? package.read(name) { return image }
+        }
+        return nil
+    }
+
     private struct Member {
         let name: String
         let flags: UInt16

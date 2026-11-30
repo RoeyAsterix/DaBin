@@ -29,7 +29,7 @@ struct VoiceRecordingPanel: View {
                     Image(systemName: "xmark").frame(width: 28, height: 28)
                 }.readerButtonStyle(.plain, iconOnly: true).accessibilityLabel("Hide recording controls")
                     .accessibilityIdentifier("voice-panel-close")
-            }.padding(workspaceStyle == .bubble ? 14 : 20)
+            }.padding(workspaceStyle.usesRoundedSurfaces ? 14 : 20)
             if workspaceStyle == .classic { Divider() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -51,10 +51,10 @@ struct VoiceRecordingPanel: View {
                     if !recording.hasActiveSession && !recording.recoverableSessions.isEmpty {
                         recovery
                     }
-                }.padding(workspaceStyle == .bubble ? 14 : 20)
+                }.padding(workspaceStyle.usesRoundedSurfaces ? 14 : 20)
             }
         }.frame(width: 380).frame(maxHeight: 620)
-            .foregroundStyle(Palette.foreground).background(workspaceStyle == .bubble ? Palette.bubbleBackdrop : Palette.background)
+            .foregroundStyle(Palette.foreground).background(workspaceStyle.usesRoundedSurfaces ? Palette.bubbleBackdrop : Palette.background)
             .accessibilityElement(children: .contain).accessibilityIdentifier("voice-recording-panel")
             .task { await transcription.refreshAvailability() }
             .onExitCommand { state.showingVoiceRecording = false }
@@ -73,20 +73,20 @@ struct VoiceRecordingPanel: View {
                 .accessibilityIdentifier("voice-include-microphone")
             Text("Use headphones for meetings to reduce echo. Let everyone know before recording.")
                 .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            Divider()
-            VoiceModelSetup(controller: transcription)
+            Text("Saved on this Mac. Up to 1 hour or 1 GB of recorded audio per session. Protected audio may be unavailable. macOS asks for audio and microphone access when you start.")
+                .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if transcription.availability?.speechModelsReady == true {
                 Toggle("Transcribe after saving", isOn: $recording.transcribeAfterSaving)
                     .font(.system(size: 12)).accessibilityIdentifier("voice-auto-transcribe")
             }
             Button { Task { await recording.start() } } label: {
                 Label("Start recording", systemImage: "record.circle")
-                    .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity).padding(.vertical, 5)
+                    .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity).padding(.vertical, 5)
             }.readerButtonStyle(.borderedProminent).tint(.red)
                 .accessibilityIdentifier("voice-start")
                 .disabled(transcription.activity == .installing)
-            Text("Saved on this Mac. Up to 1 hour or 1 GB of recorded audio per session. Protected audio may be unavailable. macOS asks for audio and microphone access when you start.")
-                .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Divider()
+            VoiceModelSetup(controller: transcription)
         }
     }
 
@@ -172,9 +172,9 @@ private struct VoiceRecordingClock: View {
                 .font(.system(size: 32, weight: .medium, design: .monospaced)).monospacedDigit()
                 .accessibilityLabel("Recording time").accessibilityIdentifier("voice-recording-duration")
         }
-        .padding(workspaceStyle == .bubble ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets())
+        .padding(workspaceStyle.usesRoundedSurfaces ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets())
         .background {
-            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: paused ? .orange : .red, role: .card) }
+            if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: paused ? .orange : .red, role: .card) }
         }
     }
 }

@@ -357,7 +357,12 @@ import SwiftUI
                        "One click opens the currently displayed scope's exact directory")
         }
         try await checkFolder(store.root)
-        try await press(projects.hosting, id: "caption-select-" + unfiled.id.uuidString)
+        // Orbit projects use the shared project card; its selection still
+        // drives the same copy/export/archive toolbar as the other themes.
+        let selectionID = EnvironmentValues().daBinWorkspaceStyle == .orbit
+            ? "project-select-capture:" + unfiled.id.uuidString
+            : "caption-select-" + unfiled.id.uuidString
+        try await press(projects.hosting, id: selectionID)
         _ = try await find(projects.hosting, id: "caption-copy-selected")
         try expect(!nodes(projects.hosting).contains { hiddenControls.contains($0.identifier ?? "") },
                    "Selecting an unpinned card reveals actions without restoring the count or Select all controls")
@@ -396,7 +401,7 @@ import SwiftUI
         let detailInventory = try inventory(store.root)
         let more = try await find(detail.hosting, id: "detail-actions-more")
         try expect(more.label == "More capture actions", "Capture detail exposes the labeled native More menu")
-        if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+        if EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces {
             try expect(more.frame.height >= 32 && detail.window.frame.contains(more.frame) && more.press(),
                        "The visible Bubble More has a full-size accessible target")
             _ = try await find(detail.hosting, id: "bubble-action-menu")
@@ -463,9 +468,12 @@ import SwiftUI
             defer { actions.close() }
             let trigger = try await find(actions.hosting, id: actionID)
             let historyIndex = state.navigationHistory.index
-            if EnvironmentValues().daBinWorkspaceStyle == .bubble {
+            if EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces {
                 try expect(trigger.press(), "More opens Bubble options in \(family)")
                 _ = try await find(actions.hosting, id: "bubble-action-menu")
+                if family == "shared capture" {
+                    try await press(actions.hosting, label: "More actions")
+                }
                 let item = try await find(actions.hosting, id: "capture-return-to-inbox-" + unfiled.id.uuidString)
                 try expect(item.label == "Return to Captions" && item.press(),
                            "Bubble Return to Captions is actionable in \(family)")

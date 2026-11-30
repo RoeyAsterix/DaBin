@@ -1,31 +1,78 @@
 import AppKit
 import SwiftUI
 
+struct CodexImportPresentation: Identifiable {
+    let id = UUID()
+    let folder: URL
+    let workspace: String?
+    let freshGrant: Bool
+    let returnsToPreviousView: Bool
+    let chooseFolder: @MainActor (URL) async throws -> URL?
+}
+
+@MainActor struct CodexImportPane: View {
+    @ObservedObject var sync: AIWorkSyncController
+    let projects: [String]
+    let request: CodexImportPresentation
+    let close: (String?) -> Void
+    @State private var chosenFolderPath: String?
+
+    var body: some View {
+        CodexProjectImportView(history: request.folder, projects: projects, connection: sync.connection,
+            legacyDestination: sync.selectedProject, preferredWorkspace: request.workspace,
+            nittyGrittyEnabled: sync.nittyGrittyEnabled, showChatsOnOpen: request.workspace != nil,
+            chooseHistoryFolder: { current in
+                guard let selected = try await request.chooseFolder(current) else { return nil }
+                chosenFolderPath = selected.standardizedFileURL.path
+                return selected
+            },
+            save: { source, workspace, threads, destination, since, until, fileTypes in
+                let path = source.standardizedFileURL.path
+                let authorizedHere = request.freshGrant || chosenFolderPath == path
+                guard authorizedHere || sync.folderURL?.standardizedFileURL.path == path else {
+                    throw CaptureStoreError.invalidOriginal("The connected history folder changed. Choose the folder again to save this import.")
+                }
+                try sync.connectProjectHistory(folder: source, workspace: workspace, threadIDs: threads,
+                    destination: destination, since: since, until: until, fileTypes: fileTypes,
+                    preserveProjectsOnFolderChange: authorizedHere)
+            }, remove: { try sync.removeProjectHistory(workspace: $0) }, close: close)
+            .daBinBubbleMenuHost()
+    }
+}
+
 @MainActor
 struct AIWorkSettingsSection: View {
     @ObservedObject var sync: AIWorkSyncController
     var projects: [String]
-    var openProject: ((String) -> Void)? = nil
+    var presentCodex: ((CodexImportPresentation) -> Void)? = nil
+    var returnFromFolderPicker: (() -> Void)? = nil
     let showWork: (String) -> Void
     @State private var choosingFolder = false
     @State private var folderError: String?
-    @State private var importedProject: String?
-    @State private var chosenInImportPath: String?
+    @State private var inlineCodex: CodexImportPresentation?
     @State private var sheet: ImportSheet?
 
     private enum ImportSheet: Identifiable {
-        case codex(URL, String?, freshGrant: Bool, UUID = UUID())
         case manual(Provider, String?)
         enum Provider: String { case figma = "Figma Make", claude = "Claude" }
         var id: String {
             switch self {
-            case .codex(_, _, _, let presentation): presentation.uuidString
             case .manual(let provider, _): provider.rawValue
             }
         }
     }
 
+    @ViewBuilder
     var body: some View {
+        if let inlineCodex {
+            CodexImportPane(sync: sync, projects: projects, request: inlineCodex, close: { _ in self.inlineCodex = nil })
+                .id(inlineCodex.id).frame(height: 550)
+        } else {
+            providers
+        }
+    }
+
+    private var providers: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("AI Files", systemImage: "calendar.badge.clock")
                 .daBinFont(20, weight: .semibold, design: .rounded)
@@ -43,53 +90,26 @@ struct AIWorkSettingsSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ai-work-settings")
-        .onChange(of: sync.projectPickerRequested, initial: true) { _, requested in
-            guard requested else { return }
-            sync.projectPickerRequested = false
-            openCodex(workspace: nil)
+        .onChange(of: sync.projectPickerRequest, initial: true) { _, request in
+            guard let request else { return }
+            sync.projectPickerRequest = nil
+            openCodex(workspace: nil, returnsToPreviousView: request == .projects)
         }
-        .sheet(item: $sheet, onDismiss: {
-            chosenInImportPath = nil
-            if let name = importedProject {
-                importedProject = nil
-                openProject?(name)
-            }
-        }) { target in
+        .sheet(item: $sheet) { target in
             switch target {
-            case .codex(let folder, let preferred, let freshGrant, _):
-                CodexProjectImportView(history: folder, projects: projects, connection: sync.connection,
-                    legacyDestination: sync.selectedProject, preferredWorkspace: preferred, nittyGrittyEnabled: sync.nittyGrittyEnabled,
-                    showChatsOnOpen: preferred != nil,
-                    chooseHistoryFolder: { current in
-                        guard let selected = await pickHistory(suggested: current, reconnecting: false, previewOnly: true) else { return nil }
-                        let resolved = try await resolveHistoryFolder(selected)
-                        chosenInImportPath = resolved.standardizedFileURL.path
-                        return resolved
-                    },
-                    save: { source, workspace, threads, destination, since, until, fileTypes in
-                        let path = source.standardizedFileURL.path
-                        let authorizedHere = freshGrant || chosenInImportPath == path
-                        guard authorizedHere || sync.folderURL?.standardizedFileURL.path == path else {
-                            throw CaptureStoreError.invalidOriginal("The connected history folder changed. Choose the folder again to save this import.")
-                        }
-                        try sync.connectProjectHistory(folder: source, workspace: workspace, threadIDs: threads,
-                                                       destination: destination, since: since, until: until, fileTypes: fileTypes,
-                                                       preserveProjectsOnFolderChange: authorizedHere)
-                        importedProject = destination
-                    }, remove: { try sync.removeProjectHistory(workspace: $0) })
-                    .daBinBubbleMenuHost()
             case .manual(let provider, let destination):
                 let save: (AIWorkReceipt) async throws -> Void = { receipt in
                     guard receipt.source == provider.rawValue else {
                         throw CaptureStoreError.invalidOriginal("Choose an exchange from the selected source.")
                     }
-                    try await sync.saveSelectedWork(receipt, project: destination, commitGuard: {
-                        sync.selectedProject == destination
-                    })
+                    // The accepted sheet owns its destination. Its manual import
+                    // hold blocks project mutations; changing/disconnecting the
+                    // Codex picker must not revoke explicitly selected AI files.
+                    try await sync.saveSelectedWork(receipt, project: destination)
                 }
                 switch provider {
-                case .claude: ClaudeChatImportView(project: destination, save: save)
-                case .figma: FigmaMakeImportView(project: destination, save: save)
+                case .claude: ClaudeChatImportView(project: destination, runImport: sync.withSelectedWorkImport, save: save)
+                case .figma: FigmaMakeImportView(project: destination, runImport: sync.withSelectedWorkImport, save: save)
                 }
             }
         }
@@ -262,17 +282,19 @@ struct AIWorkSettingsSection: View {
             .accessibilityIdentifier("ai-work-browse-" + provider)
     }
 
-    private func openCodex(workspace: String?) {
+    private func openCodex(workspace: String?, returnsToPreviousView: Bool = false) {
         if sync.connection?.usesHistory == true, let folder = sync.folderURL {
             folderError = nil
-            sheet = .codex(folder, workspace, freshGrant: false)
+            showCodex(folder: folder, workspace: workspace, freshGrant: false,
+                      returnsToPreviousView: returnsToPreviousView)
             return
         }
-        chooseHistory(workspace: workspace, autoDiscover: !sync.needsHistoryAccess && folderError == nil)
+        chooseHistory(workspace: workspace, autoDiscover: !sync.needsHistoryAccess && folderError == nil,
+                      returnsToPreviousView: returnsToPreviousView)
     }
 
     private func chooseHistory(workspace: String?, autoDiscover: Bool = false,
-                               showProjects: Bool = true) {
+                               showProjects: Bool = true, returnsToPreviousView: Bool = false) {
         guard !choosingFolder else { return }
         choosingFolder = true
         folderError = nil
@@ -285,17 +307,33 @@ struct AIWorkSettingsSection: View {
                 return (location, readable)
             }.value
             if let readable {
-                sheet = .codex(readable, workspace, freshGrant: true)
+                showCodex(folder: readable, workspace: workspace, freshGrant: true,
+                          returnsToPreviousView: returnsToPreviousView)
                 return
             }
             let reconnecting = sync.connection?.usesHistory == true
-            guard let selected = await pickHistory(suggested: location, reconnecting: reconnecting) else { return }
+            guard let selected = await pickHistory(suggested: location, reconnecting: reconnecting) else {
+                if returnsToPreviousView { returnFromFolderPicker?() }
+                return
+            }
             do {
                 let folder = try await resolveHistoryFolder(selected)
-                if showProjects { sheet = .codex(folder, workspace, freshGrant: true) }
+                if showProjects {
+                    showCodex(folder: folder, workspace: workspace, freshGrant: true,
+                              returnsToPreviousView: returnsToPreviousView)
+                }
                 else if reconnecting { try sync.reconnectHistory(folder: folder) }
             } catch { folderError = error.localizedDescription }
         }
+    }
+
+    private func showCodex(folder: URL, workspace: String?, freshGrant: Bool, returnsToPreviousView: Bool) {
+        let request = CodexImportPresentation(folder: folder, workspace: workspace, freshGrant: freshGrant,
+            returnsToPreviousView: returnsToPreviousView) { current in
+                guard let selection = await pickHistory(suggested: current, reconnecting: false, previewOnly: true) else { return nil }
+                return try await resolveHistoryFolder(selection)
+            }
+        if let presentCodex { presentCodex(request) } else { inlineCodex = request }
     }
 
     private func resolveHistoryFolder(_ selected: URL) async throws -> URL {

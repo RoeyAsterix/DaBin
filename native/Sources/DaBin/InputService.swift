@@ -110,6 +110,20 @@ final class InputService {
         return type
     }
 
+    private static func suppliedVisual(_ item: NSPasteboardItem) -> (data: Data, filename: String)? {
+        // Preserve existing paste priority for PNG, TIFF and PDF. A JPEG or
+        // another image representation also takes precedence over alt text.
+        let preferred: [NSPasteboard.PasteboardType] = [.png, .tiff, .pdf]
+        let alternatives = item.types.filter { !preferred.contains($0) }
+        for type in preferred + alternatives {
+            guard let format = originalDataType(type), format.conforms(to: .image) || type == .pdf,
+                  let ext = format.preferredFilenameExtension,
+                  let data = item.data(forType: type), !data.isEmpty else { continue }
+            return (data, type == .pdf ? "Pasted document.pdf" : "Pasted image." + ext)
+        }
+        return nil
+    }
+
     private enum Payload: Sendable {
         case file(URL, CaptureSource?, originalName: String? = nil)
         case text(String, CaptureSource)
@@ -176,12 +190,8 @@ final class InputService {
             // One representation per item; equal content in two items remains two captures.
             if let string = item.string(forType: .fileURL), let url = URL(string: string), url.isFileURL {
                 payloads.append(.file(transferredURLs.first(where: { $0.standardizedFileURL == url.standardizedFileURL }) ?? url, nil))
-            } else if let bytes = item.data(forType: .png) {
-                payloads.append(.bytes(bytes, "Pasted image.png", source))
-            } else if let bytes = item.data(forType: .tiff) {
-                payloads.append(.bytes(bytes, "Pasted image.tiff", source))
-            } else if let bytes = item.data(forType: .pdf) {
-                payloads.append(.bytes(bytes, "Pasted document.pdf", source))
+            } else if let visual = Self.suppliedVisual(item) {
+                payloads.append(.bytes(visual.data, visual.filename, source))
             } else if let url = item.string(forType: .URL) {
                 payloads.append(.text(url, source))
             } else if let string = item.string(forType: .string) {
@@ -293,12 +303,19 @@ final class InputService {
         }
         // URL and text providers carry semantic content; ordinary file/image/PDF
         // providers use their native original representation before broad text.
-        let type = provider.registeredTypeIdentifiers.first { identifier in
-            guard let type = UTType(identifier) else { return false }
-            return type.conforms(to: .data) && !type.conforms(to: .url)
-                && (!type.conforms(to: .plainText) || provider.suggestedName != nil)
-                && type.preferredFilenameExtension != nil
+        let formats = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.filter {
+            $0.conforms(to: .data) && !$0.conforms(to: .url) && $0.preferredFilenameExtension != nil
         }
+        let namedFormat = provider.suggestedName.flatMap { UTType(filenameExtension: ($0 as NSString).pathExtension) }
+        let matching = namedFormat.flatMap { named in formats.first { $0 == named } }
+        let image = formats.first { $0.conforms(to: .image) }
+        // Respect a named original (e.g. a PDF with a JPEG alternative). For
+        // ambiguous providers skip text fallbacks when there is actual artwork.
+        let original = matching ?? formats.first { type in
+            if type.conforms(to: .text), !type.conforms(to: .image), image != nil { return false }
+            return !type.conforms(to: .plainText) || provider.suggestedName != nil
+        }
+        let type = original?.identifier
         if let type {
             return await withCheckedContinuation { continuation in
                 let response = ProviderResultGate(continuation, timeout: promiseTimeout)

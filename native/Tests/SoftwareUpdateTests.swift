@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import PDFKit
 import Security
 
 #if DABIN_DIRECT_UPDATES
@@ -498,9 +499,44 @@ private enum SoftwareUpdateTests {
                    && settingsSource.contains("Run DaBin tutorial"),
                    "The Settings tutorial entry has a stable identifier and accessible name")
         let tutorialSteps = DaBinTutorialStep.ordered
-        try expect(tutorialSteps == [.createProject, .capture, .automation, .dragOut, .captureActions, .today, .voice,
+        try expect(tutorialSteps == [.findApproved, .openApproved, .followUp, .createProject, .capture, .automation, .dragOut, .captureActions, .today, .voice,
                                      .projects, .remarkable, .search, .filter, .day, .week, .appearance, .finish],
-                   "The tutorial has one deterministic beginning-to-end sequence")
+                   "The tutorial starts with a complete return-to-work job before its existing feature chapters")
+        let introductionSuite = "DaBin.FirstJob.QA." + UUID().uuidString
+        let introductionDefaults = UserDefaults(suiteName: introductionSuite)!
+        defer { introductionDefaults.removePersistentDomain(forName: introductionSuite) }
+        try expect(WalkthroughFirstRun.consume(defaults: introductionDefaults, newEmptyArchive: true),
+                   "A fresh empty production archive starts the first job")
+        try expect(!WalkthroughFirstRun.consume(defaults: introductionDefaults, newEmptyArchive: true),
+                   "Reopening after the introduction has appeared does not repeat it")
+        introductionDefaults.removePersistentDomain(forName: introductionSuite)
+        try expect(!WalkthroughFirstRun.consume(defaults: introductionDefaults, newEmptyArchive: false),
+                   "An existing installation keeps manual walkthrough access")
+        try expect(!WalkthroughFirstRun.consume(defaults: introductionDefaults, newEmptyArchive: true),
+                   "An existing installation does not become a new user after its archive is cleared")
+        let approvedJob = WalkthroughApprovedJob()
+        let followUp = WalkthroughApprovedJob(makeTask: true)
+        try expect(approvedJob.searchResults.map(\.id) == [approvedJob.approved.id]
+                   && approvedJob.approved.aiWork?.prompt.lowercased().contains(WalkthroughApprovedJob.prompt) == true,
+                   "A remembered prompt finds Monday’s approved proposal and excludes Tuesday’s changed source")
+        try expect(approvedJob.approved.aiApproval != nil && approvedJob.current.aiApproval == nil
+                   && AIWorkFileRetention(capture: approvedJob.approved).expectedVerification
+                       == OriginalVerification.forBytes(WalkthroughApprovedJob.savedPDF)
+                   && AIWorkFileRetention(capture: approvedJob.current).expectedVerification
+                       == OriginalVerification.forBytes(WalkthroughApprovedJob.changedPDF)
+                   && WalkthroughApprovedJob.savedPDF != WalkthroughApprovedJob.changedPDF,
+                   "Approval and the retained Monday bytes stay separate from Tuesday’s revision")
+        let mondayText = PDFDocument(data: WalkthroughApprovedJob.savedPDF)?.string ?? ""
+        let tuesdayText = PDFDocument(data: WalkthroughApprovedJob.changedPDF)?.string ?? ""
+        try expect(mondayText.contains(WalkthroughApprovedJob.originalPrice)
+                   && !mondayText.contains(WalkthroughApprovedJob.revisedPrice)
+                   && tuesdayText.contains(WalkthroughApprovedJob.revisedPrice),
+                   "The demo opens a valid retained PDF showing Monday’s exact agreed price")
+        try expect(followUp.approved.isTask && followUp.approved.reminderAt != nil
+                   && followUp.approved.id == approvedJob.approved.id
+                   && followUp.approved.aiApproval == approvedJob.approved.aiApproval
+                   && followUp.approved.aiWork?.snapshotSHA256 == approvedJob.approved.aiWork?.snapshotSHA256,
+                   "The follow-up task keeps Monday’s capture, approval and saved PDF")
         for destination in [BoardRoute.inbox, .daily, .weekly, .reminders, .library, .search, .settings] {
             try expect(tutorialSteps.contains { $0.destination == destination },
                        "The tutorial visits the \(destination) workflow")

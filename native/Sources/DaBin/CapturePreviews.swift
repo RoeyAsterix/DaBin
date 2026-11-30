@@ -4,6 +4,28 @@ import AVKit
 import ImageIO
 import SwiftUI
 
+/// Well-known cover entries stored inside a saved document. No embedded links
+/// are resolved, and no member of the package is extracted onto disk.
+enum SavedDocumentCover {
+    static func members(forExtension ext: String) -> [String] {
+        switch ext.lowercased() {
+        case "docx", "pptx", "xlsx": ["docProps/thumbnail.jpeg", "docProps/thumbnail.jpg", "docProps/thumbnail.png"]
+        case "key", "pages", "numbers": ["preview.jpg", "preview.png", "preview-web.jpg", "QuickLook/Thumbnail.jpg"]
+        case "odt", "odp", "ods": ["Thumbnails/thumbnail.png"]
+        case "sketch": ["previews/preview.png"]
+        default: []
+        }
+    }
+
+    static func image(in data: Data, members: [String], maximumPixelSize: Int) -> DecodedCapturePreview? {
+        guard let cover = LocalDOCXTextExtractor.readCover(from: data, memberNames: members),
+              let source = CGImageSourceCreateWithData(cover as CFData, nil),
+              let type = CGImageSourceGetType(source) as String?, ["public.jpeg", "public.png"].contains(type)
+        else { return nil }
+        return CapturePreviewImageCache.thumbnail(source, maximumPixelSize: maximumPixelSize)
+    }
+}
+
 /// Immutable inputs keep archive validation and image decoding out of view bodies.
 struct CapturePreviewFileReference: Hashable, Sendable {
     let root: URL
@@ -180,26 +202,31 @@ actor CapturePreviewImageCache {
     nonisolated static func decode(_ url: URL, maximumPixelSize: Int) -> DecodedCapturePreview? {
         guard maximumPixelSize > 0 else { return nil }
         let maximumPixelSize = min(maximumPixelSize, CaptureImageResolution.maximumDecodePixels)
-        if let source = CGImageSourceCreateWithURL(url as CFURL,
-            [kCGImageSourceShouldCache: false] as CFDictionary) {
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize
-            ]
-            if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-                return DecodedCapturePreview(image: image)
-            }
+        let members = SavedDocumentCover.members(forExtension: url.pathExtension)
+        if !members.isEmpty {
+            guard let data = try? LocalMetadataReader.read(url, maximumBytes: LocalDOCXTextExtractor.maximumBytes) else { return nil }
+            return SavedDocumentCover.image(in: data, members: members, maximumPixelSize: maximumPixelSize)
         }
-        return drawAppKitPreview(url, maximumPixelSize: maximumPixelSize)
+        if let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+           let image = thumbnail(source, maximumPixelSize: maximumPixelSize) { return image }
+        return rasterizeAppKitImage(NSImage(contentsOf: url), maximumPixelSize: maximumPixelSize)
     }
 
-    private nonisolated static func drawAppKitPreview(_ url: URL, maximumPixelSize: Int) -> DecodedCapturePreview? {
+    nonisolated static func thumbnail(_ source: CGImageSource, maximumPixelSize: Int) -> DecodedCapturePreview? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map(DecodedCapturePreview.init)
+    }
+
+    nonisolated static func rasterizeAppKitImage(_ source: NSImage?, maximumPixelSize: Int) -> DecodedCapturePreview? {
         // AppKit also understands vector formats such as SVG that ImageIO cannot
         // thumbnail. Rasterize the local image here, while still on the worker;
         // the main actor receives only the finished, bounded CGImage.
-        guard let image = NSImage(contentsOf: url), image.size.width.isFinite, image.size.height.isFinite,
+        guard let image = source, maximumPixelSize > 0, image.size.width.isFinite, image.size.height.isFinite,
               image.size.width > 0, image.size.height > 0 else { return nil }
         let scale = min(1, CGFloat(maximumPixelSize) / max(image.size.width, image.size.height))
         let width = max(1, Int((image.size.width * scale).rounded(.down)))
@@ -339,7 +366,7 @@ struct DetailPreview: View {
                [.image, .video, .pdf, .document, .ai, .file].contains(capture.kind) {
                 if let onOpenOriginal {
                     Button(action: onOpenOriginal) {
-                        preview(file: file).contentShape(workspaceStyle == .bubble
+                        preview(file: file).contentShape(workspaceStyle.usesRoundedSurfaces
                             ? AnyShape(DaBinBubbleShape(role: .card)) : AnyShape(Rectangle()))
                     }
                     .buttonStyle(.plain)
@@ -387,7 +414,7 @@ struct DetailPreview: View {
     }
     private func mediaSurface<Media: View>(height: CGFloat, classic: Color = Palette.soft,
                                             @ViewBuilder content: () -> Media) -> some View {
-        let bubble = workspaceStyle == .bubble
+        let bubble = workspaceStyle.usesRoundedSurfaces
         let insets = bubble ? DaBinBubbleShape.contentInsets(for: .card) : EdgeInsets()
         let suggestedAspect: CGFloat = capture.kind == .pdf ? 0.75 : capture.kind == .video ? 16.0 / 9 : 1.33
         return DetailMediaLayout(maxHeight: max(1, height - insets.top - insets.bottom),

@@ -109,7 +109,7 @@ struct AIWorkHandoffDraft {
     typealias SaveArchive = @MainActor ([ShelfExportEntry], Int) async throws -> URL?
 
     @State private var draft: AIWorkHandoffDraft
-    @State private var preview = false
+    @State private var preview: Bool
     @State private var error: String?
     @State private var plan: HandoffExportPlan?
     @State private var selected = Set<UUID>()
@@ -127,6 +127,7 @@ struct AIWorkHandoffDraft {
          exported: @escaping (URL) -> Void = { _ in },
          saveArchive: @escaping SaveArchive = AIWorkHandoffView.saveReviewedArchive) {
         _draft = State(initialValue: draft)
+        _preview = State(initialValue: !candidates.isEmpty)
         self.copy = copy
         self.close = close
         self.candidates = candidates
@@ -138,18 +139,29 @@ struct AIWorkHandoffDraft {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Handoff & export").font(.title2.bold())
-            Text(verbatim: draft.deliverable).font(.headline).lineLimit(2)
+            if draft.deliverable != "Handoff & export" {
+                Text(verbatim: draft.deliverable).font(.headline).lineLimit(2)
+            }
+            if !candidates.isEmpty {
+                Text("Copy the brief to continue the work, or save a ZIP with the files you select.")
+                    .font(.subheadline).foregroundStyle(Palette.muted)
+            }
             Picker("Handoff view", selection: $preview) {
-                Text("Edit").tag(false)
                 Text("Preview").tag(true)
+                Text("Edit brief").tag(false)
             }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Handoff view")
             ScrollView {
               VStack(alignment: .leading, spacing: 14) {
                 if !candidates.isEmpty { fileReview }
                 if preview {
-                    Text(verbatim: reviewedText).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("ai-handoff-preview")
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(candidates.isEmpty ? "Brief" : "Handoff.txt").font(.headline)
+                        Text(verbatim: reviewedText).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("ai-handoff-preview")
+                    }
+                    .padding(12).background(Palette.surface, in: RoundedRectangle(cornerRadius: 11))
+                    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.line).allowsHitTesting(false))
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Prompt excerpt / brief").font(.headline)
@@ -168,7 +180,7 @@ struct AIWorkHandoffDraft {
                         }
                         if !draft.inputs.isEmpty {
                             Toggle("Include input descriptions (\(draft.inputs.count))", isOn: $draft.includeInputs)
-                            Text("Prompt attachment names describe context. Only files selected above are included in the ZIP.")
+                            Text("Input descriptions go in the brief. Select any files you want to include above.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         if draft.approval != nil { Toggle("Include approval", isOn: $draft.includeApproval) }
@@ -187,12 +199,13 @@ struct AIWorkHandoffDraft {
                 }.disabled(exporting || (!candidates.isEmpty && plan == nil))
                     .accessibilityIdentifier("ai-handoff-copy")
                 if !candidates.isEmpty {
-                    Button(exporting ? "Exporting…" : "Export files…", action: exportFiles)
+                    Button(exporting ? "Saving…" : "Save ZIP…", action: exportFiles)
                         .disabled(exporting || plan == nil || selected.isEmpty)
                         .keyboardShortcut(.defaultAction).accessibilityIdentifier("ai-handoff-export")
                 }
             }
         }.padding(18).frame(minWidth: 326, idealWidth: 490, minHeight: 340, idealHeight: 620)
+            .background(Palette.surface)
             .daBinBubbleMenuHost()
             .onAppear {
                 activePresentation = UUID()
@@ -218,43 +231,25 @@ struct AIWorkHandoffDraft {
     }
 
     private var fileReview: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(scope).font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: 10) {
             if let plan {
-                ForEach(plan.items) { item in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Toggle(isOn: Binding(get: { selected.contains(item.id) }, set: { included in
-                            if included { selected.insert(item.id) } else { selected.remove(item.id) }
-                        })) {
-                            Text(verbatim: item.candidate.title).font(.body.weight(.medium))
-                        }.disabled(item.entry == nil || exporting)
-                            .accessibilityIdentifier("handoff-file-" + item.id.uuidString)
-                        if let approval = item.candidate.approval {
-                            Label(approval, systemImage: "checkmark.seal.fill").foregroundStyle(Palette.completed)
-                        }
-                        if let problem = item.problem {
-                            Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.task)
-                        } else if let entry = item.entry {
-                            HStack {
-                                Label(entry.source == nil ? "Saved text" : "Saved copy", systemImage: "doc.on.doc")
-                                Spacer()
-                                if let snapshot = item.snapshot, let expected = entry.expected {
-                                    let opensDocument = AIWorkFileOpenPolicy.canOpenAsDocument(snapshot.url)
-                                    Button(opensDocument ? "Open copy" : "Show copy in Finder") {
-                                        openReviewCopy(snapshot, expected: expected)
-                                    }.buttonStyle(.link)
-                                        .accessibilityIdentifier("handoff-open-" + item.id.uuidString)
-                                }
-                            }
-                            Text(verbatim: selected.contains(item.id) ? "Included as " + entry.name : "Excluded from this export")
-                        }
-                    }.font(.caption).padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.soft, in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("ZIP contents").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text(scope).font(.caption).foregroundStyle(Palette.muted)
+                    Text("Handoff.txt and \(selected.count) selected \(selected.count == 1 ? "file" : "files")")
+                        .font(.subheadline.weight(.medium))
+                        .accessibilityIdentifier("handoff-export-contents")
                 }
-                Text("The ZIP includes Handoff.txt and \(selected.count) selected \(selected.count == 1 ? "file" : "files").")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("handoff-export-contents")
+                let columns = plan.items.count == 1 ? [GridItem(.flexible(), alignment: .topLeading)]
+                    : [GridItem(.adaptive(minimum: 136), spacing: 10, alignment: .topLeading)]
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+                    ForEach(plan.items) { item in
+                        HandoffFileTile(item: item, includeApproval: draft.includeApproval, exporting: exporting,
+                            included: Binding(get: { selected.contains(item.id) }, set: { included in
+                                if included { selected.insert(item.id) } else { selected.remove(item.id) }
+                            }), openCopy: openReviewCopy)
+                    }
+                }
             } else { ProgressView("Checking and saving the review copies…").controlSize(.small) }
         }
     }
@@ -312,6 +307,88 @@ struct AIWorkHandoffDraft {
         defer { if access { destination.stopAccessingSecurityScopedResource() } }
         try await Task.detached(priority: .utility) { try ShelfExport.write(entries, to: destination) }.value
         return destination
+    }
+}
+
+@MainActor private struct HandoffFileTile: View {
+    let item: HandoffExportPlan.Item
+    let includeApproval: Bool
+    let exporting: Bool
+    @Binding var included: Bool
+    let openCopy: (OutgoingFileSnapshot, OriginalVerification) -> Void
+    @Environment(\.daBinAccent) private var accent
+    @State private var rendered: AIWorkRenderedFile?
+
+    private var filename: String { item.entry?.name ?? item.candidate.title }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            thumbnail
+            Toggle(isOn: $included) {
+                Text(verbatim: filename).font(.subheadline.weight(.medium)).lineLimit(2).truncationMode(.middle)
+            }
+            .disabled(item.entry == nil || exporting)
+            .accessibilityIdentifier("handoff-file-" + item.id.uuidString)
+            if let problem = item.problem {
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.task)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(included ? "Included in ZIP" : "Excluded from ZIP").foregroundStyle(Palette.muted)
+                if includeApproval && included, let approval = item.candidate.approval {
+                    Label(approval, systemImage: "checkmark.seal.fill").foregroundStyle(Palette.completed)
+                }
+                if let snapshot = item.snapshot, let expected = item.entry?.expected {
+                    let opensDocument = AIWorkFileOpenPolicy.canOpenAsDocument(snapshot.url)
+                    Button(opensDocument ? "Open copy" : "Show copy in Finder") { openCopy(snapshot, expected) }
+                        .buttonStyle(.link).accessibilityIdentifier("handoff-open-" + item.id.uuidString)
+                }
+            }
+        }
+        .font(.caption).padding(9).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(included ? accent.opacity(0.70) : Palette.line)
+            .allowsHitTesting(false))
+        .task(id: item.id) {
+            guard let snapshot = item.snapshot, let expected = item.entry?.expected else { return }
+            let result = await AIWorkConversationRenderer.shared.renderReviewedCopy(snapshot, expected: expected, name: filename)
+            guard !Task.isCancelled else { return }
+            rendered = result
+        }
+    }
+
+    private var textExcerpt: String? {
+        if case .text(let text, let truncated) = rendered, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return text + (truncated ? "…" : "")
+        }
+        if let text = item.entry?.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return String(text.prefix(360))
+        }
+        return nil
+    }
+
+    private var previewKind: String {
+        if case .image = rendered { return "Thumbnail" }
+        return textExcerpt == nil ? "File icon" : "Text excerpt"
+    }
+
+    private var thumbnail: some View {
+        ZStack {
+            Palette.soft
+            if case .image(let frame, _) = rendered {
+                Image(decorative: frame.image, scale: 1).resizable().interpolation(.high).scaledToFit()
+            } else if let text = textExcerpt {
+                Text(verbatim: text).font(.caption).lineLimit(4).padding(8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                Image(systemName: item.problem == nil ? kindSymbol(CaptureClassifier.fileKind(filename: filename)) : "doc.badge.ellipsis")
+                    .font(.title).foregroundStyle(Palette.muted)
+            }
+        }
+        .frame(height: 94).frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Preview of \(filename)").accessibilityValue(previewKind)
+        .accessibilityIdentifier("handoff-thumbnail-" + item.id.uuidString)
     }
 }
 

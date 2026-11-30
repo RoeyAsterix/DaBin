@@ -173,9 +173,9 @@ struct CaptionSelectionScope<Content: View>: View {
                             .font(.system(size: 12, weight: .medium))
                             .accessibilityIdentifier("caption-selection-count")
                         Button { selection.selectAll(in: captures) } label: {
-                            Text("Select all").padding(.horizontal, workspaceStyle == .bubble ? 8 : 0)
+                            Text("Select all").padding(.horizontal, workspaceStyle.usesRoundedSurfaces ? 8 : 0)
                                 .frame(minHeight: 32)
-                                .background { if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control) } }
+                                .background { if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .control) } }
                                 .contentShape(Rectangle())
                         }.buttonStyle(.plain)
                             .accessibilityIdentifier("caption-select-all")
@@ -203,10 +203,10 @@ struct CaptionSelectionScope<Content: View>: View {
                     }
                 }
                 .disabled(unavailable)
-                .padding(.horizontal, 14).padding(.vertical, workspaceStyle == .bubble ? 0 : 6)
+                .padding(.horizontal, 14).padding(.vertical, workspaceStyle.usesRoundedSurfaces ? 0 : 6)
                 .frame(maxWidth: selectionToolbarMaxWidth ?? .infinity, alignment: .leading)
                 .frame(maxWidth: .infinity)
-                .background(workspaceStyle == .bubble ? Color.clear : Palette.soft)
+                .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.soft)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("caption-selection-actions")
             }
@@ -317,7 +317,7 @@ struct CaptionSelectionMark: View {
 
     var body: some View {
         Group {
-            if workspaceStyle == .bubble {
+            if workspaceStyle.usesRoundedSurfaces {
                 ZStack {
                     if selected || partial {
                         Circle().fill(Palette.foreground)

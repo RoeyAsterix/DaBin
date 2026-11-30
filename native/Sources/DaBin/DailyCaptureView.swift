@@ -102,6 +102,20 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
     private var searchKeyWindowSubscription: AnyCancellable?
     private var pendingSearchFocus = false
     private var searchFocusQueued = false
+    private var searchPointerOwnership: SearchPointerOwnership?
+
+    private final class SearchPointerOwnership {
+        weak var field: NSTextField?
+        var route: BoardRoute
+        var navigationRevision: UInt
+        let windowNumber: Int
+        init(field: NSTextField, route: BoardRoute, navigationRevision: UInt, windowNumber: Int) {
+            self.field = field
+            self.route = route
+            self.navigationRevision = navigationRevision
+            self.windowNumber = windowNumber
+        }
+    }
 
     init(state: AppState, theme: ThemeSettings? = nil, dayExportController: DayExportActionController? = nil) {
         self.state = state
@@ -110,9 +124,11 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
         workspaceInput = WorkspaceInputController(state: state, host: self, theme: boardTheme)
         sizingOptions = []
         registerForDraggedTypes(InputService.dragTypes + [ExplorerTransfer.pasteboardType])
+        // AppState emits on the main actor. A mounted Search field must own
+        // the next key in this same explicit command, before a queued layout.
         searchFocusSubscription = state.$globalSearchFocusRequest.dropFirst()
-            .receive(on: RunLoop.main).sink { [weak self] _ in
-                self?.requestSearchEditorFocus()
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.requestSearchEditorFocus() }
             }
     }
 
@@ -162,6 +178,86 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
         return find(in: self)
     }
 
+    /// Pointer intent is claimed before AppKit dispatches the exact Search click.
+    /// A late declarative row-focus commit must not replace its native editor.
+    func prepareSearchPointerIntent(_ event: NSEvent) {
+        if event.type == .keyDown, (event.keyCode == 48 || event.keyCode == 53) {
+            clearSearchPointerOwnership()
+            return
+        }
+        guard [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) else { return }
+        clearSearchPointerOwnership()
+        guard event.type == .leftMouseDown, let state, let window,
+              event.windowNumber == window.windowNumber, window.isVisible,
+              window.attachedSheet == nil, NSApp.modalWindow == nil,
+              !state.isTutorialPresented, !state.showingProjectManagement,
+              !state.isNavigationBlocked, !state.isArchiveOperationRunning, !threadCoversBoard,
+              let field = searchTextField, field.isEnabled, !field.isHiddenOrHasHiddenAncestor,
+              field.bounds.contains(field.convert(event.locationInWindow, from: nil)),
+              let root = window.contentView else { return }
+        let point = root.superview.map { $0.convert(event.locationInWindow, from: nil) } ?? event.locationInWindow
+        guard let hit = root.hitTest(point),
+              hit === field || hit.isDescendant(of: field) || hit === field.currentEditor() else { return }
+        navigationFocusRequestRevision &+= 1
+        searchPointerOwnership = SearchPointerOwnership(field: field, route: state.route,
+            navigationRevision: state.navigationTransitionRevision, windowNumber: window.windowNumber)
+    }
+
+    func clearSearchPointerOwnership() { searchPointerOwnership = nil }
+
+    func searchEditorAlreadyOwnsFocus(for responder: NSResponder?) -> Bool {
+        guard let field = searchTextField, responder === field,
+              let editor = field.currentEditor() as? NSTextView, editor.isFieldEditor,
+              window?.firstResponder === editor else { return false }
+        return true
+    }
+
+    func allowsSearchPointerFocusTransfer(to responder: NSResponder?) -> Bool {
+        guard let ownership = searchPointerOwnership else { return true }
+        guard let state, let window, let field = ownership.field,
+              field.window === window, ownership.windowNumber == window.windowNumber,
+              window.isVisible, !field.isHiddenOrHasHiddenAncestor, field.isEnabled, field.isEditable,
+              window.attachedSheet == nil, NSApp.modalWindow == nil,
+              !state.isTutorialPresented, !state.showingProjectManagement,
+              !state.isNavigationBlocked, !state.isArchiveOperationRunning, !threadCoversBoard else {
+            clearSearchPointerOwnership()
+            return true
+        }
+        if ownership.route != state.route || ownership.navigationRevision != state.navigationTransitionRevision {
+            // The first native character opens Search without replacing its
+            // permanent editor. That same edit keeps pointer ownership; real
+            // navigation, including leaving Search, expires it.
+            guard ownership.route != .search, state.route == .search,
+                  state.navigationTransitionRevision == ownership.navigationRevision &+ 1,
+                  let editor = field.currentEditor() as? NSTextView,
+                  window.firstResponder === editor, !editor.string.isEmpty else {
+                clearSearchPointerOwnership()
+                return true
+            }
+            ownership.route = state.route
+            ownership.navigationRevision = state.navigationTransitionRevision
+        }
+        if responder === field { return true }
+        if let editor = responder as? NSTextView,
+           field.currentEditor() === editor || (editor.isFieldEditor && (editor.delegate as? NSTextField) === field) {
+            return true
+        }
+        // Explicit public responder targets remain valid programmatic handoffs.
+        // Stale declarative row proxies are not native controls or the owned host.
+        if responder === self || responder === window || responder is NSControl {
+            clearSearchPointerOwnership()
+            return true
+        }
+        // Actual editor-to-editor navigation is legitimate even without a click.
+        // Search's field editor is allowed above during its reentrant setup.
+        if let view = responder as? NSView, view.window === window,
+           ((view as? NSTextField)?.isEditable == true || (view as? NSTextView)?.isEditable == true) {
+            clearSearchPointerOwnership()
+            return true
+        }
+        return false
+    }
+
     /// A search command can arrive before SwiftUI mounts its field or while
     /// this nonactivating panel is waiting for keyboard ownership. Retain the
     /// request until both are ready; do not refocus on ordinary redraws.
@@ -173,34 +269,41 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
             if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
             if !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
         }
+        focusSearchEditorIfReady()
         queueSearchEditorFocus()
+    }
+
+    /// Use the permanent native field immediately when it is ready. Hidden,
+    /// non-key or still-mounting windows retain the same guarded pending request.
+    private func focusSearchEditorIfReady() {
+        guard pendingSearchFocus else { return }
+        guard state?.route == .search, state?.isTutorialPresented == false,
+              state?.showingProjectManagement == false else {
+            pendingSearchFocus = false
+            return
+        }
+        guard let window, window.isVisible, window.isKeyWindow else { return }
+        guard window.attachedSheet == nil, NSApp.modalWindow == nil else {
+            pendingSearchFocus = false
+            return
+        }
+        guard state?.isNavigationBlocked == false,
+              let field = searchTextField, !field.isHiddenOrHasHiddenAncestor else { return }
+        if let editor = field.currentEditor(), window.firstResponder === editor {
+            pendingSearchFocus = false
+        } else {
+            pendingSearchFocus = !window.makeFirstResponder(field)
+        }
     }
 
     private func queueSearchEditorFocus() {
         guard pendingSearchFocus, !searchFocusQueued else { return }
         searchFocusQueued = true
-        // SwiftUI must finish mounting/reparenting the native field first.
+        // A field that is not ready yet may still need one layout/key-window turn.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.searchFocusQueued = false
-            guard self.pendingSearchFocus else { return }
-            guard self.state?.route == .search, self.state?.isTutorialPresented == false,
-                  self.state?.showingProjectManagement == false else {
-                self.pendingSearchFocus = false
-                return
-            }
-            guard let window = self.window, window.isVisible, window.isKeyWindow else { return }
-            guard window.attachedSheet == nil, NSApp.modalWindow == nil else {
-                self.pendingSearchFocus = false
-                return
-            }
-            guard self.state?.isNavigationBlocked == false,
-                  let field = self.searchTextField, !field.isHiddenOrHasHiddenAncestor else { return }
-            if let editor = field.currentEditor(), window.firstResponder === editor {
-                self.pendingSearchFocus = false
-            } else {
-                self.pendingSearchFocus = !window.makeFirstResponder(field)
-            }
+            self.focusSearchEditorIfReady()
         }
     }
 
@@ -238,6 +341,7 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
     }
 
     override func viewDidMoveToWindow() {
+        clearSearchPointerOwnership()
         super.viewDidMoveToWindow()
         searchKeyWindowSubscription = window.map { target in
             NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
@@ -389,8 +493,37 @@ final class DailyCapturePanel: DaBinPanel {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        // Local menu monitors already had first choice (including submenu Back).
+        // A hover-opened menu has no keyboard selection but still owns Escape.
+        if event.type == .keyDown, event.keyCode == 53, event.window === self,
+           event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+           attachedSheet == nil, NSApp.modalWindow == nil,
+           (firstResponder as? NSTextView)?.hasMarkedText() != true,
+           let dismiss = BubbleMenuOutsideClick.Bounds.current(in: self)?.dismiss {
+            dismiss()
+            return
+        }
+        captureView?.prepareSearchPointerIntent(event)
         if captureView?.workspaceInput.handle(event) == true { return }
         super.sendEvent(event)
+    }
+
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        // A native field and its active field editor are the same logical owner.
+        // Re-entering that field would select already-typed text on a redraw.
+        if captureView?.searchEditorAlreadyOwnsFocus(for: responder) == true { return true }
+        guard captureView?.allowsSearchPointerFocusTransfer(to: responder) != false else { return false }
+        return super.makeFirstResponder(responder)
+    }
+
+    override func resignKey() {
+        captureView?.clearSearchPointerOwnership()
+        super.resignKey()
+    }
+
+    override func orderOut(_ sender: Any?) {
+        captureView?.clearSearchPointerOwnership()
+        super.orderOut(sender)
     }
 
     func admitPreviewGesture(_ event: NSEvent, in view: NSView? = nil) -> CapturePreviewGestureAdmission? {

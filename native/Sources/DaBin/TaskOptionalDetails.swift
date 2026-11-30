@@ -21,9 +21,9 @@ struct TaskOptionalDetails<Content: View>: View {
     private var expanded: Bool { isExpanded || needsAttention }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: expanded ? (workspaceStyle == .bubble ? 6 : 10) : 0) {
+        VStack(alignment: .leading, spacing: expanded ? (workspaceStyle.usesRoundedSurfaces ? 6 : 10) : 0) {
             Button {
-                let animation = workspaceStyle == .bubble
+                let animation = workspaceStyle.usesRoundedSurfaces
                     ? (expanded ? DaBinBubbleMotion.release : DaBinBubbleMotion.settle)
                     : .easeInOut(duration: 0.16)
                 withAnimation(reduceMotion ? nil : animation) { isExpanded = !expanded }
@@ -33,15 +33,15 @@ struct TaskOptionalDetails<Content: View>: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.foreground)
                         Text(summary).font(.system(size: 11)).foregroundStyle(Palette.muted)
-                            .lineLimit(2).frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, alignment: .leading)
+                            .lineLimit(2).frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, alignment: .leading)
                     }
                     Image(systemName: workspaceStyle == .classic && expanded ? "chevron.up" : "chevron.down")
-                        .rotationEffect(.degrees(workspaceStyle == .bubble && expanded ? 180 : 0))
+                        .rotationEffect(.degrees(workspaceStyle.usesRoundedSurfaces && expanded ? 180 : 0))
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
                 }
-                .padding(.horizontal, workspaceStyle == .bubble ? 9 : 0)
-                .frame(maxWidth: workspaceStyle == .bubble ? nil : .infinity, minHeight: 36, alignment: .leading)
-                .background { if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .control, highlighted: expanded) } }
+                .padding(.horizontal, workspaceStyle.usesRoundedSurfaces ? 9 : 0)
+                .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, minHeight: 36, alignment: .leading)
+                .background { if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .control, highlighted: expanded) } }
                 .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(title)
                 .accessibilityValue((expanded ? "Expanded. " : "Collapsed. ") + summary)
@@ -54,7 +54,7 @@ struct TaskOptionalDetails<Content: View>: View {
                     .disabled(!expanded).allowsHitTesting(expanded)
                     .accessibilityHidden(!expanded)
             } else if expanded { content().transition(.opacity) }
-        }.padding(workspaceStyle == .bubble ? 0 : 11)
+        }.padding(workspaceStyle.usesRoundedSurfaces ? 0 : 11)
             .background {
                 if workspaceStyle == .classic {
                     RoundedRectangle(cornerRadius: 12).fill(Palette.surface.opacity(0.65))

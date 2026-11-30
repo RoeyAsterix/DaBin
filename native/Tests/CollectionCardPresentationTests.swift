@@ -332,13 +332,7 @@ import SwiftUI
         try expect(actual.width > 100 && actual.height > 100 && view.bounds.insetBy(dx: -1, dy: -1).contains(actual),
                    "Actual card is visible and fully contained before rendering: \(actual)")
         let rect = actual.intersection(view.bounds).integral
-        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(rect.width * 2),
-            pixelsHigh: Int(rect.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
-            throw failure("Native collection bitmap allocation failed")
-        }
-        bitmap.size = rect.size
-        view.cacheDisplay(in: rect, to: bitmap)
+        let bitmap = try render(view, in: rect)
         guard let png = bitmap.representation(using: .png, properties: [:]) else { throw failure("Collection PNG encoding failed") }
         try png.write(to: url, options: .atomic)
         try expect(bitmap.pixelsWide == Int(rect.width * 2) && bitmap.pixelsHigh == Int(rect.height * 2),
@@ -346,18 +340,30 @@ import SwiftUI
         return bitmap
     }
 
+    private static func render(_ view: NSView, in rect: NSRect) throws -> NSBitmapImageRep {
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(rect.width * 2),
+            pixelsHigh: Int(rect.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
+            throw failure("Native collection bitmap allocation failed")
+        }
+        bitmap.size = rect.size
+        view.cacheDisplay(in: rect, to: bitmap)
+        return bitmap
+    }
+
     private struct PixelMetrics {
         let fraction: Double
-        let width: CGFloat
-        let height: CGFloat
+        let bounds: CGRect
+        var width: CGFloat { bounds.width }
+        var height: CGFloat { bounds.height }
         let neutralBrightness: Double
     }
-    private static func pixels(_ bitmap: NSBitmapImageRep) -> PixelMetrics {
+    private static func pixels(_ bitmap: NSBitmapImageRep, stride step: Int = 4) -> PixelMetrics {
         var samples = 0, vivid = 0, neutral = 0
         var brightness: Double = 0
         var minX = bitmap.pixelsWide, maxX = -1, minY = bitmap.pixelsHigh, maxY = -1
-        for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
-            for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
+        for y in stride(from: 0, to: bitmap.pixelsHigh, by: step) {
+            for x in stride(from: 0, to: bitmap.pixelsWide, by: step) {
                 guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
                 let channels = [color.redComponent, color.greenComponent, color.blueComponent]
                 let delta = (channels.max() ?? 0) - (channels.min() ?? 0)
@@ -369,9 +375,9 @@ import SwiftUI
                 }
             }
         }
-        return PixelMetrics(fraction: Double(vivid) / Double(max(1, samples)),
-            width: maxX >= minX ? CGFloat(maxX - minX + 4) / 2 : 0,
-            height: maxY >= minY ? CGFloat(maxY - minY + 4) / 2 : 0,
+        let bounds = vivid == 0 ? CGRect.zero : CGRect(x: CGFloat(minX) / 2, y: CGFloat(minY) / 2,
+            width: CGFloat(maxX - minX + step) / 2, height: CGFloat(maxY - minY + step) / 2)
+        return PixelMetrics(fraction: Double(vivid) / Double(max(1, samples)), bounds: bounds,
             neutralBrightness: brightness / Double(max(1, neutral)))
     }
 
@@ -447,6 +453,12 @@ import SwiftUI
                 let more = try await find(view, id: moreID)
                 let selection = try await find(view, id: "caption-select-group-" + identity)
                 let card = try await find(view, id: "fixture-collection-card")
+                let pin = try await find(view, id: "shelf-pin-" + identity)
+                for target in [summary, selection, pin, more] {
+                    let frame = target.interactionFrame
+                    try expect(frame.width > 0 && frame.height > 0 && card.frame.insetBy(dx: -1, dy: -1).contains(frame),
+                               "The weekly collection keeps the actual accessible target inside its card: \(target.identifier ?? target.label)")
+                }
                 try expect(selection.frame.minX <= card.frame.minX + 7
                     && selection.frame.maxY >= card.frame.maxY - 7
                     && selection.frame.minY >= summary.frame.maxY - 1
@@ -491,9 +503,11 @@ import SwiftUI
                                    "Weekly overflow preserves the actionable \(title) command")
                     }
                     if isBatch {
-                        try expect(menu.items.contains { $0.title == "Add comment" || $0.title == "Edit comment" }
-                            && menu.items.contains { $0.title == "Add reminder" || $0.title == "Edit reminder" },
-                                   "Weekly batch comment and reminder entry points remain available in overflow")
+                        let commentTitle = captures.first?.comment.isEmpty == false ? "Comments…" : "Add comment"
+                        let reminderTitle = captures.first?.reminderAt == nil ? "Add reminder" : "Edit reminder"
+                        try expect(menu.items.contains { $0.title == commentTitle && $0.isEnabled && $0.action != nil }
+                            && menu.items.contains { $0.title == reminderTitle && $0.isEnabled && $0.action != nil },
+                                   "Weekly batch comment and reminder entry points match the saved fixture and remain actionable in overflow")
                     }
                     _ = try await snapshot(view, window: window,
                         to: output.appendingPathComponent("weekly-\(kind)-expanded-200-light@2x.png"))
@@ -863,10 +877,19 @@ import SwiftUI
                                    "Actual thumbnail-backed weekly artwork preserves its explicit 72pt physical height at both zooms")
                     }
                     let nativeScreenFrame = window.convertToScreen(native.convert(native.bounds, to: nil))
-                    try expect(mosaic.frame.width > 0 && mosaic.frame.height > 0
-                        && fixture.frame.insetBy(dx: -1, dy: -1).contains(mosaic.frame)
+                    try expect(fixture.frame.insetBy(dx: -1, dy: -1).contains(nativeScreenFrame)
                         && mosaic.frame.insetBy(dx: -1, dy: -1).contains(nativeScreenFrame),
-                        "Ignored AX content-union bounds remain positive, contained and cover the physical media footprint")
+                        "The physical artwork fits the card and is covered by the mosaic accessibility description")
+                    // SwiftUI may include the uncropped image in the ignored children's AX union.
+                    // Render past the cell edges to detect visible overflow from the real thumbnails.
+                    let mediaRect = view.convert(window.convertFromScreen(nativeScreenFrame), from: nil)
+                    let padded = mediaRect.insetBy(dx: -12, dy: -24).integral
+                    let artwork = pixels(try render(view, in: padded), stride: 1)
+                    let grid = CGRect(x: mediaRect.minX - padded.minX, y: mediaRect.maxY - padded.minY - 72,
+                                      width: mediaRect.width, height: 72)
+                    try expect(artwork.fraction > 0.08 && artwork.width > grid.width * 0.5
+                        && artwork.height > grid.height * 0.5 && grid.contains(artwork.bounds),
+                        "Actual thumbnail pixels appear in the 72pt grid and never spill into its surrounding padding or label")
                     let rows = CollectionPreviewMosaicLayout(count: 4, size: CGSize(width: 200, height: 72), compact: true)
                     let row = rows.frames[3]
                     let zoom = WorkspaceZoomLayout(factor: factor)
@@ -878,7 +901,8 @@ import SwiftUI
                     try expect(titleFontSize >= 10 && filenameBounds.height + 6 <= row.height,
                                "Actual mixed-file title fits two readable native font lines inside its 34pt row at both zooms")
                     reports.append(["file": filename, "gridHeightPoints": 72, "nativeBodyHeightPoints": native.bounds.height,
-                        "mosaicAXHeightPoints": mosaic.frame.height, "omittedCount": selected.omittedCount,
+                        "mosaicAXHeightPoints": mosaic.frame.height, "renderedArtwork": NSStringFromRect(artwork.bounds),
+                        "expectedGridInPaddedRender": NSStringFromRect(grid), "omittedCount": selected.omittedCount,
                         "requestedHeightPoints": 72, "zoomFactor": factor, "content": "Three actual synthetic thumbnails and one file fallback",
                         "tightFallbackFontPoints": titleFontSize, "filenameHeightPoints": filenameBounds.height,
                         "diagnostic": diagnosticName])

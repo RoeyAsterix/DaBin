@@ -5,6 +5,7 @@ struct InboxScreen: View {
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @ObservedObject var state: AppState
+    @State private var cardMenus = BubbleCardMenuContinuity()
     var example: WalkthroughExample? = nil
     var tourStep: DaBinTutorialStep? = nil
     var tourBeat: WalkthroughBeat = .before
@@ -61,7 +62,7 @@ struct InboxScreen: View {
     private var inbox: some View {
         let visibleCaptures = state.inboxCaptions
         return CaptionSelectionScope(state: state, captures: visibleCaptures, contextID: "inbox",
-                              showsSelectionPrompt: workspaceStyle != .bubble) {
+                              showsSelectionPrompt: workspaceStyle == .classic) {
             Group {
                 if visibleCaptures.isEmpty {
                     GeometryReader { viewport in
@@ -72,24 +73,38 @@ struct InboxScreen: View {
                         }
                     }
                 } else {
-                    ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: zoom.value(9)) {
-                            ForEach(Array(visibleCaptures.enumerated()), id: \.element.id) { index, item in
-                                CaptureRow(state: state, capture: item, featured: false)
-                                    .environment(\.bubbleStackIndex, index)
-                                    .id("capture:" + item.id.uuidString)
-
+                    GeometryReader { viewport in
+                        // The zoom gesture retains its starting logical width, so
+                        // changing columns cannot displace a card during a pinch.
+                        let columnCount = visibleCaptures.count > 1 && zoom.logicalWidth(viewport.size.width) >= 800 ? 2 : 1
+                        let gap = zoom.value(8)
+                        // Derive the track from the window, outside the scroller.
+                        // The side insets accommodate a legacy scrollbar without
+                        // narrowing the artwork and changing whether it needs to scroll.
+                        let trackWidth = min(viewport.size.width, zoom.value(columnCount == 2 ? 1120 : 860))
+                        let columnWidth = max(1, (trackWidth - 36 - CGFloat(columnCount - 1) * gap) / CGFloat(columnCount))
+                        let columns = Array(repeating: GridItem(.fixed(columnWidth), spacing: gap, alignment: .topLeading), count: columnCount)
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                LazyVGrid(columns: columns, spacing: gap) {
+                                    ForEach(Array(visibleCaptures.enumerated()), id: \.element.id) { index, item in
+                                        CaptureRow(state: state, capture: item, featured: false, compactCaptionLayout: true)
+                                            .environment(\.bubbleStackIndex, index)
+                                            .id("capture:" + item.id.uuidString)
+                                    }
+                                }
+                                .padding(.bottom, 14).frame(maxWidth: .infinity)
                             }
-                        }.padding(.horizontal, 14).padding(.bottom, 14).frame(maxWidth: zoom.value(860)).frame(maxWidth: .infinity)
-                    }.background {
-                        WorkspaceScrollHistory(anchor: state.workspaceViewport, contextID: "inbox",
-                            onAnchor: { state.workspaceViewport = $0 }).allowsHitTesting(false).accessibilityHidden(true)
-                    }
-                    .onAppear { if let anchor = state.workspaceViewport { proxy.scrollTo(anchor.itemID, anchor: .top) } }
-                    .onChange(of: state.navigationRestorationRevision) { _, _ in
-                        if let anchor = state.workspaceViewport { proxy.scrollTo(anchor.itemID, anchor: .top) }
-                    }
+                            .bubbleMenuGrid(cardMenus)
+                            .background {
+                                WorkspaceScrollHistory(anchor: state.workspaceViewport, contextID: "inbox",
+                                    onAnchor: { state.workspaceViewport = $0 }).allowsHitTesting(false).accessibilityHidden(true)
+                            }
+                            .onAppear { if let anchor = state.workspaceViewport { proxy.scrollTo(anchor.itemID, anchor: .top) } }
+                            .onChange(of: state.navigationRestorationRevision) { _, _ in
+                                if let anchor = state.workspaceViewport { proxy.scrollTo(anchor.itemID, anchor: .top) }
+                            }
+                        }
                     }
                 }
             }.padding(.top, 12).daBinTutorialAnchor(.captureFeed)

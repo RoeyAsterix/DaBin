@@ -175,6 +175,88 @@ struct NavigationSnapshot: Equatable {
     }
 }
 
+/// Resolves presentation-only history against one captured set of live identities.
+/// AppState collects archive/workspace membership; this value never reads stores
+/// or changes the navigation session while resolving individual visits.
+struct NavigationReconciliation {
+    let captureIDs: Set<UUID>
+    let projects: Set<String>
+    let activeProjects: Set<String>
+    let presentationIDs: Set<String>
+    let todayReceiptIDs: Set<String>
+    let noteKeys: Set<String>
+    let projectItemIDs: [String: Set<String>]
+    let projectRenames: [String: String]
+
+    func resolve(_ snapshot: NavigationSnapshot) -> NavigationSnapshot? {
+        var next = snapshot
+        func project(_ name: String?, includingArchived: Bool = true) -> String? {
+            guard var name else { return nil }
+            var seen = Set<String>()
+            while let renamed = projectRenames[name], seen.insert(name).inserted { name = renamed }
+            return (includingArchived ? projects : activeProjects).contains(name) ? name : nil
+        }
+        func noteKey(_ key: String) -> String {
+            guard key.hasPrefix("project:"), let name = project(String(key.dropFirst(8))) else { return key }
+            return WorkspaceSnapshot.projectKey(name)
+        }
+        func itemID(_ id: String) -> String {
+            guard id.hasPrefix("note:") else { return id }
+            return "note:" + noteKey(String(id.dropFirst(5)))
+        }
+        func anchor(_ value: NavigationViewportAnchor) -> NavigationViewportAnchor {
+            NavigationViewportAnchor(itemID: itemID(value.itemID), offset: value.offset, neighbors: value.neighbors.map(itemID))
+        }
+        next.project = project(next.project, includingArchived: false); next.searchProject = project(next.searchProject)
+        next.selectedNoteProjectKey = next.selectedNoteProjectKey.map(noteKey)
+        next.searchSelectedResultID = next.searchSelectedResultID.map(itemID)
+        next.searchColumnScrollIDs = next.searchColumnScrollIDs.mapValues(itemID)
+        next.workspaceViewport = next.workspaceViewport.map(anchor)
+        next.searchColumnViewports = next.searchColumnViewports.mapValues(anchor)
+        next.weeklyColumnViewports = next.weeklyColumnViewports.mapValues(anchor)
+        if var presentation = next.projectPresentation {
+            presentation.selectedIDs = Set(presentation.selectedIDs.map(itemID))
+            presentation.selectionAnchor = presentation.selectionAnchor.map(itemID)
+            presentation.focusedID = presentation.focusedID.map(itemID)
+            presentation.viewport = presentation.viewport.map(anchor)
+            next.projectPresentation = presentation
+        }
+        if let id = next.selectedCaptureID, !captureIDs.contains(id) {
+            if next.route == .detail { return nil }
+            next.selectedCaptureID = nil; next.focus = nil
+        }
+        if let id = next.workspace.selectedID, !captureIDs.contains(id) { next.workspace.selectedID = nil }
+        if let id = next.searchScrollID, !captureIDs.contains(id) { next.searchScrollID = nil }
+        if let selected = next.searchSelectedResultID, !presentationIDs.contains(selected) { next.searchSelectedResultID = nil }
+        next.searchColumnScrollIDs = next.searchColumnScrollIDs.filter { presentationIDs.contains($0.value) }
+        next.searchColumnViewports = next.searchColumnViewports.compactMapValues { $0.resolving(against: presentationIDs) }
+        next.weeklyColumnViewports = next.weeklyColumnViewports.compactMapValues { $0.resolving(against: presentationIDs) }
+        var workspaceIDs = presentationIDs.union(todayReceiptIDs)
+        if next.route == .detail, let id = next.selectedCaptureID,
+           captureIDs.contains(id) {
+            // captureIDs came from the command's captured live archive, so
+            // membership already proves this detail exists without store access.
+            // Reminder follow-ups use the same page when opened from Tasks.
+            // Only identities belonging to this live detail may survive.
+            workspaceIDs.formUnion(TaskDetailScrollAnchor.identifiers(for: id))
+        }
+        next.workspaceViewport = next.workspaceViewport?.resolving(against: workspaceIDs)
+        if let key = next.selectedNoteProjectKey, !noteKeys.contains(key) {
+            next.selectedNoteProjectKey = nil
+            if next.route == .searchNote { next.route = .search }
+        }
+        if var presentation = next.projectPresentation {
+            let projectIDs = projectItemIDs[WorkspaceSnapshot.projectKey(next.project)] ?? []
+            presentation.selectedIDs.formIntersection(projectIDs)
+            if let id = presentation.selectionAnchor, !projectIDs.contains(id) { presentation.selectionAnchor = nil }
+            if let id = presentation.focusedID, !projectIDs.contains(id) { presentation.focusedID = nil }
+            presentation.viewport = presentation.viewport?.resolving(against: projectIDs)
+            next.projectPresentation = presentation
+        }
+        return next
+    }
+}
+
 /// Bounded, session-only browser history. Callers refresh the current entry
 /// before leaving; live arrivals never call visit and cannot cut a Forward branch.
 struct NavigationHistory {

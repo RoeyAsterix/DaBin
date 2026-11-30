@@ -53,8 +53,10 @@ import SwiftUI
 
     var body: some View {
         ProjectWorkspaceView(state: state, project: project, pasteboard: pasteboard,
-            chooseExportDestination: { _ in nil })
+            chooseExportDestination: { _ in nil }, reviewDocument: { $0 })
             .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: zoom.factor, isInteracting: zoom.isInteracting))
+            .daBinBubbleMenuHost()
+            .coordinateSpace(.named(BubbleMenuCoordinateSpace.board))
             .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2).preferredColorScheme(.light)
             .transaction { $0.animation = nil; $0.disablesAnimations = true }
     }
@@ -154,12 +156,35 @@ import SwiftUI
     }
 }
 
+@MainActor private final class BoundedColumnFixtureModel: ObservableObject {
+    @Published var rows = (0..<5_000).map { "fixture-row-" + String($0) }
+    @Published var target: String?
+    @Published var context = "initial"
+    @Published var shown = true
+    var history: NavigationViewportAnchor?
+    let store: CaptureStore
+    init(store: CaptureStore) { self.store = store }
+}
+
+@MainActor private struct BoundedColumnFixture: View {
+    @ObservedObject var model: BoundedColumnFixtureModel
+    var body: some View {
+        if model.shown {
+            BoundedLazyColumn(rowIDs: model.rows, position: $model.target, contextID: model.context,
+                historyAnchor: model.history, store: model.store, onAnchor: { model.history = $0 }) { id in
+                    Text(id).frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(height: CGFloat(90 + (Int(id.split(separator: "-").last ?? "0") ?? 0) % 7 * 13))
+                }
+        } else { Color.clear }
+    }
+}
+
 /// Production project UI on an offscreen non-key window. The archive, images,
 /// preferences and notification client are fictional and isolated. Native drag
 /// representations use a private pasteboard; the general clipboard, network
 /// previews and external file opening are not exercised.
 @main @MainActor private final class ProjectWorkspaceViewTests: NSObject, NSApplicationDelegate {
-    private static let bubble = EnvironmentValues().daBinWorkspaceStyle == .bubble
+    private static let rounded = EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces
     private static var checks = 0
     private static var diagnosticStage = "fixture"
     private static var diagnosticMenuAction: Duration?
@@ -224,9 +249,18 @@ import SwiftUI
         }
     }
 
-    private static func table(in view: NSView) -> NSTableView? {
-        if let table = view as? NSTableView { return table }
-        return view.subviews.lazy.compactMap { table(in: $0) }.first
+    private static func column(in view: NSView) -> WorkspaceLazyViewportView? {
+        if let column = view as? WorkspaceLazyViewportView { return column }
+        return view.subviews.lazy.compactMap { column(in: $0) }.first
+    }
+
+    private static func realizedRowCount(_ column: WorkspaceLazyViewportView) -> Int {
+        Set(column.materializedRows.values.map { Int(($0.minY * 2).rounded()) }).count
+    }
+
+    private static func reveal(_ index: Int, in column: WorkspaceLazyViewportView) {
+        guard column.logicalRowIDs.indices.contains(index) else { return }
+        column.reveal(rowID: column.logicalRowIDs[index])
     }
 
     /// A table's complete accessibility children can materialize offscreen rows.
@@ -241,7 +275,7 @@ import SwiftUI
                 return
             }
             let node = ProjectWorkspaceAX(object: object)
-            // SwiftUI may expose an AX proxy instead of the native table.
+            // SwiftUI may expose an AX proxy instead of the native column.
             // Inspect its already-materialized row views separately below.
             if ["AXTable", "AXOutline", "AXList"].contains(node.role) { return }
             result.append(node)
@@ -249,7 +283,6 @@ import SwiftUI
         }
         visit(view, depth: 0)
         NSAccessibility.unignoredChildren(from: [view]).forEach { visit($0, depth: 0) }
-        if let table = table(in: view) { table.enumerateAvailableRowViews { row, _ in visit(row, depth: 0) } }
         return result
     }
 
@@ -279,6 +312,14 @@ import SwiftUI
                 || ["Copy project", "Copy", "Export ZIP"].contains($0.label)
         }, "Separate project/selection export buttons and standalone copy menus are absent")
         _ = try await find("project-actions", in: view)
+    }
+
+    /// Review preparation stages immutable originals off the main actor. Wait
+    /// for the injected chooser boundary, not an arbitrary render-settle delay.
+    private static func waitForPreparedExportCount(_ expected: Int, actual: @autoclosure () -> Int) async throws {
+        for _ in 0..<250 where actual() < expected { try await Task.sleep(for: .milliseconds(20)) }
+        try expect(actual() == expected,
+            "Reviewed export reaches exactly \(expected) chooser calls; received \(actual())")
     }
 
     private static func checkWrittenSelection(_ destination: URL, in view: NSView,
@@ -338,16 +379,16 @@ import SwiftUI
         // Enter Bubble with a Classic layout preference already saved.
         state.projectPresentation[project, default: previous].compact = true
         try await settle(view)
-        guard let grid = table(in: view) else { throw failure("The Bubble project must keep its native row list") }
-        let wideRows = grid.numberOfRows
+        guard let grid = column(in: view) else { throw failure("The Bubble project must keep its native row list") }
+        let wideRows = grid.logicalRowIDs.count
         window.setContentSize(NSSize(width: 400, height: 480))
         try await settle(view)
-        guard let list = table(in: view), let scroll = list.enclosingScrollView,
+        guard let list = column(in: view), let scroll = list.scrollView,
               let last = state.activeCaptures.filter({ $0.projectName == project }).min(by: { $0.capturedAt < $1.capturedAt }) else {
             throw failure("The Bubble stack must have a native scrolling surface and project captures")
         }
         let lastID = ProjectWorkspaceItem.capture(last).id
-        try expect(list.numberOfRows > wideRows && wideRows > 1, "Bubble adapts to available width regardless of the stored Classic list preference")
+        try expect(list.logicalRowIDs.count > wideRows && wideRows > 1, "Bubble adapts to available width regardless of the stored Classic list preference")
         try await checkToolbar(in: view)
         try await scrollToStart(view)
         let viewport = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
@@ -355,7 +396,7 @@ import SwiftUI
         try expect(!nodes(in: view).contains { $0.identifier == selectID && viewport.intersects($0.frame) },
                    "The oldest Bubble is initially below the visible compact stack")
         NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
-        list.scrollRowToVisible(list.numberOfRows - 1)
+        reveal(list.logicalRowIDs.count - 1, in: list)
         NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
         try await settle(view)
         let choose = try await find(selectID, in: view)
@@ -375,10 +416,10 @@ import SwiftUI
         let menuIDs: Set<String> = ["project-filter-menu", "project-actions"]
         var controls: [ProjectWorkspaceAX] = []
         let identifiers = ["project-search", "project-filter-menu", "project-date-filter"]
-            + (bubble ? [] : ["project-view-toggle"]) + ["project-open-folder", "project-export", "project-actions"]
-        if bubble {
+            + (rounded ? [] : ["project-view-toggle"]) + ["project-open-folder", "project-export", "project-actions"]
+        if rounded {
             try expect(!nodes(in: view).contains { $0.identifier == "project-view-toggle" || $0.label == "Show compact list" || $0.label == "Show preview grid" },
-                       "Bubble offers the adaptive card stack without a layout-toggle action")
+                       "Rounded workspaces offer the adaptive card stack without the Classic list/grid toggle")
         }
         for identifier in identifiers {
             _ = try await find(identifier, in: view)
@@ -397,9 +438,9 @@ import SwiftUI
                 && frame.width > 0 && frame.height > 0 && boundary.contains(frame),
                 "Toolbar control \(identifier) fits the \(Int(view.bounds.width))-point project: \(diagnostic)")
             if menuIDs.contains(identifier) {
-                // Native borderless menu cells use intrinsic symbol-sized
-                // hosts. Their real action is exercised by nativeMenu below,
-                // separately from icon Buttons' minimum hit-target checks.
+                try expect(control.frame.width >= 32 && control.frame.height >= 32
+                    && frame.width >= 32 && frame.height >= 32,
+                    "Menu \(identifier) exposes its full 32-point pointer and accessibility targets: \(diagnostic)")
                 try expect(control.actions.contains("AXPress") || control.actions.contains("AXShowMenu")
                     || control.object.responds(to: NSSelectorFromString("accessibilityPerformPress")),
                     "Native toolbar menu \(identifier) retains an accessible action: \(diagnostic)")
@@ -417,7 +458,7 @@ import SwiftUI
         try expect(controls.allSatisfy { abs($0.frame.midY - export.frame.midY) <= 1 },
             "Search, filters, date, list/grid, export, and actions share one line at width \(Int(view.bounds.width))")
         guard let folder = controls.first(where: { $0.identifier == "project-open-folder" }),
-              let precedingControl = controls.first(where: { $0.identifier == (bubble ? "project-date-filter" : "project-view-toggle") }) else {
+              let precedingControl = controls.first(where: { $0.identifier == (rounded ? "project-date-filter" : "project-view-toggle") }) else {
             throw failure("The project toolbar needs its folder and adjacent view controls")
         }
         try expect(folder.label == "Open folder" && folder.frame.minX >= precedingControl.frame.maxX - 1
@@ -533,7 +574,8 @@ import SwiftUI
         try await press("project-date-filter", in: host, message: "Project calendar opens through its native toolbar button")
         for _ in 0..<8 {
             if let popup = calendarPopover() {
-                try expect(popup.window !== host.window, "Project dates open in one anchored popover, leaving the project window available")
+                try expect(rounded ? popup.window === host.window : popup.window !== host.window,
+                    "Project dates use the production presentation: an inline Bubble panel or a Classic anchored popover")
                 try await settle(popup.content)
                 return popup
             }
@@ -587,92 +629,75 @@ import SwiftUI
     }
 
     private static func checkNativeRows(_ view: NSView, itemCount: Int) throws -> Int {
-        guard let table = table(in: view) else { throw failure("Project grid must retain native reusable table rows") }
-        var materialized = 0
-        table.enumerateAvailableRowViews { _, _ in materialized += 1 }
-        try expect(table.numberOfRows >= (itemCount + 5) / 6,
+        guard let column = column(in: view) else { throw failure("Project grid needs its native lazy viewport") }
+        let materialized = realizedRowCount(column)
+        try expect(column.logicalRowIDs.count >= (itemCount + 5) / 6,
                    "The grid retains every logical item in bounded card rows")
-        try expect(materialized > 0 && materialized < 50 && materialized < table.numberOfRows / 2,
-                   "Project grid materializes only its viewport: \(materialized) of \(table.numberOfRows) rows")
-        print("ROWS: project grid logical=\(table.numberOfRows), materialized=\(materialized)")
+        try expect(materialized > 0 && materialized < 50 && materialized < column.logicalRowIDs.count / 2,
+                   "Project grid materializes only bounded groups: \(materialized) of \(column.logicalRowIDs.count) rows")
+        print("ROWS: project grid logical=\(column.logicalRowIDs.count), materialized=\(materialized)")
         return materialized
     }
 
-    /// A large filter/reset transition must restore the entire logical table,
-    /// including native rows at both ends. Full membership/order is checked
-    /// independently through the real Select all and Export actions below.
+    /// Verify the actual logical layout and both physical ends after a large
+    /// filter/reset. Native markers report only views SwiftUI materialized.
     private static func checkRestoredRowEdges(_ view: NSView, orderedIDs: [String], columns: Int) async throws {
-        guard let table = table(in: view), let scroll = table.enclosingScrollView else {
-            throw failure("Restored project needs its native table and scroll view")
+        guard let column = column(in: view), let scroll = column.scrollView else {
+            throw failure("Restored project needs its native lazy scroll view")
         }
         let expectedRows = (orderedIDs.count + columns - 1) / columns
-        try expect(table.numberOfRows == expectedRows,
-                   "Restored project has exactly \(expectedRows) logical rows, got \(table.numberOfRows)")
+        try expect(column.logicalRowIDs.count == expectedRows,
+                   "Restored project has exactly \(expectedRows) logical rows, got \(column.logicalRowIDs.count)")
         for index in [0, expectedRows - 1] {
             NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
-            table.scrollRowToVisible(index)
+            reveal(index, in: column)
             NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
             try await settle(view)
-            guard let row = table.rowView(atRow: index, makeIfNecessary: false) else {
-                throw failure("Restored logical row \(index) did not materialize after native scrolling")
-            }
-            let actual = Set(nodes(in: row).compactMap { node -> String? in
-                guard let identifier = node.identifier, identifier.hasPrefix("project-card-") else { return nil }
-                return String(identifier.dropFirst("project-card-".count))
-            })
-            // Newest-first rows are anchored at the oldest end, so arrivals
-            // occupy a leading partial row without regrouping existing cards.
-            // Check that policy independently of ProjectWorkspaceOrdering.rows.
             let remainder = orderedIDs.count % columns
             let leadingCount = remainder == 0 ? columns : remainder
             let expected = index == 0 ? Set(orderedIDs.prefix(leadingCount)) : Set(orderedIDs.suffix(columns))
+            let frames = column.materializedRows
+            guard let target = frames[column.logicalRowIDs[index]] else {
+                throw failure("Restored logical row \(index) did not materialize through the semantic scroll binding")
+            }
+            let actual = Set(frames.filter { abs($0.value.minY - target.minY) <= 0.5 }.map(\.key))
             try expect(actual == expected,
                        "Restored native row \(index) contains exactly its expected newest-first identities: \(actual)")
+            try expect(target.intersects(scroll.contentView.bounds), "The requested edge is physically visible in the native clip")
         }
         try await scrollToStart(view)
     }
 
-    /// Measure actual native rows and accessibility hit regions, not a second
-    /// copy of the Layout implementation. A leading partial row must occupy
-    /// exactly one normal column and mirror its position in an RTL interface.
+    /// Measure the actual native clip and accessibility hit regions. A leading
+    /// partial row has one full-width column and mirrors its position in RTL.
     private static func checkColumnGeometry(_ view: NSView, orderedIDs: [String],
                                             columns: Int, direction: LayoutDirection) async throws {
-        guard let table = table(in: view), let window = view.window, let scroll = table.enclosingScrollView else {
-            throw failure("Column geometry needs the real native table and window")
+        guard let column = column(in: view), let window = view.window, let scroll = column.scrollView else {
+            throw failure("Column geometry needs the real native scroll view and window")
         }
         let leadingCount = orderedIDs.count % columns == 0 ? columns : orderedIDs.count % columns
         let groups = [Array(orderedIDs.prefix(leadingCount)), Array(orderedIDs.dropFirst(leadingCount).prefix(columns))]
         var measuredColumnWidth: CGFloat?
         for (index, ids) in groups.enumerated() {
             NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
-            table.scrollRowToVisible(index)
+            reveal(index, in: column)
             NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
             try await settle(view)
-            guard let row = table.rowView(atRow: index, makeIfNecessary: false),
-                  table.numberOfColumns == 1,
-                  let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) else {
-                throw failure("Column geometry row \(index) and its native content cell are not materialized")
-            }
-            let rowFrame = window.convertToScreen(row.convert(row.bounds, to: nil))
-            let cellFrame = window.convertToScreen(cell.convert(cell.bounds, to: nil))
-            try expect(rowFrame.insetBy(dx: -1, dy: -1).contains(cellFrame) && cellFrame.width > 32,
-                "The native content cell has a measurable frame inside its row: cell=\(cellFrame), row=\(rowFrame)")
-            // NSTableRowView also spans AppKit's native cell margins. The
-            // explicit SwiftUI row insets apply inside the actual content
-            // cell, not to those outer platform margins.
-            let usable = cellFrame.insetBy(dx: 16, dy: 0)
+            let clipFrame = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
+            let usable = clipFrame.insetBy(dx: 16, dy: 0)
             let columnWidth = (usable.width - CGFloat(columns - 1) * 12) / CGFloat(columns)
-            let visibleNodes = nodes(in: row)
-            for (column, id) in ids.enumerated() {
-                guard let card = visibleNodes.first(where: { $0.identifier == "project-card-" + id && $0.frame.width > 0 }),
+            let visibleNodes = nodes(in: view)
+            for (itemColumn, id) in ids.enumerated() {
+                guard column.materializedRows[id] != nil,
+                      let card = visibleNodes.first(where: { $0.identifier == "project-card-" + id && $0.frame.width > 0 }),
                       let open = visibleNodes.first(where: { $0.identifier == "project-details-" + id }),
                       let selection = visibleNodes.first(where: { $0.identifier == "project-select-" + id }) else {
-                    throw failure("Column geometry needs card, Open and selection for \(id)")
+                    throw failure("Column geometry needs materialized card, Open and selection for \(id)")
                 }
-                let offset = CGFloat(column) * (columnWidth + 12)
+                let offset = CGFloat(itemColumn) * (columnWidth + 12)
                 let expectedX = direction == .rightToLeft ? usable.maxX - columnWidth - offset : usable.minX + offset
                 try expect(abs(card.frame.width - columnWidth) <= 1 && abs(card.frame.minX - expectedX) <= 1,
-                    "\(direction) row \(index) card \(column) fills its whole equal column: card=\(card.frame), cell=\(cellFrame), row=\(rowFrame), expectedWidth=\(columnWidth), expectedX=\(expectedX)")
+                    "\(direction) row \(index) card \(itemColumn) fills its equal column: card=\(card.frame), clip=\(clipFrame), expectedWidth=\(columnWidth), expectedX=\(expectedX)")
                 try expect(card.frame.insetBy(dx: -1, dy: -1).contains(open.interactionFrame)
                     && card.frame.insetBy(dx: -1, dy: -1).contains(selection.interactionFrame)
                     && selection.interactionFrame.width >= 32 && selection.interactionFrame.height >= 32,
@@ -701,6 +726,32 @@ import SwiftUI
         return data
     }
 
+    // The high-zoom card moves its text beneath the image. Measure the ink in
+    // one rendered line; the total height of a wrapping button can shrink.
+    private static func renderedLineHeight(_ frame: CGRect, in host: NSView) throws -> CGFloat {
+        guard let window = host.window else { throw failure("The title must belong to its fixture window") }
+        let rect = host.convert(window.convertFromScreen(frame), from: nil).intersection(host.bounds).integral
+        guard !rect.isEmpty, let bitmap = host.bitmapImageRepForCachingDisplay(in: rect) else {
+            throw failure("Cannot read the rendered fixture title")
+        }
+        host.cacheDisplay(in: rect, to: bitmap)
+        var run = 0, longest = 0
+        for y in 0..<bitmap.pixelsHigh {
+            var ink = 0
+            for x in 0..<bitmap.pixelsWide {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if max(color.redComponent, color.greenComponent, color.blueComponent) < 0.42 {
+                    ink += 1
+                    if ink >= 3 { break }
+                }
+            }
+            run = ink >= 3 ? run + 1 : 0
+            longest = max(longest, run)
+        }
+        guard longest > 0 else { throw failure("No readable ink inside the title's own frame") }
+        return CGFloat(longest) * rect.height / CGFloat(bitmap.pixelsHigh)
+    }
+
     private static func saveFixtureImage(_ view: NSView, filename: String, directory: URL) throws {
         let bounds = view.bounds.integral
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2),
@@ -724,29 +775,37 @@ import SwiftUI
         // prepend in newest-first order without rebuilding every full grid row.
         state.openLibrary()
         try await settle(view)
-        guard let table = table(in: view), let scroll = table.enclosingScrollView else {
-            throw failure("Default project order needs its native table viewport")
+        guard let table = column(in: view), let scroll = table.scrollView else {
+            throw failure("Default project order needs its native column viewport")
         }
-        let maximumY = max(0, table.bounds.height - scroll.contentView.bounds.height)
+        let maximumY = max(0, (scroll.documentView?.bounds.height ?? 0) - scroll.contentView.bounds.height)
         try expect(maximumY > 500, "The synthetic archive provides a genuinely scrollable viewport")
+        // A user scroll cancels pending semantic navigation. Editing clip
+        // bounds alone does not deliver that native input signal.
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: maximumY * 0.5))
         scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
         try await settle(view)
-        let visible = table.rows(in: table.visibleRect)
-        guard visible.location != NSNotFound else { throw failure("Scrolled project has no visible native rows") }
-        let end = min(table.numberOfRows, NSMaxRange(visible))
-        var anchor: ProjectWorkspaceAX?
-        for index in visible.location..<end {
-            guard let row = table.rowView(atRow: index, makeIfNecessary: false) else { continue }
-            let viewport = table.window!.convertToScreen(scroll.convert(scroll.bounds, to: nil))
-            if let candidate = nodes(in: row).first(where: {
-                ($0.identifier?.hasPrefix("project-preview-capture:") == true
-                    || $0.identifier?.hasPrefix("project-details-capture:") == true)
-                    && $0.isEnabled && $0.supportsAccessiblePress
-                    && $0.interactionFrame.width >= 32 && $0.interactionFrame.height >= 32
-                    && viewport.contains($0.interactionFrame)
-            }) { anchor = candidate; break }
-        }
+        // Direct programmatic clip changes remain supported when no gesture
+        // or semantic navigation owns the viewport. Keep this separate from
+        // the user-input cancellation above rather than relabeling every
+        // native bounds change as a gesture.
+        let directOffset = scroll.contentView.bounds.minY + 7
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: directOffset))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await settle(view)
+        try expect(abs(scroll.contentView.bounds.minY - directOffset) <= 0.5,
+                   "An idle direct programmatic clip adjustment retains its exact seven-point offset")
+        let viewport = view.window!.convertToScreen(scroll.convert(scroll.bounds, to: nil))
+        let anchor = nodes(in: view).first(where: {
+            ($0.identifier?.hasPrefix("project-preview-capture:") == true
+                || $0.identifier?.hasPrefix("project-details-capture:") == true)
+                && $0.isEnabled && $0.supportsAccessiblePress
+                && $0.interactionFrame.width >= 32 && $0.interactionFrame.height >= 32
+                && viewport.contains($0.interactionFrame)
+        })
         guard let anchor, let identifier = anchor.identifier else { throw failure("No fully visible capture anchor in the scrolled project") }
         let initialFrame = anchor.frame
         var maximumRows = try checkNativeRows(view, itemCount: existingCount)
@@ -758,9 +817,9 @@ import SwiftUI
             publications.stop()
             try expect(!zip(publications.snapshots, publications.snapshots.dropFirst()).contains { $0 == $1 },
                 "An arrival with still-valid checked identities does not republish an identical project presentation")
-            guard let currentTable = self.table(in: view), currentTable === table,
+            guard let currentTable = self.column(in: view), currentTable === table,
                   let current = nodes(in: view).first(where: { $0.identifier == identifier }) else {
-                throw failure("Arrival \(index) replaced the native table or recycled the visible anchor")
+                throw failure("Arrival \(index) replaced the native column or recycled the visible anchor")
             }
             let viewport = table.window!.convertToScreen(scroll.convert(scroll.bounds, to: nil))
             try expect(viewport.intersects(current.frame), "Arriving capture \(index) keeps the same card visible")
@@ -775,6 +834,48 @@ import SwiftUI
     private static func menuItems(_ menu: NSMenu) -> [NSMenuItem] {
         menu.items.flatMap { [$0] + ($0.submenu.map(menuItems) ?? []) }
     }
+
+    /// BoardView supplies this host in the app. Exercise the inline Bubble
+    /// panel's own accessibility descendants, never an overlapping grid button
+    /// or an artificial NSMenu assembled from production action names.
+    private static func bubbleMenuButtons(_ panel: ProjectWorkspaceAX) -> [ProjectWorkspaceAX] {
+        var visited = Set<ObjectIdentifier>()
+        var buttons: [ProjectWorkspaceAX] = []
+        func visit(_ value: Any, depth: Int) {
+            guard depth < 40, let object = value as? NSObject,
+                  visited.insert(ObjectIdentifier(object)).inserted else { return }
+            let node = ProjectWorkspaceAX(object: object)
+            if node.role == "AXButton" { buttons.append(node) }
+            node.children.forEach { visit($0, depth: depth + 1) }
+        }
+        visit(panel.object, depth: 0)
+        return buttons
+    }
+
+    private static func openBubbleMenu(_ host: NSView, id: String, containing title: String) async throws
+        -> (trigger: ProjectWorkspaceAX, panel: ProjectWorkspaceAX, buttons: [ProjectWorkspaceAX]) {
+        try expect(!nodes(in: host).contains { $0.identifier == "bubble-action-menu" },
+            "Opening \(id) starts with no lingering Bubble action menu")
+        let trigger = try await find(id, in: host)
+        try expect(trigger.isEnabled && trigger.press(), "Bubble \(id) opens through its real accessible trigger")
+        let panel = try await find("bubble-action-menu", in: host)
+        let buttons = bubbleMenuButtons(panel)
+        try expect(buttons.contains { $0.label == title },
+            "Bubble \(id) exposes the requested real action \(title); observed: \(buttons.map(\.label))")
+        return (trigger, panel, buttons)
+    }
+
+    private static func menuTitles(_ host: NSView, id: String, containing title: String) async throws -> [String] {
+        guard rounded else { return menuItems(try await nativeMenu(host, id: id, containing: title)).map(\.title) }
+        let menu = try await openBubbleMenu(host, id: id, containing: title)
+        let titles = menu.buttons.map(\.label)
+        try expect(menu.trigger.press(), "The Bubble \(id) trigger dismisses its inspection-only menu")
+        try await settle(host)
+        try expect(!nodes(in: host).contains { $0.identifier == "bubble-action-menu" },
+            "Inspecting \(id) leaves no menu open and dispatches no action")
+        return titles
+    }
+
     private static func nativeMenu(_ host: NSView, id: String, containing title: String) async throws -> NSMenu {
         let target = try await find(id, in: host), tracking = ProjectMenuTracking(window: host.window)
         let center = NotificationCenter.default
@@ -789,8 +890,10 @@ import SwiftUI
         let timer = Timer(timeInterval: 0.02, repeats: true) { _ in MainActor.assumeIsolated { tracking.cancel() } }
         RunLoop.main.add(timer, forMode: .common); RunLoop.main.add(timer, forMode: .eventTracking)
         defer { timer.invalidate(); center.removeObserver(began); center.removeObserver(ended) }
-        var accepted = target.actions.contains("AXShowMenu") ? target.showMenu() : false
-        if !accepted && tracking.menus.isEmpty && target.actions.contains("AXPress") { accepted = target.press() }
+        // Modern SwiftUI AXMenuButton actions remain available even when
+        // the legacy AXActionNames array is empty on this macOS version.
+        var accepted = target.showMenu()
+        if !accepted && tracking.menus.isEmpty { accepted = target.press() }
         if !accepted && tracking.menus.isEmpty {
             guard let window = host.window else { throw NSError(domain: "ProjectWorkspaceViewTests", code: 8) }
             let frame = target.interactionFrame, point = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
@@ -814,7 +917,10 @@ import SwiftUI
         try await settle(host)
         guard let menu = tracking.menus.first(where: { menuItems($0).contains { $0.title == title } }) else {
             throw NSError(domain: "ProjectWorkspaceViewTests", code: 10,
-                userInfo: [NSLocalizedDescriptionKey: "\(id) must expose the real native menu containing \(title)"])
+                userInfo: [NSLocalizedDescriptionKey: "\(id) must expose the real native menu containing \(title); "
+                    + "actionAccepted=\(accepted), timedOut=\(tracking.timedOut), target=\(type(of: target.object)), "
+                    + "legacyActions=\(target.actions), observedMenus="
+                    + tracking.menus.map { menuItems($0).map(\.title).joined(separator: " | ") }.joined(separator: "; ")])
         }
         try expect(!tracking.timedOut && tracking.ended.contains(ObjectIdentifier(menu)), "Actual \(id) menu closes before item dispatch")
         return menu
@@ -824,6 +930,25 @@ import SwiftUI
         defer { diagnosticStage = previousStage; diagnosticMenuAction = previousAction }
         diagnosticStage = "menu:\(id):\(title):open"
         diagnosticMenuAction = nil
+        if rounded {
+            let menu = try await openBubbleMenu(host, id: id, containing: title)
+            guard let item = menu.buttons.first(where: { $0.label == title }), let window = host.window else {
+                throw failure("Bubble \(id) needs its actual \(title) action in the fixture window")
+            }
+            try expect(item.isEnabled && item.supportsAccessiblePress && item.frame.width > 0 && item.frame.height > 0
+                && menu.panel.frame.insetBy(dx: -1, dy: -1).contains(item.frame)
+                && window.convertToScreen(host.bounds).insetBy(dx: -1, dy: -1).contains(item.interactionFrame),
+                "Bubble menu destination \(title) remains visible, enabled and actionable inside its panel")
+            diagnosticStage = "menu:\(id):\(title):dispatch"
+            let actionStart = ContinuousClock.now
+            try expect(item.press(), "Bubble menu destination \(title) performs its real accessibility action")
+            diagnosticMenuAction = ContinuousClock.now - actionStart
+            diagnosticStage = "menu:\(id):\(title):after-action"
+            try await settle(host)
+            try expect(!nodes(in: host).contains { $0.identifier == "bubble-action-menu" },
+                "Selecting \(title) dismisses the Bubble action menu")
+            return
+        }
         let menu = try await nativeMenu(host, id: id, containing: title)
         guard let item = menuItems(menu).first(where: { $0.title == title }), let owner = item.menu else {
             throw NSError(domain: "ProjectWorkspaceViewTests", code: 11)
@@ -838,18 +963,199 @@ import SwiftUI
     }
     private static func scrollToStart(_ view: NSView) async throws {
         try await settle(view)
-        guard let table = table(in: view), let scroll = table.enclosingScrollView else { throw failure("Missing native project table") }
+        guard let table = column(in: view), let scroll = table.scrollView else { throw failure("Missing native project table") }
         // A deliberate scroll must send the native live-scroll lifecycle;
         // otherwise the production arrival-protection coordinator correctly
         // restores its still-active insertion anchor over this programmatic move.
         NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
-        table.scrollRowToVisible(0)
+        reveal(0, in: table)
         scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView)
         NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
         try await settle(view)
     }
 
+    private static func checkResizeInvalidation() async throws {
+        var browserModes: [Bool] = []
+        var columnCounts: [Int] = []
+        let split = ProjectBrowserSplit { expanded in
+            let _ = browserModes.append(expanded)
+            ProjectGridColumns(compact: false) { columns in
+                let _ = columnCounts.append(columns)
+                Color.clear
+            }
+        } inspector: { _ in Color.clear }
+        let host = NSHostingView(rootView: split)
+        host.sizingOptions = []
+        host.autoresizingMask = [.width, .height]
+        let window = ProjectWorkspaceFixtureWindow(
+            contentRect: NSRect(x: -20_000, y: -20_000, width: 540, height: 420),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        try await settle(host)
+        try expect(browserModes.last == false && columnCounts.last == 2,
+                   "The starting project width displays two columns without an inspector")
+        let initialBrowserCount = browserModes.count, initialGridCount = columnCounts.count
+        for delta in 1...24 {
+            window.setContentSize(CGSize(width: 540 + delta, height: 420 + delta))
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(4))
+        }
+        try await settle(host)
+        try expect(browserModes.count == initialBrowserCount && columnCounts.count == initialGridCount,
+                   "24 distinct sizes inside one column range perform no browser or project-grid rebuilds; " +
+                   "observed \(browserModes.count - initialBrowserCount) and \(columnCounts.count - initialGridCount)")
+        window.setContentSize(CGSize(width: 701, height: 444))
+        try await settle(host)
+        try expect(browserModes.last == true && columnCounts.last == 1,
+                   "Opening the inspector regroups the retained grid using its actual pane width")
+        window.setContentSize(CGSize(width: 700, height: 444))
+        try await settle(host)
+        try expect(browserModes.last == false && columnCounts.last == 2,
+                   "Returning to the breakpoint restores the full two-column browser")
+    }
+
+    // SwiftUI can propagate a container identifier to its native descendants.
+    // Match named actionable buttons only inside this isolated review host.
+    private static func findExportReviewAction(_ title: String, in view: NSView) async throws -> ProjectWorkspaceAX {
+        for _ in 0..<6 {
+            if let node = nodes(in: view).first(where: {
+                $0.role == "AXButton" && $0.supportsAccessiblePress
+                    && ($0.label == title || $0.valueText == title)
+                    && $0.frame.width > 0 && $0.frame.height > 0
+            }) { return node }
+            try await settle(view)
+        }
+        let buttons = nodes(in: view).filter { $0.role == "AXButton" }
+        throw failure("Missing review action " + title + "; buttons: " + buttons.map {
+            $0.label + " [" + $0.valueText + "] id=" + ($0.identifier ?? "nil")
+        }.joined(separator: "; "))
+    }
+
+    private static func checkExportReview() async throws {
+        let host = NSHostingView(rootView: AnyView(EmptyView()))
+        host.sizingOptions = []; host.autoresizingMask = [.width, .height]
+        let window = ProjectWorkspaceFixtureWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 480, height: 500),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; window.orderBack(nil)
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        // This fixture now precedes the main workspace fixture. Initialize the
+        // process's virtual SwiftUI AX tree before looking up review controls.
+        let activation = await Task.detached {
+            let process = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+            AXUIElementSetMessagingTimeout(process, 3)
+            var windows: CFTypeRef?
+            return AXUIElementCopyAttributeValue(process, kAXWindowsAttribute as CFString, &windows)
+        }.value
+        try expect(activation == .success, "Own-process accessibility activates for the isolated export review")
+        var copied: String?, decisions: [Bool] = []
+        let row = ExportReviewRow(id: "approved-reference", title: "Approved proposal", filename: "Proposal.txt",
+            detail: "Reference details only · Historical file was not retained", approval: "Approved 19 November", problem: nil)
+        for width: CGFloat in [380, 760] {
+            window.setContentSize(NSSize(width: width, height: 500))
+            host.rootView = AnyView(ExportReviewContent(title: "Review export", scope: "Selected items · Fictional project",
+                rows: [row], brief: "Exact reviewed brief", includedDetails: "Only Proposal.txt and the listed metadata.",
+                copy: { copied = $0 }, finish: { decisions.append($0) }).id(width))
+            try await settle(host)
+            let confirm = try await findExportReviewAction("Export included items", in: host)
+            let copy = try await findExportReviewAction("Copy brief", in: host)
+            let cancel = try await findExportReviewAction("Cancel", in: host)
+            try expect(confirm.isEnabled && confirm.frame.minX >= copy.frame.maxX - 1
+                && confirm.frame.maxX <= window.frame.maxX + 1 && cancel.frame.maxX <= confirm.frame.minX + 1,
+                "Export review keeps Copy, Cancel and Export separate within a \(Int(width))-point window")
+            try expect(copy.press(), "Copy brief is available before export")
+            try await settle(host)
+            try expect(copied == "Exact reviewed brief" && decisions.isEmpty, "Copy uses the reviewed brief and does not export or close")
+        }
+        let blocked = ExportReviewRow(id: "missing-copy", title: "Missing proposal", filename: "Proposal.pdf",
+            detail: "Saved copy", approval: "Approved 19 November", problem: "Saved copy unavailable.")
+        host.rootView = AnyView(ExportReviewContent(title: "Review export", scope: "Selected items", rows: [blocked],
+            brief: "Missing proposal", includedDetails: "The copy is unavailable.", copy: { copied = $0 }, finish: { decisions.append($0) }))
+        try await settle(host)
+        let confirm = try await findExportReviewAction("Export included items", in: host)
+        try expect(!confirm.isEnabled, "A missing reviewed file disables incomplete ZIP export")
+        let cancel = try await findExportReviewAction("Cancel", in: host)
+        try expect(cancel.press(), "An unavailable-copy review remains cancellable")
+        try expect(decisions == [false], "Cancelling an unavailable-copy review never accepts export")
+        let liveReview = Task { @MainActor in
+            try await ProjectExportReview.confirm(parent: window, title: "Cancellation fixture", scope: "Selected items",
+                rows: [row], brief: "Fictional review", includedDetails: "Only the listed fictional item.")
+        }
+        for _ in 0..<40 where window.attachedSheet == nil { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(window.attachedSheet != nil, "The real review sheet opens before its caller is cancelled")
+        liveReview.cancel()
+        var sheetCancelled = false
+        do { _ = try await liveReview.value } catch is CancellationError { sheetCancelled = true }
+        try expect(sheetCancelled && window.attachedSheet == nil,
+            "Cancelling the caller closes only its review sheet and cannot return export acceptance")
+    }
+
+    private static func checkNonKeyExportReview() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinNonKeyExport-" + UUID().uuidString)
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { store.cancelArchiveRepair(); try? FileManager.default.removeItem(at: root) }
+        let capture = try store.createNote(text: "A fictional caption for an accessible export.", projectName: "Fictional export")
+        let document = try ProjectWorkspaceExport.document(project: nil, captures: [capture], store: store, scope: .selection)
+        let entries = [ShelfExportEntry(name: "Caption.txt", source: nil, text: capture.originalText)]
+        let frame = NSRect(x: -20_000, y: -20_000, width: 480, height: 500)
+        let workspace = DailyCapturePanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                                          backing: .buffered, defer: false)
+        workspace.cameraStageDisplayFrame = frame
+        workspace.isReleasedWhenClosed = false
+        workspace.contentView = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        workspace.orderBack(nil)
+        defer { workspace.orderOut(nil); workspace.contentView = nil; workspace.close() }
+
+        for fileOnly in [false, true] {
+            workspace.resignKey()
+            try expect(workspace.isVisible && !workspace.isKeyWindow && NSApp.keyWindow !== workspace
+                       && NSApp.mainWindow !== workspace,
+                       "The real nonactivating workspace is visible without key/main ownership")
+            let review = Task { @MainActor in
+                if fileOnly { return try await ProjectExportReview.files(entries, scope: "Fictional files") != nil }
+                return try await ProjectExportReview.present(document) != nil
+            }
+            for _ in 0..<100 where workspace.attachedSheet == nil { try await Task.sleep(for: .milliseconds(20)) }
+            guard let sheet = workspace.attachedSheet else {
+                review.cancel()
+                _ = try? await review.value
+                throw failure("Default export review did not find the visible non-key workspace")
+            }
+            try expect(sheet.sheetParent === workspace, "Default document and file review attach to the actual workspace")
+            workspace.endSheet(sheet, returnCode: .cancel)
+            let accepted = try await review.value
+            try expect(!accepted && workspace.attachedSheet == nil,
+                       "Cancelling the non-key workspace review releases its sheet without accepting an export")
+        }
+
+        let existing = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                               styleMask: [.titled], backing: .buffered, defer: false)
+        existing.isReleasedWhenClosed = false
+        workspace.beginSheet(existing, completionHandler: nil)
+        defer { workspace.endSheet(existing); existing.close() }
+        for fileOnly in [false, true] {
+            var blocked = false
+            do {
+                if fileOnly { _ = try await ProjectExportReview.files(entries, scope: "Blocked fictional files") }
+                else { _ = try await ProjectExportReview.present(document) }
+            } catch ShelfExportError.failed { blocked = true }
+            try expect(blocked && workspace.attachedSheet === existing,
+                       "A real workspace sheet remains attached and blocks a second export review")
+        }
+    }
+
     private static func run() async throws {
+        if CommandLine.arguments.contains("--final-reflow-only") {
+            try await checkDeepFinalZoomReflow()
+            return
+        }
+        try await checkExportReview()
+        try await checkNonKeyExportReview()
+        try await checkResizeInvalidation()
+        try await checkBoundedColumnLifecycle()
+        try await checkDeepFinalZoomReflow()
         let watchdog = DispatchWorkItem {
             FileHandle.standardError.write(Data("FAIL: Project workspace view QA exceeded 90 seconds\n".utf8))
             _exit(124)
@@ -929,7 +1235,10 @@ import SwiftUI
         var preparedExports: [ProjectWorkspaceExportDocument] = []
         var exportDestination: URL?
         let projectRoot = ProjectWorkspaceView(state: state, project: project, pasteboard: clipboard,
-            chooseExportDestination: { document in preparedExports.append(document); return exportDestination })
+            chooseExportDestination: { document in preparedExports.append(document); return exportDestination },
+            reviewDocument: { try await ProjectWorkspaceExport.prepareForReview($0).document })
+            .daBinBubbleMenuHost()
+            .coordinateSpace(.named(BubbleMenuCoordinateSpace.board))
             .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2).preferredColorScheme(.light)
             .transaction { $0.animation = nil; $0.disablesAnimations = true }
         let hosting = NSHostingView(rootView: projectRoot.environment(\.layoutDirection, .leftToRight))
@@ -972,8 +1281,8 @@ import SwiftUI
         try expect(!nodes(in: hosting).contains { $0.identifier == "project-make-tasks" && $0.frame.width > 0 },
                    "Bulk conversion controls remain hidden until selection")
         let filePreview = try await find("project-preview-" + imageID, in: hosting)
-        let expectedPreviewHeight = bubble ? min(86, filePreview.frame.width / 1.5) : min(260, max(160, filePreview.frame.width * 0.67))
-        try expect(filePreview.frame.width >= 32 && filePreview.frame.height >= (bubble ? 32 : 160)
+        let expectedPreviewHeight = rounded ? min(86, filePreview.frame.width / 1.5) : min(260, max(160, filePreview.frame.width * 0.67))
+        try expect(filePreview.frame.width >= 32 && filePreview.frame.height >= (rounded ? 32 : 160)
             && abs(filePreview.frame.height - expectedPreviewHeight) < 1,
                    "Grid file preview leads with a bounded content area sized to two-thirds of its actual width: \(filePreview.frame)")
         let notePreview = try await find("project-details-" + noteID, in: hosting)
@@ -992,6 +1301,7 @@ import SwiftUI
         try await checkExportAction(in: hosting, selectedCount: 2)
         try await press("project-export", in: hosting, message: "The same export action directly prepares the selected items")
         try await settle(hosting)
+        try await waitForPreparedExportCount(1, actual: preparedExports.count)
         try expect(preparedExports.count == 1 && preparedExports.last?.scope == .selection
             && preparedExports.last?.itemCount == 2 && preparedExports.last?.notes == nil
             && Set(preparedExports.last?.items.map(\.id) ?? []) == Set([image.id, text.id]),
@@ -1005,9 +1315,11 @@ import SwiftUI
         exportDestination = selectedZIP
         try await press("project-export", in: hosting,
             message: "Checked image, text and live notes export directly to one selected ZIP")
+        try await waitForPreparedExportCount(2, actual: preparedExports.count)
         exportDestination = nil
         try expect(preparedExports.count == 2 && preparedExports.last?.scope == .selection
-            && preparedExports.last?.itemCount == 3 && preparedExports.last?.notes == liveNote.text,
+            && preparedExports.last?.itemCount == 3 && preparedExports.last?.notes == liveNote.text
+            && Set(preparedExports.last?.items.map(\.id) ?? []) == Set([image.id, text.id]),
             "Native selected export prepares exactly the three checked items")
         guard let writtenSelection = preparedExports.last else { throw failure("Native selected ZIP document missing") }
         try await checkWrittenSelection(selectedZIP, in: hosting, document: writtenSelection,
@@ -1018,8 +1330,8 @@ import SwiftUI
         try await clearSelection(in: hosting, state: state, project: project)
         try await checkExportAction(in: hosting)
 
-        let actionMenu = try await nativeMenu(hosting, id: "project-actions", containing: "Select all")
-        try expect(!menuItems(actionMenu).contains { ["Open folder", "Paste into project", "Add files…"].contains($0.title) },
+        let actionTitles = try await menuTitles(hosting, id: "project-actions", containing: "Select all")
+        try expect(!actionTitles.contains { ["Open folder", "Paste into project", "Add files…"].contains($0) },
                    "Project actions do not duplicate the folder or input controls")
         try await selectMenu(hosting, id: "project-actions", title: "Select all")
         try expect(state.projectPresentation[project]?.selectedIDs == Set(initialOrder), "Select all includes the complete project and live note, never other projects")
@@ -1027,6 +1339,7 @@ import SwiftUI
         try await press("project-export", in: hosting,
             message: "Explicitly selecting all exports all checked items through the selection-only button")
         try await settle(hosting)
+        try await waitForPreparedExportCount(3, actual: preparedExports.count)
         try expect(preparedExports.count == 3 && preparedExports.last?.scope == .selection
             && preparedExports.last?.itemCount == 1_002 && preparedExports.last?.notes == liveNote.text
             && preparedExports.last?.items.prefix(2).map(\.id) == [image.id, text.id],
@@ -1061,6 +1374,7 @@ import SwiftUI
         try await checkExportAction(in: hosting, selectedCount: 1)
         try await press("project-export", in: hosting, message: "Filtered selection uses the same clearly scoped export action")
         try await settle(hosting)
+        try await waitForPreparedExportCount(4, actual: preparedExports.count)
         try expect(preparedExports.count == 4 && preparedExports.last?.scope == .selection
             && preparedExports.last?.itemCount == 1 && preparedExports.last?.items.first?.id == image.id
             && preparedExports.last?.notes == nil,
@@ -1069,8 +1383,8 @@ import SwiftUI
             expected: [.capture(image)], store: store)
         try await selectMenu(hosting, id: "project-filter-menu", title: "Clear type filter")
         try expect(state.projectPresentation[project]?.selectedIDs.isEmpty == true, "Changing filters clears hidden selection")
-        let unfilteredMenu = try await nativeMenu(hosting, id: "project-filter-menu", containing: "Files")
-        try expect(!menuItems(unfilteredMenu).contains { $0.title == "All" || $0.title == "Clear type filter" },
+        let unfilteredTitles = try await menuTitles(hosting, id: "project-filter-menu", containing: "Files")
+        try expect(!unfilteredTitles.contains { $0 == "All" || $0 == "Clear type filter" },
             "The unfiltered project menu has no redundant All or permanent Clear choice")
         let retainedTypeDate = state.projectPresentation[project]?.selectedDateRange
         let retainedTypeProject = state.libraryProject, retainedTypeQuery = state.query
@@ -1116,7 +1430,7 @@ import SwiftUI
             if width == 320 { try saveFixtureImage(hosting, filename: "project-grid-narrow@2x.png", directory: fixtures) }
         }
 
-        if bubble {
+        if rounded {
             try await checkBubbleStackNavigation(hosting, window: window, state: state, project: project)
         } else {
             let compactToggle = try await find("project-view-toggle", in: hosting)
@@ -1150,7 +1464,8 @@ import SwiftUI
         state.projectPresentation[project, default: ProjectNavigationPresentation()].selectedIDs = []
         try await settle(hosting)
         let activations: [(NSEvent.ModifierFlags, Int)] = [(.command, 1), ([], 1), ([], 2)]
-        for (modifiers, clickCount) in activations {
+        var eventNumber = 1200
+        for (modifiers, numberOfClicks) in activations {
             // The outer card is the stable AX container; SwiftUI can merge
             // its nested content container. Eight points lies inside the
             // rounded card's 12-point padding, below/left of its child controls.
@@ -1166,25 +1481,38 @@ import SwiftUI
                        && controls.allSatisfy { !$0.interactionFrame.contains(screenPoint) },
                        "The padding probe is visible inside the outer card and outside selection, menu and Open controls")
             let point = window.convertPoint(fromScreen: screenPoint)
-            let timestamp = ProcessInfo.processInfo.systemUptime
-            let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: modifiers,
-                timestamp: timestamp, windowNumber: window.windowNumber, context: nil,
-                eventNumber: modifiers.isEmpty ? 1202 : 1200, clickCount: clickCount, pressure: 1)!
-            let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: modifiers,
-                timestamp: timestamp + 0.01, windowNumber: window.windowNumber, context: nil,
-                eventNumber: modifiers.isEmpty ? 1203 : 1201, clickCount: clickCount, pressure: 0)!
             let dragSources = nodes(in: hosting).compactMap { $0.object as? NativeContentDragView }
-            try expect(!dragSources.contains { $0.acceptsContentDrag(down) },
-                       "Empty card padding cannot accidentally exercise a content-drag surface")
-            NSApp.postEvent(up, atStart: true); NSApp.sendEvent(down)
+            // Deliver the two clicks as one gesture. Looking up AX controls and
+            // settling the inspector between its presses can exceed the user's
+            // double-click interval. Each press and release has its own number.
+            let timestamp = ProcessInfo.processInfo.systemUptime
+            let interval = min(0.05, NSEvent.doubleClickInterval / 3)
+            for clickCount in 1...numberOfClicks {
+                let pressedAt = timestamp + Double(clickCount - 1) * interval
+                let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: modifiers,
+                    timestamp: pressedAt, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: eventNumber, clickCount: clickCount, pressure: 1)!
+                let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: modifiers,
+                    timestamp: pressedAt + interval / 2, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: eventNumber + 1, clickCount: clickCount, pressure: 0)!
+                eventNumber += 2
+                try expect(!dragSources.contains { $0.acceptsContentDrag(down) },
+                           "Empty card padding cannot accidentally exercise a content-drag surface")
+                // Let the real application loop establish currentEvent. Direct
+                // sendEvent calls from this async task can retain the previous
+                // activation's modifiers/click count instead of this press.
+                NSApp.postEvent(up, atStart: true)
+                NSApp.postEvent(down, atStart: true)
+                try await Task.sleep(for: .milliseconds(10))
+            }
             try await settle(hosting)
             if modifiers.contains(.command) {
                 try expect(state.route == .library && state.projectPresentation[project]?.selectedIDs == [textID],
                     "Command-clicking empty card padding selects exactly that item without opening it")
-            } else if clickCount == 1 {
+            } else if numberOfClicks == 1 {
                 try expect(state.route == .library && state.projectPresentation[project]?.previewedItemID == textID
                     && state.projectPresentation[project]?.selectedIDs == [textID],
-                    "A wide single click previews without navigating or changing the checked cards")
+                    "A wide single click previews without navigating or changing the checked cards; route=\(state.route), preview=\(String(describing: state.projectPresentation[project]?.previewedItemID)), selected=\(String(describing: state.projectPresentation[project]?.selectedIDs)), expected=\(textID), modifiers=\(modifiers.rawValue), point=\(point), frame=\(card.frame)")
                 _ = try await find("explorer-inspector-title", in: hosting)
             } else {
                 try expect(state.route == .detail && state.selectedCapture?.id == text.id,
@@ -1196,6 +1524,17 @@ import SwiftUI
         try await settle(hosting)
         // Text details are local navigation; never press a file/link opener in QA.
         let textPreview = try await find("project-details-" + textID, in: hosting)
+        // An accessibility request is not a continuation of the prior mouse
+        // gesture. Model its non-mouse event context before invoking AXPress.
+        guard let accessibilityEvent = NSEvent.otherEvent(with: .applicationDefined, location: .zero,
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, subtype: 0, data1: 0, data2: 0) else {
+            throw failure("Could not create the accessibility activation context")
+        }
+        NSApp.postEvent(accessibilityEvent, atStart: true)
+        try await settle(hosting)
+        try expect(NSApp.currentEvent?.type != .leftMouseDown && NSApp.currentEvent?.type != .leftMouseUp,
+            "AXPress uses a non-mouse activation context")
         try expect(textPreview.press(), "Text preview activates its real local navigation action")
         try await settle(hosting)
         try expect(state.route == .detail && state.selectedCapture?.id == text.id,
@@ -1213,8 +1552,28 @@ import SwiftUI
         maximumRows = max(maximumRows, try checkNativeRows(hosting, itemCount: 1_006))
         state.projectPresentation[project, default: ProjectNavigationPresentation()].viewport = nil
         try await scrollToStart(hosting)
-        let itemMenu = try await nativeMenu(hosting, id: "project-more-" + imageID, containing: "Open details")
-        try expect(!menuItems(itemMenu).contains { ["Move earlier", "Move later", "My order"].contains($0.title) },
+        let actionsID = "project-more-" + imageID
+        let itemTitles: [String]
+        if rounded {
+            let trigger = try await find(actionsID, in: hosting)
+            try expect(trigger.press(), "Project card actions open with an accessible press")
+            let menu = try await find("bubble-action-menu", in: hosting)
+            let buttons = nodes(in: hosting).filter {
+                $0.role == "AXButton" && menu.frame.insetBy(dx: -1, dy: -1).contains($0.frame)
+            }
+            let details = buttons.first { $0.label == "Open details" }
+            try expect(details?.isEnabled == true && details?.supportsAccessiblePress == true,
+                "The in-card menu exposes the project detail action")
+            itemTitles = buttons.map(\.label)
+            try expect(trigger.press(), "The same upper-right button dismisses the item menu")
+            try await settle(hosting)
+            try expect(!nodes(in: hosting).contains { $0.identifier == "bubble-action-menu" },
+                "Dismissing item actions returns to the project grid")
+        } else {
+            let itemMenu = try await nativeMenu(hosting, id: actionsID, containing: "Open details")
+            itemTitles = menuItems(itemMenu).map(\.title)
+        }
+        try expect(itemTitles.allSatisfy { !["Move earlier", "Move later", "My order"].contains($0) },
             "Item actions no longer offer manual reordering")
         try await checkExportAction(in: hosting)
         try await selectMenu(hosting, id: "project-actions", title: "Select all")
@@ -1224,6 +1583,7 @@ import SwiftUI
         try await settle(hosting)
         let arrivingIDs = store.captures.filter { $0.originalText?.hasPrefix("Fictional arriving automatic capture ") == true }
             .sorted { $0.capturedAt > $1.capturedAt }.map(\.id)
+        try await waitForPreparedExportCount(5, actual: preparedExports.count)
         try expect(preparedExports.count == 5 && preparedExports.last?.scope == .selection
             && preparedExports.last?.itemCount == 1_006
             && preparedExports.last?.items.prefix(4).map(\.id) == arrivingIDs,
@@ -1237,13 +1597,16 @@ import SwiftUI
         let restoredOrder = arrivingIDs.map { "capture:" + $0.uuidString }
             + [imageID, textID, noteID] + seeded.dropFirst().map { "capture:" + $0.id.uuidString }
         let restoredIDs = Set(restoredOrder)
+        // Compact Bubble packs adjacent text captures in pairs. The four arrivals
+        // precede one image, one isolated text capture, live notes, then the rest of the seed.
+        let expectedNarrowRows = rounded ? (arrivingIDs.count + 1) / 2 + 3 + seeded.count / 2 : restoredIDs.count
         try expect(restoredOrder.count == 1_006 && restoredIDs.count == 1_006,
                    "The restoration oracle includes every original, arrival and live note exactly once")
         fputs("RANGE_RESTORE: narrowing 1006 selected items to 320 points\n", stderr)
         window.setContentSize(CGSize(width: 320, height: 760)); try await settle(hosting)
-        try expect(table(in: hosting)?.numberOfRows == 1_006
+        try expect(column(in: hosting)?.logicalRowIDs.count == expectedNarrowRows
             && state.projectPresentation[project]?.selectedIDs == restoredIDs,
-            "Before filtering, the narrow native table and exact selection include all 1006 items")
+            "Before filtering, the narrow native column has the expected rows for all 1006 selected items")
         fputs("RANGE_RESTORE: selecting empty Tasks filter\n", stderr)
         let filterPublications = ProjectPresentationPublicationTrace(state: state, project: project)
         try await selectMenu(hosting, id: "project-filter-menu", title: "Tasks")
@@ -1258,7 +1621,7 @@ import SwiftUI
                 "The published Tasks snapshot already clears checked IDs and anchor while retaining viewport, focus and date state")
         }
         try expect(state.projectPresentation[project]?.filterRawValue == "Tasks", "Narrow native menu reaches the formerly hidden Tasks filter")
-        try expect(table(in: hosting)?.numberOfRows == 1
+        try expect(column(in: hosting)?.logicalRowIDs.count == 1
             && state.projectPresentation[project]?.selectedIDs.isEmpty == true
             && state.projectPresentation[project]?.selectionAnchor == nil,
             "Empty Tasks has exactly its one empty-state row and removes every hidden selected identity and anchor")
@@ -1279,9 +1642,9 @@ import SwiftUI
         try expect(state.projectPresentation[project]?.filterRawValue == "All"
             && state.projectPresentation[project]?.dateFilter == .anytime
             && state.projectPresentation[project]?.selectedDateRange == nil, "Reset restores both All types and Any date")
-        try expect(table(in: hosting)?.numberOfRows == 1_006
+        try expect(column(in: hosting)?.logicalRowIDs.count == expectedNarrowRows
             && state.projectPresentation[project]?.selectedIDs.isEmpty == true,
-            "Reset restores all 1006 narrow native rows without reviving hidden selection")
+            "Reset restores every compact row without reviving hidden selection")
         try saveFixtureImage(hosting, filename: "project-filter-menu-narrow@2x.png", directory: fixtures)
         fputs("RANGE_RESTORE: restoring three columns beside the inspector\n", stderr)
         window.setContentSize(CGSize(width: 1_800, height: 760)); try await settle(hosting)
@@ -1300,6 +1663,7 @@ import SwiftUI
         let exportsBeforeRestoration = preparedExports.count
         try await press("project-export", in: hosting, message: "Restored selection exports its full ordered membership")
         try await settle(hosting)
+        try await waitForPreparedExportCount(exportsBeforeRestoration + 1, actual: preparedExports.count)
         try expect(preparedExports.count == exportsBeforeRestoration + 1
             && preparedExports.last?.scope == .selection
             && preparedExports.last?.orderedItemIDs == restoredOrder
@@ -1324,6 +1688,16 @@ import SwiftUI
         let summary = clipboard.string(forType: .string) ?? ""
         try expect(summary.contains(project) && summary.contains(text.title) && summary.contains(image.title)
             && !summary.contains(other.originalText ?? "UNRELATED"), "Copy summary includes the selected project content and excludes unrelated captures")
+        let checkedBeforeProjectExport = state.projectPresentation[project]?.selectedIDs
+        let exportsBeforeProject = preparedExports.count
+        try await selectMenu(hosting, id: "project-actions", title: "Export project as ZIP…")
+        try await waitForPreparedExportCount(exportsBeforeProject + 1, actual: preparedExports.count)
+        let complete = preparedExports.last
+        let activeProjectIDs = Set(ProjectWorkspaceContents.captures(in: project, from: state.activeCaptures).map(\.id))
+        try expect(complete?.scope == .project && Set(complete?.items.map(\.id) ?? []) == activeProjectIDs
+            && complete?.notes == state.workspace.scratchpad(project: project)
+            && state.projectPresentation[project]?.selectedIDs == checkedBeforeProjectExport,
+            "The explicit project export includes the full active project without changing the checked cards")
         try await clearSelection(in: hosting, state: state, project: project)
         try await press("project-open-folder", in: hosting, message: "Open the folder directly from the project toolbar")
         try expect(openedFolders.count == 1 && openedFolders[0].path.hasPrefix(root.path), "Open folder resolves only the selected fictional project's local archive")
@@ -1409,6 +1783,214 @@ import SwiftUI
         print("PASS: \(checks) project workspace UI checks; 1,000 synthetic text captures plus image and editable project note; retained-host live zoom, observable edits and replacement identities; native mixed-selection drag payloads on a private pasteboard; no personal archive, network, general clipboard or external opening. At most \(maximumRows) simultaneously materialized native rows.")
     }
 
+    /// Exercise pending navigation and mutation ownership in the real grouped
+    /// SwiftUI container, including cancellation before a deep row mounts.
+    private static func checkBoundedColumnLifecycle() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinBoundedColumnQA-\(UUID())")
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        defer { store.cancelArchiveRepair(); try? FileManager.default.removeItem(at: root) }
+        let model = BoundedColumnFixtureModel(store: store)
+        let host = NSHostingView(rootView: BoundedColumnFixture(model: model))
+        host.frame = NSRect(x: 0, y: 0, width: 600, height: 480); host.sizingOptions = []
+        let window = ProjectWorkspaceFixtureWindow(contentRect: host.frame.offsetBy(dx: -10_000, dy: -10_000),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        window.orderFront(nil); try await settle(host)
+        model.target = "fixture-row-2500"; try await settle(host)
+        guard let viewport = column(in: host), let scroll = viewport.scrollView,
+              let row = viewport.materializedRows["fixture-row-2500"] else {
+            throw failure("The real bounded column must materialize a deep identity")
+        }
+        try expect(viewport.logicalRowIDs.count == 5_000 && viewport.materializedRows.count < 100,
+            "A deep 5,000-row jump keeps every logical row and fewer than100 actual row markers")
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: row.minY + 37)); scroll.reflectScrolledClipView(scroll.contentView)
+        try await settle(host)
+        let original = WorkspaceZoomScrollAnchors.remember(near: viewport)
+        try expect(original?.itemID == "fixture-row-2500" && abs((original?.offset ?? 0) - 37) <= 0.5,
+            "The native clip records a real37point within-card position")
+        store.objectWillChange.send()
+        model.rows.insert(contentsOf: ["fixture-new-0", "fixture-new-1", "fixture-new-2"], at: 0)
+        try await settle(host)
+        let inserted = WorkspaceZoomScrollAnchors.remember(near: viewport)
+        try expect(inserted?.itemID == original?.itemID && abs((inserted?.offset ?? 0) - 37) <= 0.5,
+            "An incoming prepend preserves the same exact within-card position")
+        WorkspaceZoomViewport.flushHistory()
+        model.shown = false; try await settle(host)
+        model.shown = true; try await settle(host)
+        guard let restored = column(in: host), let restoredScroll = restored.scrollView else {
+            throw failure("The column must remount its native scroll view")
+        }
+        let back = WorkspaceZoomScrollAnchors.remember(near: restored)
+        try expect(back?.itemID == original?.itemID && abs((back?.offset ?? 0) - 37) <= 0.5,
+            "Remount/Back restores the same deep row and37point offset")
+        model.target = "fixture-row-4499"
+        try await Task.sleep(for: .milliseconds(5))
+        model.context = "empty"; model.rows = []; model.target = nil
+        try await settle(host)
+        model.rows = (0..<5_000).map { "fixture-row-" + String($0) }
+        model.context = "returned"; model.history = nil; model.target = "fixture-row-3000"
+        try await settle(host)
+        guard let active = column(in: host), let activeScroll = active.scrollView,
+              let activeRow = active.materializedRows["fixture-row-3000"] else {
+            throw failure("A canceled deep target and empty scope must not disable later navigation")
+        }
+        activeScroll.contentView.scroll(to: CGPoint(x: 0, y: activeRow.minY + 19))
+        activeScroll.reflectScrolledClipView(activeScroll.contentView); try await settle(host)
+        try expect(model.target == "fixture-row-3000"
+            && abs((WorkspaceZoomScrollAnchors.remember(near: active)?.offset ?? 0) - 19) <= 0.5,
+            "Native position reporting resumes after cancel/empty/return without physical scrolling")
+        model.target = "fixture-row-4499"
+        try await Task.sleep(for: .milliseconds(5))
+        guard let userRow = active.materializedRows.sorted(by: { $0.value.minY < $1.value.minY })
+            .first(where: { $0.key != model.target }) else { throw failure("A pending reveal needs an actual native row to scroll") }
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: activeScroll)
+        activeScroll.contentView.scroll(to: CGPoint(x: 0, y: userRow.value.minY + 11))
+        activeScroll.reflectScrolledClipView(activeScroll.contentView)
+        let userAnchor = WorkspaceZoomScrollAnchors.remember(near: active)
+        try await settle(host)
+        let afterUserScroll = WorkspaceZoomScrollAnchors.remember(near: active)
+        try expect(afterUserScroll?.itemID == userAnchor?.itemID
+            && abs((afterUserScroll?.offset ?? 0) - (userAnchor?.offset ?? 0)) <= 0.5,
+            "A real user scroll interrupts a pending deep reveal without snapping its within-card offset")
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: activeScroll)
+        model.target = "fixture-row-4498"
+        try await Task.sleep(for: .milliseconds(5))
+        guard let legacyRow = active.materializedRows.sorted(by: { $0.value.minY < $1.value.minY })
+            .first(where: { $0.key != model.target }) else { throw failure("A legacy-wheel check needs a native row") }
+        activeScroll.contentView.scroll(to: CGPoint(x: 0, y: legacyRow.value.minY + 13))
+        activeScroll.reflectScrolledClipView(activeScroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: activeScroll)
+        let legacyAnchor = WorkspaceZoomScrollAnchors.remember(near: active)
+        try await settle(host)
+        let afterLegacyScroll = WorkspaceZoomScrollAnchors.remember(near: active)
+        try expect(afterLegacyScroll?.itemID == legacyAnchor?.itemID
+            && abs((afterLegacyScroll?.offset ?? 0) - (legacyAnchor?.offset ?? 0)) <= 0.5,
+            "An unbracketed legacy mouse wheel interrupts pending navigation and retains its exact reading offset")
+        store.objectWillChange.send()
+        WorkspaceZoomViewport.begin(in: window)
+        try await Task.sleep(for: .milliseconds(30))
+        WorkspaceZoomViewport.end(in: window); try await settle(host)
+        active.reveal(rowID: "fixture-row-3500"); try await settle(host)
+        let afterReveal = WorkspaceZoomScrollAnchors.remember(near: active)
+        try expect(afterReveal?.itemID == "fixture-row-3500",
+            "Zoom interrupts insertion protection without leaving a stuck ownership latch; actual=\(String(describing: afterReveal)), target=\(model.target ?? "nil"), mounted=\(active.materializedRows.count)")
+        try expect(restoredScroll !== scroll && !window.isKeyWindow && !window.isMainWindow,
+            "The lifecycle proof uses a genuinely remounted, offscreen non-key native scroll view")
+    }
+
+    /// A real long project ends the gesture at a different column count. This
+    /// catches races between lazy materialization, the focal anchor, and saved
+    /// history that a round-trip gesture ending at100% cannot expose.
+    private static func checkDeepFinalZoomReflow() async throws {
+        for style in [WorkspaceStyle.classic, .orbit] {
+            print("REFLOW: \(style), 1000 fictional captures")
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinFinalReflowQA-\(UUID())")
+            let suite = "DaBinFinalReflowQA.\(UUID())"
+            let defaults = UserDefaults(suiteName: suite)!
+            defaults.set(false, forKey: PreviewService.linkPreviewPreference)
+            defaults.set(1, forKey: WorkspaceZoomSettings.factorKey)
+            defaults.set(true, forKey: WorkspaceZoomSettings.couplingKey)
+            defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let project = "Fictional final reflow", at = Date(timeIntervalSince1970: 1_791_000_000)
+            let captures = (0..<1_000).map { index -> Capture in
+                let capture = Capture(capturedAt: at.addingTimeInterval(-Double(index)), kind: .text,
+                    originalText: "Fictional reflow receipt \(index). " + String(repeating: "Preserve this exact reading position. ", count: index % 4 + 2),
+                    title: "Fictional reflow \(index)")
+                capture.projectName = project
+                return capture
+            }
+            try CaptureRepository(root: root).save(captures)
+            let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+            let previews = PreviewService(store: store, defaults: defaults)
+            let auto = AutoCaptureService(settings: AutoCaptureSettings(defaults: defaults), input: InputService(store: store),
+                pasteboardProvider: { fatalError("Reflow QA must not read the clipboard") }, sourceApplicationProvider: { nil })
+            let zoom = WorkspaceZoomSettings(defaults: defaults)
+            let state = AppState(store: store, previews: previews,
+                reminders: ReminderService(store: store, client: ProjectWorkspaceFixtureNotifications()), autoCapture: auto,
+                captureClipboard: CaptureClipboardService(writer: { _ in fatalError("Reflow QA must not write the clipboard") }),
+                workspaceZoom: zoom, folderOpener: { _ in fatalError("Reflow QA must not open external folders") })
+            defer { previews.shutdown(); auto.shutdown(); state.focusSessions.shutdown(); store.cancelArchiveRepair() }
+            state.libraryProject = project; state.workspace.mode = .collection; state.openLibrary()
+            let pasteboard = NSPasteboard(name: .init("DaBin.FinalReflow.\(UUID())"))
+            defer { pasteboard.releaseGlobally() }
+            let host = NSHostingView(rootView: ProjectWorkspaceLiveZoomFixture(state: state, project: project, pasteboard: pasteboard)
+                .environment(\.daBinWorkspaceStyle, style))
+            host.frame = NSRect(x: 0, y: 0, width: 1_800, height: 820)
+            host.sizingOptions = []; host.autoresizingMask = [.width, .height]
+            let initialFrame = host.frame.offsetBy(dx: -10_000, dy: -10_000)
+            let window = ProjectWorkspaceFixtureWindow(contentRect: initialFrame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; window.contentView = host
+            let reference = WorkspaceZoomGeometry(frame: initialFrame, factor: 1)!
+            let available = NSRect(x: initialFrame.minX, y: initialFrame.maxY - 1_000, width: 1_800, height: 1_000)
+            zoom.onInteractionBegan = { WorkspaceZoomViewport.begin(in: window, anchorInWindow: zoom.anchorInWindow); return true }
+            zoom.onFactorChanged = { factor in
+                if let frame = reference.frame(at: factor, visible: available) { WorkspaceZoomWindowRendering.apply(frame: frame, to: window) }
+            }
+            zoom.onInteractionEnded = { WorkspaceZoomViewport.end(in: window) }
+            defer {
+                zoom.finishInteraction(); zoom.onInteractionBegan = nil; zoom.onFactorChanged = nil; zoom.onInteractionEnded = nil
+                window.orderOut(nil); window.contentView = nil; window.close()
+            }
+            window.orderFront(nil); try await settle(host)
+            guard let viewport = column(in: host), let scroll = viewport.scrollView, let document = scroll.documentView else {
+                throw failure("Final reflow needs the actual project native viewport")
+            }
+            try expect(viewport.logicalRowIDs.count == 334, "\(style) begins with three real project columns")
+            let target = viewport.logicalRowIDs[100]
+            viewport.reveal(rowID: target)
+            for _ in 0..<5 {
+                try await settle(host)
+                if viewport.materializedRows[target] != nil { break }
+            }
+            guard let targetFrame = viewport.materializedRows[target] else { throw failure("Deep reflow target must materialize") }
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: targetFrame.minY + 37)); scroll.reflectScrolledClipView(scroll.contentView)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+            try await settle(host)
+            let before = WorkspaceZoomScrollAnchors.remember(near: viewport)
+            try expect(before?.itemID == target && abs((before?.offset ?? 0) - 37) <= 1,
+                "\(style) starts from a real deep row at37points inside its card")
+            state.projectPresentation[project, default: ProjectNavigationPresentation()].selectedIDs = [target]
+            try await settle(host)
+            let pointerOffset: CGFloat = 5
+            let currentFrame = viewport.materializedRows[target]!
+            let logicalOffset = scroll.contentView.bounds.minY + pointerOffset - currentFrame.minY
+            zoom.anchorInWindow = document.convert(CGPoint(x: currentFrame.midX, y: scroll.contentView.bounds.minY + pointerOffset), to: nil)
+            try expect(zoom.beginInteraction(), "\(style) starts its production focal zoom owner")
+            zoom.update(to: 2); try await settle(host)
+            zoom.finishInteraction(); try await settle(host); try await settle(host)
+            let expectedRows = style.usesRoundedSurfaces ? 500 : 1_000
+            print("REFLOW: \(style), rows=\(viewport.logicalRowIDs.count), materialized=\(viewport.materializedRows.count), target=\(target), current=\(String(describing: WorkspaceZoomScrollAnchors.remember(near: viewport)))")
+            try expect(viewport.logicalRowIDs.count == expectedRows && zoom.factor == 2 && window.frame != initialFrame,
+                "\(style) ends at200% in a new one-column layout while retaining native window coupling")
+            guard let finalFrame = viewport.materializedRows[target] else {
+                throw failure("\(style) final column reflow lost the focal capture")
+            }
+            let expectedY = min(max(0, document.bounds.height - scroll.contentView.bounds.height),
+                max(0, finalFrame.minY + logicalOffset * 2 - pointerOffset))
+            try expect(abs(scroll.contentView.bounds.minY - expectedY) <= 2,
+                "\(style) final column reflow keeps the exact focal capture and scaled within-card point: actual=\(scroll.contentView.bounds.minY), expected=\(expectedY)")
+            try expect(state.projectPresentation[project]?.selectedIDs == [target], "Final reflow preserves checked capture identity")
+            let beforeFlush = WorkspaceZoomScrollAnchors.remember(near: viewport)
+            WorkspaceZoomViewport.flushHistory(); try await settle(host)
+            let afterFlush = WorkspaceZoomScrollAnchors.remember(near: viewport)
+            try expect(beforeFlush?.itemID == afterFlush?.itemID
+                && abs((beforeFlush?.offset ?? 0) - (afterFlush?.offset ?? 0)) <= 1,
+                "\(style) recording current history does not become another restore command")
+            zoom.anchorInWindow = nil
+            try expect(zoom.beginInteraction(), "\(style) starts its return zoom")
+            zoom.update(to: 1); zoom.finishInteraction(); try await settle(host); try await settle(host)
+            try expect(viewport.logicalRowIDs.count == 334 && window.frame == initialFrame
+                && state.projectPresentation[project]?.selectedIDs == [target],
+                "\(style) returns to100%, original native dimensions and three columns without changing selection")
+            try expect(!window.isKeyWindow && !window.isMainWindow && window.frame.maxX < 0,
+                "Final reflow remains in its non-key fictional offscreen window")
+        }
+    }
+
     private static func checkLiveZoomBrowser(fixtures: URL) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinProjectLiveZoomQA-\(UUID())")
         let suite = "DaBinProjectLiveZoomQA.\(UUID())"
@@ -1475,11 +2057,12 @@ import SwiftUI
         try expect(initialNotePreview.valueText == initialNote,
             "The initial non-media note preview exposes the same excerpt as its rendered text")
         try saveFixtureImage(host, filename: "project-live-note-initial@2x.png", directory: fixtures)
-        guard let originalTable = table(in: host) else { throw failure("Live project zoom needs its native List") }
-        let originalRows = originalTable.numberOfRows
+        guard let originalTable = column(in: host) else { throw failure("Live project zoom needs its native lazy column") }
+        let originalRows = originalTable.logicalRowIDs.count
         try expect(zoom.beginInteraction(), "The retained project host begins its real zoom interaction")
-        var titleHeights: [CGFloat: CGFloat] = [:], previewHeights: [CGFloat: CGFloat] = [:]
-        for factor in [CGFloat(0.75), 2, 1] {
+        var titleLineHeights: [CGFloat: CGFloat] = [:], previewHeights: [CGFloat: CGFloat] = [:]
+        var labeledCompletionWidth: CGFloat?
+        for factor in [CGFloat(1), 0.75, 2, 1] {
             zoom.update(to: factor); try await settle(host)
             let title = try await find("project-details-" + imageID, in: host)
             let media = try await find("project-preview-" + imageID, in: host)
@@ -1487,10 +2070,16 @@ import SwiftUI
             // buttons. The redundant non-task inner group is merged away;
             // standalone card QA also uses this outer group for card bounds.
             let content = try await find("project-card-" + imageID, in: host)
-            let expectedHeight = bubble ? min(86 * factor, media.frame.width / 1.5) : min(260, max(160, media.frame.width * 0.67)) * min(1.15, factor)
-            titleHeights[factor] = title.frame.height; previewHeights[factor] = media.frame.height
-            try expect(zoom.isInteracting && table(in: host) === originalTable && originalTable.numberOfRows == originalRows,
-                "\(Int(factor * 100))% zoom retains the same native table and gesture-locked row identities")
+            let expectedHeight = rounded ? min(86 * factor, media.frame.width / 1.5) : min(260, max(160, media.frame.width * 0.67)) * min(1.15, factor)
+            let lineHeight = try renderedLineHeight(title.frame, in: host)
+            if factor == 1, let initialLine = titleLineHeights[1], let initialPreview = previewHeights[1] {
+                try expect(abs(lineHeight - initialLine) <= 1 && abs(media.frame.height - initialPreview) <= 1,
+                    "Returning to 100% restores the title's drawn line height and original thumbnail height")
+            }
+            titleLineHeights[factor] = lineHeight
+            previewHeights[factor] = media.frame.height
+            try expect(zoom.isInteracting && column(in: host) === originalTable && originalTable.logicalRowIDs.count == originalRows,
+                "\(Int(factor * 100))% zoom retains the same native column and gesture-locked row identities")
             try expect(title.frame.height >= 32 && abs(media.frame.height - expectedHeight) < 1
                 && content.frame.width > 0 && content.frame.height > media.frame.height
                 && content.frame.insetBy(dx: -1, dy: -1).contains(title.frame)
@@ -1498,18 +2087,29 @@ import SwiftUI
                 "Live \(Int(factor * 100))% zoom keeps the readable full-width title, scaled media and complete card content")
             for (identifier, width) in [("project-select-" + imageID, CGFloat(32)),
                                         ("project-select-" + taskID, 32),
-                                        ("project-task-toggle-" + taskID, bubble ? 32 : 50)] {
+                                        ("project-task-toggle-" + taskID, rounded ? 32 : 50)] {
                 let control = try await find(identifier, in: host)
                 let bounds = control.interactionFrame
-                try expect(abs(bounds.width - width) <= 1 && abs(bounds.height - 32) <= 1,
-                    "At \(Int(factor * 100))% zoom, \(identifier) keeps its \(Int(width)) × 32 point hit target: \(bounds)")
+                if rounded && identifier == "project-task-toggle-" + taskID {
+                    let taskCard = try await find("project-card-" + taskID, in: host)
+                    if labeledCompletionWidth == nil { labeledCompletionWidth = bounds.width }
+                    try expect(control.label == "Complete task" && bounds.width >= 32 && abs(bounds.height - 32) <= 1
+                        && abs(bounds.width - (labeledCompletionWidth ?? 0)) <= 1
+                        && taskCard.frame.insetBy(dx: -1, dy: -1).contains(bounds),
+                        "The completion action retains its accessible label, usable target and stable size through zoom: \(bounds)")
+                } else {
+                    try expect(abs(bounds.width - width) <= 1 && abs(bounds.height - 32) <= 1,
+                        "At \(Int(factor * 100))% zoom, \(identifier) keeps its \(Int(width)) × 32 point hit target: \(bounds)")
+                }
             }
             if factor != 1 { try saveFixtureImage(host, filename: "project-live-zoom-\(Int(factor * 100))@2x.png", directory: fixtures) }
         }
         zoom.finishInteraction(); try await settle(host)
-        try expect(titleHeights[2]! > titleHeights[0.75]! + 2 && titleHeights[1]! < titleHeights[2]!
-            && previewHeights[2]! > previewHeights[0.75]! + 20 && previewHeights[1]! < previewHeights[2]!,
-            "The same hosted title and real preview grow at 200% and return at 100%, independently of stable List equality")
+        try expect(titleLineHeights[0.75]! < titleLineHeights[1]! && titleLineHeights[1]! + 2 < titleLineHeights[2]!
+            && previewHeights[0.75]! < previewHeights[1]! && previewHeights[1]! < previewHeights[2]!
+            && previewHeights[2]! > previewHeights[0.75]! + 20,
+            "The visible title glyphs and thumbnail scale and return to their 100% sizes: " +
+            "line heights=\(titleLineHeights), preview heights=\(previewHeights)")
         try expect(!zoom.isInteracting && !WorkspaceZoomViewport.isZooming(in: window), "Live project zoom releases its viewport interaction owner")
 
         // An observable edit must repaint even before a store-wide revision.
@@ -1556,9 +2156,9 @@ import SwiftUI
         try await settle(host)
         let shortTaskCard = try await find("project-card-" + taskID, in: host)
         let shortTaskHeight = shortTaskCard.frame.height, taskWidth = shortTaskCard.frame.width
-        guard let taskTable = table(in: host) else { throw failure("Natural-height edit needs its existing native table") }
-        try expect(taskTable === originalTable && taskTable.numberOfRows == 1,
-            "The actual Tasks filter keeps the retained table and one real natural-height row")
+        guard let taskTable = column(in: host) else { throw failure("Natural-height edit needs its existing native column") }
+        try expect(taskTable === originalTable && taskTable.logicalRowIDs.count == 1,
+            "The actual Tasks filter keeps the retained column and one real natural-height row")
         // The authored title occupies at most two lines. Checklist rows exercise
         // real vertical growth while the title continues to update in its header.
         let previousPlanning = replacement.taskPlanning
@@ -1569,14 +2169,14 @@ import SwiftUI
         replacement.title = (0..<6).map { "Fictional edited task line \($0)" }.joined(separator: "\n")
         try await settle(host)
         let tallTaskCard = try await find("project-card-" + taskID, in: host)
-        let changedTitle = try await find((bubble ? "capture-open-title-" : "capture-card-title-") + replacement.id.uuidString, in: host)
-        let changedText = bubble ? changedTitle.label == "Open " + replacement.title : changedTitle.valueText == replacement.title
+        let changedTitle = try await find("capture-open-title-" + replacement.id.uuidString, in: host)
+        let changedText = changedTitle.role == "AXButton" && changedTitle.label == "Open " + replacement.title
         try expect(changedText && changedTitle.frame.height <= 42,
             "The authored title updates in its two-line header before a store revision; label=\(changedTitle.label.debugDescription), expected=\(replacement.title.debugDescription), value=\(changedTitle.valueText.debugDescription), frame=\(changedTitle.frame)")
         let tallTaskHeight = tallTaskCard.frame.height
         try expect(abs(tallTaskCard.frame.width - taskWidth) <= 1 && tallTaskCard.frame.height > shortTaskHeight + 30,
             "Observable task content grows the same-width card without saving or replacing its Capture")
-        try expect(taskTable.rect(ofRow: 0).height >= tallTaskCard.frame.height - 1,
+        try expect((taskTable.materializedRows[taskID]?.height ?? 0) >= tallTaskCard.frame.height - 1,
             "The native row grows to contain changed descendant height instead of reusing an old cached measurement")
         replacement.setTaskPlanning(previousPlanning)
         replacement.title = "Fictional short task"
@@ -1584,12 +2184,12 @@ import SwiftUI
         let shrunkTaskCard = try await find("project-card-" + taskID, in: host)
         try expect(abs(shrunkTaskCard.frame.width - taskWidth) <= 1 && abs(shrunkTaskCard.frame.height - shortTaskHeight) <= 1,
             "Restoring short observable text returns the original natural card height at the same width")
-        try expect(taskTable.rect(ofRow: 0).height < tallTaskHeight,
+        try expect((taskTable.materializedRows[taskID]?.height ?? 0) < tallTaskHeight,
             "The native row releases the grown height after the live content shrinks")
         replacement.title = stableTaskTitle
         try await selectMenu(host, id: "project-filter-menu", title: "Clear type filter")
         try await settle(host)
-        try expect(table(in: host) === originalTable && taskTable.numberOfRows == originalRows,
+        try expect(column(in: host) === originalTable && taskTable.logicalRowIDs.count == originalRows,
             "Clearing the actual filter restores the original retained row population")
         try await press("project-select-" + taskID, in: host, message: "Restored capture remains independently selectable")
         try await press("project-select-" + noteID, in: host, message: "Edited project notes join the current selection")
@@ -1619,17 +2219,15 @@ import SwiftUI
         try await settle(host)
         try expect(state.projectPresentation[project]?.selectedIDs == [ProjectWorkspaceIdentity.capture(older.id)],
             "A changed date context prunes hidden selection and updates the stable action holder")
-        guard let previousDayTable = table(in: host), let previousDayScroll = previousDayTable.enclosingScrollView else {
-            throw failure("The previous-day date context retains its native table and scroll view")
+        guard let previousDayTable = column(in: host), let previousDayScroll = previousDayTable.scrollView else {
+            throw failure("The previous-day date context retains its native column and scroll view")
         }
         let previousDayClip = previousDayScroll.contentView
-        let maximumPreviousDayY = max(0, previousDayTable.bounds.height - previousDayClip.bounds.height)
+        let maximumPreviousDayY = max(0, (previousDayScroll.documentView?.bounds.height ?? 0) - previousDayClip.bounds.height)
         try expect(previousDayClip.bounds.minY >= -0.5 && previousDayClip.bounds.minY <= maximumPreviousDayY + 0.5,
             "A changed date context clamps the real native viewport inside its current document extent")
-        var previousDayRows: [NSTableRowView] = []
-        previousDayTable.enumerateAvailableRowViews { row, _ in previousDayRows.append(row) }
-        try expect(previousDayTable.numberOfRows == 1 && previousDayRows.contains {
-            !$0.isHiddenOrHasHiddenAncestor && $0.frame.intersects(previousDayTable.visibleRect)
+        try expect(previousDayTable.logicalRowIDs.count == 1 && previousDayTable.materializedRows.values.contains {
+            $0.intersects(previousDayClip.bounds)
         }, "The previous-day result materializes a real row in the retained visible viewport")
         try expect(nativeViews(in: host).compactMap { $0 as? NativeContentDragView }.contains {
             $0.dragLabel == older.title && !$0.isHiddenOrHasHiddenAncestor && $0.bounds.width > 0 && $0.bounds.height > 0
@@ -1693,7 +2291,9 @@ import SwiftUI
         let pasteboard = NSPasteboard(name: .init("DaBin.ProjectCalendarQA.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         let host = NSHostingView(rootView: ProjectWorkspaceView(state: state, project: project, pasteboard: pasteboard,
-            chooseExportDestination: { _ in nil })
+            chooseExportDestination: { _ in nil }, reviewDocument: { $0 })
+            .daBinBubbleMenuHost()
+            .coordinateSpace(.named(BubbleMenuCoordinateSpace.board))
             .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2).preferredColorScheme(.light)
             .transaction { $0.animation = nil; $0.disablesAnimations = true })
         host.frame = CGRect(x: 0, y: 0, width: 760, height: 760)
@@ -1803,7 +2403,9 @@ import SwiftUI
         for scheme in [ColorScheme.light, .dark] {
             state.projectPresentation[project, default: ProjectNavigationPresentation()].selectedDateRange = selectedDay
             host.rootView = ProjectWorkspaceView(state: state, project: project, pasteboard: pasteboard,
-                chooseExportDestination: { _ in nil })
+                chooseExportDestination: { _ in nil }, reviewDocument: { $0 })
+                .daBinBubbleMenuHost()
+                .coordinateSpace(.named(BubbleMenuCoordinateSpace.board))
                 .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2).preferredColorScheme(scheme)
                 .transaction { $0.animation = nil; $0.disablesAnimations = true }
             for width in [CGFloat(320), 400, 760] {

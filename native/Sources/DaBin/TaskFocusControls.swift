@@ -34,7 +34,7 @@ struct TaskFocusControls: View {
     }
 
     var body: some View {
-        if workspaceStyle == .bubble && taskCardStyle && !compact && !showsSchedule {
+        if workspaceStyle.usesRoundedSurfaces && taskCardStyle && !compact && !showsSchedule {
             taskCardFocusControl
         } else if !compact && !emphasizesCountdown {
             BuddyActionFlow(spacing: 6) {
@@ -107,15 +107,15 @@ struct TaskFocusControls: View {
                         Image(systemName: running ? "pause.fill" : "play.fill")
                             .font(.system(size: 12, weight: .semibold))
                             .frame(width: 32, height: 32)
-                            .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent,
+                            .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent,
                                                 classic: running ? accent.opacity(0.12) : accent, radius: 7)
-                            .foregroundStyle(workspaceStyle == .bubble ? Palette.foreground : running ? accent : Palette.background)
+                            .foregroundStyle(workspaceStyle.usesRoundedSurfaces ? Palette.foreground : running ? accent : Palette.background)
                     }.buttonStyle(.plain).disabled(capture.isCompleted)
                         .accessibilityLabel(running ? "Pause focus session" : "Start or restart focus session")
                         .accessibilityIdentifier("task-focus-play-\(capture.id.uuidString)")
                         .buddyHelp(running ? "Pause focus" : "Start focus")
                 }.padding(2)
-                    .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.surface, radius: 9)
+                    .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.surface, radius: 9)
                     .overlay {
                         if workspaceStyle == .classic { RoundedRectangle(cornerRadius: 9).stroke(Palette.line, lineWidth: 1) }
                     }
@@ -132,14 +132,14 @@ struct TaskFocusControls: View {
     }
 
     private var taskCardFocusControl: some View {
-        let layout = workspaceStyle == .bubble ? AnyLayout(BuddyActionFlow(spacing: 4))
+        let layout = workspaceStyle.usesRoundedSurfaces ? AnyLayout(BuddyActionFlow(spacing: 4))
             : AnyLayout(HStackLayout(spacing: 6))
         return layout {
             Button(action: openDuration) {
                 HStack(spacing: 5) {
                     Image(systemName: "timer").font(.system(size: zoom.fontSize(12)))
                     if capture.taskPlanning?.effortMinutes == nil {
-                        Text(workspaceStyle == .bubble ? "Focus" : "Set focus time").lineLimit(1)
+                        Text(workspaceStyle.usesRoundedSurfaces ? "Focus" : "Set focus time").lineLimit(1)
                     } else {
                         countdown(large: false)
                     }
@@ -147,7 +147,7 @@ struct TaskFocusControls: View {
                 .font(.system(size: zoom.fontSize(12), weight: .medium))
                 .padding(.horizontal, 8).frame(minHeight: 32)
                 .contentShape(RoundedRectangle(cornerRadius: 8))
-                .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent, classic: Palette.surface, radius: 8)
+                .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.surface, radius: 8)
                 .overlay {
                     if workspaceStyle == .classic { RoundedRectangle(cornerRadius: 8).stroke(Palette.line, lineWidth: 1) }
                 }
@@ -162,7 +162,7 @@ struct TaskFocusControls: View {
                     else { _ = state.toggleTaskFocus(capture) }
                 } label: {
                     ZStack {
-                        if workspaceStyle == .bubble {
+                        if workspaceStyle.usesRoundedSurfaces {
                             // Finishing a running task pauses its timer. Keep its neighbour
                             // under the pointer when the focus action changes to Resume.
                             Label("Start", systemImage: "play.fill").hidden()
@@ -174,9 +174,9 @@ struct TaskFocusControls: View {
                         .font(.system(size: zoom.fontSize(12), weight: .semibold))
                         .padding(.horizontal, 10).frame(minHeight: 32)
                         .contentShape(RoundedRectangle(cornerRadius: 8))
-                        .taskControlSurface(bubble: workspaceStyle == .bubble, tint: accent,
+                        .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent,
                                             classic: running ? accent.opacity(0.12) : accent, radius: 8)
-                        .foregroundStyle(workspaceStyle == .bubble ? Palette.foreground : running ? accent : Palette.background)
+                        .foregroundStyle(workspaceStyle.usesRoundedSurfaces ? Palette.foreground : running ? accent : Palette.background)
                 }.buttonStyle(.plain).disabled(capture.isCompleted)
                     .fixedSize(horizontal: true, vertical: false)
                     .accessibilityLabel(running ? "Pause focus session" : taskCardActionTitle == "Resume"
@@ -220,7 +220,7 @@ struct TaskFocusControls: View {
         error = nil; showSchedule = true
     }
     @ViewBuilder private var durationForm: some View {
-        if workspaceStyle == .bubble { bubbleDurationForm } else { classicDurationForm }
+        if workspaceStyle.usesRoundedSurfaces { bubbleDurationForm } else { classicDurationForm }
     }
 
     private var bubbleDurationForm: some View {

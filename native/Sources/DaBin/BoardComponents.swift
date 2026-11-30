@@ -221,14 +221,14 @@ struct FilterBar: View {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Binding var selection: CaptureFilter
     var body: some View {
-        HStack(spacing: TimelineIconRowMetrics.spacing(itemCount: CaptureFilter.allCases.count)) {
-            ForEach(Array(CaptureFilter.allCases.enumerated()), id: \.element.id) { index, filter in
+        HStack(spacing: TimelineIconRowMetrics.spacing(itemCount: ([CaptureFilter.all] + CaptureFilter.selectableTypes).count)) {
+            ForEach(Array(([CaptureFilter.all] + CaptureFilter.selectableTypes).enumerated()), id: \.element.id) { index, filter in
                 AccentIconButton(symbol: symbol(for: filter), label: label(for: filter),
                                  tooltip: TimelineTooltipDescriptor(
                                     id: "filter-tooltip-\(filter.rawValue)",
                                     text: filter.tooltipLabel,
                                     index: index,
-                                    itemCount: CaptureFilter.allCases.count,
+                                    itemCount: ([CaptureFilter.all] + CaptureFilter.selectableTypes).count,
                                     row: .filters
                                  ),
                                  selected: selection == filter,
@@ -245,14 +245,7 @@ struct FilterBar: View {
     }
 
     private func symbol(for filter: CaptureFilter) -> String {
-        switch filter {
-        case .all: return "square.grid.2x2"
-        case .text: return "text.alignleft"
-        case .links: return "link"
-        case .files: return "doc.text"
-        case .media: return "photo.on.rectangle"
-        case .tasks: return "checkmark"
-        }
+        filter.buddySymbol
     }
 
     private func label(for filter: CaptureFilter) -> String {
@@ -262,14 +255,7 @@ struct FilterBar: View {
 
 extension CaptureFilter {
     var tooltipLabel: String {
-        switch self {
-        case .all: return "All"
-        case .text: return "Text"
-        case .links: return "Links"
-        case .files: return "Files"
-        case .media: return "Media"
-        case .tasks: return "Tasks"
-        }
+        title
     }
 }
 
@@ -339,7 +325,7 @@ private struct AccentIconButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(accent.opacity(isEnabled ? (selected || emphasized ? 1 : 0.92) : 0.35))
             .background {
-                if workspaceStyle == .bubble {
+                if workspaceStyle.usesRoundedSurfaces {
                     DaBinBubbleSurface(tint: accent, role: .orb, highlighted: hovered || focused,
                                       pressed: configuration.isPressed)
                         .frame(width: TimelineIconRowMetrics.stateSurfaceDiameter,
@@ -392,7 +378,7 @@ struct SmallIcon: View {
                               weight: .medium))
                 .frame(width: size, height: 30)
                 .background {
-                    if workspaceStyle == .bubble && hovered {
+                    if workspaceStyle.usesRoundedSurfaces && hovered {
                         Circle().fill(accent.opacity(0.12)).frame(width: 25, height: 25)
                     }
                 }

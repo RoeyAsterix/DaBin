@@ -1,0 +1,60 @@
+{
+  "candidate": "0.4.108 (197)",
+  "captureMethod": "Production SwiftUI views in an offscreen 2x NSWindow. NSView.cacheDisplay; visible PDFKit pages drawn from their actual fixture bytes at measured page bounds. No UI compositing or generated UI.",
+  "fixture": "Frozen fictional data; isolated store/preferences; no personal clipboard, notifications, account or network use.",
+  "screenshots": [
+    {
+      "file": "01-find-approved.png",
+      "logicalHeight": 780,
+      "logicalWidth": 900,
+      "pixelHeight": 1560,
+      "pixelWidth": 1800,
+      "route": "walkthrough-findApproved",
+      "scale": 2
+    },
+    {
+      "file": "02-open-saved-copy.png",
+      "logicalHeight": 530,
+      "logicalWidth": 620,
+      "pixelHeight": 1060,
+      "pixelWidth": 1240,
+      "route": "supplemental-native-walkthrough-example",
+      "scale": 2
+    },
+    {
+      "file": "03-follow-up-task.png",
+      "logicalHeight": 780,
+      "logicalWidth": 900,
+      "pixelHeight": 1560,
+      "pixelWidth": 1800,
+      "route": "walkthrough-followUp",
+      "scale": 2
+    },
+    {
+      "file": "04-compact-introduction.png",
+      "logicalHeight": 780,
+      "logicalWidth": 400,
+      "pixelHeight": 1560,
+      "pixelWidth": 800,
+      "route": "walkthrough-compact",
+      "scale": 2
+    },
+    {
+      "file": "05-handoff-review.png",
+      "logicalHeight": 780,
+      "logicalWidth": 620,
+      "pixelHeight": 1560,
+      "pixelWidth": 1240,
+      "route": "handoff-review",
+      "scale": 2
+    }
+  ],
+  "status": "LOCAL_NATIVE_VIEW_CAPTURES",
+  "sourceFileCount": 248,
+  "allCompiledSourceFilesMatch": true,
+  "moduleSHA256": "52125839a6a0286b2c5481ab72667df65114f0a8a9a49732dae521fc3393e0cb",
+  "moduleStamp": "Verification/capture-module-ready.json",
+  "captureHelperSHA256": "638cd03d75b4048037f9a53cab32f59f986bc9f2bdeb64d44a10922e57c15291",
+  "renderedApplicationBinary": false,
+  "captureNote": "Four native UI captures are proposed as Store screenshots. The standalone saved-copy example uses native PDFKit content without the tutorial overlay and is supplemental guide media only."
+}

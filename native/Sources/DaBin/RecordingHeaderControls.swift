@@ -17,7 +17,7 @@ struct NewCaptureMenuButton: View {
         Button(action: toggleMenu) {
             Image(systemName: "plus").font(.system(size: 16, weight: .semibold)).frame(width: 28, height: 32)
                 .background {
-                    if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .orb).frame(width: 25, height: 25) }
+                    if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .orb).frame(width: 25, height: 25) }
                     else { RoundedRectangle(cornerRadius: 8).fill(accent.opacity(0.13)) }
                 }
                 .contentShape(Rectangle())
@@ -38,7 +38,7 @@ struct NewCaptureMenuButton: View {
                 }
             }
             .daBinPopover(isPresented: $presented, arrowEdge: .bottom, floatingChoices: true, handlesMenuKeys: true) {
-                if workspaceStyle == .bubble {
+                if workspaceStyle.usesRoundedSurfaces {
                     // A hover preview leaves the current keyboard editor alone.
                     // Clicking the opener gives the command list keyboard focus.
                     let keyboardActive = !openedByHover
@@ -97,7 +97,7 @@ struct NewCaptureMenuButton: View {
             // Dismiss the current menu before presenting a recording sheet.
             Task { @MainActor in await Task.yield(); action() }
         }
-        if workspaceStyle == .bubble {
+        if workspaceStyle.usesRoundedSurfaces {
             DaBinMenuAction(title, systemImage: symbol, action: activate)
                 .accessibilityHint(subtitle)
                 .accessibilityIdentifier(id)

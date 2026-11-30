@@ -24,7 +24,7 @@ struct DaBinMenuRowButtonStyle: ButtonStyle {
             configuration.label
                 .contentShape(Rectangle())
                 .background {
-                    if workspaceStyle == .bubble {
+                    if workspaceStyle.usesRoundedSurfaces {
                         let active = enabled && (highlighted || isHovered || configuration.isPressed)
                         if grouped {
                             BubbleMenuRowFill(tint: accent, highlighted: active, pressed: configuration.isPressed)

@@ -94,6 +94,10 @@ def main():
               "launchMethod": "direct headless test executable; no Launch Services or window activation", "phases": []}
     try:
         command(compile_argv, output / "compile.log")
+        # File-provider-backed Documents folders may add Finder metadata to a
+        # newly created app bundle. Normalize only this invocation's fixture
+        # before signing; no production app or user file is touched.
+        command(["/usr/bin/xattr", "-cr", app], output / "fixture-metadata.log")
         command(["/usr/bin/codesign", "--force", "--sign", "-", bundled_library], output / "sign-library.log")
         command(["/usr/bin/codesign", "--force", "--sign", "-", "--entitlements", entitlements, app], output / "sign-app.log")
         command(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], output / "signature-verify.log")

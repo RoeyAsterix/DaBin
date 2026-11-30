@@ -51,7 +51,7 @@ struct CodexImportProjectChoices: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background {
-                if workspaceStyle == .bubble { DaBinBubbleSurface(tint: accent, role: .command) }
+                if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .command) }
                 else { RoundedRectangle(cornerRadius: 8).fill(Palette.soft) }
             }
 
@@ -109,7 +109,7 @@ struct CodexImportProjectChoices: View {
             }
             .padding(.horizontal, 9).frame(height: rowHeight).contentShape(Rectangle())
         }
-        .buttonStyle(DaBinMenuRowButtonStyle(highlighted: highlighted, grouped: workspaceStyle == .bubble))
+        .buttonStyle(DaBinMenuRowButtonStyle(highlighted: highlighted, grouped: workspaceStyle.usesRoundedSurfaces))
         .accessibilityLabel(Text(verbatim: project.name))
         .accessibilityValue(Text(verbatim: [project.connected ? String(localized: "Connected") : nil, project.chatCount]
             .compactMap { $0 }.joined(separator: ", ")))

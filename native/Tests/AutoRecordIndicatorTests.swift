@@ -147,8 +147,8 @@ import SwiftUI
         for mode in RecordingIndicatorMode.allCases {
             indicator.configure(mode: mode, presentation: presentation(), accent: accent)
             try await settle(host)
-            try expect(indicator.hasModeGlyph && indicator.mode == mode && !indicator.hasPauseBadge,
-                       "The actual \(mode.symbol) symbol loads and recording removes the pause badge")
+            try expect(indicator.visibleSymbol == mode.symbol && indicator.mode == mode,
+                       "The red record disc shows the actual \(mode.symbol) symbol")
             try expect(indicator.hasActiveAnimations, "Visible recording starts the compositor pulse")
             var samples: [Float] = []
             for _ in 0..<14 {
@@ -158,23 +158,37 @@ import SwiftUI
             }
             let range = (samples.max() ?? 0) - (samples.min() ?? 0)
             try expect(range > 0.2, "Recording halo opacity changes over time: \(samples)")
-            for (label, value, badge) in [
-                ("Disabled", presentation(enabled: false), false),
-                ("Paused", presentation(paused: true), true),
-                ("Ready or permission blocked", presentation(running: false), false),
-                ("Reduced motion", presentation(reduceMotion: true), false),
-                ("Hidden board", presentation(visible: false), false)
+            for (label, value, symbol) in [
+                ("Disabled", presentation(enabled: false), "circle.fill"),
+                ("Paused", presentation(paused: true), "pause.fill"),
+                ("Ready or permission blocked", presentation(running: false), "circle.fill"),
+                ("Reduced motion", presentation(reduceMotion: true), mode.symbol),
+                ("Hidden board", presentation(visible: false), mode.symbol)
             ] {
                 indicator.configure(mode: mode, presentation: presentation(), accent: accent)
                 indicator.configure(mode: mode, presentation: value, accent: accent)
-                try expect(indicator.hasPauseBadge == badge && indicator.hasModeGlyph && indicator.presentation == value,
-                           "\(mode.symbol), \(label): the mode and proper status are still visible")
+                try expect(indicator.visibleSymbol == symbol && indicator.presentation == value,
+                           "\(mode.symbol), \(label): the control shows \(symbol)")
                 try await expectStopped(indicator, label: label)
+                guard let face = indicator.layer?.sublayers?.first(where: { $0.name == "record-face" }),
+                      let fill = face.backgroundColor.flatMap(NSColor.init(cgColor:))?.usingColorSpace(.sRGB) else {
+                    throw failure("The actual record control has no visible face")
+                }
+                try expect(face.bounds.size == CGSize(width: 22, height: 22)
+                    && face.cornerRadius == face.bounds.width / 2,
+                    "\(label): the face is circular in every state")
+                if value.isRecording {
+                    try expect(fill.alphaComponent == 1 && fill.redComponent - max(fill.greenComponent, fill.blueComponent) > 0.3,
+                               "\(label): an actual recording has a solid red face")
+                } else {
+                    try expect(fill.alphaComponent < 0.15 && face.borderWidth >= 1,
+                               "\(label): the idle and paused controls have an outline and a quiet interior")
+                }
             }
         }
         indicator.configure(mode: .audio, presentation: presentation(), accent: accent)
         indicator.removeFromSuperview()
-        try expect(indicator.window == nil && indicator.hasModeGlyph, "Detachment retains the audio symbol")
+        try expect(indicator.window == nil && indicator.visibleSymbol == "ear", "Detachment retains the audio symbol")
         try await expectStopped(indicator, label: "Detached indicator")
         host.addSubview(indicator)
         try await settle(host)

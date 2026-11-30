@@ -52,7 +52,8 @@ private enum DayExportUITests {
         let now = Date()
         let oldDay = Calendar.current.date(byAdding: .day, value: -2, to: now)!
         let old = try store.capture(text: "Old browsed receipt must not enter Today export", at: oldDay)[0]
-        let current = try store.capture(text: "Current Today export keeps the complete original receipt", at: now)[0]
+        let current = try store.capture(text: "Current Today export keeps the complete original receipt", at: now,
+                                        projectName: "Other client's project")[0]
         state.selectWeeklyDay(oldDay)
         state.showReminders()
         state.libraryProject = "Unrelated work plan project"; state.todayPlanningScope = "done"; state.filter = .tasks
@@ -60,7 +61,7 @@ private enum DayExportUITests {
         try expect(CaptureCalendar.dayString(state.selectedDay) == old.captureDay
             && document.day == state.currentDayKey && document.day == current.captureDay,
             "Today exports its current receipt day while keeping the older browsed history date")
-        try expect(document.actionCount == 1 && document.text.contains(current.originalText!)
+        try expect(current.projectName != state.libraryProject && document.actionCount == 1 && document.text.contains(current.originalText!)
             && !document.text.contains(old.originalText!),
             "Today export includes the full current receipt and excludes old history independently of work plan project, scope and type filter")
         var copied: String?

@@ -142,7 +142,7 @@ struct BubbleCardContextMenu<Items: View>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        if style == .bubble {
+        if style.usesRoundedSurfaces {
             BubbleCardMenuLayout(reveal: reveal) {
                 content
                     .environment(\.bubbleCardMenu, BubbleCardMenuRequest(heading: heading,
@@ -183,9 +183,14 @@ struct BubbleCardContextMenu<Items: View>: ViewModifier {
             .backgroundPreferenceValue(HitAreas.self) { areas in
                 if let menu = openMenu, activeMenuID == menu.id {
                     GeometryReader { bounds in
-                        BubbleMenuOutsideClick(regions: areas.map { bounds[$0] }, dismissWhenOffscreen: true,
+                        let frames = areas.map { bounds[$0] }
+                        // The card hosts the ellipsis, but only the command panel
+                        // is inside the menu. A first click on the card just closes it.
+                        BubbleMenuOutsideClick(regions: Array(frames.suffix(1)), consumePrimaryClickIn: frames.first,
+                            dismissWhenOffscreen: true,
                             revealAttachedMenu: settledMenuID == menu.id,
-                            viewportHeightChanged: { viewportHeight = $0 }) {
+                            viewportHeightChanged: { viewportHeight = $0 },
+                            ownsInput: { activeMenuID == menu.id }) {
                             if activeMenuID == menu.id { release(restoreFocus: false) }
                         }.accessibilityHidden(true)
                     }
@@ -392,21 +397,24 @@ private struct SecondaryClickTarget: NSViewRepresentable {
     }
 }
 
-/// Only an open card menu needs an event monitor. Dismiss it before passing
-/// the same outside event through to its destination.
+/// Observes pointer presses only while a custom menu is mounted.
 struct BubbleMenuOutsideClick: NSViewRepresentable {
     var regions: [CGRect]? = nil
+    var consumePrimaryClickIn: CGRect?
     var dismissWhenOffscreen = false
     var revealAttachedMenu = false
     var viewportHeightChanged: ((CGFloat) -> Void)? = nil
+    var ownsInput: () -> Bool = { true }
     let dismiss: () -> Void
     final class Bounds: NSView {
         override var isFlipped: Bool { true }
         var regions: [CGRect]?
+        var consumePrimaryClickIn: CGRect?
         var dismiss: (() -> Void)?
         var dismissWhenOffscreen = false
         var revealAttachedMenu = false
         var viewportHeightChanged: ((CGFloat) -> Void)?
+        var ownsInput: () -> Bool = { true }
         private var revealedPanelSize: CGSize?
         private var revealedViewportSize: CGSize?
         private var revealedDocumentSize: CGSize?
@@ -414,9 +422,15 @@ struct BubbleMenuOutsideClick: NSViewRepresentable {
         private weak var mountedWindow: NSWindow?
         private weak var clip: NSClipView?
         private var monitor: Any?
-        // Only currently mounted menus participate. Other windows and closed
-        // cards have neither observers nor ownership of keyboard input.
+        private var externalClickMonitor: Any?
+        // SwiftUI keeps outgoing views mounted for their close transition.
+        // Only the matching, logically open presentation owns native input.
         private static let active = NSMapTable<NSWindow, Bounds>.weakToWeakObjects()
+        static func current(in window: NSWindow) -> Bounds? {
+            guard let owner = active.object(forKey: window), owner.ownsInput() else { return nil }
+            return owner
+        }
+
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewDidMoveToWindow() {
@@ -431,7 +445,7 @@ struct BubbleMenuOutsideClick: NSViewRepresentable {
             if let previous, previous !== self {
                 DispatchQueue.main.async { [weak previous, weak window] in
                     guard let previous, let window, previous.mountedWindow === window,
-                          Self.active.object(forKey: window) !== previous else { return }
+                          Self.active.object(forKey: window) !== previous, previous.ownsInput() else { return }
                     previous.dismiss?()
                 }
             }
@@ -439,17 +453,29 @@ struct BubbleMenuOutsideClick: NSViewRepresentable {
             revealPanelIfNeeded()
             NotificationCenter.default.addObserver(self, selector: #selector(closeMenu),
                 name: NSApplication.didResignActiveNotification, object: nil)
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-                guard let self, let owner = self.window else { return event }
+            let presses: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            if window.styleMask.contains(.nonactivatingPanel) {
+                // The board can already be inactive when another app is clicked.
+                // Only observe button-downs; no coordinates or content are needed.
+                externalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: presses) { [weak self] _ in
+                    self?.closeMenu()
+                }
+            }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: presses) { [weak self] event in
+                guard let self, let owner = self.window,
+                      Self.current(in: owner) === self else { return event }
                 if let frame = owner.contentView as? RobotAppFrameView, frame.handlesResizeMouseDown(event) {
                     return event
                 }
                 if event.type == .leftMouseDown, owner === event.window,
                    BubbleMenuResizeButton.contains(event.locationInWindow, in: owner) { return event }
                 let point = self.convert(event.locationInWindow, from: nil)
-                let inside = self.visibleRect.contains(point) && (self.regions?.contains(where: { $0.contains(point) }) ?? true)
+                let inside = self.bounds.intersection(self.visibleRect).contains(point) && (self.regions?.contains(where: { $0.contains(point) }) ?? true)
                 if owner !== event.window || !inside {
+                    let consume = owner === event.window && event.type == .leftMouseDown
+                        && !event.modifierFlags.contains(.control) && self.consumePrimaryClickIn?.contains(point) == true
                     self.dismiss?()
+                    if consume { return nil }
                 }
                 return event
             }
@@ -487,7 +513,8 @@ struct BubbleMenuOutsideClick: NSViewRepresentable {
         /// Scroll the outer document just enough to expose the menu after layout.
         /// Changes to the scroll origin alone must never pull the user back.
         func revealPanelIfNeeded() {
-            guard revealAttachedMenu, let clip, let document, let panel = regions?.last,
+            guard let window, Self.current(in: window) === self,
+                  revealAttachedMenu, let clip, let document, let panel = regions?.last,
                   panel.height > 0, clip.bounds.height > 0,
                   panel.size != revealedPanelSize || clip.bounds.size != revealedViewportSize ||
                   document.bounds.size != revealedDocumentSize else { return }
@@ -495,7 +522,8 @@ struct BubbleMenuOutsideClick: NSViewRepresentable {
             revealedViewportSize = clip.bounds.size
             revealedDocumentSize = document.bounds.size
             DispatchQueue.main.async { [weak self, weak clip] in
-                guard let self, let clip, self.window != nil, self.revealAttachedMenu,
+                guard let self, let clip, let window = self.window, Self.current(in: window) === self,
+                      self.revealAttachedMenu,
                       let document = clip.documentView, let region = self.regions?.last else { return }
                 self.viewportHeightChanged?(clip.bounds.height)
                 let rect = document.convert(region, from: self)
@@ -511,13 +539,20 @@ struct BubbleMenuOutsideClick: NSViewRepresentable {
         @objc private func scrollGeometryChanged() { revealPanelIfNeeded() }
 
         @objc private func scrolled() {
-            guard let clip, let window, Self.active.object(forKey: window) === self else { return }
+            guard let clip, let window, Self.current(in: window) === self else { return }
             revealPanelIfNeeded()
             let viewport = convert(clip.bounds, from: clip)
+            // Keep the attachment mounted while either its source or its panel
+            // is visible, including while the reveal scroll is settling.
+            if let source = consumePrimaryClickIn, viewport.intersects(source) { return }
             if let regions, !regions.contains(where: viewport.intersects) { dismiss?() }
         }
 
         func stopMonitoring() {
+            if let externalClickMonitor {
+                NSEvent.removeMonitor(externalClickMonitor)
+                self.externalClickMonitor = nil
+            }
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
             NotificationCenter.default.removeObserver(self)
             if let mountedWindow, Self.active.object(forKey: mountedWindow) === self {
@@ -531,15 +566,24 @@ struct BubbleMenuOutsideClick: NSViewRepresentable {
             revealedViewportSize = nil
         }
 
-        @objc private func closeMenu() { dismiss?() }
+        @objc private func closeMenu() {
+            guard let window, Self.current(in: window) === self else { return }
+            dismiss?()
+        }
     }
-    func makeNSView(context: Context) -> Bounds { Bounds() }
+    func makeNSView(context: Context) -> Bounds {
+        let view = Bounds()
+        view.ownsInput = ownsInput
+        return view
+    }
     func updateNSView(_ view: Bounds, context: Context) {
         view.regions = regions
+        view.consumePrimaryClickIn = consumePrimaryClickIn
         view.dismiss = dismiss
         view.dismissWhenOffscreen = dismissWhenOffscreen
         view.revealAttachedMenu = revealAttachedMenu
         view.viewportHeightChanged = viewportHeightChanged
+        view.ownsInput = ownsInput
         view.configureClipObserver()
         view.revealPanelIfNeeded()
     }

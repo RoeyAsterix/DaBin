@@ -71,8 +71,8 @@ struct ScratchpadView: View {
             }, onError: { error in
                 message = "Couldn’t save this change. " + error.localizedDescription
             }, onEndEditing: { flush() })
-                .background(workspaceStyle == .bubble ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(workspaceStyle == .bubble ? .clear : Palette.line, lineWidth: 0.75))
+                .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : Palette.line, lineWidth: 0.75))
                 .frame(minHeight: 120, maxHeight: .infinity)
             if let message = message ?? successPresentation.visibleMessage {
                 Text(message).font(.system(size: 12)).foregroundStyle(Palette.muted)
@@ -82,7 +82,7 @@ struct ScratchpadView: View {
                 .font(.system(size: 11)).foregroundStyle(Palette.muted)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(workspaceStyle == .bubble ? Color.clear : Palette.background)
+        .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.background)
         .onChange(of: project) { _, _ in
             flush(); saveGeneration = UUID(); savingCopy = false
             savedCaptureID = nil; savedDocument = nil; message = nil
@@ -176,7 +176,7 @@ struct ScratchpadView: View {
                 tool("arrow.uturn.forward", "Redo", "note-redo") { editor.redo() }
             }.fixedSize()
         }
-        .padding(.horizontal, 4).background(workspaceStyle == .bubble ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 4).background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.soft, in: RoundedRectangle(cornerRadius: 8))
         // Give the toolbar its own accessibility node so its identifier does
         // not replace the individual actions outside the scroll view.
         .accessibilityElement(children: .contain)

@@ -1,5 +1,9 @@
 # DaBin
 
+**Build 225 keeps the menu bar clear.** The island robot and its recording signs, voice recorder, reminders and capture reactions stay centered below the camera housing and macOS menu bar. [Placement and release checks](docs/qa/island-safe-225-2026-11-30/REPORT.md) · [Architecture and debugging work](docs/qa/architecture-finish-2026-11-30/REPORT.md).
+
+**The build 189 walkthrough** follows a reference from the project picker to a task, shows the red indicators for Auto Capture and voice recording, and points out Settings beside Search. [Illustrated walkthrough](docs/guide/index.html) · [Current Mac screenshots](docs/app-store/distribution-0.4.108-189/Screenshots).
+
 **The local Bubble workspace includes compact captions, task cards and an updated capture menu.** [Screenshots, animation and local QA](docs/qa/bubble-workspace-2026-11-14/REPORT.md).
 
 **Build 180 adds caption tabs, shelf pins and project shortcuts.** Comments appear beneath a caption’s preview. Click a card’s pin to add or remove it from its project shelf. Choose a project in **Manage projects** to set an optional filing shortcut. Copy a file or text in another app and press the shortcut to save it directly to that project. The reMarkable integration is at the bottom of **Settings → Storage**. Apple made build 180 available to internal testers on 14 November. [Release verification](docs/qa/testflight-180-final/README.md).
@@ -8,15 +12,15 @@
 
 **Build 178 adds a Blender-animated walkthrough.** Follow one print proof as DaBin helps you create a project, catch and share a file, set a task reminder, transcribe a voice memo and find it again. Open **Settings → Access → Run tutorial**, or choose **Start walkthrough** in the footer while Auto Capture is paused or off. [Watch all fourteen chapters](docs/qa/animated-walkthrough-178/DaBin-walkthrough.mp4).
 
-**Build 177 introduced camera-island reactions.** Move the pointer along the camera housing to lead DaBin around its sides and underside. Hover over him to hold him still for a click. When a reminder is due, he tosses and catches a twin-bell clock beside the task title. Click DaBin or the clock to open the reminder. Reduce Motion keeps the island robot at rest. [Native reminder image](docs/qa/island-companion-177/island-reminder.png) · [Test results](docs/qa/island-companion-177/verification.json).
+**Camera-island reactions** follow the pointer beneath the camera housing. Hover over DaBin to hold him still for a click. When a reminder is due, he tosses and catches a twin-bell clock beside the task title. Click DaBin or the clock to open the reminder. Reduce Motion keeps the island robot at rest. Build 225 keeps this motion below the menu bar; the [build 177 results](docs/qa/island-companion-177/verification.json) retain the earlier placement history.
 
 **Build 176 introduced the workspace transition and recording control.** Click the robot beside the camera to open the workspace from its current position. Double-click its head to return. The header uses an eye for Auto Capture and an ear for voice recording. Its symbol stays in place as the surrounding ring pulses during recording. [Watch the workspace open and close](docs/qa/record-and-robot-2026-11-13/DaBin-island-round-trip.mp4) · [Build 176 verification record](docs/qa/record-and-robot-2026-11-13/verification-index.json).
 
-**Build 175 introduced cross-display dragging.** Drag the robot head or the six-dot grip beside Search to move DaBin between displays. The installed workspace completed a round trip between a VG27A monitor and the built-in Retina display. [Window test results](docs/qa/window-drag-2026-11-13/drag-release.json) · [Installation and live checks](docs/qa/window-drag-2026-11-13/installed-175.json).
+**Build 175 introduced cross-display dragging.** Drag the robot head to move DaBin between displays. The installed workspace completed a round trip between a VG27A monitor and the built-in Retina display. [Window test results](docs/qa/window-drag-2026-11-13/drag-release.json) · [Installation and live checks](docs/qa/window-drag-2026-11-13/installed-175.json).
 
 **Build 174 introduced reMarkable notebooks.** Adds optional one-way reMarkable notebooks in **Settings → Storage**. The approved local companion connection imported 51 notebooks, restored after the final app replacement, and repeated sync kept the same 51 cards. Task state, comments, custom titles and project choices survive updates. Unsupported formats or unavailable local pages request a PDF export or a completed companion download. [Feature, limits and validation](docs/qa/remarkable-2026-11-12/REPORT.txt) · [Installation receipt](docs/qa/remarkable-2026-11-12/installed-174.json). At that checkpoint the internal TestFlight build was [173](docs/qa/submission-173-2026-11-12/release-status.json); its App Store review draft remains pending at the owner's request.
 
-[reMarkable quick guide (PDF)](docs/DaBin-reMarkable-Quick-Guide.pdf) · [Two-page guide](docs/app-store/distribution-0.4.107-172-2026-11-12/Guide/DaBin-Quick-Guide.pdf) · [Animated guide](docs/guide/index.html).
+[reMarkable quick guide (PDF)](docs/DaBin-reMarkable-Quick-Guide.pdf) · [Two-page guide](docs/app-store/distribution-0.4.108-189/Guide/DaBin-Quick-Guide.pdf) · [Animated guide](docs/guide/index.html).
 
 The build-174 feature campaign passes 17 selected native suites and the mandatory native Search input gate; it records exact source alignment and current live connection checks. The earlier full QA campaign records broader function, stress, durability, security and materials checks in its dated scope. The frozen 172 media remain representative of build 173 and do not document the new reMarkable setup. Earlier build reports retain the results observed at their own checkpoints.
 
@@ -116,6 +120,6 @@ The direct build checks GitHub only when requested in Settings. It validates upd
 
 ## Documentation and repository scope
 
-[Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Current local QA](docs/qa/task-completion-switch-2026-11-10/REPORT.md) · [Debugging guide](native/DEBUGGING.md) · [Build 138 feature QA](docs/qa/workspace-zoom-setting-2026-10-16/REPORT.txt) · [App Store checkpoint QA](docs/qa/app-store-readiness-2026-10-16/REPORT.txt) · [Mac walkthrough](docs/guide/index.html) · [Two-page quick guide](docs/app-store/distribution-0.4.107-171-2026-11-11/Guide/DaBin-Quick-Guide.pdf).
+[Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Current local QA](docs/qa/task-completion-switch-2026-11-10/REPORT.md) · [Debugging guide](native/DEBUGGING.md) · [Build 138 feature QA](docs/qa/workspace-zoom-setting-2026-10-16/REPORT.txt) · [App Store checkpoint QA](docs/qa/app-store-readiness-2026-10-16/REPORT.txt) · [Mac walkthrough](docs/guide/index.html) · [Two-page quick guide](docs/app-store/distribution-0.4.108-189/Guide/DaBin-Quick-Guide.pdf).
 
 The repository includes native source, resources, tests, release tools, design history and selected synthetic QA evidence. Generated apps, ZIPs, compiler caches, personal captures, private backup inventories and signing credentials stay local. Historical reports keep their original date/scope; the current QA index explains refreshed legacy-path fixture outputs. No open source license has been granted.

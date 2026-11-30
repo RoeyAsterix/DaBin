@@ -66,7 +66,7 @@ struct HeaderProjectChipLabel: View {
     var body: some View {
         let foreground = colorHex.map { Color(nsColor: ProjectColorChoice.textColor(for: $0)) } ?? Palette.foreground
         let background = colorHex.map(ProjectColorChoice.color(for:)) ?? Palette.soft
-        let shape = RoundedRectangle(cornerRadius: workspaceStyle == .bubble ? 16 : 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: workspaceStyle.usesRoundedSurfaces ? 16 : 8, style: .continuous)
         HStack(spacing: 5) {
             if colorHex != nil || unfiled {
                 Image(systemName: unfiled ? "tray" : "folder.fill")
@@ -113,10 +113,10 @@ struct ProjectChipLabel: View {
         .foregroundStyle(Palette.foreground)
         .padding(.horizontal, 9).frame(minHeight: 28)
         .background {
-            if workspaceStyle == .bubble { DaBinBubbleSurface(tint: color, role: .control) }
+            if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: color, role: .control) }
             else { Capsule().fill(color.opacity(name == nil ? 0.06 : 0.12)) }
         }
-        .overlay(Capsule().strokeBorder(workspaceStyle == .bubble ? .clear : color.opacity(name == nil ? 0.3 : 0.62), lineWidth: 1))
+        .overlay(Capsule().strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : color.opacity(name == nil ? 0.3 : 0.62), lineWidth: 1))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(inherited ? "Parent task project" : "Project")
         .accessibilityValue(title)
@@ -141,7 +141,7 @@ private struct ProjectCardBackgroundModifier: ViewModifier {
     func body(content: Content) -> some View {
         content.background {
             if enabled {
-                if workspaceStyle == .bubble {
+                if workspaceStyle.usesRoundedSurfaces {
                     let tint = projectName.map {
                         ProjectColorChoice.color(for: workspace.projectColorHex(for: $0) ?? WorkspaceStore.defaultProjectColorHex)
                     } ?? accent
@@ -163,7 +163,7 @@ private struct ProjectCardBackgroundModifier: ViewModifier {
             }
         }
         .onHover { inside in
-            if workspaceStyle == .bubble && enabled { pointerInside = inside }
+            if workspaceStyle.usesRoundedSurfaces && enabled { pointerInside = inside }
         }
     }
 }
@@ -308,7 +308,7 @@ struct ProjectPickerPanel: View {
     var body: some View {
         let choosing = !creating && editingColor == nil
         let visibleChoices = choosing ? choices : []
-        let bubble = workspaceStyle == .bubble
+        let bubble = workspaceStyle.usesRoundedSurfaces
         let viewport = viewportHeight
         let showsImport = allowsAll && state.route != .settings
         // Search, choices, divider, and three commands make five gaps. Share any space
@@ -416,9 +416,10 @@ struct ProjectPickerPanel: View {
                 }.buttonStyle(DaBinMenuRowButtonStyle(grouped: bubble)).accessibilityIdentifier("project-picker-new")
                 if showsImport {
                     Button {
+                        let request: AIWorkSyncController.ProjectPickerRequest = state.route == .settings ? .settings : .projects
                         onDismiss()
                         state.showSettings()
-                        if state.route == .settings { state.aiWorkSync.projectPickerRequested = true }
+                        if state.route == .settings { state.aiWorkSync.projectPickerRequest = request }
                     } label: {
                         Label("Import from Codex…", systemImage: "square.and.arrow.down")
                             .padding(.horizontal, bubble ? 10 : 0)
@@ -494,7 +495,7 @@ struct ProjectPickerPanel: View {
                         Spacer()
                         Text("#\(colorHex)").daBinFont(11, design: .monospaced)
                             .foregroundStyle(Palette.muted)
-                    }.padding(.horizontal, workspaceStyle == .bubble ? 10 : 0)
+                    }.padding(.horizontal, workspaceStyle.usesRoundedSurfaces ? 10 : 0)
                         .frame(minHeight: 28).contentShape(Rectangle())
                 }.buttonStyle(DaBinMenuRowButtonStyle())
                     .accessibilityLabel("Custom project color")
@@ -672,7 +673,7 @@ struct ProjectPickerPanel: View {
     @State private var targeted = false
     @Environment(\.daBinAccent) private var accent
     var body: some View {
-        let bubble = workspaceStyle == .bubble
+        let bubble = workspaceStyle.usesRoundedSurfaces
         let projectColor = colorHex.map(ProjectColorChoice.color(for:))
         HStack(spacing: bubble ? 2 : 4) {
             Button(action: select) {
@@ -763,7 +764,7 @@ struct ProjectPickerPanel: View {
         .accessibilityIdentifier("capture-project-priority-\(capture.id.uuidString)")
     }
     @ViewBuilder private var receipt: some View {
-        if workspaceStyle == .bubble {
+        if workspaceStyle.usesRoundedSurfaces {
             // Capture boards already group receipts by day. Keep the precise
             // civil date available to VoiceOver and hover without widening a card.
             Text(captureClock(capture))
@@ -808,7 +809,7 @@ struct ProjectPickerPanel: View {
         } else {
             Button { presented.toggle() } label: {
                 HStack(spacing: 5) {
-                    if inlineReceipt && workspaceStyle == .bubble {
+                    if inlineReceipt && workspaceStyle.usesRoundedSurfaces {
                         Text(projectName ?? "Unfiled")
                             .font(.system(size: zoom.fontSize(11), weight: .semibold))
                             .foregroundStyle(colorHex.map { ThemeSettings.accentColor(for: $0) } ?? Palette.foreground)
@@ -816,7 +817,7 @@ struct ProjectPickerPanel: View {
                         Image(systemName: "chevron.down").font(.system(size: 7, weight: .semibold))
                             .foregroundStyle(Palette.muted).accessibilityHidden(true)
                     } else {
-                        ProjectChipLabel(name: projectName, colorHex: colorHex, showsDisclosure: workspaceStyle == .bubble)
+                        ProjectChipLabel(name: projectName, colorHex: colorHex, showsDisclosure: workspaceStyle.usesRoundedSurfaces)
                         if workspaceStyle == .classic {
                             Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Palette.muted)
                         }

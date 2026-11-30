@@ -314,6 +314,22 @@ private final class ManagementLatePromise: InputFilePromise {
         throw NSError(domain: "ProjectManagementInteractionTests", code: 3,
                       userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for \(reason)"])
     }
+    /// Earlier activation requests do not prove keyboard eligibility. Acquire
+    /// the already-visible fixture at a real keyboard boundary; never send
+    /// synthetic keys to a nonkey or unrelated window.
+    @MainActor private static func acquireKeyboardWindow(_ window: NSWindow) async throws {
+        guard window.isVisible, window.canBecomeKey, NSApp.windows.contains(where: { $0 === window }) else {
+            throw ProjectManagementError.invalid("Native keyboard input requires the fixture's visible, key-capable board window.")
+        }
+        if !NSApp.isActive || NSApp.keyWindow !== window || !window.isKeyWindow {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKey()
+        }
+        try await waitUntil("the fixture app and its exact board acquire native keyboard focus") {
+            NSApp.isActive && NSApp.keyWindow === window && window.isKeyWindow
+        }
+    }
     @MainActor private static func exerciseProjectShortcut(_ state: AppState, in window: NSWindow) async throws {
         let name = "Fictional Alpha"
         try expect(state.workspace.snapshot.projectShortcuts?[name] == nil, "The manager opens with the shortcut disabled")
@@ -322,6 +338,7 @@ private final class ManagementLatePromise: InputFilePromise {
                 ?? (control.object as? NSCell)?.controlView as? ShortcutRecorderButton else {
             throw ProjectManagementError.invalid("The manager must expose the native project shortcut recorder.")
         }
+        try await acquireKeyboardWindow(window)
         try expect(recorder.window === window && window.isKeyWindow && recorder.isEnabled
             && !recorder.isHiddenOrHasHiddenAncestor && !recorder.visibleRect.isEmpty,
                    "The visible, enabled project recorder belongs to the key board window")
@@ -351,7 +368,7 @@ private final class ManagementLatePromise: InputFilePromise {
         try expect(window.attachedSheet == nil, "Management keyboard actions stay in the board instead of a sheet")
         try expect(window.isVisible && NSApp.windows.contains { $0 === window },
                    "Keyboard input targets a visible window owned by the fixture")
-        window.makeKey()
+        try await acquireKeyboardWindow(window)
         // Queue one complete keystroke so AppKit updates its current event before
         // menu monitors, key equivalents and the focused editor receive it.
         for type in [NSEvent.EventType.keyDown, .keyUp] {
@@ -460,42 +477,47 @@ private final class ManagementLatePromise: InputFilePromise {
         try await waitUntil("dropping Alpha above Beta restores the initial order") { state.projectNames == initial }
     }
 
+    @MainActor private static func verifyPickerFooter(includesImport: Bool, context: String) async throws -> NSWindow {
+        let ids = ["project-picker-new"] + (includesImport ? ["project-picker-import-codex"] : []) + ["project-picker-manage"]
+        var controls: [ProjectManagementAXNode] = []
+        for id in ids { controls.append(try await find(id: id)) }
+        guard let window = NSApp.windows.first(where: { candidate in
+            candidate.isVisible && candidate.contentView.map { nodes($0).contains { $0.identifier == ids.first } } == true
+        }) else { throw NSError(domain: "ProjectManagementInteractionTests", code: 11) }
+        let bounds = window.frame.insetBy(dx: -1, dy: -1)
+        for (id, node) in zip(ids, controls) {
+            let frame = node.interactionFrame
+            try expect(node.isEnabled && ["AXButton", "AXMenuButton", "AXPopUpButton"].contains(node.role)
+                && node.object.responds(to: NSSelectorFromString("accessibilityPerformPress"))
+                && frame.width > 0 && frame.height > 0 && bounds.contains(frame),
+                       "\(context): \(id) is a separate visible, enabled button in its own picker")
+        }
+        for (above, below) in zip(controls, controls.dropFirst()) {
+            let first = above.interactionFrame, second = below.interactionFrame
+            try expect(first.minY - second.maxY >= -0.5 && first.midY - second.midY <= 48
+                && abs(first.minX - second.minX) < 4,
+                       "\(context): \(above.label ?? "") sits directly above and aligns with \(below.label ?? "")")
+        }
+        if !includesImport {
+            try expect(!allNodes().contains { $0.identifier == "project-picker-import-codex" },
+                       "A destination-only picker keeps New project and Manage projects adjacent")
+        }
+        return window
+    }
+
     @MainActor private static func managerFlows(_ state: AppState, window: NSWindow, defaults: UserDefaults,
                                                 captureID: UUID) async throws {
         state.openLibrary()
         try expect(state.navigateProject("Fictional Alpha"), "The fixture selects its source project")
         state.isBoardVisible = true
+        let destination = ProjectPickerPanel(state: state, selectedProject: "Fictional Alpha",
+                                             onSelect: { _, _ in }, onDismiss: {})
+        await install(AnyView(destination), in: window)
+        _ = try await verifyPickerFooter(includesImport: false, context: "Destination picker")
         await install(AnyView(BoardView(state: state, theme: ThemeSettings(defaults: defaults))), in: window)
         try await press(id: "workspace-project-picker")
-        let create = try await find(id: "project-picker-new")
-        let manage = try await find(id: "project-picker-manage")
-        let matching = allNodes().filter { ["project-picker-new", "project-picker-manage"].contains($0.identifier ?? "") }
-        let diagnostics = matching.map {
-            "\($0.identifier ?? "") \(Swift.type(of: $0.object)) [\($0.role)] label=\($0.label ?? "") AX=\(NSStringFromRect($0.frame)) interaction=\(NSStringFromRect($0.interactionFrame)) enabled=\($0.isEnabled)"
-        }.joined(separator: "\n")
-        fputs("Picker footer geometry before assertion:\n\(diagnostics)\n", stderr)
-        guard let popover = NSApp.windows.first(where: { candidate in
-            candidate.isVisible && candidate.contentView.map { view in
-                nodes(view).contains { $0.identifier == "project-picker-new" }
-            } == true
-        }) else {
-            throw NSError(domain: "ProjectManagementInteractionTests", code: 11,
-                          userInfo: [NSLocalizedDescriptionKey: "Missing visible owned picker window"])
-        }
+        let popover = try await verifyPickerFooter(includesImport: true, context: "Board picker")
         try snapshot(popover, name: "picker-footer")
-        let createFrame = create.interactionFrame, manageFrame = manage.interactionFrame
-        let gap = createFrame.minY - manageFrame.maxY
-        try expect(create.isEnabled && manage.isEnabled
-            && ["AXButton", "AXMenuButton", "AXPopUpButton"].contains(create.role)
-            && ["AXButton", "AXMenuButton", "AXPopUpButton"].contains(manage.role)
-            && createFrame.width > 0 && createFrame.height > 0 && manageFrame.width > 0 && manageFrame.height > 0
-            && popover.frame.insetBy(dx: -1, dy: -1).contains(createFrame)
-            && popover.frame.insetBy(dx: -1, dy: -1).contains(manageFrame)
-            // SwiftUI reports the 16pt label glyphs inside each 36pt button
-            // row. Adjacent rows have a 44pt center step (36pt + 8pt spacing).
-            && gap >= -0.5 && createFrame.midY - manageFrame.midY <= 48
-            && abs(createFrame.minX - manageFrame.minX) < 4,
-            "Manage projects is visible directly below New project in the real picker")
         let originalFrame = window.frame, originalContent = window.contentView
         try await press(id: "project-picker-manage")
         try await assertEmbeddedManager(state, window: window, origin: .library, context: "Project picker entry")
@@ -648,18 +670,32 @@ private final class ManagementLatePromise: InputFilePromise {
         let recoveryTask = try state.store.createTask(text: "Recover this task", projectName: "Fictional Recovery")
         let original = Data((0..<2048).map { UInt8(truncatingIfNeeded: $0 &* 17) })
         let recoveryChild = try await state.store.importData(original, filename: "Owned-original.bin", projectName: "Fictional Recovery", parentTask: recoveryTask)
-        await settle()
-        try await press(id: "project-management-row-Fictional Recovery")
+        try await press(id: "project-management-done")
+        try expect(state.navigateProject("Fictional Recovery"), "The fixture selects the project with the open task")
+        state.openCapture(recoveryTask.id)
+        guard let recoveryDraft = state.selectedDraft else { throw NSError(domain: "ProjectManagementInteractionTests", code: 16) }
+        recoveryDraft.commentComposer = "Unsaved comment on the open task"
+        recoveryDraft.validationIssue = .title
+        state.newNoteText = "Unfinished note that must stay as a draft"
+        state.newTaskDraft.destination = ComposerDestination(projectName: "Fictional Alpha revised")
+        state.newTaskDraft.text = "Unrelated unfinished task"
+        try expect(state.route == .detail && state.newNoteProject == "Fictional Recovery" && state.hasUnsavedDrafts,
+                   "The project deletion starts over an open task with unsaved changes and two unfinished composers")
+        state.presentProjectManagement(project: "Fictional Recovery")
+        try await assertEmbeddedManager(state, window: window, origin: .detail, context: "Delete over an open task")
         try await press(id: "project-management-delete")
         let deleteSummary = try await find(id: "project-management-delete-summary")
         try expect(deleteSummary.label?.contains("Fictional Recovery") == true
             && deleteSummary.label?.contains("Recently Deleted") == true,
             "Delete confirmation names the project and its recovery destination")
+        _ = try await find(id: "project-management-delete-unsaved-edits")
+        _ = try await find(id: "project-management-delete-unfiled-drafts")
         try snapshot(window, name: "delete-confirmation")
         try await press(id: "project-management-cancel")
         try expect(state.store.captures.contains { $0.id == recoveryTask.id }
-            && state.workspace.scratchpad(project: "Fictional Recovery") == recoveryNote.text,
-            "Canceling project deletion preserves the task family and authored note")
+            && state.workspace.scratchpad(project: "Fictional Recovery") == recoveryNote.text
+            && state.selectedDraft === recoveryDraft && recoveryDraft.commentComposer == "Unsaved comment on the open task",
+            "Canceling project deletion preserves the open task, its pending edit and the authored note")
         try await press(id: "project-management-delete")
         try await press(id: "project-management-confirm")
         try await waitUntil("project deletion committed") {
@@ -668,6 +704,13 @@ private final class ManagementLatePromise: InputFilePromise {
         try expect(Set(state.store.trashedCaptures.map(\.id)).isSuperset(of: [recoveryTask.id, recoveryChild.id])
             && state.workspace.deletedScratchpads.contains { $0.note == recoveryNote },
             "The real Delete action preserves complete task-family and note recovery receipts")
+        let draftsAfterDeletion = DraftArchive(root: state.store.root).load()
+        try expect(state.selectedDraft == nil && state.route == .library
+            && state.newNoteText == "Unfinished note that must stay as a draft" && state.newNoteProject == nil
+            && state.newTaskDraft.text == "Unrelated unfinished task" && state.newTaskProject == "Fictional Alpha revised"
+            && draftsAfterDeletion?.noteDestination == ComposerDestination(projectName: nil)
+            && draftsAfterDeletion?.details.contains { $0.captureID == recoveryTask.id } == false,
+            "Deleting closes the task, retires its confirmed edit, and preserves new drafts and unrelated destinations")
         guard let savedChild = state.store.trashedCaptures.first(where: { $0.id == recoveryChild.id }),
               let originalURL = state.store.managedURL(for: savedChild) else {
             throw NSError(domain: "ProjectManagementInteractionTests", code: 12)
@@ -677,6 +720,8 @@ private final class ManagementLatePromise: InputFilePromise {
         try snapshot(window, name: "deleted")
         try await press(id: "project-management-done")
         try await waitUntil("embedded management dismissed") { !state.showingProjectManagement && window.attachedSheet == nil }
+        state.clearNewNoteDraft()
+        state.newTaskDraft.reset()
         let reopened = WorkspaceStore(root: state.store.root)
         try expect(reopened.scratchpad(project: nil) == unfiled
             && reopened.projectNames.contains("Fictional Alpha revised") && !reopened.allProjectNames.contains("Fictional Beta"),
@@ -744,6 +789,7 @@ private final class ManagementLatePromise: InputFilePromise {
         defaults.set([size.width, size.height], forKey: CornerController.boardSizeKey)
         let controller = CornerController(state: state, input: InputService(store: state.store),
             placementDefaults: defaults, theme: ThemeSettings(defaults: defaults), animateRobotTransitions: false)
+        controller.startWindowObservation()
         defer { controller.shutdown() }
         controller.showBoard(immediate: true)
         let window = controller.board
@@ -752,18 +798,27 @@ private final class ManagementLatePromise: InputFilePromise {
         }
         let project = try await find(id: "workspace-project-picker")
         let projectFrame = project.frame
-        let taskScope = try await find(id: "task-view-today")
+        let taskScope: ProjectManagementAXNode
+        if let viewMenu = allNodes().first(where: { $0.identifier == "orbit-view-menu" }) {
+            try expect(viewMenu.isEnabled && viewMenu.press(), "The Orbit Tasks view menu opens from its actual control")
+            await settle()
+            taskScope = try await find(id: "today-scope-today")
+        } else {
+            taskScope = try await find(id: "task-view-today")
+        }
         try expect(project.frame.minY >= taskScope.frame.maxY
             && window.frame.insetBy(dx: -1, dy: -1).contains(project.frame),
                    "The shared Tasks project choice stays above the tab options in the 400-point Board")
+        if taskScope.identifier == "today-scope-today" {
+            try expect(taskScope.isEnabled && taskScope.press(), "The real Tasks menu selects Today before project management")
+            try await waitUntil("The Tasks view menu finishes closing") {
+                !allNodes().contains { $0.identifier == "bubble-action-menu" }
+            }
+        }
         try expect(!allNodes().contains { $0.identifier == "today-project-picker" },
                    "Tasks exposes only the shared project chooser")
         try await press(id: "workspace-project-picker")
-        let create = try await find(id: "project-picker-new")
-        let manage = try await find(id: "project-picker-manage")
-        try expect(create.isEnabled && manage.isEnabled && create.interactionFrame.minY >= manage.interactionFrame.maxY - 1
-            && create.interactionFrame.midY - manage.interactionFrame.midY <= 48,
-                   "The shared Tasks picker places Manage directly below New project")
+        _ = try await verifyPickerFooter(includesImport: true, context: "Tasks picker")
         try await press(label: "Project All projects")
         try expect(state.libraryProject == nil && !state.workspace.explorerUnfiledOnly && state.route == .reminders,
                    "Tasks All projects clears a prior Unfiled scope without leaving Tasks")
@@ -806,6 +861,8 @@ private final class ManagementLatePromise: InputFilePromise {
             try await waitUntil("Find a project receives the key window's field editor") {
                 NSApp.keyWindow === window && search.currentEditor() != nil && search.currentEditor() === window.firstResponder
             }
+            try expect(BubbleMenuOutsideClick.Bounds.current(in: window) == nil,
+                "The closed source picker releases native input before the embedded manager handles Escape")
             let previousBackRequest = state.projectManagementBackRequest
             try await key("\u{1b}", code: 53, in: window)
             try await waitUntil("One queued Escape closes embedded management") { !state.showingProjectManagement }
@@ -855,7 +912,7 @@ private final class ManagementLatePromise: InputFilePromise {
         let selection = NSRange(location: 1, length: 1)
         editor.setSelectedRange(selection)
         let editorIdentity = ObjectIdentifier(editor), originalFrame = window.frame, originalContent = window.contentView
-        if ThemeSettings(defaults: defaults).workspaceStyle == .bubble {
+        if ThemeSettings(defaults: defaults).workspaceStyle.usesRoundedSurfaces {
             try await press(id: "new-task-project-menu")
             try await press(label: "Manage projects…")
         } else {
@@ -966,6 +1023,33 @@ private final class ManagementLatePromise: InputFilePromise {
             && state.status?.severity == .error, "Unsent detail comments block bulk deletion without losing the draft")
         draft.commentComposer = ""
         state.openDaily()
+
+        state.openCapture(child.id)
+        let attachmentDraft = state.selectedDraft!
+        attachmentDraft.commentComposer = "Unposted attachment comment"
+        state.openDaily()
+        state.requestCardManagement(captures: [task], action: .trash)
+        state.confirmCardManagement()
+        await settle()
+        try expect(state.store.captures.contains { $0.id == task.id } && state.store.captures.contains { $0.id == child.id }
+            && attachmentDraft.commentComposer == "Unposted attachment comment" && state.status?.severity == .error,
+            "A parent deletion protects its attachment’s pending edits")
+        let different = try state.store.createNote(text: "A separate card")
+        state.newTaskDraft.text = "Pending task composition"
+        state.requestCardManagement(captures: [different], action: .trash)
+        state.confirmCardManagement()
+        try await waitUntil("unrelated drafts survive card deletion") {
+            state.store.trashedCaptures.contains { $0.id == different.id } && !state.isArchiveOperationRunning
+        }
+        try expect(state.newTaskDraft.text == "Pending task composition" && attachmentDraft.commentComposer == "Unposted attachment comment",
+            "A confirmed card deletion retains both an unrelated task composition and another card's draft")
+        state.newTaskDraft.text = ""
+        attachmentDraft.commentComposer = ""
+
+        let replacedReference = Capture(snapshot: CaptureSnapshot(arrival))
+        state.requestRemoval(replacedReference)
+        try expect(state.pendingRemoval === arrival, "A retained view requests confirmation for the current card with the same identity")
+        state.pendingRemoval = nil
 
         try state.workspace.createProject(name: "Stale notes", colorHex: "123456")
         try state.workspace.setScratchpad(text: "Selected note snapshot", project: "Stale notes")

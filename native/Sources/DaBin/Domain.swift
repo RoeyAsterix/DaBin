@@ -65,9 +65,9 @@ struct CaptureSource: Sendable {
 }
 
 enum CaptureFilter: String, CaseIterable, Identifiable {
-    case all, text, links, files, media, tasks
+    case all, text, links, files, media, tasks, pdfs, images, voice
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String { self == .pdfs ? "PDFs" : rawValue.capitalized }
     func includes(_ kind: CaptureKind) -> Bool {
         switch self {
         case .all: return true
@@ -76,6 +76,9 @@ enum CaptureFilter: String, CaseIterable, Identifiable {
         case .media: return kind == .image || kind == .video
         case .files: return [.pdf, .document, .ai, .file].contains(kind)
         case .tasks: return kind == .task
+        case .pdfs: return kind == .pdf
+        case .images: return kind == .image
+        case .voice: return false // Audio recordings use voice metadata on their file receipt.
         }
     }
 
@@ -83,7 +86,13 @@ enum CaptureFilter: String, CaseIterable, Identifiable {
     /// image in Media and is also available in Tasks.
     func includes(_ capture: Capture) -> Bool {
         if self == .tasks { return capture.isTask }
-        if capture.aiWork?.path != nil && capture.kind == .text {
+        if self == .voice { return capture.voiceMetadata != nil }
+        if let path = capture.aiWork?.path, capture.kind == .text {
+            if self == .pdfs { return AIWorkFileType.type(for: path) == .pdf }
+            if self == .images {
+                let ext = (path as NSString).pathExtension
+                return UTType(filenameExtension: ext)?.conforms(to: .image) == true
+            }
             if self == .files { return true }
             if self == .text { return false }
         }

@@ -38,10 +38,25 @@ import Foundation
         return 2 * hypot(sine, cosine) / Double(count)
     }
 
+    private final class FailureEvents: @unchecked Sendable {
+        private let lock = NSLock()
+        private var messages: [String] = []
+        private var reentered = false
+        func record(_ message: String, reentered: Bool) {
+            lock.lock(); defer { lock.unlock() }
+            messages.append(message)
+            self.reentered = self.reentered || reentered
+        }
+        var result: (messages: [String], reentered: Bool) {
+            lock.lock(); defer { lock.unlock() }
+            return (messages, reentered)
+        }
+    }
+
     @MainActor static func main() async throws {
         setbuf(stdout, nil)
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--abrupt-synthetic-writer" {
-            try abruptWriter(URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true))
+            try await abruptWriter(URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true))
             return
         }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinVoiceAudioTests-\(UUID())")
@@ -50,20 +65,22 @@ import Foundation
         defer { if ProcessInfo.processInfo.environment["DABIN_VOICE_QA_KEEP"] != "1" { try? FileManager.default.removeItem(at: root) } }
         try await passiveLifecycle(root)
         try await alignedPauseAndMix(root)
+        try await producerBufferReuse(root)
+        try await concurrentSchedulingTarget(root)
         try await drainAndRecovery(root)
         try await boundsAndDamage(root)
         try await abruptExitRecovery(root)
         print("PASS: \(checks) voice audio lifecycle, PCM alignment, mix, bounded-storage and recovery assertions (synthetic input only)")
     }
 
-    private static func abruptWriter(_ root: URL) throws {
+    private static func abruptWriter(_ root: URL) async throws {
         let queue = DispatchQueue(label: "com.dabin.qa.voice.crash-writer")
         let writer = try VoiceAudioFileWriter(parent: root, fileQueue: queue)
         let clock = VoiceAudioFileWriter.hostTime
         writer.begin(at: clock)
         writer.append(tone(frames: 48_000, channels: 2), source: .system, hostTime: clock)
         writer.append(tone(frames: 48_000, frequency: 880), source: .microphone, hostTime: clock)
-        queue.sync { } // Data reached the writer; CAF handles remain open.
+        await writer.waitForPendingWrites() // Data reached the writer; CAF handles remain open.
         try writer.directory.path.write(to: root.appendingPathComponent("crashed-session.txt"), atomically: true, encoding: .utf8)
         withExtendedLifetime(writer) { _exit(86) } // No finish(), deinit, export, or input device.
     }
@@ -192,6 +209,94 @@ import Foundation
         try expect(amplitude(try read(repaired.url), frequency: 440) > 0.1, "Recovered replacement is playable")
     }
 
+    private static func producerBufferReuse(_ root: URL) async throws {
+        for interleaved in [false, true] {
+            let queue = DispatchQueue(label: "com.dabin.qa.voice.owned-buffer-\(interleaved)")
+            let writer = try VoiceAudioFileWriter(parent: root, fileQueue: queue)
+            let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
+                channels: 2, interleaved: interleaved)!
+            var producer: AVAudioPCMBuffer? = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_800)!
+            producer!.frameLength = 4_800
+            var first: [[Float]] = [[], []]
+            for channel in 0..<2 {
+                for frame in 0..<4_800 {
+                    let value = Float(0.2 * sin(2 * Double.pi * Double(channel + 1) * 440 * Double(frame) / 48_000))
+                    first[channel].append(value)
+                    if interleaved { producer!.floatChannelData![0][frame * 2 + channel] = value }
+                    else { producer!.floatChannelData![channel][frame] = value }
+                }
+            }
+            queue.suspend()
+            var resumed = false
+            defer { if !resumed { queue.resume() } }
+            let clock = VoiceAudioFileWriter.hostTime
+            writer.begin(at: clock)
+            writer.append(producer!, source: .system, hostTime: clock)
+            // The producer reuses both sample storage and frame-length metadata
+            // before the serial writer gets any opportunity to consume them.
+            producer!.frameLength = 2_400
+            for channel in 0..<2 {
+                let value: Float = channel == 0 ? -0.125 : 0.25
+                for frame in 0..<2_400 {
+                    if interleaved { producer!.floatChannelData![0][frame * 2 + channel] = value }
+                    else { producer!.floatChannelData![channel][frame] = value }
+                }
+            }
+            writer.append(producer!, source: .system, hostTime: clock + 0.1)
+            for part in UnsafeMutableAudioBufferListPointer(producer!.mutableAudioBufferList) {
+                if let data = part.mData { memset(data, 0, Int(part.mDataByteSize)) }
+            }
+            producer!.frameLength = 0
+            producer = nil
+            writer.pause(at: clock + 0.15)
+            resumed = true
+            queue.resume()
+            let tracks = try await writer.finish(interruption: nil)
+            let saved = try read(tracks.urls[.system]!)
+            try expect(tracks.interruption == nil && saved.frameLength == 7_200 && saved.format.channelCount == 2,
+                "Producer reuse preserves admitted stereo frame counts and timing for planar and interleaved PCM")
+            for channel in 0..<2 {
+                let samples = saved.floatChannelData![saved.format.isInterleaved ? 0 : channel]
+                let stride = saved.format.isInterleaved ? 2 : 1
+                let offset = saved.format.isInterleaved ? channel : 0
+                try expect((0..<4_800).allSatisfy { abs(samples[$0 * stride + offset] - first[channel][$0]) < 0.00004 },
+                    "A queued chunk keeps every original channel sample after producer mutation and release")
+                let expected: Float = channel == 0 ? -0.125 : 0.25
+                try expect((4_800..<7_200).allSatisfy { abs(samples[$0 * stride + offset] - expected) < 0.00004 },
+                    "A second chunk retains its own shorter samples instead of observing reused producer storage")
+            }
+        }
+    }
+
+    private static func concurrentSchedulingTarget(_ root: URL) async throws {
+        let target = DispatchQueue(label: "com.dabin.qa.voice.concurrent-target", attributes: .concurrent)
+        let writer = try VoiceAudioFileWriter(parent: root, fileQueue: target)
+        target.suspend()
+        var resumed = false
+        defer { if !resumed { target.resume() } }
+        let clock = VoiceAudioFileWriter.hostTime
+        writer.begin(at: clock)
+        for block in 0..<7 {
+            let buffer = tone(frames: 480)
+            let marker = Float(block + 1) / 32
+            for frame in 0..<480 { buffer.floatChannelData![0][frame] = marker }
+            writer.append(buffer, source: .system, hostTime: clock + Double(block) * 0.01)
+        }
+        resumed = true
+        target.resume()
+        await writer.waitForPendingWrites()
+        writer.pause(at: clock + 0.07)
+        let tracks = try await writer.finish(interruption: nil)
+        let saved = try read(tracks.urls[.system]!)
+        try expect(tracks.interruption == nil && saved.frameLength == 3_360,
+            "A concurrent scheduling target cannot reorder or race the writer's admitted serial I/O")
+        for block in 0..<7 {
+            let marker = Float(block + 1) / 32
+            try expect((0..<480).allSatisfy { abs(saved.floatChannelData![0][block * 480 + $0] - marker) < 0.00004 },
+                "Every admitted block survives in order when the injected scheduling target is concurrent")
+        }
+    }
+
     private static func boundsAndDamage(_ root: URL) async throws {
         var configuration = VoiceAudioRecordingConfiguration()
         configuration.maximumBytes = 1_024
@@ -210,6 +315,13 @@ import Foundation
         let queue = DispatchQueue(label: "com.dabin.qa.voice.blocked-writer")
         queue.suspend()
         let queued = try VoiceAudioFileWriter(parent: root, fileQueue: queue)
+        let failures = FailureEvents()
+        queued.onFailure = { [weak queued] error in
+            // Both getters re-enter the writer's lock. Failure delivery must
+            // snapshot the callback and unlock before invoking it.
+            let reentered = queued?.onFailure != nil && (queued?.duration ?? -1) >= 0
+            failures.record(error.localizedDescription, reentered: reentered)
+        }
         queued.begin(at: clock)
         for index in 0..<9 { queued.append(tone(frames: 480), source: .system, hostTime: clock + Double(index) * 0.01) }
         queue.resume()
@@ -218,6 +330,11 @@ import Foundation
                    "A stalled disk queue admits at most eight PCM blocks")
         try expect(try read(drained.urls[.system]!).frameLength == 3_840,
                    "All eight admitted blocks are kept when the ninth triggers a recoverable overload")
+        queued.fail(VoiceAudioRecorderError.invalidAudio)
+        try expect(failures.result.messages == [VoiceAudioRecorderError.bufferLimit.localizedDescription]
+                   && failures.result.reentered,
+                   "Only the first error is delivered and its callback can safely re-enter the writer")
+        queued.onFailure = nil
 
         configuration.maximumBytes = 2_048
         let partial = try VoiceAudioFileWriter(parent: root, configuration: configuration)

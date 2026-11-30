@@ -40,7 +40,76 @@ import CryptoKit
         try await staleReceipt(root.appendingPathComponent("receipt"))
         try await blockedReceipt(root.appendingPathComponent("blocked-receipt"))
         try await untrustedAttachment(root.appendingPathComponent("untrusted-attachment"))
+        try await reminderRevisionBoundaries(root.appendingPathComponent("revision-boundaries"))
         print("PASS: \(checks) capture removal/minimize checks")
+    }
+
+    @MainActor private static func reminderRevisionBoundaries(_ root: URL) async throws {
+        let store = try CaptureStore(root: root)
+        let parent = try store.createTask(text: "Keep the complete task family")
+        let bytes = Data("The retained attachment must survive rejected deletion and restoration".utf8)
+        let child = try await store.importData(bytes, filename: "retained.txt")
+        try store.attachCapture(child, to: parent)
+        child.reminderRevision = Int.max
+        try store.save(captures: [child])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let repository = try CaptureRepository(root: root)
+        func memoryState() throws -> Data {
+            try encoder.encode((store.captures + store.trashedCaptures).map(CaptureSnapshot.init)
+                .sorted { $0.id.uuidString < $1.id.uuidString })
+        }
+        func durableState() throws -> Data {
+            try encoder.encode(repository.load().sorted { $0.id.uuidString < $1.id.uuidString })
+        }
+        func rejectsRevision(_ action: () throws -> Void, _ message: String) throws {
+            var reason: String?
+            do { try action() } catch CaptureStoreError.invalidOriginal(let value) { reason = value }
+            try expect(reason == "This capture's reminder state cannot be updated safely.", message)
+        }
+        let liveBefore = try memoryState(), savedBefore = try durableState()
+        try rejectsRevision({ try store.moveToTrash(parent) },
+            "A child's exhausted reminder revision rejects Delete before mutating its parent")
+        try expect(try memoryState() == liveBefore && durableState() == savedBefore
+                   && store.trashedCaptures.isEmpty && store.captures.count == 2,
+            "Rejected family deletion preserves all fields, membership and saved metadata")
+        try expect(try Data(contentsOf: store.managedURL(for: child)!) == bytes,
+            "Rejected family deletion preserves the exact saved attachment")
+
+        // A normal final increment can legitimately exhaust an attachment's
+        // revision while trashing it. Restore must preflight the entire family.
+        child.reminderRevision = Int.max - 1
+        try store.save(captures: [child])
+        try store.moveToTrash(parent)
+        let trashedParent = store.trashedCaptures.first { $0.id == parent.id }!
+        let trashedChild = store.trashedCaptures.first { $0.id == child.id }!
+        let trashBefore = try memoryState(), savedTrashBefore = try durableState()
+        try expect(trashedChild.reminderRevision == Int.max,
+            "The last valid trash operation advances the child to its final distinct revision")
+        try rejectsRevision({ try store.restoreFromTrash(trashedParent) },
+            "A child's exhausted revision rejects Restore before reviving any family member")
+        try expect(try memoryState() == trashBefore && durableState() == savedTrashBefore
+                   && store.captures.isEmpty && store.trashedCaptures.count == 2,
+            "Rejected restoration leaves the entire recoverable family and metadata intact")
+        try expect(try Data(contentsOf: store.managedURL(for: trashedChild)!) == bytes,
+            "Rejected restoration leaves its exact saved attachment available")
+
+        let boundary = try store.capture(text: "One final trash and restore")[0]
+        boundary.reminderRevision = Int.max - 2
+        try store.save(captures: [boundary])
+        try store.moveToTrash(boundary)
+        let lastTrash = store.trashedCaptures.first { $0.id == boundary.id }!
+        try expect(lastTrash.reminderRevision == Int.max - 1,
+            "Near-boundary deletion advances without resetting its notification revision")
+        try store.restoreFromTrash(lastTrash)
+        let restored = store.captures.first { $0.id == boundary.id }!
+        try expect(restored.reminderRevision == Int.max,
+            "Near-boundary restoration advances again without reusing an earlier revision")
+        let finalState = try memoryState(), finalSaved = try durableState()
+        try rejectsRevision({ try store.moveToTrash(restored) },
+            "A directly selected exhausted capture also rejects Delete without trapping")
+        try expect(try memoryState() == finalState && durableState() == finalSaved,
+            "A final rejected deletion neither wraps its revision nor changes other families")
     }
 
     @MainActor private static func completeRemoval(_ root: URL) async throws {

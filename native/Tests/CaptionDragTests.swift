@@ -19,17 +19,32 @@ import SwiftUI
     func removeDelivered(_ identifiers: [String]) { }
 }
 
-@MainActor private struct BubbleProjectDragFixture: View {
+@MainActor private struct ProjectTitleDragFixture: View {
     let state: AppState
     let task: Capture
     let selection: [Capture]
+    let style: WorkspaceStyle
     @FocusState private var focus: String?
 
     var body: some View {
         ProjectWorkspaceCard(state: state, item: .capture(task), selected: true, compact: true,
             color: .teal, focus: $focus, open: {}, select: {}, details: {}, makeTask: {},
             drag: { try ExplorerTransfer.pasteboardWriters(for: selection, store: state.store) })
-        .environment(\.daBinWorkspaceStyle, .bubble)
+        .environment(\.daBinWorkspaceStyle, style)
+    }
+}
+
+@MainActor private struct AISearchDragFixture: View {
+    let state: AppState
+    let capture: Capture
+    let style: WorkspaceStyle
+    @FocusState private var focus: String?
+
+    var body: some View {
+        SearchResultCard(state: state,
+            item: .capture(SearchEntry(capture: capture, isMatch: true, indexedTextMatch: nil)),
+            expanded: true, focus: $focus)
+            .environment(\.daBinWorkspaceStyle, style)
     }
 }
 
@@ -227,6 +242,9 @@ import SwiftUI
                     "File caption snapshot preserves its safe recognizable original fixture filename")
                 try expect(try Data(contentsOf: snapshot) == Data(contentsOf: url),
                     "File caption snapshot transfers every saved original byte rather than a filename or excerpt")
+            } else if let work = capture.aiWork, work.path != nil, let original = work.originalSourceURL {
+                try expect(item.string(forType: .URL) == original.absoluteString && item.string(forType: .fileURL) == nil,
+                           "An AI file reference transfers its original link without inventing retained file bytes")
             } else if capture.kind == .link {
                 try expect(item.string(forType: .URL) == capture.originalURL, "Link caption transfers its saved URL")
             } else {
@@ -291,17 +309,100 @@ import SwiftUI
             autoCapture: auto, captureClipboard: CaptureClipboardService(writer: { _ in fatalError("Caption QA must never write the clipboard") }),
             folderOpener: { _ in fatalError("Caption QA must never open Finder") })
         defer { previews.shutdown(); auto.shutdown(); state.focusSessions.shutdown(); store.cancelArchiveRepair() }
+        // Put AI fixtures outside the week used by the existing calendar tests.
+        let aiDate = at.addingTimeInterval(-8 * 86_400)
+        let aiThread = UUID().uuidString.lowercased()
+        func receipt(_ turn: String, _ outputs: [AIWorkReceipt.Output], source: String = "Codex") -> AIWorkReceipt {
+            AIWorkReceipt(schemaVersion: 1, source: source, workspace: source == "Claude" ? "/Claude" : "/Projects/Drag",
+                threadID: aiThread, threadTitle: "Fictional file delivery", parentThreadID: nil, turnID: turn,
+                occurredAt: aiDate, prompt: "Create the complete fictional guide.\nKeep the source context.", outputs: outputs)
+        }
+        let olderAI = try await store.importAIWork(receipt("older", [
+            .init(id: "guide", path: "guide.txt", operation: "created", content: Data("Earlier guide".utf8))]), projectName: nil)[0]
+        let aiFiles = try await store.importAIWork(receipt("latest", [
+            .init(id: "guide", path: "guide.txt", operation: "updated", content: Data("Complete current guide".utf8)),
+            .init(id: "slides", path: "slides.pdf", operation: "referenced", content: nil)]), projectName: nil)
+        let aiPrompt = try await store.importAIWork(receipt("prompt", []), projectName: nil)[0]
+        let claudeFile = try await store.importAIWork(receipt("claude-file", [
+            .init(id: "attachment", path: "claude.txt", operation: "saved", content: Data("Claude file bytes".utf8))],
+            source: "Claude"), projectName: nil)[0]
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let snapshots = try Dictionary(uniqueKeysWithValues: store.captures.map { ($0.id, try encoder.encode(CaptureSnapshot($0))) })
         let fileBytes = try Data(contentsOf: store.managedURL(for: file)!)
 
         let projectSelection = [task, file]
-        try await withView(BubbleProjectDragFixture(state: state, task: task, selection: projectSelection)) { host, window in
-            let title = try await find("capture-open-title-" + task.id.uuidString, in: host)
-            try checkCapture(source(label: task.title, anchor: title, in: host, window: window),
-                             expected: projectSelection, store: store)
-            let select = try await find("project-select-capture:" + task.id.uuidString, in: host)
-            try outsideSources(select, in: host, window: window, reason: "Bubble title dragging never consumes the project selection control")
+        for style in [WorkspaceStyle.classic, .bubble] {
+            try await withView(ProjectTitleDragFixture(state: state, task: task, selection: projectSelection, style: style)) { host, window in
+                let title = try await find("capture-open-title-" + task.id.uuidString, in: host)
+                try checkCapture(source(label: task.title, anchor: title, in: host, window: window),
+                                 expected: projectSelection, store: store)
+                let select = try await find("project-select-capture:" + task.id.uuidString, in: host)
+                try outsideSources(select, in: host, window: window, reason: "Title dragging keeps project selection independent in \(style)")
+            }
+            for capture in aiFiles + [aiPrompt] {
+                let members = capture.aiWork?.path == "guide.txt" ? [capture, olderAI] : [capture]
+                let group = CaptureCardGroup(id: .aiThreadDay(AIWorkDayKey(capture)!), captures: members)
+                try await withView(AIWorkDayCard(state: state, group: group).environment(\.daBinWorkspaceStyle, style),
+                                   size: CGSize(width: 340, height: 600)) { host, window in
+                    let preview = try await find("ai-day-open-" + capture.id.uuidString, in: host)
+                    try checkCapture(source(label: capture.title, anchor: preview, in: host, window: window),
+                                     expected: [capture], store: store)
+                    let original = try await find("ai-original-file-" + capture.id.uuidString, in: host)
+                    try outsideSources(original, in: host, window: window,
+                                       reason: "Calendar original-link action stays outside the file drag surface in \(style)")
+                    let chat = try await find("ai-card-chat-" + capture.id.uuidString, in: host)
+                    try outsideSources(chat, in: host, window: window,
+                                       reason: "Calendar Chat remains an independent action outside the visible lead-file drag in \(style)")
+                    if AIWorkFileRetention(capture: capture).hasSavedCopy {
+                        let download = try await find("ai-download-file-" + capture.id.uuidString, in: host)
+                        try outsideSources(download, in: host, window: window,
+                                           reason: "Calendar download stays independent of the visible lead-file drag")
+                    }
+                }
+                try await withView(AISearchDragFixture(state: state, capture: capture, style: style),
+                                   size: CGSize(width: 340, height: 600)) { host, window in
+                    let preview = try await find("search-select-" + capture.id.uuidString, in: host)
+                    try checkCapture(source(label: capture.title, anchor: preview, in: host, window: window),
+                                     expected: [capture], store: store)
+                    let original = try await find("ai-original-file-" + capture.id.uuidString, in: host)
+                    try outsideSources(original, in: host, window: window,
+                                       reason: "Search original-link action stays outside the file drag surface in \(style)")
+                    let chat = try await find("ai-card-chat-" + capture.id.uuidString, in: host)
+                    try outsideSources(chat, in: host, window: window,
+                                       reason: "Search Chat remains an independent action outside the file drag in \(style)")
+                    if AIWorkFileRetention(capture: capture).hasSavedCopy {
+                        let download = try await find("ai-download-file-" + capture.id.uuidString, in: host)
+                        try outsideSources(download, in: host, window: window,
+                                           reason: "Search download stays independent of the file drag")
+                    }
+                }
+            }
+            try await withView(CaptureCardMedia(state: state, capture: claudeFile)
+                .environment(\.daBinWorkspaceStyle, style), size: CGSize(width: 340, height: 600)) { host, window in
+                let preview = try await find("card-media-open-" + claudeFile.id.uuidString, in: host)
+                try checkCapture(source(label: claudeFile.title, anchor: preview, in: host, window: window),
+                                 expected: [claudeFile], store: store)
+                for prefix in ["ai-original-file-", "ai-download-file-", "ai-card-chat-"] {
+                    let control = try await find(prefix + claudeFile.id.uuidString, in: host)
+                    try outsideSources(control, in: host, window: window,
+                                       reason: "Claude media preview exposes independent original, download and Chat controls in \(style)")
+                }
+            }
+            let conversationFile = aiFiles.first { $0.aiWork?.path == "guide.txt" }!
+            try await withView(AIWorkConversationView(state: state, anchor: conversationFile, onClose: {})
+                .environment(\.daBinWorkspaceStyle, style), size: CGSize(width: 560, height: 1_200)) { host, window in
+                for prefix in ["ai-chat-preview-", "ai-chat-file-title-"] {
+                    let anchor = try await find(prefix + conversationFile.id.uuidString, in: host)
+                    try checkCapture(source(label: conversationFile.title, anchor: anchor, in: host, window: window),
+                                     expected: [conversationFile], store: store)
+                }
+                for identifier in ["ai-original-file-" + conversationFile.id.uuidString,
+                                   "ai-download-file-" + conversationFile.id.uuidString, "ai-chat-file-options"] {
+                    let control = try await find(identifier, in: host)
+                    try outsideSources(control, in: host, window: window,
+                                       reason: "Conversation actions stay independent of file preview and title drags in \(style)")
+                }
+            }
         }
 
         state.openCapture(note.id)
@@ -412,12 +513,12 @@ import SwiftUI
             try outsideSources(more, in: host, window: window,
                                reason: "Overflow actions remain independent of the file's content and preview drag surfaces")
         }
-        state.filter = .tasks; state.weekEndingDay = at
+        state.filter = .all; state.weekEndingDay = at
         for width: CGFloat in [420, 1024] {
             try await withView(WeeklyScreen(state: state), size: CGSize(width: width, height: 900)) { host, window in
                 // Week opens at the full display width in the app. A manually
-                // narrowed fixture must scroll to the task's final date before
-                // trying to drag its visible caption.
+                // narrowed fixture must scroll to the note's final date before
+                // trying to drag its visible caption. Tasks live in Tasks now.
                 for scroll in nativeViews(in: host).compactMap({ $0 as? NSScrollView }) {
                     guard let document = scroll.documentView,
                           document.bounds.width > scroll.contentView.bounds.width + 1 else { continue }
@@ -426,10 +527,10 @@ import SwiftUI
                     scroll.reflectScrolledClipView(scroll.contentView)
                 }
                 try await settle(host)
-                let content = try await find("capture-open-\(task.id.uuidString)", in: host)
-                try checkCapture(source(label: task.title, anchor: content, in: host, window: window), expected: [task], store: store)
-                for prefix in ["capture-more-", "capture-task-status-"] {
-                    let control = try await find(prefix + task.id.uuidString, in: host)
+                let content = try await find("capture-open-\(note.id.uuidString)", in: host)
+                try checkCapture(source(label: note.title, anchor: content, in: host, window: window), expected: [note], store: store)
+                for prefix in ["capture-more-"] {
+                    let control = try await find(prefix + note.id.uuidString, in: host)
                     try outsideSources(control, in: host, window: window,
                                        reason: "Weekly \(prefix) remains outside the content drag source at \(width) points")
                 }
