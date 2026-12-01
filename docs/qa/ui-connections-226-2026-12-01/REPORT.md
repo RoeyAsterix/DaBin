@@ -1,6 +1,6 @@
 # Build 226 — connected AI files and consistent task controls
 
-The app views are implemented and tested against production source `c5e7e38329be19acfd38017f961d7746a16e50ad16f708737c7bc9b9ad2a4948`. Local installation, Git publication and internal TestFlight delivery are being completed; final delivery results will be recorded below.
+The app views are implemented and tested against production source `c5e7e38329be19acfd38017f961d7746a16e50ad16f708737c7bc9b9ad2a4948`. Build **0.4.108 (226)** is installed locally and its source is pushed to GitHub. Apple accepted the internal TestFlight upload and the exact submitted package passed validation. Personal Testing assignment and tester-note verification are waiting for the expired browser session to be restored.
 
 ## Behavior
 
@@ -20,8 +20,8 @@ Tasks use one action-button family for planning, focus, comments, reminders, att
 - Whole-app strict concurrency: passed in direct and Store configurations, zero warnings/errors. Architecture guard: zero violations. Python tooling: 103 tests passed.
 - Official local Release build passed. Its mandatory native Search input gate passed all **1,873 checks** across Projects/Tasks/Captions, Day/Week, native typing/paste, scope, navigation and reopen behavior.
 - Local installation passed. Version **0.4.108 (226)**, the exact production fingerprint and deep strict bundle signature were verified. The previous app was backed up, the genuine installed app opened, and live Orbit Tasks navigation succeeded without changing captures or Auto Capture preferences.
-- Git push/remote-head verification: pending.
-- Internal TestFlight package validation, uploaded-package identity, Personal Testing status and saved tester notes: pending.
+- Git: code commit `3e1c870` pushed to `main`; remote-head verification recorded locally. All 332 production and 193 Swift test files in the reviewed index match the frozen source. Raw QA, signing and private review data are excluded.
+- Internal TestFlight: Xcode confirmed upload of **0.4.108 (226)**. Both exported and exact retained submitted packages passed the strict installer, payload, entitlement and symbol checks. Exact uploaded-package SHA-256: `b7217768651dcdc28bb8974ba736b7d82a537554d117ec202ceabc55e1e274ce`. Personal Testing assignment and saved/reloaded tester notes remain **unverified** because the Apple browser session expired and native Chrome control stopped responding at saved sign-in. Tester notes are prepared locally. Original keychain discovery was restored exactly after each bounded cloud-signing operation.
 
 The original 11/12 campaign caught a compact earlier-history regression. It was fixed before the two subsequent 12/12 campaigns. Visual review then caught AI-file action links and an attachment badge still using their old task style; the final task-context cleanup is included in the last complete campaign. Those earlier attempts and their original logs are retained.
 
