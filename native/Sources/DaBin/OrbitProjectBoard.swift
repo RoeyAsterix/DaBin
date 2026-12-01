@@ -182,82 +182,87 @@ struct OrbitProjectGroup: Identifiable {
         let colorHex = workspace.projectColorHex(for: group.project) ?? WorkspaceStore.defaultProjectColorHex
         let color = ProjectColorChoice.color(for: colorHex)
         let connectorInk = ThemeSettings.accentColor(for: colorHex)
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 4) {
-                Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                        if folded { collapsed.remove(group.id) } else { collapsed.insert(group.id) }
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(color)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: group.title).daBinFont(14, weight: .semibold)
-                                .lineLimit(1).truncationMode(.middle)
-                            if folded {
-                                Text(group.countLabel).daBinFont(11).foregroundStyle(Palette.muted)
-                                    .accessibilityIdentifier("orbit-project-count-" + group.id)
-                            }
-                        }
-                        Image(systemName: "chevron.right").font(.caption2.weight(.bold)).rotationEffect(.degrees(folded ? 0 : 90))
-                    }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(Rectangle())
-                }
-                .accessibilityLabel(group.title).accessibilityValue(folded ? "Collapsed" : "Expanded")
-                .accessibilityHint(group.countLabel + ", current filters")
-                .accessibilityIdentifier("orbit-project-toggle-" + group.id)
-                if let note = group.notebook {
+        return OrbitProjectLines(id: group.id, tint: connectorInk) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) {
                     Button {
-                        if state.navigateProject(note.projectName, unfiledOnly: note.projectName == nil) {
-                            state.navigateWorkspaceMode(.scratchpad)
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                            if folded { collapsed.remove(group.id) } else { collapsed.insert(group.id) }
                         }
                     } label: {
-                        Image(systemName: "note.text").frame(width: 32, height: 32).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Project notes")
-                    .accessibilityIdentifier("orbit-project-notes-" + group.id)
-                    .buddyHelp("Open project notes")
-                }
-                Button {
-                    if state.navigateProject(group.project, unfiledOnly: group.project == nil) { workspace.showsOrbitProjectBoard = false }
-                } label: {
-                    Image(systemName: "folder").frame(width: 32, height: 32).contentShape(Rectangle())
-                }
-                .accessibilityLabel("Show contents of " + group.title)
-                .accessibilityIdentifier("orbit-project-contents-" + group.id)
-                .buddyHelp("Open project contents")
-            }.buttonStyle(.plain).foregroundStyle(Palette.foreground)
-            if !folded {
-                if group.captures.isEmpty && group.notebook == nil {
-                    Text("No captures yet").font(.caption).foregroundStyle(Palette.muted).padding(.vertical, 6)
-                }
-                ForEach(Array(cards(in: group).filter { !inlineIDs.contains($0.id) })) { item in
-                    OrbitLiquidBridge(tint: color, spread: 0.58).frame(width: 58, height: 12).padding(.leading, 22)
-                    let connected = thread?.anchorID == item.id
-                    let group = "orbit-producing-" + item.id.uuidString
-                    OrbitConnectedThread(id: group, tint: connectorInk, enabled: OrbitFileThreadContents.supports(item)) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            fileCard(item, color: color, expanded: expanded, shown: shown, allowsThread: true)
-                                .orbitThreadEndpoint(group: connected ? group : nil, id: item.id.uuidString, role: .output)
-                            if let thread, connected {
-                                OrbitFileThread(contents: thread, tint: connectorInk, disclosure: $threadDisclosure,
-                                                producingConnectionGroup: group) { child in
-                                    fileCard(child, color: color, expanded: expanded, shown: shown, allowsThread: false)
+                        HStack(spacing: 8) {
+                            Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(color)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(verbatim: group.title).daBinFont(14, weight: .semibold)
+                                    .lineLimit(1).truncationMode(.middle)
+                                if folded {
+                                    Text(group.countLabel).daBinFont(11).foregroundStyle(Palette.muted)
+                                        .accessibilityIdentifier("orbit-project-count-" + group.id)
                                 }
-                                .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
+                            }
+                            Image(systemName: "chevron.right").font(.caption2.weight(.bold)).rotationEffect(.degrees(folded ? 0 : 90))
+                        }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(group.title).accessibilityValue(folded ? "Collapsed" : "Expanded")
+                    .accessibilityHint(group.countLabel + ", current filters")
+                    .accessibilityIdentifier("orbit-project-toggle-" + group.id)
+                    if let note = group.notebook {
+                        Button {
+                            if state.navigateProject(note.projectName, unfiledOnly: note.projectName == nil) {
+                                state.navigateWorkspaceMode(.scratchpad)
+                            }
+                        } label: {
+                            Image(systemName: "note.text").frame(width: 32, height: 32).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Project notes")
+                        .accessibilityIdentifier("orbit-project-notes-" + group.id)
+                        .buddyHelp("Open project notes")
+                    }
+                    Button {
+                        if state.navigateProject(group.project, unfiledOnly: group.project == nil) { workspace.showsOrbitProjectBoard = false }
+                    } label: {
+                        Image(systemName: "folder").frame(width: 32, height: 32).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Show contents of " + group.title)
+                    .accessibilityIdentifier("orbit-project-contents-" + group.id)
+                    .buddyHelp("Open project contents")
+                }.buttonStyle(.plain).foregroundStyle(Palette.foreground)
+                    .orbitProjectLineEndpoint(group: group.id, id: "project", role: .project)
+                if !folded {
+                    if group.captures.isEmpty && group.notebook == nil {
+                        Text("No captures yet").font(.caption).foregroundStyle(Palette.muted).padding(.vertical, 6)
+                    }
+                    ForEach(Array(cards(in: group).filter { !inlineIDs.contains($0.id) })) { item in
+                        let connected = thread?.anchorID == item.id
+                        let producingGroup = "orbit-producing-" + item.id.uuidString
+                        OrbitConnectedThread(id: producingGroup, tint: connectorInk, enabled: OrbitFileThreadContents.supports(item)) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                fileCard(item, color: color, expanded: expanded, shown: shown, allowsThread: true)
+                                    .orbitThreadEndpoint(group: connected ? producingGroup : nil, id: item.id.uuidString, role: .output)
+                                    .orbitProjectLineEndpoint(group: group.id, id: item.id.uuidString, role: .card)
+                                if let thread, connected {
+                                    OrbitFileThread(contents: thread, tint: connectorInk, disclosure: $threadDisclosure,
+                                                    producingConnectionGroup: producingGroup) { child in
+                                        fileCard(child, color: color, expanded: expanded, shown: shown, allowsThread: false)
+                                    }
+                                    .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
+                                }
                             }
                         }
+                        .padding(.top, 12)
                     }
-                }
-                if group.captures.count > (limits[group.id] ?? 4) {
-                    Button("Show more cards") { limits[group.id, default: 4] += 12 }
-                        .buttonStyle(.plain).foregroundStyle(Palette.muted).font(.caption.weight(.semibold))
-                        .frame(minHeight: 28).contentShape(Rectangle()).padding(.top, 10)
+                    if group.captures.count > (limits[group.id] ?? 4) {
+                        Button("Show more cards") { limits[group.id, default: 4] += 12 }
+                            .buttonStyle(.plain).foregroundStyle(Palette.muted).font(.caption.weight(.semibold))
+                            .frame(minHeight: 28).contentShape(Rectangle()).padding(.top, 10)
+                    }
                 }
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(color.opacity(0.075), in: RoundedRectangle(cornerRadius: folded ? 22 : 19, style: .continuous))
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("orbit-project-group-" + group.id)
     }
 
     private func fileCard(_ item: Capture, color: Color, expanded: Bool, shown: [Capture], allowsThread: Bool) -> some View {

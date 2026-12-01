@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.108 (227) — Project-wide Orbit lines, 2026-12-01
+
+Projects now connect the project header and ordinary cards with a continuous curved rail and small endpoint dots. The old isolated ribbon strips are removed. Connections stay outside the cards, preserve their controls and keep AI producing-prompt links distinct from project membership.
+
 ## 0.4.108 (226) — Connected files and unified task actions, 2026-12-01
 
 AI file threads use continuous, filled connections between a saved producing prompt and its exact files, both inline in Projects and in the full reader. Dedicated gutters keep connections clear of text and controls; unrelated or missing prompts are not joined.

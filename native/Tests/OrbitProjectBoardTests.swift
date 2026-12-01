@@ -109,6 +109,7 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             try await checkMediaLobby(state: state, theme: theme, image: image, unsupported: unsupported,
                 size: NSSize(width: width, height: width == 400 ? 680 : 720), out: fixture)
         }
+        try await checkOrdinaryProjectLines(state: state, theme: theme, base: base, out: fixture)
         try await checkInlineFileThreads(state: state, theme: theme, base: base, out: fixture)
         guard let savedURL = store.managedURL(for: saved), try Data(contentsOf: savedURL) == cover else {
             throw problem("Preview and lobby actions changed the approved saved file")
@@ -739,6 +740,177 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         }) else { throw problem("Same-named reference inherited a saved file, reply, or approval from another project") }
     }
 
+    struct OrdinaryProjectLineProof: Encodable {
+        let width: CGFloat
+        let dark: Bool
+        let cardCount: Int
+        let sampledRows: Int
+        let connectedRows: Int
+        let reachesProject: Bool
+        let cardEdgeJoins: [Bool]
+        let gapStrokeWidths: [CGFloat]
+    }
+
+    /// Ordinary captures have project membership but no AI turn. Exercise the
+    /// real board so a decorative line cannot be mistaken for a new file link.
+    static func checkOrdinaryProjectLines(state: AppState, theme: ThemeSettings, base: Date, out: URL) async throws {
+        let project = "Ordinary project lines"
+        try state.workspace.createProject(name: project, colorHex: "7568D8")
+        let image = try await state.store.importData(imageFixture(), filename: "Cedar reference.png",
+            at: base.addingTimeInterval(-20), projectName: project)
+        let text = try state.store.capture(text: "Compare the paper samples with the cover proof before Friday.",
+            at: base.addingTimeInterval(-40))[0]
+        try state.store.setOrganization(text, pinned: false, projectName: project)
+        let task = try state.store.createTask(text: "Request a print estimate", at: base.addingTimeInterval(-60), projectName: project)
+        let items = [image, text, task]
+        guard items.allSatisfy({ $0.aiWork == nil && $0.projectName == project }) else {
+            throw problem("The ordinary project fixture must contain no producing turn or AI relationship")
+        }
+        let originalDarkMode = theme.darkModeEnabled
+        defer { theme.setDarkMode(originalDarkMode) }
+        let groupID = WorkspaceSnapshot.projectKey(project)
+        var proofs: [OrdinaryProjectLineProof] = []
+        for (width, dark) in [(CGFloat(400), false), (CGFloat(1024), false),
+                              (CGFloat(400), true), (CGFloat(1024), true)] {
+            theme.setDarkMode(dark)
+            state.openLibrary(); state.navigateWorkspaceMode(.collection); state.filter = .all
+            state.workspace.showsOrbitProjectBoard = true
+            _ = state.navigateProject(project)
+            state.workspace.selectedCaptureID = nil
+            // The taller offscreen fixture exposes all three actual card edges
+            // together. It qualifies responsive width, not a default Mac height.
+            let size = NSSize(width: width, height: 1400)
+            let window = OrbitBoardFixtureWindow(contentRect: NSRect(origin: CGPoint(x: -12000, y: -12000), size: size),
+                styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            let host = NSHostingView(rootView: BoardView(state: state, theme: theme).preferredColorScheme(dark ? .dark : .light))
+            host.frame = NSRect(origin: .zero, size: size); host.sizingOptions = []
+            host.autoresizingMask = [.width, .height]; window.contentView = host
+            window.setContentSize(size); window.orderFront(nil)
+            defer { window.orderOut(nil); window.contentView = nil; window.close() }
+            _ = try await require("card-media-ready-" + image.id.uuidString, in: host)
+            try await settleInline(host)
+            let group = try await require("orbit-project-group-" + groupID, in: host)
+            let header = try await require("orbit-project-toggle-" + groupID, in: host)
+            var cards: [NSObject] = []
+            for item in items { cards.append(try await require("project-card-capture:" + item.id.uuidString, in: group)) }
+            let initial = frame(cards[0])
+            guard !axNodes(group).keys.contains(where: { $0.hasPrefix("orbit-file-thread-toggle-") }),
+                  cards.allSatisfy({ frame($0).width >= 240 }) else {
+                throw problem("Ordinary cards must keep readable widths without invented AI thread actions")
+            }
+            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds.integral) else {
+                throw problem("Ordinary project screenshot allocation failed")
+            }
+            host.cacheDisplay(in: host.bounds.integral, to: bitmap)
+            guard let png = bitmap.representation(using: .png, properties: [:]), png.count > 8_000 else {
+                throw problem("Ordinary project screenshot is empty")
+            }
+            try png.write(to: out.appendingPathComponent("orbit-project-lines-\(Int(width))-\(dark ? "dark" : "light").png"), options: .atomic)
+            proofs.append(try checkOrdinaryProjectLinePixels(bitmap: bitmap, host: host, group: group,
+                header: header, cards: cards, width: width, dark: dark))
+
+            let selectID = "project-select-capture:" + image.id.uuidString
+            try await click(require(selectID, in: host), window: window, queued: true)
+            try await settleInline(host)
+            guard value(try await require(selectID, in: host)) == "Selected", state.route == .library else {
+                throw problem("A project line intercepted the ordinary card's native selection target")
+            }
+            try await click(require("orbit-project-toggle-" + groupID, in: host), window: window, queued: true)
+            try await settleInline(host)
+            guard value(try await require("orbit-project-toggle-" + groupID, in: host)) == "Collapsed",
+                  items.allSatisfy({ axNodes(host)["project-card-capture:" + $0.id.uuidString] == nil }),
+                  axNodes(host)["caption-delete-selected"] == nil else {
+                throw problem("Folding a lined project must remove its cards and hidden destructive selection")
+            }
+            try await click(require("orbit-project-toggle-" + groupID, in: host), window: window, queued: true)
+            try await settleInline(host)
+            let restored = frame(try await require("project-card-capture:" + image.id.uuidString, in: host))
+            guard abs(restored.minX - initial.minX) < 1, abs(restored.maxY - initial.maxY) < 1,
+                  abs(restored.width - initial.width) < 1, abs(restored.height - initial.height) < 1 else {
+                throw problem("Project disclosure must not shift or resize its first ordinary card")
+            }
+            if value(try await require(selectID, in: host)) == "Selected" {
+                guard press(try await require(selectID, in: host)) else { throw problem("Cannot clear the fixture selection") }
+                try await settleInline(host)
+            }
+            let preview = try await require("project-preview-capture:" + image.id.uuidString, in: host)
+            let source = try checkInlineDragPayload(preview: preview, in: host, expected: [image], state: state)
+            let box = frame(preview)
+            guard let dragDown = NSEvent.mouseEvent(with: .leftMouseDown,
+                location: window.convertPoint(fromScreen: CGPoint(x: box.midX, y: box.midY)), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1), source.acceptsContentDrag(dragDown) else {
+                throw problem("An ordinary lined image must retain its eligible native drag surface")
+            }
+            try await click(preview, window: window, queued: true)
+            try await settleInline(host)
+            if width > 700 {
+                guard state.route == .library, state.workspace.selectedCaptureID == image.id else {
+                    throw problem("A wide lined image must still preview that exact capture in the inspector")
+                }
+            } else {
+                guard state.route == .detail, state.selectedCapture?.id == image.id else {
+                    throw problem("A compact lined image must still open that exact capture")
+                }
+                state.back(); try await settleInline(host)
+                _ = try await require("project-card-capture:" + image.id.uuidString, in: host)
+            }
+        }
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(proofs).write(to: out.appendingPathComponent("ordinary-project-line-pixels.json"), options: .atomic)
+        print("PASS: Ordinary Orbit project rails visibly join the project and three non-AI cards at 400/1024 light/dark; native selection, project disclosure, stable geometry, exact image drag writers and compact/wide preview remain usable.")
+    }
+
+    /// A single actual-pixel component must reach the real project header and
+    /// every ordinary card. Isolated short ribbons cannot satisfy this proof.
+    static func checkOrdinaryProjectLinePixels(bitmap: NSBitmapImageRep, host: NSView, group: NSObject,
+                                               header: NSObject, cards: [NSObject], width: CGFloat,
+                                               dark: Bool) throws -> OrdinaryProjectLineProof {
+        guard let window = host.window else { throw problem("Project-line render has no native window") }
+        let project = frame(header), frames = cards.map(frame).sorted { $0.maxY > $1.maxY }
+        guard let last = frames.last, frames.count == 3 else { throw problem("Project-line fixture lost an ordinary card") }
+        let visible = window.convertToScreen(host.convert(host.bounds, to: nil))
+        let left = max(frame(group).minX + 2, visible.minX + 2)
+        let right = frames.map(\.minX).min()! - 0.25
+        let bottom = last.midY, top = project.midY
+        guard right - left >= 8, bottom >= visible.minY, top <= visible.maxY,
+              frames.allSatisfy({ abs($0.minX - project.minX) <= 2 }) else {
+            throw problem("Ordinary cards need their own visible project-line gutter: project=\(project), cards=\(frames)")
+        }
+        let pixels = try largestGutterComponent(bitmap: bitmap, host: host,
+            left: left, right: right, bottom: bottom, top: top)
+        let points = pixels.cells.map(pixels.point)
+        let reachesProject = points.contains { abs($0.y - project.midY) <= 2 && abs($0.x - project.minX) <= 2 }
+        let joins = frames.map { card in
+            points.contains { abs($0.x - card.minX) <= 2 && $0.y >= card.midY && $0.y <= card.maxY - 1 }
+        }
+        let rows = pixels.occupiedRows
+        let span = rows.min().flatMap { low in rows.max().map { $0 - low + 1 } } ?? 0
+        let connected = rows.count
+        var widths: [CGFloat] = []
+        var upper = project
+        for card in frames {
+            let gapY = (upper.minY + card.maxY) / 2
+            let row = Int((gapY - bottom).rounded())
+            let xs = pixels.cells.filter { $0 / pixels.columns == row }.map { $0 % pixels.columns }
+            guard let lo = xs.min(), let hi = xs.max() else {
+                throw problem("The project rail disappears in a real gap between its header/cards")
+            }
+            widths.append(CGFloat(hi - lo + 1) / 2)
+            upper = card
+        }
+        let proof = OrdinaryProjectLineProof(width: width, dark: dark, cardCount: frames.count,
+            sampledRows: span, connectedRows: connected, reachesProject: reachesProject,
+            cardEdgeJoins: joins, gapStrokeWidths: widths)
+        guard reachesProject, joins.allSatisfy({ $0 }), span > 50,
+              connected >= Int(ceil(Double(span) * 0.97)), widths.allSatisfy({ $0 > 0 && $0 <= 4 }) else {
+            throw problem("A thin continuous project line must visibly reach the header and every ordinary card: \(proof)")
+        }
+        return proof
+    }
+
     /// Real production board, synthetic local receipts, offscreen non-key windows.
     /// AXPress verifies accessible actions; physical Tab/Space and Finder drops
     /// remain separate UI qualification rather than being inferred from it.
@@ -845,7 +1017,9 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             let producingPrompt = try await require("orbit-file-thread-turn-" + anchor.id.uuidString + "-current", in: thread)
             connectionProofs.append(try checkInlineConnectionPixels(bitmap: bitmap, host: host,
                 board: try await require("orbit-project-board", in: host), anchor: try await require(anchorID, in: host),
-                prompt: producingPrompt, dark: dark, width: width))
+                prompt: producingPrompt,
+                projectHeader: try await require("orbit-project-toggle-" + WorkspaceSnapshot.projectKey(project), in: host),
+                dark: dark, width: width))
             // Real AppKit mouse delivery must still reach a card's independent
             // selection target while the measured connection is mounted.
             let anchorSelectID = "project-select-capture:" + anchor.id.uuidString
@@ -982,13 +1156,16 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
     /// copy of its coordinates. One foreground component must join the actual
     /// anchor and producing-prompt edges through the otherwise empty gutter.
     static func checkInlineConnectionPixels(bitmap: NSBitmapImageRep, host: NSView, board: NSObject,
-                                             anchor: NSObject, prompt: NSObject, dark: Bool,
+                                             anchor: NSObject, prompt: NSObject, projectHeader: NSObject, dark: Bool,
                                              width: CGFloat) throws -> InlineThreadPixelProof {
         guard let window = host.window else { throw problem("Connection render has no native window") }
         let card = frame(anchor), producing = frame(prompt), boardFrame = frame(board)
         let visible = window.convertToScreen(host.convert(host.bounds, to: nil))
         let leftEdge = min(card.minX, producing.minX)
-        let left = max(boardFrame.minX + 2, visible.minX + 2)
+        // The project-membership rail has its own outer lane. Inspect the
+        // nested AI lane independently so that a project line cannot stand in
+        // for a missing producing-prompt connection.
+        let left = max(boardFrame.minX + 2, visible.minX + 2, frame(projectHeader).minX + 2)
         let right = leftEdge - 0.5
         let bottom = min(card.midY, producing.midY)
         let top = max(card.midY, producing.midY)
@@ -996,6 +1173,45 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
               bottom >= visible.minY, top <= visible.maxY, top - bottom > 25 else {
             throw problem("The actual file and prompt need a visible, reserved connection gutter: card=\(card), prompt=\(producing), board=\(boardFrame)")
         }
+        let pixels = try largestGutterComponent(bitmap: bitmap, host: host,
+            left: left, right: right, bottom: bottom, top: top)
+        let columns = pixels.columns, rows = pixels.rows, best = pixels.cells
+        let connectedRows = Set(best.map { $0 / columns }).count
+        func reaches(_ node: CGRect) -> Bool {
+            let expectedRow = (node.midY - bottom).rounded()
+            return best.contains { cell in
+                abs(CGFloat(cell / columns) - expectedRow) <= 1
+                    && abs(left + CGFloat(cell % columns) / 2 - node.minX) <= 2
+            }
+        }
+        let reachesAnchor = reaches(card), reachesPrompt = reaches(producing)
+        let proof = InlineThreadPixelProof(width: width, dark: dark, gutterWidth: right - left,
+            sampledRows: rows, connectedRows: connectedRows, reachesAnchor: reachesAnchor, reachesPrompt: reachesPrompt)
+        guard connectedRows >= Int(ceil(Double(rows) * 0.97)), reachesAnchor, reachesPrompt else {
+            throw problem("A continuous visible gutter connection must reach both the actual file and producing prompt: \(proof)")
+        }
+        return proof
+    }
+
+    struct GutterPixelComponent {
+        let left: CGFloat
+        let bottom: CGFloat
+        let columns: Int
+        let rows: Int
+        let cells: Set<Int>
+        var occupiedRows: Set<Int> { Set(cells.map { $0 / columns }) }
+        func point(for cell: Int) -> CGPoint {
+            CGPoint(x: left + CGFloat(cell % columns) / 2, y: bottom + CGFloat(cell / columns))
+        }
+    }
+
+    /// One sampling implementation serves both semantic lanes. It reads actual
+    /// native pixels and never imports a production line/path coordinate.
+    static func largestGutterComponent(bitmap: NSBitmapImageRep, host: NSView,
+                                       left: CGFloat, right: CGFloat, bottom: CGFloat,
+                                       top: CGFloat) throws -> GutterPixelComponent {
+        guard let window = host.window else { throw problem("A pixel gutter needs its own native window") }
+        guard left < right, bottom < top else { throw problem("A pixel gutter needs a nonempty native region") }
         func color(_ screen: CGPoint) -> NSColor? {
             let point = host.convert(window.convertPoint(fromScreen: screen), from: nil)
             guard host.bounds.contains(point) else { return nil }
@@ -1040,21 +1256,7 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             }
             if Set(component.map { $0 / columns }).count > Set(best.map { $0 / columns }).count { best = component }
         }
-        let connectedRows = Set(best.map { $0 / columns }).count
-        func reaches(_ node: CGRect) -> Bool {
-            let expectedRow = (node.midY - bottom).rounded()
-            return best.contains { cell in
-                abs(CGFloat(cell / columns) - expectedRow) <= 1
-                    && abs(left + CGFloat(cell % columns) / 2 - node.minX) <= 2
-            }
-        }
-        let reachesAnchor = reaches(card), reachesPrompt = reaches(producing)
-        let proof = InlineThreadPixelProof(width: width, dark: dark, gutterWidth: right - left,
-            sampledRows: rows, connectedRows: connectedRows, reachesAnchor: reachesAnchor, reachesPrompt: reachesPrompt)
-        guard connectedRows >= Int(ceil(Double(rows) * 0.97)), reachesAnchor, reachesPrompt else {
-            throw problem("A continuous visible gutter connection must reach both the actual file and producing prompt: \(proof)")
-        }
-        return proof
+        return GutterPixelComponent(left: left, bottom: bottom, columns: columns, rows: rows, cells: best)
     }
 
     static func settleInline(_ host: NSView) async throws {

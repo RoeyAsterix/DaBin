@@ -1,5 +1,7 @@
 # DaBin
 
+**Build 227 brings Orbit lines to ordinary project cards.** Continuous curved rails connect each project header to its visible image, text and task cards, with a separate lane for exact AI prompt/file links. [Native views and verification](docs/qa/project-lines-227-2026-12-01/REPORT.md).
+
 **Build 226 makes AI-file relationships visible and task controls consistent.** Connected file threads keep the exact producing prompt beside its outputs in Projects and the AI reader. Task actions share one control family across comments, planning, focus, reminders and attachments. [UI and delivery checks](docs/qa/ui-connections-226-2026-12-01/REPORT.md).
 
 **Build 225 keeps the menu bar clear.** The island robot and its recording signs, voice recorder, reminders and capture reactions stay centered below the camera housing and macOS menu bar. [Placement and release checks](docs/qa/island-safe-225-2026-11-30/REPORT.md) · [Architecture and debugging work](docs/qa/architecture-finish-2026-11-30/REPORT.md).

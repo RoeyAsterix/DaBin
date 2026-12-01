@@ -1,37 +1,5 @@
 import SwiftUI
 
-/// The connection occupies its own gutter; text and hit targets stay inside the nodes.
-struct OrbitLiquidBridge: View {
-    let tint: Color
-    var spread: CGFloat = 0.32
-
-    private struct Neck: Shape {
-        var spread: CGFloat
-        var animatableData: CGFloat { get { spread } set { spread = newValue } }
-
-        func path(in rect: CGRect) -> Path {
-            let left = rect.width * 0.5 * (1 - spread), right = rect.width - left
-            var path = Path()
-            path.move(to: CGPoint(x: 0, y: 0))
-            path.addLine(to: CGPoint(x: rect.width, y: 0))
-            path.addCurve(to: CGPoint(x: rect.width, y: rect.height),
-                          control1: CGPoint(x: right, y: 0), control2: CGPoint(x: right, y: rect.height))
-            path.addLine(to: CGPoint(x: 0, y: rect.height))
-            path.addCurve(to: CGPoint(x: 0, y: 0), control1: CGPoint(x: left, y: rect.height),
-                          control2: CGPoint(x: left, y: 0))
-            path.closeSubpath()
-            return path
-        }
-    }
-
-    var body: some View {
-        Neck(spread: spread)
-            .fill(LinearGradient(colors: [tint.opacity(0.46), tint.opacity(0.28)], startPoint: .top, endPoint: .bottom))
-            .overlay(Neck(spread: spread).stroke(tint.opacity(0.28), lineWidth: 0.7))
-            .allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
 @MainActor struct OrbitReceiptNodes<Output: View>: View {
     let state: AppState
     @ObservedObject var capture: Capture
