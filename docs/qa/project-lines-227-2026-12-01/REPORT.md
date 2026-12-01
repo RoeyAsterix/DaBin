@@ -1,6 +1,6 @@
 # Build 227 — project-wide Orbit lines
 
-Production source: `dbbd62bb2976ff8d8b9608b8422635212f7083e696ff031f4bf1bcfe5fa2db0a`. **0.4.108 (227) is installed locally and verified as Testing in Personal Testing**, with English tester notes saved and checked after reload. This follow-up applies the line design to ordinary project cards. Git publication is the remaining delivery step.
+Production source: `dbbd62bb2976ff8d8b9608b8422635212f7083e696ff031f4bf1bcfe5fa2db0a`. **0.4.108 (227) is installed locally and verified as Testing in Personal Testing**, with English tester notes saved and checked after reload. This follow-up applies the line design to ordinary project cards. The source and curated QA evidence are committed and pushed to GitHub.
 
 ## Behavior
 
@@ -17,7 +17,7 @@ The thin project rail shows project membership. Saved AI producing-prompt/file c
 - Whole-app strict concurrency passed in direct and Store configurations with zero warnings/errors and unchanged production inputs.
 - The mandatory native Search input gate passed all **1,873 checks**. The official local Release build passed.
 - Installed version 227, production fingerprint and deep strict signature verified. DaBin reopened with Projects → Board selected, the new project-group containers present and Auto Capture still paused. Live screenshot capture returned a blank image, so visual proof comes from the independently inspected native fixtures above.
-- Git commit/push and remote-head verification: pending.
+- Source and curated QA evidence committed as `d132922` and pushed to `origin/main`; the remote head matched the local source commit. This delivery-status update is recorded in the following documentation commit.
 - The exported installer and the exact retained uploaded package both passed validation. Xcode confirmed upload; Apple lists **0.4.108 (227) Internal — Testing** in **Personal Testing** (two testers, 32 builds, 90 days remaining). The English tester notes match exactly after reload. Cloud export/upload restored the original keychain search list exactly, without errors.
 
 ## Native views
