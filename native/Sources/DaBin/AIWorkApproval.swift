@@ -101,6 +101,7 @@ enum AIWorkFileRetention: Equatable, Sendable {
     let state: AppState
     @ObservedObject var capture: Capture
     var showsButtonBorder = false
+    @Environment(\.unifiedTaskActionControls) private var unifiedControls
     @State private var editing = false
     @State private var original: AIWorkApproval?
     @State private var reason = ""
@@ -123,17 +124,8 @@ enum AIWorkFileRetention: Equatable, Sendable {
                         .lineLimit(1...4).textFieldStyle(.roundedBorder)
                         .accessibilityIdentifier("ai-approval-reason")
                     if let error { Text(error).font(.caption).foregroundStyle(Palette.task) }
-                    HStack {
-                        if original != nil {
-                            Button("Remove approval", role: .destructive) { commit(nil) }
-                                .accessibilityIdentifier("ai-approval-remove")
-                        }
-                        Spacer()
-                        Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
-                        Button(original == nil ? "Approve" : "Save") {
-                            commit(AIWorkApproval(at: original?.approvedAt ?? Date(), reason: reason))
-                        }.keyboardShortcut(.defaultAction).accessibilityIdentifier("ai-approval-save")
-                    }
+                    if unifiedControls { approvalActions.buttonStyle(DaBinActionButtonStyle(compact: true)) }
+                    else { approvalActions }
                 }.padding(14).frame(width: 320)
                     .task {
                         guard let file = AIWorkConversationFile(store: state.store, item: capture) else {
@@ -148,8 +140,23 @@ enum AIWorkFileRetention: Equatable, Sendable {
         }
     }
 
+    private var approvalActions: some View {
+    HStack {
+        if original != nil {
+            Button("Remove approval", role: .destructive) { commit(nil) }
+                .accessibilityIdentifier("ai-approval-remove")
+        }
+        Spacer()
+        Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
+        Button(original == nil ? "Approve" : "Save") {
+            commit(AIWorkApproval(at: original?.approvedAt ?? Date(), reason: reason))
+        }.keyboardShortcut(.defaultAction).accessibilityIdentifier("ai-approval-save")
+    }
+    }
+
     @ViewBuilder private var styledDecision: some View {
-        if showsButtonBorder { decisionButton.buttonStyle(.bordered) }
+        if unifiedControls { decisionButton.buttonStyle(DaBinActionButtonStyle(compact: true)) }
+        else if showsButtonBorder { decisionButton.buttonStyle(.bordered) }
         else { decisionButton.buttonStyle(.link).font(.caption) }
     }
 

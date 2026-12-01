@@ -132,9 +132,9 @@ struct TodayPlanningScreen: View {
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
                         .rotationEffect(.degrees(expanded ? 0 : -90)).foregroundStyle(Palette.muted)
-                }.frame(maxWidth: .infinity, minHeight: 33, alignment: .leading).contentShape(Rectangle())
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.plain).accessibilityLabel(Text(name))
+            .buttonStyle(DaBinActionButtonStyle(selected: expanded, compact: true)).accessibilityLabel(Text(name))
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             .accessibilityIdentifier("orbit-task-group-" + project.id)
         }
@@ -159,17 +159,8 @@ struct TodayPlanningScreen: View {
 
     private func scopeButton(_ title: String, value: String) -> some View {
         Button { scope = value } label: {
-            Text(title).font(.system(size: 12, weight: scope == value ? .semibold : .medium))
-                .lineLimit(1).padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 32)
-                .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: scope == value ? accent : Palette.muted,
-                                    classic: scope == value ? Palette.surface : .clear, radius: 7)
-                .overlay {
-                    if workspaceStyle == .classic {
-                        RoundedRectangle(cornerRadius: 7).strokeBorder(scope == value ? accent.opacity(0.35) : .clear)
-                    }
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 7))
-        }.buttonStyle(.plain).foregroundStyle(scope == value ? accent : Palette.muted)
+            Text(title).lineLimit(1).frame(maxWidth: .infinity)
+        }.buttonStyle(DaBinActionButtonStyle(selected: scope == value, compact: true))
             .accessibilityLabel(title).accessibilityAddTraits(scope == value ? .isSelected : [])
             .accessibilityIdentifier("task-view-" + value)
     }
@@ -233,8 +224,9 @@ private struct TasksDetailPane: View {
                     .daBinFont(12, weight: .semibold).foregroundStyle(Palette.muted)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                BuddyIconButton(symbol: "arrow.up.left.and.arrow.down.right",
-                                title: "Open task page") { state.openCapture(capture.id) }
+                Button { state.openCapture(capture.id) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                    .buttonStyle(DaBinActionButtonStyle(iconOnly: true)).accessibilityLabel("Open task page")
+                    .buddyHelp("Open task page")
                     .accessibilityIdentifier("tasks-detail-open-page")
             }
             .padding(.horizontal, 13)

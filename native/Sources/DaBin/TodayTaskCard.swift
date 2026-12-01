@@ -39,6 +39,7 @@ struct TodayTaskCard: View {
                 standardCard
             }
         }
+        .environment(\.unifiedTaskActionControls, true)
         .workspaceZoomItem("capture:" + capture.id.uuidString)
         .captureProjectAccent(workspace: state.workspace, projectName: ExplorerQuery.project(of: capture, in: state.store.captures))
         .accessibilityElement(children: .contain)
@@ -275,7 +276,7 @@ struct TodayTaskCard: View {
         DaBinMenu(.task) { menuItems } label: {
             Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
                 .frame(width: 32, height: 32).contentShape(Rectangle())
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        }.menuStyle(.button).buttonStyle(DaBinActionButtonStyle(iconOnly: true)).daBinActionMenuStyle(iconOnly: true).menuIndicator(.hidden).fixedSize()
             .foregroundStyle(Palette.muted).buddyHelp("More task actions")
             .accessibilityLabel("More actions for \(title)")
             .accessibilityIdentifier("capture-more-\(capture.id.uuidString)")
@@ -361,7 +362,7 @@ struct TodayTaskCard: View {
                 }
                 Button("Reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
                     .accessibilityIdentifier("orbit-task-action-reminder-" + capture.id.uuidString)
-            }.buttonStyle(OrbitTaskDetailActionStyle())
+            }.buttonStyle(DaBinActionButtonStyle())
         }
         .task(id: capture.id) { draft = state.detailDraft(for: capture) }
         .accessibilityElement(children: .contain)
@@ -386,9 +387,9 @@ struct TodayTaskCard: View {
                     Text("Subtasks").fontWeight(.semibold)
                     Text(progress).foregroundStyle(Palette.muted)
                 }
-                .multilineTextAlignment(.leading).frame(minHeight: 24).contentShape(Rectangle())
+                .multilineTextAlignment(.leading)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(DaBinActionButtonStyle(selected: showsItems, compact: true))
             .accessibilityLabel("Subtasks")
             .accessibilityValue(progress + (showsItems ? ", expanded" : ", collapsed"))
             .accessibilityIdentifier("today-task-checklist-summary-" + capture.id.uuidString)
@@ -407,17 +408,5 @@ struct TodayTaskCard: View {
         .font(.system(size: zoom.fontSize(12, maximum: 18)))
         .onChange(of: capture.isMinimized) { _, _ in expanded = nil }
         .accessibilityElement(children: .contain)
-    }
-}
-
-/// Readable task actions wrap as whole controls at compact widths and high zoom.
-private struct OrbitTaskDetailActionStyle: ButtonStyle {
-    @Environment(\.daBinAccent) private var accent
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.daBinFont(13, weight: .medium)
-            .padding(.horizontal, 11).padding(.vertical, 8).frame(minHeight: 38)
-            .foregroundStyle(accent)
-            .background(accent.opacity(configuration.isPressed ? 0.18 : 0.08), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(accent.opacity(0.18)))
     }
 }

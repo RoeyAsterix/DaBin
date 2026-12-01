@@ -23,11 +23,17 @@ struct TaskAttachmentsView: View {
                 Label("Attachments", systemImage: "paperclip").font(.system(size: 13, weight: .semibold))
                 if !attachments.isEmpty { Text("\(attachments.count)").font(.system(size: 11)).foregroundStyle(Palette.muted) }
                 Spacer(minLength: 0)
-                BuddyIconButton(symbol: "mic", title: "Record voice for this task") { state.showVoiceRecording(parentTask: task) }
+                Button { state.showVoiceRecording(parentTask: task) } label: { Image(systemName: "mic") }
+                    .buttonStyle(DaBinActionButtonStyle(iconOnly: true)).accessibilityLabel("Record voice for this task")
+                    .buddyHelp("Record voice for this task")
                     .disabled(state.isImporting).accessibilityIdentifier("task-record-voice")
-                BuddyIconButton(symbol: "doc.on.clipboard", title: "Paste into task") { state.pasteAttachments(to: task) }
+                Button { state.pasteAttachments(to: task) } label: { Image(systemName: "doc.on.clipboard") }
+                    .buttonStyle(DaBinActionButtonStyle(iconOnly: true)).accessibilityLabel("Paste into task")
+                    .buddyHelp("Paste into task")
                     .disabled(state.isImporting).accessibilityIdentifier("task-paste-attachments")
-                BuddyIconButton(symbol: "plus", title: "Add files to task") { state.importTaskAttachments(to: task) }
+                Button { state.importTaskAttachments(to: task) } label: { Image(systemName: "plus") }
+                    .buttonStyle(DaBinActionButtonStyle(iconOnly: true)).accessibilityLabel("Add files to task")
+                    .buddyHelp("Add files to task")
                     .disabled(state.isImporting).accessibilityIdentifier("task-add-attachments")
             }
             if attachments.isEmpty {
@@ -42,6 +48,7 @@ struct TaskAttachmentsView: View {
                                 CaptionSelectionButton(state: state, captures: [item])
                                 Spacer(minLength: 0)
                                 CaptureControls(state: state, capture: item, includesRemoval: true)
+                                    .daBinActionMenuStyle(iconOnly: true)
                             }
                             Button { state.openCapture(item.id) } label: {
                                 VStack(alignment: .leading, spacing: 7) {

@@ -65,6 +65,7 @@ NONFOCUS += ["NormalizedBodySearchTests", "BoundedTextSearchTests"]
 NONFOCUS.append("WorkspaceLazyRowGroupsTests")
 NONFOCUS.append("WorkspaceScrollerReservationTests")
 NONFOCUS.append("DesktopPresentationTests")
+NONFOCUS.append("OrbitThreadConnectionsTests")
 WINDOW.append("ProjectManagementInteractionTests")
 NONFOCUS += ["VoiceAudioRecorderTests", "VoiceCaptionStorageTests", "VoiceRecordingCoordinatorTests", "VoiceTranscriptionLifecycleTests", "VoiceQuitCoordinatorTests"]
 NONFOCUS.append("TaskAttachmentDropTests")

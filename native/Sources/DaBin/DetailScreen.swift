@@ -534,25 +534,15 @@ struct DetailScreen: View {
                         Text("Keep draft and go back")
                             .font(.system(size: zoom.fontSize(12, minimum: 12, maximum: 15), weight: .medium))
                             .frame(minHeight: 32, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(accent)
+                    }.buttonStyle(DaBinActionButtonStyle())
                         .disabled(!state.canKeepDetailDraftAndGoBack)
                         .accessibilityIdentifier("detail-keep-draft-back")
                         .accessibilityHint("Keep the unfinished edits locally and return to the previous page")
                 }
             }.font(.system(size: zoom.fontSize(11, maximum: 13))).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Group {
-                if workspaceStyle.usesRoundedSurfaces {
-                    Button(action: saveChanges) {
-                        Text("Save changes").font(.system(size: 12, weight: .semibold))
-                            .padding(.horizontal, 10).frame(minHeight: 32)
-                            .background(DaBinBubbleSurface(tint: accent, role: .control))
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                } else {
-                    Button("Save changes") { saveChanges() }.buttonStyle(.borderedProminent)
-                }
-            }
+            Button("Save changes", action: saveChanges)
+                .buttonStyle(DaBinActionButtonStyle(emphasis: .primary))
                 .controlSize(.regular).disabled(!draft.hasChanges).keyboardShortcut("s", modifiers: .command)
                 .accessibilityIdentifier("detail-save")
         }.padding(.horizontal, 13).padding(.vertical, workspaceStyle.usesRoundedSurfaces ? 3 : 13)
@@ -674,22 +664,18 @@ struct DetailScreen: View {
                 .accessibilityIdentifier("capture-trash-" + capture.id.uuidString)
                 .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
         } label: { compactActionLabel("More", symbol: "ellipsis") }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(DaBinActionButtonStyle(compact: true)).daBinActionMenuStyle(compact: true).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("More capture actions").accessibilityIdentifier("detail-actions-more")
             .buddyHelp("Open, organize, locate or remove this capture")
     }
 
     private func compactAction(_ label: String, symbol: String, title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { compactActionLabel(label, symbol: symbol) }
-            .buttonStyle(.plain).accessibilityLabel(title).buddyHelp(title)
+            .buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityLabel(title).buddyHelp(title)
     }
 
     private func compactActionLabel(_ label: String, symbol: String) -> some View {
-        Label(label, systemImage: symbol).font(.system(size: controlFont, weight: .medium))
-            .padding(.horizontal, 8).frame(minHeight: workspaceStyle.usesRoundedSurfaces ? 27 : 32)
-            .contentShape(workspaceStyle.usesRoundedSurfaces ? AnyShape(DaBinBubbleShape(role: .control)) : AnyShape(RoundedRectangle(cornerRadius: 7)))
-            .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.soft, radius: 7)
-            .frame(minHeight: 32).contentShape(Rectangle())
+        Label(label, systemImage: symbol)
     }
 
     @ViewBuilder

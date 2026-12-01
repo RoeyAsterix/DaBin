@@ -378,15 +378,27 @@ private struct AIWorkCardActionLabel: LabelStyle {
 }
 
 private struct AIWorkCompactActionLabel: LabelStyle {
+    var unifiedTaskControl = false
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 4) {
             configuration.icon
             configuration.title
         }
         .fixedSize()
-        .padding(.horizontal, 3)
-        .frame(minHeight: 28)
+        .padding(.horizontal, unifiedTaskControl ? 0 : 3)
+        .frame(minHeight: unifiedTaskControl ? nil : 28)
         .contentShape(Rectangle())
+    }
+}
+
+/// Task cards use the same compact command family as their comments and focus
+/// controls. Other capture cards retain their existing borderless footer.
+private struct AIWorkCardActionAppearance: ViewModifier {
+    let unified: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if unified { content.buttonStyle(DaBinActionButtonStyle(compact: true)) }
+        else { content.buttonStyle(.borderless) }
     }
 }
 
@@ -398,6 +410,7 @@ private struct AIWorkCompactActionLabel: LabelStyle {
     var conversationTitle = "Chat"
     @Environment(\.workspaceZoom) private var zoom
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.unifiedTaskActionControls) private var unifiedControls
 
     var body: some View {
         if let work = capture.aiWork {
@@ -426,8 +439,8 @@ private struct AIWorkCompactActionLabel: LabelStyle {
                 }
             }
             .font(.system(size: zoom.fontSize(12, maximum: 16), weight: .medium))
-            .labelStyle(AIWorkCompactActionLabel())
-            .buttonStyle(.borderless)
+            .labelStyle(AIWorkCompactActionLabel(unifiedTaskControl: unifiedControls))
+            .modifier(AIWorkCardActionAppearance(unified: unifiedControls))
             .controlSize(.small)
             .foregroundStyle(accent)
             .tint(accent)
@@ -774,6 +787,8 @@ struct CaptureCardMediaLayout: Layout {
 }
 
 @MainActor struct CaptureCardAttachmentMenu: View {
+    @Environment(\.unifiedTaskActionControls) private var unifiedControls
+    @Environment(\.daBinActionMenuControl) private var inheritedActionControl
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     var resolvedAttachments: [Capture]? = nil
@@ -789,8 +804,13 @@ struct CaptureCardMediaLayout: Layout {
                 }
             } label: {
                 Label("\(attachments.count) \(attachments.count == 1 ? "attachment" : "attachments")", systemImage: "paperclip")
-                    .font(.system(size: 11, weight: .medium)).frame(minHeight: 32)
-            }.menuStyle(.button).buttonStyle(.plain).foregroundStyle(Palette.muted)
+                    .font(unifiedControls ? nil : .system(size: 11, weight: .medium))
+                    .frame(minHeight: unifiedControls ? nil : 32)
+            }.menuStyle(.button)
+                .taskActionButtonStyle(unified: unifiedControls, iconOnly: false)
+                .environment(\.daBinActionMenuControl, unifiedControls
+                    ? DaBinActionMenuControl(compact: true) : inheritedActionControl)
+                .foregroundStyle(Palette.muted)
                 .accessibilityLabel("Open task attachments, \(attachments.count) files")
                 .accessibilityIdentifier("card-attachments-\(capture.id.uuidString)")
         }

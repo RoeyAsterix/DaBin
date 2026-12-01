@@ -39,11 +39,8 @@ struct TaskOptionalDetails<Content: View>: View {
                         .rotationEffect(.degrees(workspaceStyle.usesRoundedSurfaces && expanded ? 180 : 0))
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
                 }
-                .padding(.horizontal, workspaceStyle.usesRoundedSurfaces ? 9 : 0)
-                .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, minHeight: 36, alignment: .leading)
-                .background { if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .control, highlighted: expanded) } }
-                .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(title)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(DaBinActionButtonStyle(selected: expanded)).accessibilityLabel(title)
                 .accessibilityValue((expanded ? "Expanded. " : "Collapsed. ") + summary)
                 .accessibilityHint(needsAttention ? "Correct the highlighted details before saving" : "Show or hide optional details")
                 .accessibilityIdentifier(identifier)

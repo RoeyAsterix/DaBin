@@ -4,6 +4,7 @@ import SwiftUI
 /// File validation happens when pressed, never while laying out a scrolling list.
 @MainActor
 struct CaptureOriginalFolderButton: View {
+    @Environment(\.unifiedTaskActionControls) private var unifiedControls
     let state: AppState
     @ObservedObject var capture: Capture
     var compact = false
@@ -15,12 +16,12 @@ struct CaptureOriginalFolderButton: View {
                     Image(systemName: "folder")
                     if !compact { Text("Original folder").lineLimit(1) }
                 }
-                .font(.system(size: 11, weight: .medium))
-                .padding(.horizontal, compact ? 0 : 6)
-                .frame(minWidth: 32, minHeight: 32)
+                .font(unifiedControls ? nil : .system(size: 11, weight: .medium))
+                .padding(.horizontal, unifiedControls || compact ? 0 : 6)
+                .frame(minWidth: unifiedControls ? nil : 32, minHeight: unifiedControls ? nil : 32)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).foregroundStyle(Palette.muted)
+            .taskActionButtonStyle(unified: unifiedControls, iconOnly: compact).foregroundStyle(Palette.muted)
             .accessibilityLabel("Open original folder for \(capture.title)")
             .accessibilityIdentifier("capture-original-folder-\(capture.id.uuidString)")
             .buddyHelp("Open original folder · Find the saved file in Finder")

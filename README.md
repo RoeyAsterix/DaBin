@@ -1,8 +1,10 @@
 # DaBin
 
+**Build 226 makes AI-file relationships visible and task controls consistent.** Connected file threads keep the exact producing prompt beside its outputs in Projects and the AI reader. Task actions share one control family across comments, planning, focus, reminders and attachments. [UI and delivery checks](docs/qa/ui-connections-226-2026-12-01/REPORT.md).
+
 **Build 225 keeps the menu bar clear.** The island robot and its recording signs, voice recorder, reminders and capture reactions stay centered below the camera housing and macOS menu bar. [Placement and release checks](docs/qa/island-safe-225-2026-11-30/REPORT.md) · [Architecture and debugging work](docs/qa/architecture-finish-2026-11-30/REPORT.md).
 
-**The build 189 walkthrough** follows a reference from the project picker to a task, shows the red indicators for Auto Capture and voice recording, and points out Settings beside Search. [Illustrated walkthrough](docs/guide/index.html) · [Current Mac screenshots](docs/app-store/distribution-0.4.108-189/Screenshots).
+**The build 189 walkthrough** follows a reference from the project picker to a task, shows the red indicators for Auto Capture and voice recording, and points out Settings beside Search. [Illustrated walkthrough](docs/guide/index.html) · [Build 189 Mac screenshots](docs/app-store/distribution-0.4.108-189/Screenshots).
 
 **The local Bubble workspace includes compact captions, task cards and an updated capture menu.** [Screenshots, animation and local QA](docs/qa/bubble-workspace-2026-11-14/REPORT.md).
 

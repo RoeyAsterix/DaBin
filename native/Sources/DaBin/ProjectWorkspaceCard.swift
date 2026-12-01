@@ -161,7 +161,9 @@ private struct ProjectWorkspaceZoomPreview<Content: View>: View {
                         header.shelfPin
                         actionsMenu
                     }
-                    OrbitReceiptNodes(state: state, capture: capture, work: work, tint: color, previewFirst: previewFocused,
+                    OrbitReceiptNodes(state: state, capture: capture, work: work,
+                                      tint: ThemeSettings.accentColor(for: state.workspace.projectColorHex(for: projectName) ?? WorkspaceStore.defaultProjectColorHex),
+                                      previewFirst: previewFocused,
                                       showsPrompt: showsProducingPrompt && onToggleInlineThread == nil) {
                         preview(media: capture)
                     }

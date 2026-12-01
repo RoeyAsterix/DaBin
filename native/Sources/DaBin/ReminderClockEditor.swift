@@ -79,9 +79,7 @@ struct ReminderClockEditor: View {
     private var reminderLabel: some View {
         Button { enabled.toggle() } label: {
             Label("Reminder", systemImage: "clock")
-                .font(.system(size: controlFont, weight: .semibold))
-                .frame(minHeight: 32).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(DaBinActionButtonStyle(selected: enabled, compact: true))
             .accessibilityLabel("Reminder")
             .accessibilityValue(enabled ? "On" : "Off")
             .accessibilityHint("Turn the reminder on or off")
@@ -103,15 +101,8 @@ struct ReminderClockEditor: View {
     }
 
     private func preset(_ title: String, identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.system(size: controlFont, weight: .medium))
-                .padding(.horizontal, 10).frame(minHeight: 32)
-                .contentShape(RoundedRectangle(cornerRadius: 7))
-                .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.surface, radius: 7)
-                .overlay {
-                    if workspaceStyle == .classic { RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line, lineWidth: 0.7) }
-                }
-        }.buttonStyle(.plain).foregroundStyle(accent)
+        Button(action: action) { Text(title) }
+            .buttonStyle(DaBinActionButtonStyle())
             .accessibilityLabel(title == "Tomorrow" ? "Remind me tomorrow at 9 AM" : "Remind me in \(title)")
             .accessibilityIdentifier(identifier)
     }
@@ -129,17 +120,8 @@ struct ReminderClockEditor: View {
     }
 
     private func modeButton(_ target: ReminderScheduleMode, title: String) -> some View {
-        Button { mode = target } label: {
-            Text(title).font(.system(size: controlFont, weight: .medium))
-                .padding(.horizontal, 6).frame(minHeight: 32).contentShape(RoundedRectangle(cornerRadius: 7))
-                .background {
-                    if workspaceStyle.usesRoundedSurfaces {
-                        DaBinBubbleSurface(tint: accent, role: .control, highlighted: mode == target)
-                    } else {
-                        RoundedRectangle(cornerRadius: 7).fill(mode == target ? accent.opacity(0.14) : .clear)
-                    }
-                }
-        }.buttonStyle(.plain).foregroundStyle(accent)
+        Button { mode = target } label: { Text(title) }
+            .buttonStyle(DaBinActionButtonStyle(selected: mode == target, compact: true))
             .accessibilityAddTraits(mode == target ? .isSelected : [])
             .accessibilityIdentifier("reminder-mode-\(target == .date ? "date" : "countdown")")
     }

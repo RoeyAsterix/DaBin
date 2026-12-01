@@ -136,11 +136,7 @@ struct CaptureDetailPanels: View {
                     requestCommentFocus()
                 } label: {
                     Label(draft.commentComposer.isEmpty ? "Add comment" : "Continue comment", systemImage: "plus.bubble")
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, workspaceStyle.usesRoundedSurfaces ? 8 : 0).frame(minHeight: 32)
-                        .background { if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .control) } }
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(accent)
+                }.buttonStyle(DaBinActionButtonStyle())
                     .accessibilityIdentifier(addCommentIdentifier)
                     .accessibilityHint("Write a comment below the saved conversation")
             }
@@ -180,9 +176,9 @@ struct CaptureDetailPanels: View {
             HStack {
                 if draft.editingCommentID != nil {
                     Button { draft.commentComposer = ""; draft.editingCommentID = nil } label: {
-                        Text("Cancel edit").frame(minHeight: 32).contentShape(Rectangle())
+                        Text("Cancel edit")
                     }
-                        .buttonStyle(.plain).foregroundStyle(Palette.muted)
+                        .buttonStyle(DaBinActionButtonStyle())
                 }
                 if inlineComments {
                     Button {
@@ -190,8 +186,8 @@ struct CaptureDetailPanels: View {
                         showsCommentComposer = false
                         state.persistDrafts()
                     } label: {
-                        Text("Close").frame(minHeight: 32).contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(Palette.muted)
+                        Text("Close")
+                    }.buttonStyle(DaBinActionButtonStyle())
                         .accessibilityIdentifier("capture-close-comment-composer")
                         .buddyHelp("Close the editor and keep your draft")
                 }
@@ -203,8 +199,7 @@ struct CaptureDetailPanels: View {
                     }
                 } label: {
                     Label(draft.editingCommentID == nil ? "Post comment" : "Save comment", systemImage: "arrow.up.circle.fill")
-                        .frame(minHeight: 32).contentShape(Rectangle())
-                }.buttonStyle(.borderedProminent).controlSize(.regular)
+                }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary))
                     .disabled(draft.commentComposer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .keyboardShortcut(isActive && composerVisible && commentComposerFocused
                         ? KeyboardShortcut(.return, modifiers: .command) : nil)
@@ -235,8 +230,7 @@ struct CaptureDetailPanels: View {
                 Spacer(minLength: 0)
                 Button(action: undoCommentRemoval) {
                     Label("Undo", systemImage: "arrow.uturn.backward")
-                        .frame(minHeight: 32).contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(accent)
+                }.buttonStyle(DaBinActionButtonStyle())
                     .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
                     .accessibilityLabel("Undo comment deletion")
                     .accessibilityIdentifier("capture-undo-comment-delete")
@@ -272,14 +266,14 @@ struct CaptureDetailPanels: View {
                             draft.commentComposer = entry.text
                             requestCommentFocus()
                         } label: { Image(systemName: "pencil").frame(width: 32, height: 32).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).foregroundStyle(accent)
+                        .buttonStyle(DaBinActionButtonStyle(iconOnly: true))
                         .disabled(!draft.commentComposer.isEmpty && draft.editingCommentID != entry.id)
                         .accessibilityLabel("Edit comment")
                         .accessibilityIdentifier("edit-comment-\(entry.id.uuidString)")
                         .buddyHelp("Edit this comment")
                         Button { pendingCommentDeletion = entry } label: {
                             Image(systemName: "trash").frame(width: 32, height: 32).contentShape(Rectangle())
-                        }.buttonStyle(.plain).foregroundStyle(Palette.muted)
+                        }.buttonStyle(DaBinActionButtonStyle(iconOnly: true))
                             .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
                             .accessibilityLabel("Delete comment")
                             .accessibilityHint("Confirm deletion; Undo can restore this comment")
@@ -380,10 +374,7 @@ struct CaptureDetailPanels: View {
                     } catch { draft.message = error.localizedDescription; draft.hasError = true }
                 } label: {
                     Label("Apply reminder", systemImage: "checkmark")
-                        .font(.system(size: reminderControlFont, weight: .medium))
-                        .padding(.horizontal, 10).frame(minHeight: 32).contentShape(Rectangle())
-                        .foregroundStyle(Palette.background)
-                }.buttonStyle(.borderedProminent).controlSize(.small).tint(accent)
+                }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary))
                     .disabled(!draft.reminderChanged).accessibilityIdentifier("capture-save-reminder")
                     .accessibilityLabel("Apply reminder")
                     .accessibilityHint("Save only the reminder; other draft changes stay pending")
@@ -394,15 +385,11 @@ struct CaptureDetailPanels: View {
                         DaBinMenuAction("Tomorrow morning") { state.snoozeFollowUp(capture) }
                     } label: {
                         Label("Snooze", systemImage: "zzz")
-                            .font(.system(size: reminderControlFont))
-                            .padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
-                    }.menuStyle(.borderlessButton).fixedSize()
+                    }.menuStyle(.button).buttonStyle(DaBinActionButtonStyle()).daBinActionMenuStyle().menuIndicator(.hidden).fixedSize()
                         .accessibilityIdentifier("capture-snooze-reminder")
                     Button { state.setDetailReminder(capture, date: nil) } label: {
                         Label("Remove", systemImage: "bell.slash")
-                            .font(.system(size: reminderControlFont))
-                            .padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("Remove reminder")
+                    }.buttonStyle(DaBinActionButtonStyle()).accessibilityLabel("Remove reminder")
                         .accessibilityIdentifier("capture-remove-reminder")
                 }
             }.foregroundStyle(accent)
@@ -420,9 +407,7 @@ struct CaptureDetailPanels: View {
                !["scheduled", "delivered"].contains(capture.notificationState) {
                 Button { state.retryReminder(capture) } label: {
                     Label("Retry notification", systemImage: "bell.badge")
-                        .font(.system(size: reminderControlFont))
-                        .padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(accent)
+                }.buttonStyle(DaBinActionButtonStyle())
                     .accessibilityIdentifier("capture-retry-reminder")
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("capture-reminder-panel")

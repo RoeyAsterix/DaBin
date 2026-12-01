@@ -25,7 +25,10 @@ struct OrbitLiquidBridge: View {
     }
 
     var body: some View {
-        Neck(spread: spread).fill(tint.opacity(0.38)).allowsHitTesting(false).accessibilityHidden(true)
+        Neck(spread: spread)
+            .fill(LinearGradient(colors: [tint.opacity(0.46), tint.opacity(0.28)], startPoint: .top, endPoint: .bottom))
+            .overlay(Neck(spread: spread).stroke(tint.opacity(0.28), lineWidth: 0.7))
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -41,13 +44,12 @@ struct OrbitLiquidBridge: View {
     @State private var readingPrompt = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if previewFirst { outputNode }
+        let group = "orbit-receipt-" + capture.id.uuidString
+        let hasPrompt = showsPrompt && work.cardPrompt != nil
+        OrbitConnectedThread(id: group, tint: tint, enabled: hasPrompt) {
+        VStack(alignment: .leading, spacing: 10) {
+            if previewFirst { outputNode.orbitThreadEndpoint(group: group, id: "file", role: .output) }
             if showsPrompt, let prompt = work.cardPrompt {
-                if previewFirst {
-                    OrbitLiquidBridge(tint: tint, spread: readingPrompt ? 0.72 : 0.28)
-                        .frame(width: readingPrompt ? 86 : 56, height: 8).padding(.leading, 20)
-                }
                 Button {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { readingPrompt.toggle() }
                 } label: {
@@ -69,14 +71,10 @@ struct OrbitLiquidBridge: View {
                 .buttonStyle(.plain).accessibilityLabel("Producing prompt, " + prompt)
                 .accessibilityValue(readingPrompt ? "Expanded" : "Collapsed")
                 .accessibilityIdentifier("orbit-receipt-prompt-" + capture.id.uuidString)
-                if !previewFirst {
-                    OrbitLiquidBridge(tint: tint, spread: readingPrompt ? 0.72 : 0.28)
-                        .frame(width: readingPrompt ? 86 : 56, height: 10).padding(.leading, 20)
-                }
+                .orbitThreadEndpoint(group: group, id: "prompt", role: .prompt)
             }
-            if !previewFirst { outputNode }
+            if !previewFirst { outputNode.orbitThreadEndpoint(group: group, id: "file", role: .output) }
             if let task = linkedTask {
-                OrbitLiquidBridge(tint: tint).frame(width: 42, height: 8).padding(.leading, 26)
                 Button { state.openCaptureDetails(task.id, focus: "task") } label: {
                     Label(task.title, systemImage: task.isCompleted ? "checkmark.circle.fill" : "checklist")
                         .font(.caption.weight(.medium)).lineLimit(2)
@@ -85,7 +83,9 @@ struct OrbitLiquidBridge: View {
                 }.buttonStyle(.plain)
                     .accessibilityLabel("Open linked task " + task.title)
                     .accessibilityIdentifier("orbit-receipt-task-" + task.id.uuidString)
+                    .orbitThreadEndpoint(group: group, id: "task-" + task.id.uuidString, role: .output)
             }
+        }
         }
     }
 

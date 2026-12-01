@@ -1155,27 +1155,48 @@ private struct BubbleMenuTriggerStyle: ButtonStyle {
     let open: Bool
     let focused: Bool
     let hovered: Bool
+    var actionControl: DaBinActionMenuControl? = nil
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .symbolRenderingMode(.monochrome)
-            .foregroundStyle(Palette.foreground)
-            .background {
-                DaBinBubbleSurface(tint: accent, role: .control, highlighted: open || focused || hovered,
-                                   pressed: configuration.isPressed)
-            }
-            .overlay {
-                if open || focused {
-                    DaBinBubbleShape(role: .control).strokeBorder(accent, lineWidth: focused ? 1.5 : 1)
-                        .allowsHitTesting(false).accessibilityHidden(true)
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if let actionControl {
+            DaBinActionButtonStyle(selected: actionControl.selected || open, iconOnly: actionControl.iconOnly,
+                                   compact: actionControl.compact, focused: focused)
+                .makeBody(configuration: configuration)
+        } else {
+            configuration.label
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(Palette.foreground)
+                .background {
+                    DaBinBubbleSurface(tint: accent, role: .control, highlighted: open || focused || hovered,
+                                       pressed: configuration.isPressed)
                 }
-            }
-            .contentShape(Rectangle())
+                .overlay {
+                    if open || focused {
+                        DaBinBubbleShape(role: .control).strokeBorder(accent, lineWidth: focused ? 1.5 : 1)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+private struct AttachedMenuTriggerStyle: ButtonStyle {
+    let actionControl: DaBinActionMenuControl?
+    let focused: Bool
+
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if let actionControl {
+            DaBinActionButtonStyle(selected: actionControl.selected, iconOnly: actionControl.iconOnly,
+                                   compact: actionControl.compact, focused: focused)
+                .makeBody(configuration: configuration)
+        } else { configuration.label }
     }
 }
 
 struct DaBinMenu<Content: View, Trigger: View>: View {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.daBinActionMenuControl) private var actionControl
     @Environment(\.hasBubbleMenuHost) private var hasHost
     @Environment(\.bubbleMenuNavigation) private var navigation
     @Environment(\.daBinAccent) private var accent
@@ -1227,7 +1248,7 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
                 if attachment.isOpen { attachment.dismiss() }
                 else { attachment.present(AnyView(content()), accent) { triggerFocused = true } }
             } label: { label() }
-            .buttonStyle(.plain)
+            .buttonStyle(AttachedMenuTriggerStyle(actionControl: actionControl, focused: triggerFocused))
             .focused($triggerFocused)
             .onAppear { attachment.registerFocusReturn { triggerFocused = true } }
         } else if workspaceStyle.usesRoundedSurfaces && hasHost {
@@ -1244,7 +1265,8 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
                     presented = true
                 }
             } label: { label() }
-            .buttonStyle(BubbleMenuTriggerStyle(accent: accent, open: presented, focused: triggerFocused, hovered: triggerHovered))
+            .buttonStyle(BubbleMenuTriggerStyle(accent: accent, open: presented, focused: triggerFocused, hovered: triggerHovered,
+                                                    actionControl: actionControl))
             .onHover { triggerHovered = $0 }
             .focused($triggerFocused)
             .anchorPreference(key: BubbleMenuPreference.self, value: .bounds) { anchor in
@@ -1289,7 +1311,7 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
                 content()
             } label: {
                 label().background {
-                    if workspaceStyle.usesRoundedSurfaces { DaBinBubbleSurface(tint: accent, role: .control).opacity(0.65) }
+                    if workspaceStyle.usesRoundedSurfaces && actionControl == nil { DaBinBubbleSurface(tint: accent, role: .control).opacity(0.65) }
                 }
             }
         }

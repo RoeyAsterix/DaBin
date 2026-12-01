@@ -179,7 +179,9 @@ struct OrbitProjectGroup: Identifiable {
                               thread: OrbitFileThreadContents?) -> some View {
         let folded = collapsed.contains(group.id)
         let inlineIDs = Set(thread?.visibleFiles.map(\.id) ?? [])
-        let color = ProjectColorChoice.color(for: workspace.projectColorHex(for: group.project) ?? WorkspaceStore.defaultProjectColorHex)
+        let colorHex = workspace.projectColorHex(for: group.project) ?? WorkspaceStore.defaultProjectColorHex
+        let color = ProjectColorChoice.color(for: colorHex)
+        let connectorInk = ThemeSettings.accentColor(for: colorHex)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
                 Button {
@@ -229,13 +231,21 @@ struct OrbitProjectGroup: Identifiable {
                     Text("No captures yet").font(.caption).foregroundStyle(Palette.muted).padding(.vertical, 6)
                 }
                 ForEach(Array(cards(in: group).filter { !inlineIDs.contains($0.id) })) { item in
-                    OrbitLiquidBridge(tint: color).frame(width: 44, height: 9).padding(.leading, 22)
-                    fileCard(item, color: color, expanded: expanded, shown: shown, allowsThread: true)
-                    if let thread, thread.anchorID == item.id {
-                        OrbitFileThread(contents: thread, tint: color, disclosure: $threadDisclosure) { child in
-                            fileCard(child, color: color, expanded: expanded, shown: shown, allowsThread: false)
+                    OrbitLiquidBridge(tint: color, spread: 0.58).frame(width: 58, height: 12).padding(.leading, 22)
+                    let connected = thread?.anchorID == item.id
+                    let group = "orbit-producing-" + item.id.uuidString
+                    OrbitConnectedThread(id: group, tint: connectorInk, enabled: OrbitFileThreadContents.supports(item)) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            fileCard(item, color: color, expanded: expanded, shown: shown, allowsThread: true)
+                                .orbitThreadEndpoint(group: connected ? group : nil, id: item.id.uuidString, role: .output)
+                            if let thread, connected {
+                                OrbitFileThread(contents: thread, tint: connectorInk, disclosure: $threadDisclosure,
+                                                producingConnectionGroup: group) { child in
+                                    fileCard(child, color: color, expanded: expanded, shown: shown, allowsThread: false)
+                                }
+                                .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
+                            }
                         }
-                        .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
                     }
                 }
                 if group.captures.count > (limits[group.id] ?? 4) {

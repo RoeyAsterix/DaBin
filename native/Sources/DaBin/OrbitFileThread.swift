@@ -79,12 +79,14 @@ struct OrbitFileThreadContents {
     let contents: OrbitFileThreadContents
     let tint: Color
     @Binding var disclosure: OrbitFileThreadDisclosure
+    var producingConnectionGroup: String? = nil
     @ViewBuilder let fileCard: (Capture) -> FileCard
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expandedPrompts = Set<String>()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            section(contents.producing, label: "Producing prompt", outputLabel: "Also from this turn")
+            section(contents.producing, label: "Producing prompt", outputLabel: "Also from this turn", externalGroup: producingConnectionGroup)
             if contents.earlierCount > 0 {
                 Divider()
                 Text("Earlier saved turns").daBinFont(11, weight: .semibold).foregroundStyle(Palette.muted)
@@ -112,16 +114,29 @@ struct OrbitFileThreadContents {
                 }
             }
         }
-        .buttonStyle(.plain)
-        .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 10)
+        .buttonStyle(DaBinActionButtonStyle(compact: true))
+        .padding(.trailing, 4).padding(.vertical, 10)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: expandedPrompts)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Saved thread for this file")
         .accessibilityIdentifier("orbit-file-thread-" + contents.anchorID.uuidString)
     }
 
-    private func section(_ value: OrbitFileThreadContents.Section, label: String, outputLabel: String) -> some View {
+    @ViewBuilder private func section(_ value: OrbitFileThreadContents.Section, label: String, outputLabel: String,
+                                      externalGroup: String? = nil) -> some View {
+        let group = externalGroup ?? "orbit-turn-" + contents.anchorID.uuidString + "-" + value.id
+        if externalGroup != nil {
+            sectionContent(value, label: label, outputLabel: outputLabel, group: group)
+        } else {
+            OrbitConnectedThread(id: group, tint: tint) {
+                sectionContent(value, label: label, outputLabel: outputLabel, group: group)
+            }
+        }
+    }
+
+    private func sectionContent(_ value: OrbitFileThreadContents.Section, label: String,
+                                outputLabel: String, group: String) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            OrbitLiquidBridge(tint: tint).frame(width: 38, height: 9).padding(.leading, 14)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(label).fontWeight(.semibold)
@@ -136,17 +151,22 @@ struct OrbitFileThreadContents {
                         .fixedSize(horizontal: false, vertical: true)
                     Button(expandedPrompts.contains(value.id) ? "Collapse prompt" : "Read full prompt") {
                         if !expandedPrompts.insert(value.id).inserted { expandedPrompts.remove(value.id) }
-                    }.daBinFont(11).foregroundStyle(tint)
+                    }.buttonStyle(DaBinActionButtonStyle(compact: true))
                 }
                 Text(verbatim: value.receipt).daBinFont(11).foregroundStyle(Palette.muted)
             }
             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(tint.opacity(0.25)).allowsHitTesting(false))
+            .orbitThreadEndpoint(group: value.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : group,
+                                 id: "prompt-" + value.id, role: .prompt)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("orbit-file-thread-turn-" + contents.anchorID.uuidString + "-" + value.id)
             if !value.files.isEmpty {
                 Text(outputLabel).daBinFont(11, weight: .medium).foregroundStyle(Palette.muted).padding(.top, 3)
-                ForEach(value.files) { fileCard($0) }
+                ForEach(value.files) { file in
+                    fileCard(file).orbitThreadEndpoint(group: group, id: file.id.uuidString, role: .output)
+                }
             }
             if value.files.count < value.totalFiles {
                 Button("Show more files from this turn") { disclosure.files[value.id, default: 3] += 3 }

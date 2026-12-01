@@ -21,6 +21,8 @@ import AppKit
     @State private var attachingFile = false
     @State private var attachmentFeedback: (turn: String, message: String)?
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(state: AppState, anchor: Capture, onClose: @escaping () -> Void) {
         self.state = state
@@ -60,7 +62,9 @@ import AppKit
     }
 
     private func codexDeliverable(_ item: Capture, work: AIWorkMetadata, history: AIWorkThreadHistory,
-                                  index: Int) -> some View {
+                                  index: Int, connectionGroup: String? = nil) -> some View {
+        OrbitConnectedThread(id: connectionGroup ?? "deliverable-" + item.id.uuidString,
+                             tint: accent, enabled: connectionGroup != nil) {
         VStack(alignment: .leading, spacing: 12) {
             if work.path != nil {
                 AIWorkFilePreview(state: state, item: item, version: history.version(for: item),
@@ -69,9 +73,15 @@ import AppKit
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Deliverable preview")
                     .accessibilityIdentifier("ai-chat-deliverable-preview")
+                    .orbitThreadEndpoint(group: connectionGroup, id: item.id.uuidString, role: .output)
             }
             codexActions(item, work: work, history: history)
             exchangeDisclosures(work, history: history, index: index)
+            if let connectionGroup {
+                exchangeContent(history.turns[index], work: history.turns[index].first.aiWork ?? work, history: history, selected: item.id,
+                                query: nil, showsSelectedFile: false, group: connectionGroup)
+            }
+        }
         }
     }
 
@@ -287,10 +297,14 @@ import AppKit
         let earlier = history.turns[..<index]
         let later = history.turns.dropFirst(index + 1)
         let following = work?.followingPrompt ?? (isDelivery && retainedBefore == nil ? history.nextPrompt(after: index)?.prompt : nil)
+        let group = "conversation-selected-" + current.id.uuidString
+        let connectsSelected = workspaceStyle.usesRoundedSurfaces && work?.source == "Codex" && work?.path != nil
         return ScrollView {
+            // The selected turn measures its file and producing prompt together;
+            // surrounding saved history remains lazy and independently scoped.
             LazyVStack(alignment: .leading, spacing: 12) {
                 if let work, work.source == "Codex" {
-                    codexDeliverable(current, work: work, history: history, index: index)
+                    codexDeliverable(current, work: work, history: history, index: index, connectionGroup: connectsSelected ? group : nil)
                 }
                 if work?.source != "Codex", !earlier.isEmpty || preceding.count > 1 {
                     disclosure(count: max(earlier.count, preceding.count), direction: "earlier", open: $showEarlier)
@@ -310,8 +324,10 @@ import AppKit
                     userMessage(prompt, source: work?.source ?? "Codex", timestamp: nil, contextLabel: "Previous prompt")
                         .accessibilityIdentifier("ai-chat-previous-prompt")
                 }
-                exchange(history.turns[index], history: history, selected: current.id,
-                         showsSelectedFile: work?.source != "Codex")
+                if !connectsSelected {
+                    exchange(history.turns[index], history: history, selected: current.id,
+                             showsSelectedFile: work?.source != "Codex")
+                }
                 if let following, !showLater || later.first?.prompt != following {
                     userMessage(following, source: work?.source ?? "Codex", timestamp: nil, contextLabel: "Next prompt")
                         .accessibilityIdentifier("ai-chat-next-prompt")
@@ -349,11 +365,11 @@ import AppKit
         return HStack(spacing: 8) {
             if !compact { Rectangle().fill(Palette.line).frame(height: 1) }
             Button {
-                open.wrappedValue.toggle()
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { open.wrappedValue.toggle() }
             } label: {
                 Label(compact ? shortTitle : description, systemImage: open.wrappedValue ? "chevron.up" : "chevron.down")
                     .daBinFont(12, weight: .medium)
-            }.buttonStyle(.plain).foregroundStyle(accent)
+            }.buttonStyle(DaBinActionButtonStyle(compact: true))
                 .accessibilityLabel(description)
                 .accessibilityValue(open.wrappedValue ? "Expanded" : "Collapsed")
                 .accessibilityIdentifier("ai-chat-" + direction)
@@ -361,23 +377,51 @@ import AppKit
         }
     }
 
-    private func userMessage(_ prompt: String, source: String, timestamp: String?, query: String? = nil,
-                             isFilePrompt: Bool = false, contextLabel: String? = nil) -> some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            AIWorkSpeaker(user: true, source: source, timestamp: timestamp, isFilePrompt: isFilePrompt,
-                          contextLabel: contextLabel)
-            AIWorkMessageText(text: prompt, query: query,
-                              style: contextLabel != nil ? .context : isFilePrompt ? .producingPrompt : .transcript)
-                .padding(.horizontal, 11).padding(.vertical, 8)
-                .background(accent.opacity(contextLabel == nil ? 0.13 : 0.07), in: UnevenRoundedRectangle(topLeadingRadius: 13,
-                    bottomLeadingRadius: 13, bottomTrailingRadius: 4, topTrailingRadius: 13))
-        }.frame(maxWidth: 640, alignment: .trailing)
-            .padding(.leading, 20).frame(maxWidth: .infinity, alignment: .trailing)
+    @ViewBuilder private func userMessage(_ prompt: String, source: String, timestamp: String?, query: String? = nil,
+                                          isFilePrompt: Bool = false, contextLabel: String? = nil,
+                                          connectionGroup: String? = nil) -> some View {
+        if workspaceStyle.usesRoundedSurfaces {
+            VStack(alignment: .leading, spacing: 6) {
+                AIWorkSpeaker(user: true, source: source, timestamp: timestamp, isFilePrompt: isFilePrompt,
+                              contextLabel: contextLabel)
+                AIWorkMessageText(text: prompt, query: query,
+                    style: contextLabel != nil ? .context : isFilePrompt ? .producingPrompt : .transcript)
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(accent.opacity(contextLabel == nil ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(accent.opacity(0.25)).allowsHitTesting(false))
+            .orbitThreadEndpoint(group: prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : connectionGroup,
+                                 id: "prompt", role: .prompt)
+        } else {
+            VStack(alignment: .trailing, spacing: 4) {
+                AIWorkSpeaker(user: true, source: source, timestamp: timestamp, isFilePrompt: isFilePrompt,
+                              contextLabel: contextLabel)
+                AIWorkMessageText(text: prompt, query: query,
+                    style: contextLabel != nil ? .context : isFilePrompt ? .producingPrompt : .transcript)
+                    .padding(.horizontal, 11).padding(.vertical, 8)
+                    .background(accent.opacity(contextLabel == nil ? 0.13 : 0.07), in: UnevenRoundedRectangle(topLeadingRadius: 13,
+                        bottomLeadingRadius: 13, bottomTrailingRadius: 4, topTrailingRadius: 13))
+            }.frame(maxWidth: 640, alignment: .trailing)
+                .padding(.leading, 20).frame(maxWidth: .infinity, alignment: .trailing)
+        }
     }
 
     @ViewBuilder private func exchange(_ turn: AIWorkThreadHistory.Turn, history: AIWorkThreadHistory,
                                        selected: UUID? = nil, query: String? = nil, showsSelectedFile: Bool = true) -> some View {
         if let work = turn.first.aiWork {
+            let group = "conversation-turn-" + turn.first.id.uuidString
+            OrbitConnectedThread(id: group, tint: accent, enabled: workspaceStyle.usesRoundedSurfaces) {
+                VStack(alignment: .leading, spacing: 12) {
+                    exchangeContent(turn, work: work, history: history, selected: selected, query: query,
+                                    showsSelectedFile: showsSelectedFile, group: group)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func exchangeContent(_ turn: AIWorkThreadHistory.Turn, work: AIWorkMetadata,
+                                              history: AIWorkThreadHistory, selected: UUID?, query: String?,
+                                              showsSelectedFile: Bool, group: String) -> some View {
             let reply = turn.reply
             let selectedFile = turn.members.first { $0.id == selected && $0.aiWork?.path != nil }
             let members = selectedFile.map { [$0] } ?? turn.members
@@ -389,14 +433,14 @@ import AppKit
                     .daBinFont(12).foregroundStyle(Palette.muted)
             } else {
                 userMessage(work.prompt, source: work.source, timestamp: captureReceiptText(turn.first), query: query,
-                            isFilePrompt: selectedFile != nil)
+                            isFilePrompt: selectedFile != nil, connectionGroup: group)
             }
             let hasInlineFile = selectedFile == nil ? turn.members.contains { $0.aiWork?.path != nil }
                 : showsSelectedFile || !otherFiles.isEmpty
             if reply != nil || hasInlineFile {
                 VStack(alignment: .leading, spacing: 7) {
                     AIWorkSpeaker(user: false, source: work.source, timestamp: nil)
-                    if let selectedFile, showsSelectedFile { member(selectedFile, history: history, isSelected: true) }
+                    if let selectedFile, showsSelectedFile { member(selectedFile, history: history, isSelected: true, connectionGroup: group) }
                     if let reply {
                         AIWorkMessageText(text: reply, query: query, style: .reply,
                                           hidesFileCitations: work.source == "Codex" && turn.members.contains { $0.aiWork?.path != nil })
@@ -404,11 +448,11 @@ import AppKit
                             .padding(.leading, 24)
                     }
                     if selectedFile == nil {
-                        ForEach(members) { item in member(item, history: history, isSelected: item.id == selected) }
+                        ForEach(members) { item in member(item, history: history, isSelected: item.id == selected, connectionGroup: group) }
                     }
                     if !otherFiles.isEmpty {
                         DisclosureGroup("Other files in this exchange (\(otherFiles.count))", isExpanded: $showOtherFiles) {
-                            ForEach(otherFiles) { item in member(item, history: history) }
+                            ForEach(otherFiles) { item in member(item, history: history, connectionGroup: group) }
                         }.daBinFont(12).padding(.leading, 24)
                     }
                 }
@@ -436,7 +480,6 @@ import AppKit
                     }
                 }.daBinFont(12).buttonStyle(.link).padding(.leading, 24)
             }
-        }
     }
 
     private func attachFile(to target: Capture, work: AIWorkMetadata) {
@@ -457,10 +500,13 @@ import AppKit
         }
     }
 
-    private func member(_ item: Capture, history: AIWorkThreadHistory, isSelected: Bool = false) -> some View {
+    private func member(_ item: Capture, history: AIWorkThreadHistory, isSelected: Bool = false,
+                        connectionGroup: String? = nil) -> some View {
         AIWorkConversationItem(state: state, item: item, history: history,
             isSelected: isSelected, openPreview: { previewID = item.id }, openDetails: { openDetails(item) },
             latest: history.laterUpdate(for: item), visit: visit, openInput: openInput)
+            .orbitThreadEndpoint(group: item.aiWork?.path == nil ? nil : connectionGroup,
+                                 id: item.id.uuidString, role: .output)
     }
 
     private func openDetails(_ item: Capture) {
@@ -863,6 +909,7 @@ struct AIWorkMessageText: View {
     let latest: Capture?
     let visit: (UUID) -> Void
     let openInput: (Capture) -> Void
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -884,7 +931,7 @@ struct AIWorkMessageText: View {
             } else {
                 otherProviderActions
             }
-        }.padding(.leading, 24)
+        }.padding(.leading, workspaceStyle.usesRoundedSurfaces ? 0 : 24)
     }
 
     private var otherProviderActions: some View {

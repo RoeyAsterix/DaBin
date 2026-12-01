@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.108 (226) — Connected files and unified task actions, 2026-12-01
+
+AI file threads use continuous, filled connections between a saved producing prompt and its exact files, both inline in Projects and in the full reader. Dedicated gutters keep connections clear of text and controls; unrelated or missing prompts are not joined.
+
+Task actions now share one button family across cards, details, comments, planning, focus, reminders, attachments, approval and handoff. The completion switch, selection controls, keyboard shortcuts and existing file/version behavior are preserved.
+
 ## 0.4.108 (225) — A clear menu bar, 2026-11-30
 
 The camera-island robot stays centered below the camera housing and the macOS menu bar. Recording signs, voice recorders, reminder clocks and capture reactions use the same protected space, keeping menu-bar shortcuts available.

@@ -45,8 +45,7 @@ struct TaskFocusControls: View {
                 if showsSchedule { scheduleControl }
                 Button { _ = state.resetTaskFocus(capture) } label: {
                     Label("Reset", systemImage: "arrow.counterclockwise")
-                        .font(.system(size: 12)).padding(.horizontal, 5).frame(minHeight: 32)
-                }.buttonStyle(.plain).foregroundStyle(accent)
+                }.buttonStyle(DaBinActionButtonStyle())
                     .disabled(capture.taskPlanning?.effortMinutes == nil)
                     .accessibilityLabel("Reset focus to configured duration")
             }.accessibilityElement(children: .contain).accessibilityLabel("Focus session")
@@ -76,7 +75,7 @@ struct TaskFocusControls: View {
                         .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     Button { _ = state.resetTaskFocus(capture) } label: { Label("Reset", systemImage: "arrow.counterclockwise") }
-                        .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(accent)
+                        .buttonStyle(DaBinActionButtonStyle())
                         .disabled(capture.taskPlanning?.effortMinutes == nil)
                         .accessibilityLabel("Reset focus to configured duration")
                 }
@@ -89,36 +88,29 @@ struct TaskFocusControls: View {
         if taskCardStyle {
             taskCardFocusControl
         } else {
-                HStack(spacing: 2) {
-                    Button(action: openDuration) {
-                        HStack(spacing: 5) {
-                            if !compact { Image(systemName: "timer").foregroundStyle(Palette.muted) }
-                            if compact { countdown(large: false) }
-                            else { Text("Duration").font(.system(size: 12)) }
-                        }.padding(.horizontal, 7).frame(minHeight: 32)
-                    }.buttonStyle(.plain).accessibilityLabel("Set focus duration")
-                        .accessibilityIdentifier("task-focus-duration-\(capture.id.uuidString)")
-                        .buddyHelp("Set hours and minutes")
-                        .daBinPopover(isPresented: $showDuration, arrowEdge: .bottom, floatingChoices: true) { durationForm.hoverTooltips() }
-                    Button {
-                        if capture.taskPlanning?.effortMinutes == nil { openDuration() }
-                        else { _ = state.toggleTaskFocus(capture) }
-                    } label: {
-                        Image(systemName: running ? "pause.fill" : "play.fill")
-                            .font(.system(size: 12, weight: .semibold))
-                            .frame(width: 32, height: 32)
-                            .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent,
-                                                classic: running ? accent.opacity(0.12) : accent, radius: 7)
-                            .foregroundStyle(workspaceStyle.usesRoundedSurfaces ? Palette.foreground : running ? accent : Palette.background)
-                    }.buttonStyle(.plain).disabled(capture.isCompleted)
-                        .accessibilityLabel(running ? "Pause focus session" : "Start or restart focus session")
-                        .accessibilityIdentifier("task-focus-play-\(capture.id.uuidString)")
-                        .buddyHelp(running ? "Pause focus" : "Start focus")
-                }.padding(2)
-                    .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.surface, radius: 9)
-                    .overlay {
-                        if workspaceStyle == .classic { RoundedRectangle(cornerRadius: 9).stroke(Palette.line, lineWidth: 1) }
+            HStack(spacing: 6) {
+                Button(action: openDuration) {
+                    HStack(spacing: 5) {
+                        if !compact { Image(systemName: "timer") }
+                        if compact { countdown(large: false) }
+                        else { Text("Duration") }
                     }
+                }.buttonStyle(DaBinActionButtonStyle(compact: compact))
+                    .accessibilityLabel("Set focus duration")
+                    .accessibilityIdentifier("task-focus-duration-\(capture.id.uuidString)")
+                    .buddyHelp("Set hours and minutes")
+                    .daBinPopover(isPresented: $showDuration, arrowEdge: .bottom, floatingChoices: true) { durationForm.hoverTooltips() }
+                Button {
+                    if capture.taskPlanning?.effortMinutes == nil { openDuration() }
+                    else { _ = state.toggleTaskFocus(capture) }
+                } label: {
+                    Image(systemName: running ? "pause.fill" : "play.fill")
+                }.buttonStyle(DaBinActionButtonStyle(emphasis: running ? .standard : .primary, iconOnly: true))
+                    .disabled(capture.isCompleted)
+                    .accessibilityLabel(running ? "Pause focus session" : "Start or restart focus session")
+                    .accessibilityIdentifier("task-focus-play-\(capture.id.uuidString)")
+                    .buddyHelp(running ? "Pause focus" : "Start focus")
+            }
         }
     }
 
@@ -132,26 +124,17 @@ struct TaskFocusControls: View {
     }
 
     private var taskCardFocusControl: some View {
-        let layout = workspaceStyle.usesRoundedSurfaces ? AnyLayout(BuddyActionFlow(spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 6))
-        return layout {
+        BuddyActionFlow(spacing: 6) {
             Button(action: openDuration) {
                 HStack(spacing: 5) {
-                    Image(systemName: "timer").font(.system(size: zoom.fontSize(12)))
+                    Image(systemName: "timer")
                     if capture.taskPlanning?.effortMinutes == nil {
                         Text(workspaceStyle.usesRoundedSurfaces ? "Focus" : "Set focus time").lineLimit(1)
                     } else {
                         countdown(large: false)
                     }
                 }
-                .font(.system(size: zoom.fontSize(12), weight: .medium))
-                .padding(.horizontal, 8).frame(minHeight: 32)
-                .contentShape(RoundedRectangle(cornerRadius: 8))
-                .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.surface, radius: 8)
-                .overlay {
-                    if workspaceStyle == .classic { RoundedRectangle(cornerRadius: 8).stroke(Palette.line, lineWidth: 1) }
-                }
-            }.buttonStyle(.plain).foregroundStyle(Palette.muted)
+            }.buttonStyle(DaBinActionButtonStyle(compact: compact))
                 .accessibilityLabel(capture.taskPlanning?.effortMinutes == nil ? "Set focus time" : "Set focus duration")
                 .accessibilityIdentifier("task-focus-duration-\(capture.id.uuidString)")
                 .buddyHelp("Set hours and minutes")
@@ -162,22 +145,15 @@ struct TaskFocusControls: View {
                     else { _ = state.toggleTaskFocus(capture) }
                 } label: {
                     ZStack {
-                        if workspaceStyle.usesRoundedSurfaces {
-                            // Finishing a running task pauses its timer. Keep its neighbour
-                            // under the pointer when the focus action changes to Resume.
-                            Label("Start", systemImage: "play.fill").hidden()
-                            Label("Pause", systemImage: "pause.fill").hidden()
-                            Label("Resume", systemImage: "play.fill").hidden()
-                        }
+                        // Keep this target stable when completion pauses the
+                        // timer and its action changes from Pause to Resume.
+                        Label("Start", systemImage: "play.fill").hidden()
+                        Label("Pause", systemImage: "pause.fill").hidden()
+                        Label("Resume", systemImage: "play.fill").hidden()
                         Label(taskCardActionTitle, systemImage: running ? "pause.fill" : "play.fill")
                     }
-                        .font(.system(size: zoom.fontSize(12), weight: .semibold))
-                        .padding(.horizontal, 10).frame(minHeight: 32)
-                        .contentShape(RoundedRectangle(cornerRadius: 8))
-                        .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent,
-                                            classic: running ? accent.opacity(0.12) : accent, radius: 8)
-                        .foregroundStyle(workspaceStyle.usesRoundedSurfaces ? Palette.foreground : running ? accent : Palette.background)
-                }.buttonStyle(.plain).disabled(capture.isCompleted)
+                }.buttonStyle(DaBinActionButtonStyle(emphasis: running ? .standard : .primary, compact: compact))
+                    .disabled(capture.isCompleted)
                     .fixedSize(horizontal: true, vertical: false)
                     .accessibilityLabel(running ? "Pause focus session" : taskCardActionTitle == "Resume"
                         ? "Resume focus session" : "Start or restart focus session")
@@ -188,15 +164,13 @@ struct TaskFocusControls: View {
     }
 
     private var scheduleControl: some View {
-                Button(action: openSchedule) {
-                    Label(scheduleLabel, systemImage: "calendar")
-                        .font(.system(size: 12)).lineLimit(compact ? 1 : 2)
-                        .padding(.horizontal, 6).frame(minHeight: 34)
-                }.buttonStyle(.plain).foregroundStyle(accent)
-                    .accessibilityLabel("Schedule task: \(scheduleLabel)")
-                    .accessibilityIdentifier("task-focus-schedule-\(capture.id.uuidString)")
-                    .buddyHelp("Choose when to work, separate from a reminder")
-                    .daBinPopover(isPresented: $showSchedule, arrowEdge: .bottom) { scheduleForm.hoverTooltips() }
+        Button(action: openSchedule) {
+            Label(scheduleLabel, systemImage: "calendar").lineLimit(compact ? 1 : 2)
+        }.buttonStyle(DaBinActionButtonStyle(compact: compact))
+            .accessibilityLabel("Schedule task: \(scheduleLabel)")
+            .accessibilityIdentifier("task-focus-schedule-\(capture.id.uuidString)")
+            .buddyHelp("Choose when to work, separate from a reminder")
+            .daBinPopover(isPresented: $showSchedule, arrowEdge: .bottom) { scheduleForm.hoverTooltips() }
     }
 
     private func countdown(large: Bool) -> some View {
@@ -229,9 +203,8 @@ struct TaskFocusControls: View {
                 Text("Focus duration").font(.system(size: 12, weight: .semibold))
                 Spacer(minLength: 5)
                 Button { showDuration = false } label: {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
-                        .padding(5).background { DaBinBubbleSurface(tint: accent, role: .orb) }
-                }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close focus duration")
+                    Image(systemName: "xmark")
+                }.buttonStyle(DaBinActionButtonStyle(iconOnly: true)).keyboardShortcut(.cancelAction).accessibilityLabel("Close focus duration")
             }
             HStack(spacing: 5) {
                 bubbleTimeField("Hours", unit: "h", text: $hours)
@@ -245,10 +218,9 @@ struct TaskFocusControls: View {
                         minutes = String(preset % 60)
                         error = nil
                     } label: {
-                        Text("\(preset)m").padding(.horizontal, 5).padding(.vertical, 3)
+                        Text("\(preset)m")
                     }
-                    .buttonStyle(DaBinMenuRowButtonStyle())
-                    .overlay { if active { DaBinBubbleShape(role: .control).strokeBorder(accent, lineWidth: 1) } }
+                    .buttonStyle(DaBinActionButtonStyle(selected: active, compact: true))
                     .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
@@ -262,17 +234,17 @@ struct TaskFocusControls: View {
             }
             HStack(spacing: 5) {
                 Button { saveDuration(start: false) } label: {
-                    Text("Save").padding(.horizontal, 7).padding(.vertical, 3)
-                }
+                    Text("Save")
+                }.buttonStyle(DaBinActionButtonStyle(compact: true))
                 Button { saveDuration(start: true) } label: {
-                    Label("Start", systemImage: "play.fill").padding(.horizontal, 7).padding(.vertical, 3)
-                }
+                    Label("Start", systemImage: "play.fill")
+                }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                     .disabled(capture.isCompleted)
-            }.buttonStyle(DaBinMenuRowButtonStyle())
+            }
         }
         .font(.system(size: 12))
         .padding(.horizontal, 15).padding(.vertical, 11)
-        .frame(width: 202, alignment: .leading)
+        .frame(width: 236, alignment: .leading)
         .background { DaBinBubbleSurface(tint: accent, role: .card) }
         .onExitCommand { showDuration = false }
         .accessibilityElement(children: .contain)
@@ -301,17 +273,17 @@ struct TaskFocusControls: View {
             HStack(spacing: 8) {
                 ForEach([25, 45, 60], id: \.self) { value in
                     Button("\(value)m") { hours = String(value / 60); minutes = String(value % 60); error = nil }
-                        .buttonStyle(.bordered).controlSize(.small).frame(minHeight: 32)
+                        .buttonStyle(DaBinActionButtonStyle(compact: true))
                 }
             }
             Text("1 minute–168 hours. This is separate from reminders.")
                 .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if let error { Text(error).font(.system(size: 11)).foregroundStyle(Palette.task).fixedSize(horizontal: false, vertical: true) }
             HStack {
-                Button("Cancel") { showDuration = false }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { showDuration = false }.buttonStyle(DaBinActionButtonStyle(compact: true)).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Save") { saveDuration(start: false) }
-                Button("Start") { saveDuration(start: true) }.buttonStyle(.borderedProminent).disabled(capture.isCompleted)
+                Button("Save") { saveDuration(start: false) }.buttonStyle(DaBinActionButtonStyle(compact: true))
+                Button("Start") { saveDuration(start: true) }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true)).disabled(capture.isCompleted)
             }.controlSize(.small)
         }.padding(16).frame(width: 288).onExitCommand { showDuration = false }
     }
@@ -334,12 +306,12 @@ struct TaskFocusControls: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Work schedule", systemImage: "calendar").font(.system(size: 14, weight: .semibold))
             HStack(spacing: 8) {
-                Button("Today") { quickSchedule(0) }.buttonStyle(.bordered)
-                Button("Tomorrow") { quickSchedule(1) }.buttonStyle(.bordered)
+                Button("Today") { quickSchedule(0) }.buttonStyle(DaBinActionButtonStyle(compact: true))
+                Button("Tomorrow") { quickSchedule(1) }.buttonStyle(DaBinActionButtonStyle(compact: true))
                 Button("Clear") {
                     if state.scheduleTask(capture, day: nil) { showSchedule = false }
                     else { error = "Could not save. Try again." }
-                }.buttonStyle(.bordered)
+                }.buttonStyle(DaBinActionButtonStyle(compact: true))
             }.controlSize(.small)
             DaBinDateField(title: "Work on", selection: $scheduleDate, id: "task-focus-schedule-date")
             HStack {
@@ -352,14 +324,14 @@ struct TaskFocusControls: View {
                 .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if let error { Text(error).font(.system(size: 11)).foregroundStyle(Palette.task).fixedSize(horizontal: false, vertical: true) }
             HStack {
-                Button("Cancel") { showSchedule = false }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { showSchedule = false }.buttonStyle(DaBinActionButtonStyle(compact: true)).keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Save schedule") {
                     let time = scheduleTime.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard time.isEmpty || TaskPlanningPolicy.isValidLocalTime(time) else { error = "Use local time as HH:MM, such as 09:30."; return }
                     if state.scheduleTask(capture, day: CaptureCalendar.dayString(scheduleDate), time: time.isEmpty ? nil : time) { showSchedule = false }
                     else { error = "Could not save. Your entries are still here; try again." }
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
             }.controlSize(.small)
         }.padding(16).frame(width: 288).onExitCommand { showSchedule = false }
     }

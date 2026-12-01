@@ -86,7 +86,7 @@ struct TaskDetailContent: View {
                                     if let previous = capture.taskPlanning?.previousOccurrenceID {
                                         Button("Previous occurrence", systemImage: "arrow.counterclockwise") {
                                             state.openCapture(previous)
-                                        }.buttonStyle(.plain)
+                                        }.buttonStyle(DaBinActionButtonStyle())
                                     }
                                 }
                                 TaskAttachmentsView(state: state, task: capture,
@@ -107,7 +107,7 @@ struct TaskDetailContent: View {
                                 } else {
                                     Button { state.showCaptureDay(capture) } label: {
                                         Label(captureReceiptText(capture, includeWeekday: true), systemImage: "calendar")
-                                    }.buttonStyle(.plain).foregroundStyle(accent)
+                                    }.buttonStyle(DaBinActionButtonStyle())
                                         .accessibilityIdentifier("detail-captured-at")
                                         .accessibilityLabel("Show original capture day")
                                 }
@@ -117,7 +117,7 @@ struct TaskDetailContent: View {
                                     CaptureOriginalFolderButton(state: state, capture: capture)
                                     Button("Open original", systemImage: "arrow.up.forward.square") {
                                         state.openOriginal(capture)
-                                    }.buttonStyle(.plain).foregroundStyle(accent)
+                                    }.buttonStyle(DaBinActionButtonStyle())
                                 }
                             }
                         }.accessibilityElement(children: .contain)
@@ -163,6 +163,7 @@ struct TaskDetailContent: View {
                 }
             }
         }
+        .environment(\.unifiedTaskActionControls, true)
     }
 
     private var heading: some View {
@@ -242,7 +243,7 @@ struct TaskDetailContent: View {
                     AIWorkApprovalControl(state: state, capture: source)
                     AIWorkHandoffButton(state: state, item: source,
                         version: source.aiWork.flatMap { state.store.aiWorkThreadHistory(for: $0).version(for: source) })
-                }
+                }.buttonStyle(DaBinActionButtonStyle(compact: true))
                 if let approved = source.aiApproval {
                     Text("Approved " + approved.approvedAt.formatted(date: .abbreviated, time: .shortened))
                         .font(.caption).foregroundStyle(Palette.muted)
@@ -284,11 +285,11 @@ struct TaskDetailContent: View {
                         Button("Copy full text", systemImage: "doc.on.doc") {
                             state.copyCapturesToClipboard([source])
                         }.accessibilityIdentifier("task-source-copy")
-                    }.buttonStyle(.plain).foregroundStyle(accent).font(.system(size: 12))
+                    }.buttonStyle(DaBinActionButtonStyle()).font(.system(size: 12))
                 }
                 if source.kind == .link {
                     Button("Open link", systemImage: "arrow.up.forward.square") { state.openOriginal(source) }
-                        .buttonStyle(.plain).foregroundStyle(accent).accessibilityIdentifier("task-source-open-link")
+                        .buttonStyle(DaBinActionButtonStyle()).accessibilityIdentifier("task-source-open-link")
                 }
                 }
             }
@@ -347,12 +348,12 @@ struct TaskDetailContent: View {
                 .accessibilityIdentifier("recognized-text-body")
             if capture.indexedText.count > 2_000 {
                 Button(showsAllRecognizedText ? "Show less" : "Show all text") { showsAllRecognizedText.toggle() }
-                    .buttonStyle(.plain).foregroundStyle(accent).accessibilityIdentifier("recognized-text-toggle")
+                    .buttonStyle(DaBinActionButtonStyle()).accessibilityIdentifier("recognized-text-toggle")
             }
             Button(copiedText ? "Copied" : "Copy text", systemImage: "doc.on.doc") {
                 if AppClipboard.writeString(capture.indexedText) { copiedText = true }
                 else { state.reportFailure("Searchable text could not be copied.") }
-            }.buttonStyle(.plain).foregroundStyle(accent).accessibilityIdentifier("recognized-text-copy")
+            }.buttonStyle(DaBinActionButtonStyle()).accessibilityIdentifier("recognized-text-copy")
         } else {
             Text(capture.contentIndexState == "indexing" ? "Recognizing text on this Mac…" : "No readable text found")
                 .font(.system(size: 12)).foregroundStyle(Palette.muted)
@@ -362,7 +363,7 @@ struct TaskDetailContent: View {
         }
         if state.contentIndex != nil && capture.contentIndexCanRetry {
             Button("Try text recognition again") { state.retryContentIndex(capture) }
-                .buttonStyle(.plain).foregroundStyle(accent)
+                .buttonStyle(DaBinActionButtonStyle())
         }
     }
 }

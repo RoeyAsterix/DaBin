@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 struct CaptureCopyButton: View {
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.unifiedTaskActionControls) private var unifiedControls
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Used only to dispatch the copy action. Listening to the entire archive
     // here invalidates every retained copy button whenever any capture arrives.
@@ -40,14 +41,18 @@ struct CaptureCopyButton: View {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 if showsTitle { Text(copied ? "Copied" : "Copy") }
             }
-                .font(.system(size: compact ? 11 : 12, weight: .medium))
-                .padding(.horizontal, showsTitle ? 8 : 0)
-                .frame(minWidth: 32, minHeight: 32)
-                .background(accent.opacity(copied ? 0.2 : 0.11),
-                            in: RoundedRectangle(cornerRadius: compact ? 6 : 7, style: .continuous))
+                .font(unifiedControls ? nil : .system(size: compact ? 11 : 12, weight: .medium))
+                .padding(.horizontal, unifiedControls ? 0 : showsTitle ? 8 : 0)
+                .frame(minWidth: unifiedControls ? nil : 32, minHeight: unifiedControls ? nil : 32)
+                .background {
+                    if !unifiedControls {
+                        RoundedRectangle(cornerRadius: compact ? 6 : 7, style: .continuous)
+                            .fill(accent.opacity(copied ? 0.2 : 0.11))
+                    }
+                }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .taskActionButtonStyle(unified: unifiedControls, iconOnly: !showsTitle)
         .foregroundStyle(accent)
         .buddyHelp(copied ? "Copied" : "Copy to clipboard")
         .accessibilityLabel(Self.accessibilityLabel(for: captures, copied: copied))

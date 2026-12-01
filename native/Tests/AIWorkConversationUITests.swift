@@ -743,7 +743,7 @@ import SwiftUI
                        "A prompt clipped by line wrapping can be expanded even below its character limit")
         }
 
-        for style in [WorkspaceStyle.classic, .bubble] {
+        for style in [WorkspaceStyle.classic, .bubble, .orbit] {
             let pane = AIWorkConversationView(state: state, anchor: capture, onClose: {})
             try await withSurface(pane, width: 340, zoom: 1, dark: style == .bubble, style: style,
                                   height: 420, textSize: .extraLarge) { host, window in
@@ -761,6 +761,7 @@ import SwiftUI
                     && !nodes(host).contains { $0.identifier == "ai-chat-previous-prompt" },
                     "A short reader starts with the producing prompt")
                 try await press("ai-chat-earlier", in: host)
+                try snapshotReader(host, name: "compact-\(style.rawValue)-earlier")
                 try expect(nodes(host).contains { $0.label == "Use a blue cover." },
                            "Earlier still reveals the preceding exchange on a short screen")
                 try await press("ai-chat-earlier", in: host)
@@ -778,6 +779,17 @@ import SwiftUI
                               width: 620, zoom: 1, dark: false, style: .bubble) { host, window in
             try verifyDeliverableActionLayout(in: host, window: window, capture: capture)
             try snapshotReader(host, name: "wide-bubble")
+        }
+        for width: CGFloat in [400, 1024] {
+            for dark in [false, true] {
+                try await withSurface(AIWorkConversationView(state: state, anchor: capture, onClose: {}),
+                                      width: width, zoom: 1, dark: dark, style: .orbit, height: 900) { host, window in
+                    try verifyDeliverableActionLayout(in: host, window: window, capture: capture)
+                    try expect(nodes(host).contains { $0.identifier == "ai-chat-file-prompt-speaker" },
+                               "Orbit retains the producing prompt beside its connected exact file")
+                    try snapshotReader(host, name: "orbit-reader-\(Int(width))-\(dark ? "dark" : "light")")
+                }
+            }
         }
     }
 

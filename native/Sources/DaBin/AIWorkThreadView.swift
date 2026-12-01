@@ -342,7 +342,7 @@ struct AIWorkThreadLink<Content: View>: View {
 
     var body: some View {
         Button { state.openAIWorkThread(capture.id) } label: { label() }
-            .buttonStyle(.plain)
+            .buttonStyle(DaBinActionButtonStyle(compact: true))
             .contextMenu {
                 if let work = capture.aiWork {
                     AIWorkSourceAction(state: state, work: work)

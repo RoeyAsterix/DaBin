@@ -777,7 +777,12 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             throw problem("Inline-thread synthetic receipts are incomplete")
         }
         try state.store.moveToTrash(deletedFile)
-        for width in [CGFloat(400), CGFloat(1024)] {
+        let originalDarkMode = theme.darkModeEnabled
+        defer { theme.setDarkMode(originalDarkMode) }
+        var connectionProofs: [InlineThreadPixelProof] = []
+        for (width, dark) in [(CGFloat(400), false), (CGFloat(1024), false),
+                              (CGFloat(400), true), (CGFloat(1024), true)] {
+            theme.setDarkMode(dark)
             state.openLibrary(); state.navigateWorkspaceMode(.collection); state.filter = .all
             state.workspace.showsOrbitProjectBoard = true
             _ = state.navigateProject(project)
@@ -786,7 +791,8 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             let window = OrbitBoardFixtureWindow(contentRect: NSRect(origin: CGPoint(x: -12000, y: -12000), size: size),
                 styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            let host = NSHostingView(rootView: BoardView(state: state, theme: theme).preferredColorScheme(.light))
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            let host = NSHostingView(rootView: BoardView(state: state, theme: theme).preferredColorScheme(dark ? .dark : .light))
             host.frame = NSRect(origin: .zero, size: size); host.sizingOptions = []
             host.autoresizingMask = [.width, .height]; window.contentView = host
             window.setContentSize(size); window.orderFront(nil)
@@ -824,18 +830,36 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
                   abs(expandedAnchor.height - initialAnchor.height) < 1 else {
                 throw problem("Expanding a file's thread must preserve the anchor card geometry")
             }
-            // Capture the actual settled light board before selection, scrolling
+            // Capture the actual settled board before selection, scrolling
             // or navigation changes its initial open-thread presentation.
             guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds.integral) else {
                 throw problem("Open-thread screenshot allocation failed")
             }
             host.cacheDisplay(in: host.bounds.integral, to: bitmap)
             guard let png = bitmap.representation(using: .png, properties: [:]), png.count > 8_000 else {
-                throw problem("The open-thread light screenshot is empty")
+                throw problem("The open-thread screenshot is empty")
             }
-            let screenshot = out.appendingPathComponent("orbit-file-thread-\(Int(width)).png")
+            let screenshot = out.appendingPathComponent("orbit-file-thread-\(Int(width))\(dark ? "-dark" : "").png")
             try png.write(to: screenshot, options: .atomic)
             print("FIXTURE: \(screenshot.path)")
+            let producingPrompt = try await require("orbit-file-thread-turn-" + anchor.id.uuidString + "-current", in: thread)
+            connectionProofs.append(try checkInlineConnectionPixels(bitmap: bitmap, host: host,
+                board: try await require("orbit-project-board", in: host), anchor: try await require(anchorID, in: host),
+                prompt: producingPrompt, dark: dark, width: width))
+            // Real AppKit mouse delivery must still reach a card's independent
+            // selection target while the measured connection is mounted.
+            let anchorSelectID = "project-select-capture:" + anchor.id.uuidString
+            try await click(require(anchorSelectID, in: host), window: window, queued: true)
+            try await settleInline(host)
+            guard value(try await require(anchorSelectID, in: host)) == "Selected",
+                  state.workspace.selectedCaptureID == anchor.id, state.route == .library else {
+                throw problem("The connection intercepted the anchor selection control")
+            }
+            try await click(require(anchorSelectID, in: host), window: window, queued: true)
+            try await settleInline(host)
+            guard value(try await require(anchorSelectID, in: host)) != "Selected" else {
+                throw problem("The connection intercepted deselecting the anchor")
+            }
             // No invented retained original or full-screen action for the reference.
             let missingCard = try await require("project-card-capture:" + missingFile.id.uuidString, in: thread)
             guard state.store.managedURL(for: missingFile) == nil,
@@ -859,9 +883,30 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             guard press(try await require("project-select-capture:" + sibling.id.uuidString, in: thread)) else {
                 throw problem("Inline file selection could not be cleared")
             }
+            if dark {
+                // Dark mode exercises the same real decoration and independent
+                // controls; the longer navigation/filter matrix follows below
+                // in each light-width case rather than repeating it needlessly.
+                try await click(require(toggleID, in: host), window: window, queued: true)
+                try await settleInline(host)
+                guard axNodes(host)[threadID] == nil,
+                      label(try await require(toggleID, in: host)).contains("Open thread") else {
+                    throw problem("The visible connection intercepted the native close-thread click")
+                }
+                continue
+            }
             // Exercise the same native mouse click contract as the lobby: wide
             // inspect, compact open. Scroll only this fixture's reading pane.
             try await revealInlineControl("project-preview-capture:" + sibling.id.uuidString, in: host, within: threadID)
+            let visiblePreview = try await require("project-preview-capture:" + sibling.id.uuidString, in: host)
+            let dragSource = try checkInlineDragPayload(preview: visiblePreview, in: host, expected: [sibling], state: state)
+            let visiblePreviewFrame = frame(visiblePreview)
+            let dragPoint = window.convertPoint(fromScreen: CGPoint(x: visiblePreviewFrame.midX, y: visiblePreviewFrame.midY))
+            guard let dragPress = NSEvent.mouseEvent(with: .leftMouseDown, location: dragPoint, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1), dragSource.acceptsContentDrag(dragPress) else {
+                throw problem("The connected file preview must retain an eligible visible native drag region")
+            }
             let beforeClick = state.route
             try await click(try await require("project-preview-capture:" + sibling.id.uuidString, in: try await require(threadID, in: host)), window: window)
             try await settleInline(host)
@@ -917,7 +962,99 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
             try await settleInline(host)
             state.filter = .all
         }
-        print("PASS: Inline Orbit file threads verified actual anchor disclosure, scoped siblings/history, missing/deleted exclusions, independent selection, native drag writers, wide inspector and compact Back at 400/1024.")
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(connectionProofs).write(to: out.appendingPathComponent("inline-thread-connection-pixels.json"), options: .atomic)
+        print("PASS: Inline Orbit file threads verified visible continuous prompt/file joins in light/dark at 400/1024, native selection/disclosure clicks, scoped siblings/history, missing/deleted exclusions, independent selection, native drag writers, wide inspector and compact Back.")
+    }
+
+    struct InlineThreadPixelProof: Encodable {
+        let width: CGFloat
+        let dark: Bool
+        let gutterWidth: CGFloat
+        let sampledRows: Int
+        let connectedRows: Int
+        let reachesAnchor: Bool
+        let reachesPrompt: Bool
+    }
+
+    /// Inspect pixels from the production board, not a re-rendered Shape or a
+    /// copy of its coordinates. One foreground component must join the actual
+    /// anchor and producing-prompt edges through the otherwise empty gutter.
+    static func checkInlineConnectionPixels(bitmap: NSBitmapImageRep, host: NSView, board: NSObject,
+                                             anchor: NSObject, prompt: NSObject, dark: Bool,
+                                             width: CGFloat) throws -> InlineThreadPixelProof {
+        guard let window = host.window else { throw problem("Connection render has no native window") }
+        let card = frame(anchor), producing = frame(prompt), boardFrame = frame(board)
+        let visible = window.convertToScreen(host.convert(host.bounds, to: nil))
+        let leftEdge = min(card.minX, producing.minX)
+        let left = max(boardFrame.minX + 2, visible.minX + 2)
+        let right = leftEdge - 0.5
+        let bottom = min(card.midY, producing.midY)
+        let top = max(card.midY, producing.midY)
+        guard abs(card.minX - producing.minX) <= 2, right - left >= 8,
+              bottom >= visible.minY, top <= visible.maxY, top - bottom > 25 else {
+            throw problem("The actual file and prompt need a visible, reserved connection gutter: card=\(card), prompt=\(producing), board=\(boardFrame)")
+        }
+        func color(_ screen: CGPoint) -> NSColor? {
+            let point = host.convert(window.convertPoint(fromScreen: screen), from: nil)
+            guard host.bounds.contains(point) else { return nil }
+            let horizontal = (point.x - host.bounds.minX) / host.bounds.width
+            let vertical = (host.isFlipped ? point.y - host.bounds.minY : host.bounds.maxY - point.y) / host.bounds.height
+            return bitmap.colorAt(x: min(bitmap.pixelsWide - 1, max(0, Int(horizontal * CGFloat(bitmap.pixelsWide)))),
+                                  y: min(bitmap.pixelsHigh - 1, max(0, Int(vertical * CGFloat(bitmap.pixelsHigh)))))?
+                .usingColorSpace(.deviceRGB)
+        }
+        let columns = Int(ceil((right - left) * 2)) + 1
+        let rows = Int(ceil(top - bottom)) + 1
+        var foreground = Set<Int>()
+        for row in 0..<rows {
+            let y = min(top, bottom + CGFloat(row))
+            guard let background = color(CGPoint(x: left, y: y)) else {
+                throw problem("Cannot inspect the board's own gutter background")
+            }
+            for column in 0..<columns {
+                let x = min(right, left + CGFloat(column) / 2)
+                guard let pixel = color(CGPoint(x: x, y: y)) else { continue }
+                let contrast = max(abs(pixel.redComponent - background.redComponent),
+                    abs(pixel.greenComponent - background.greenComponent), abs(pixel.blueComponent - background.blueComponent))
+                // A visible mark needs materially more contrast than the faint
+                // project-group wash. This is a visual acceptance threshold,
+                // independent of the connector's fill, width and path formula.
+                if contrast >= 0.09 { foreground.insert(row * columns + column) }
+            }
+        }
+        var best = Set<Int>()
+        while let seed = foreground.first {
+            var component: Set<Int> = [seed], queue = [seed], cursor = 0
+            foreground.remove(seed)
+            while cursor < queue.count {
+                let cell = queue[cursor]; cursor += 1
+                let row = cell / columns, column = cell % columns
+                for dy in -1...1 { for dx in -1...1 where dx != 0 || dy != 0 {
+                    let nextRow = row + dy, nextColumn = column + dx
+                    guard nextRow >= 0, nextRow < rows, nextColumn >= 0, nextColumn < columns else { continue }
+                    let next = nextRow * columns + nextColumn
+                    if foreground.remove(next) != nil { component.insert(next); queue.append(next) }
+                }}
+            }
+            if Set(component.map { $0 / columns }).count > Set(best.map { $0 / columns }).count { best = component }
+        }
+        let connectedRows = Set(best.map { $0 / columns }).count
+        func reaches(_ node: CGRect) -> Bool {
+            let expectedRow = (node.midY - bottom).rounded()
+            return best.contains { cell in
+                abs(CGFloat(cell / columns) - expectedRow) <= 1
+                    && abs(left + CGFloat(cell % columns) / 2 - node.minX) <= 2
+            }
+        }
+        let reachesAnchor = reaches(card), reachesPrompt = reaches(producing)
+        let proof = InlineThreadPixelProof(width: width, dark: dark, gutterWidth: right - left,
+            sampledRows: rows, connectedRows: connectedRows, reachesAnchor: reachesAnchor, reachesPrompt: reachesPrompt)
+        guard connectedRows >= Int(ceil(Double(rows) * 0.97)), reachesAnchor, reachesPrompt else {
+            throw problem("A continuous visible gutter connection must reach both the actual file and producing prompt: \(proof)")
+        }
+        return proof
     }
 
     static func settleInline(_ host: NSView) async throws {
@@ -927,7 +1064,8 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
         host.layoutSubtreeIfNeeded(); host.window?.displayIfNeeded()
     }
 
-    static func checkInlineDragPayload(preview: NSObject, in host: NSView, expected: [Capture], state: AppState) throws {
+    @discardableResult
+    static func checkInlineDragPayload(preview: NSObject, in host: NSView, expected: [Capture], state: AppState) throws -> NativeContentDragView {
         let target = frame(preview)
         var surfaces: [NativeContentDragView] = []
         func visit(_ view: NSView) {
@@ -954,6 +1092,7 @@ private final class OrbitFixtureNotifications: ReminderNotificationClient {
                 throw problem("Inline drag must use the existing exact-name, verified, independent saved-file writer")
             }
         }
+        return source
     }
 
     static func revealInlineControl(_ id: String, in host: NSView, within containerID: String) async throws {

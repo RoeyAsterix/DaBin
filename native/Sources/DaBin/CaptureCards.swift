@@ -671,10 +671,23 @@ struct CaptureTrashButton: View {
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     var visualLabel: String? = nil
+    @Environment(\.unifiedTaskActionControls) private var unifiedControls
 
     var body: some View {
-        BuddyIconButton(symbol: "trash", title: "Move to Recently Deleted", visualLabel: visualLabel) {
-            state.requestRemoval(capture)
+        Group {
+            if unifiedControls {
+                Button { state.requestRemoval(capture) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "trash")
+                        if let visualLabel { Text(visualLabel) }
+                    }
+                }.buttonStyle(DaBinActionButtonStyle(iconOnly: visualLabel == nil, compact: true))
+                    .buddyHelp("Move to Recently Deleted")
+            } else {
+                BuddyIconButton(symbol: "trash", title: "Move to Recently Deleted", visualLabel: visualLabel) {
+                    state.requestRemoval(capture)
+                }
+            }
         }
         .accessibilityLabel("Move \(capture.title.isEmpty ? "capture" : capture.title) to Recently Deleted")
         .accessibilityHint("You can restore this capture. Files at their original locations are kept.")
@@ -707,6 +720,8 @@ struct CaptureConversionUndo: View {
 @MainActor
 struct CaptureControls: View {
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.unifiedTaskActionControls) private var unifiedControls
+    @Environment(\.daBinActionMenuControl) private var actionControl
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     var includesRemoval = false
@@ -717,7 +732,11 @@ struct CaptureControls: View {
                 .frame(width: 32, height: 32).contentShape(Rectangle())
         // The borderless native menu shrinks its hit target to the ellipsis
         // glyph. A plain button menu retains the full matching icon target.
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        }.menuStyle(.button)
+            .taskActionButtonStyle(unified: unifiedControls || actionControl != nil, iconOnly: true)
+            .environment(\.daBinActionMenuControl, actionControl ?? (unifiedControls
+                ? DaBinActionMenuControl(iconOnly: true, compact: true) : nil))
+            .menuIndicator(.hidden).fixedSize()
             .foregroundStyle(accent).buddyHelp("More capture actions")
             .accessibilityLabel("More actions for \(capture.title)")
             .accessibilityIdentifier("capture-more-\(capture.id.uuidString)")
