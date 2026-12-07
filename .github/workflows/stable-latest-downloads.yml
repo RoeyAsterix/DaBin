@@ -15,6 +15,8 @@ permissions:
 
 jobs:
   verified-stable-downloads:
+    # Model-only prereleases do not publish stable application download aliases.
+    if: github.event_name != 'release' || github.event.release.prerelease == false
     runs-on: macos-14
     env:
       GH_TOKEN: ${{ github.token }}
