@@ -561,7 +561,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             // Each lazy group contains eagerly laid-out rich cards. Keep the
             // group small while retaining the same row IDs and viewport owner.
             reservesLegacyScroller: workspaceStyle == .classic,
-            batchConfiguration: .compact) { id in
+            estimatesUnplacedGroupsDuringZoom: true, batchConfiguration: .compact) { id in
                 if let row = layout.byID[id] {
                     ProjectWorkspaceBrowserRow(row: row, inputs: inputs, state: state, actions: actions, focus: focus)
                         .padding(inputs.packsSmallCards ? EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10)

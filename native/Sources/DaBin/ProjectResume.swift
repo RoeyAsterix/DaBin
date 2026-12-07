@@ -21,14 +21,16 @@ import Foundation
                  digest: AIWorkFileRetention(capture: capture).expectedVerification?.sha256, at: at)
     }
 
-    func recordManualFiles(_ captures: [Capture]) {
+    func recordManualFiles(_ captures: [Capture], at acceptedAt: Date? = nil) {
         let files = captures.filter { !$0.captureOrigin.isAutomatic && $0.originalFilename != nil && $0.attachmentRelativePath != nil && $0.aiWork == nil && $0.parentTaskID == nil }
         for (project, batch) in Dictionary(grouping: files, by: \.projectName) {
             guard let project, let first = batch.first else { continue }
             let extra = batch.count - 1
             let tail = extra == 0 ? "" : " and \(extra) more " + (extra == 1 ? "file" : "files")
+            // A promised file can arrive after a later user action. The manual capture
+            // receipts share the time their picker, paste or drop was accepted.
             remember(.files, project: project, title: "Added " + (first.originalFilename ?? first.title) + tail,
-                     ids: batch.map(\.id))
+                     ids: batch.map(\.id), at: acceptedAt ?? first.capturedAt)
         }
     }
 

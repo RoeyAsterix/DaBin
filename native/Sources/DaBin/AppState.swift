@@ -443,7 +443,13 @@ final class AppState: ObservableObject {
             .handleEvents(receiveOutput: { [weak self] _ in self?.hasPendingDraftPersistence = true })
             .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.flushPendingDraftsForWindowInteraction() }.store(in: &subscriptions)
-        self.aiWorkSync.onSelectedImport = { [weak self] item in self?.recordAgentAction(item, kind: .imported) }
+        self.aiWorkSync.onSelectedActivity = { [weak self] captures, acceptedAt in
+            if let first = captures.first, first.aiWork != nil {
+                self?.recordAgentAction(first, kind: .imported, at: acceptedAt)
+            } else {
+                self?.recordManualFiles(captures, at: acceptedAt)
+            }
+        }
         self.manualInput.onBusy = { [weak self] _ in self?.objectWillChange.send() }
         notifications.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)

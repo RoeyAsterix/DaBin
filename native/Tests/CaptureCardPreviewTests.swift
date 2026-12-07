@@ -333,6 +333,31 @@ private struct CardPreviewMeasuredSize: PreferenceKey {
     }
 
     private static func googleWorkspaceFiles() async throws {
+        let google = "https://docs.google.com/"
+        let doc = google + "document/d/Brand_file_"
+        let sheet = google + "spreadsheets/d/Q2/edit?range=*FY_26*#range=Q*2_R1_"
+        let slides = google + "presentation/d/Pitch/edit?resourcekey=0-B_#slide=id.p8_"
+        let ordinary = "https://example.org/guide"
+        let chatCases: [(text: String, expected: [String])] = [
+            (doc, [doc]),
+            ("[Budget](https://docs.google.com/spreadsheets/d/Book/edit?a=1&amp;range=A(B))",
+             ["https://docs.google.com/spreadsheets/d/Book/edit?a=1&range=A(B)"]),
+            (#"[Budget](https://docs.google.com/spreadsheets/d/Book/edit?range=Q\_2)"#,
+             ["https://docs.google.com/spreadsheets/d/Book/edit?range=Q_2"]),
+            ("<https://docs.google.com/document/d/Brief/edit?k=A&amp;n=B>",
+             ["https://docs.google.com/document/d/Brief/edit?k=A&n=B"]),
+            (sheet + ", then " + slides, [sheet, slides]),
+            ("[Guide](" + ordinary + ") and “" + sheet + "”.", [sheet]),
+            ("**" + sheet + "** and `" + doc + "`", [sheet]),
+            ("[" + sheet + "](" + ordinary + ") and [" + doc + "](" + slides + ")", [slides]),
+            ("[" + sheet + "](" + sheet + ")_ and " + sheet, [sheet]),
+            ("[not a file](https://docs.google.com/document/d/invalid.1)", []),
+            ("https://docs.google.com.example.org/document/d/decoy/edit", []),
+        ]
+        for (text, expected) in chatCases {
+            try expect(GoogleWorkspaceChatFile.files(in: text).map(\.url.absoluteString) == expected,
+                       "Chat retains the exact file destination from the source Markdown: " + text)
+        }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinGoogleFileQA-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try CaptureStore(root: root, repairArchiveOnOpen: false)

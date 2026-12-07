@@ -44,17 +44,11 @@ import SwiftUI
     let state: AppState
     let project: String
     let pasteboard: NSPasteboard
-    @ObservedObject private var zoom: WorkspaceZoomSettings
-
-    init(state: AppState, project: String, pasteboard: NSPasteboard) {
-        self.state = state; self.project = project; self.pasteboard = pasteboard
-        _zoom = ObservedObject(wrappedValue: state.workspaceZoom)
-    }
 
     var body: some View {
         ProjectWorkspaceView(state: state, project: project, pasteboard: pasteboard,
             chooseExportDestination: { _ in nil }, reviewDocument: { $0 })
-            .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: zoom.factor, isInteracting: zoom.isInteracting))
+            .workspaceZoomEnvironment(state.workspaceZoom)
             .daBinBubbleMenuHost()
             .coordinateSpace(.named(BubbleMenuCoordinateSpace.board))
             .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2).preferredColorScheme(.light)

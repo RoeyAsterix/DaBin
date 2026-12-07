@@ -150,6 +150,10 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
     @Published var manualImportProject: String? {
         didSet { defaults?.set(manualImportProject ?? "", forKey: Self.manualProjectKey) }
     }
+    @TaskLocal private static var selectedActionDate: Date?
+    var onSelectedActivity: (([Capture], Date) -> Void)? {
+        didSet { exportWatch.onSelectedActivity = onSelectedActivity }
+    }
     var onSelectedImport: ((Capture) -> Void)? {
         didSet { exportWatch.onSelectedImport = onSelectedImport }
     }
@@ -763,7 +767,10 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
             manualImportCount -= 1
             if manualImportCount == 0 { isImportingSelectedWork = false }
         }
-        try await operation()
+        // Nested receipt saves share their picker action time. Concurrent imports keep independent dates.
+        try await Self.$selectedActionDate.withValue(Self.selectedActionDate ?? Date()) {
+            try await operation()
+        }
     }
 
     /// User-picked exports use the same archive, search indexing and preview pipeline as watched Codex turns.
@@ -775,12 +782,18 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
             let added = try await store.importAIWork(receipt, projectName: project,
                 didImport: { [weak self] capture in self?.onImport?([capture]) },
                 commitGuard: { !Task.isCancelled && commitGuard() })
-            if let first = added.first { onSelectedImport?(first) }
+            if let first = added.first {
+                onSelectedImport?(first)
+                onSelectedActivity?([first], Self.selectedActionDate ?? Date())
+            }
         }
     }
 
     /// Import only files the user picked from this tool's linked export folder.
     func importExportFiles(_ urls: [URL], from provider: AIToolProvider, project: String?) async throws -> AIToolExportImportResult {
+        let acceptedAt = Date()
+        var savedFiles: [Capture] = []
+        defer { if !savedFiles.isEmpty { onSelectedActivity?(savedFiles, acceptedAt) } }
         var result = AIToolExportImportResult()
         let link = exportFolders.id(for: provider)
         try await withSelectedWorkImport {
@@ -796,7 +809,7 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
                             throw CaptureStoreError.invalidOriginal("Choose a file inside the linked export folder.")
                         }
                         if let saved = try await exportWatch.importPicked(url, folder: folder,
-                            from: provider, project: project, isCurrent: current) {
+                            from: provider, project: project, onSaved: { savedFiles.append($0) }, isCurrent: current) {
                             if saved { result.saved += 1 } else { result.alreadySaved += 1 }
                             continue
                         }
@@ -804,6 +817,7 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
                             current() && AIToolExportFolders.contains(url, in: folder)
                         }
                         result.saved += 1
+                        savedFiles.append(capture)
                         onImport?([capture])
                         onSelectedImport?(capture)
                     } catch {

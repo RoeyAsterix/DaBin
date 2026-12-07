@@ -995,9 +995,10 @@ import SwiftUI
                            "Ordinary and deceptive links keep their existing capture presentation")
             }
         }
+        let deckSection = items[2].url + "_review_"
         let chat = """
         Review [the brief](\(items[0].url)) and [Budget](\(items[1].url)).
-        Deck: \(items[2].url)
+        Deck: \(deckSection)
         Same budget again: \(items[1].url)
         [https://docs.google.com/document/d/misleading/edit](https://example.org)
         \(ordinary[1])
@@ -1014,9 +1015,34 @@ import SwiftUI
                     try expect(action.label.contains(items[index].product), "The chat action announces its Google product")
                     try await click(action, in: view, window: window)
                 }
-                try expect(Array(opened.dropFirst(count)) == items.map(\.url), "Chat opens exact destinations once in message order")
+                try expect(Array(opened.dropFirst(count)) == [items[0].url, items[1].url, deckSection],
+                           "Chat opens the exact destinations, including the complete slide fragment, once in message order")
                 _ = try await snapshot(view, window: window, to: output.appendingPathComponent("chat-files-\(Int(width))@2x.png"))
             }
+        }
+        var attempts: [String] = []
+        var accepts = false
+        let alternateOpener = OpenURLAction { url in
+            attempts.append(url.absoluteString)
+            return accepts ? .handled : .discarded
+        }
+        try await withCard(AIWorkMessageText(text: deckSection).environment(\.openURL, alternateOpener),
+                           width: 320, dark: false) { view, window in
+            let errorID = "google-chat-browser-error"
+            let fileButtonID = "google-chat-file-0"
+            try await click(try await find(view, id: fileButtonID), in: view, window: window)
+            _ = try await find(view, id: errorID)
+            let dismiss = try await find(view, id: "google-chat-dismiss-browser-error")
+            try await click(dismiss, in: view, window: window)
+            try expect(!nodes(view).contains { $0.identifier == errorID }, "The browser error can be dismissed")
+            try await click(try await find(view, id: fileButtonID), in: view, window: window)
+            _ = try await find(view, id: errorID)
+            accepts = true
+            let retry = try await find(view, id: fileButtonID)
+            try expect(retry.press(), "The same chat action supports an accessibility retry")
+            await settle(view)
+            try expect(attempts == Array(repeating: deckSection, count: 3) && !nodes(view).contains { $0.identifier == errorID },
+                       "A successful retry opens the original file and clears the error")
         }
         print("Google Workspace UI screenshots: \(output.path)")
     }

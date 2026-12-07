@@ -469,6 +469,47 @@ import SwiftUI
         state.navigationWindowInteractionBlocked = false
     }
 
+    @MainActor private static func staleFilingChoice(_ state: AppState, window: NSWindow) async throws {
+        let prefix = "Filing destination "
+        for suffix in ["A", "B"] {
+            try state.workspace.createProject(name: prefix + suffix, colorHex: "7568D8")
+        }
+        let targets = state.projectNames.filter { $0.hasPrefix(prefix) }
+        try expect(targets.count == 2, "The filing fixture has two filtered choices")
+        let original = "Fictional Alpha"
+        let card = try state.store.createNote(text: "Fictional filing receipt", projectName: original)
+        var dismissals = 0
+        let picker = ProjectPickerPanel(state: state, selectedProject: original, onSelect: { project, _ in
+            try state.store.setOrganization(card, pinned: card.isPinned, projectName: project)
+        }, onDismiss: { dismissals += 1 })
+        await install(AnyView(picker), in: window)
+        try await type(prefix, placeholder: "Find a project")
+        guard let field = try await find(id: "project-picker-search").object as? NSTextField,
+              let delegate = field.delegate, let editor = window.fieldEditor(true, for: field) as? NSTextView else {
+            throw NSError(domain: "ProjectBrowsingNavigationTests", code: 9,
+                userInfo: [NSLocalizedDescriptionKey: "Missing native filing picker field"])
+        }
+        func command(_ selector: Selector) async throws {
+            try expect(delegate.control?(field, textView: editor, doCommandBy: selector) == true,
+                       "Project search handles its native field command")
+            await settle()
+        }
+        try await command(#selector(NSResponder.moveDown(_:)))
+        _ = try state.store.manageProject(name: targets[1], action: .archive, workspace: state.workspace)
+        await settle()
+        try await command(#selector(NSResponder.insertNewline(_:)))
+        _ = try await find(id: "project-picker-error")
+        try expect(card.projectName == original && dismissals == 0,
+                   "Return on a vanished choice keeps the original filing and the picker open")
+        try await command(#selector(NSResponder.moveDown(_:)))
+        try await command(#selector(NSResponder.insertNewline(_:)))
+        try expect(card.projectName == targets[0] && dismissals == 1,
+                   "The user can explicitly highlight and file to a remaining project")
+        try await type("", placeholder: "Find a project")
+        try await press(label: "Project Unfiled")
+        try expect(card.projectName == nil && dismissals == 2, "Explicit Unfiled remains available")
+    }
+
     @MainActor private static func longBubbleProject(_ state: AppState, window: NSWindow) async throws {
         let name = "Fictional North Coast Photography Client Communications and Packaging Delivery " +
             "for the Winter Collection and Studio Archive"
@@ -524,6 +565,7 @@ import SwiftUI
         try await panelPrecommit(state, window: window)
         try await recolorExistingProject(state, window: window, defaults: defaults)
         try await longBubbleProject(state, window: window)
+        try await staleFilingChoice(state, window: window)
         state.isBoardVisible = false
         print("PASS: \(checks) native project browsing checks; real Board All/Unfiled/named history, native cross-project Notes/retry, late-blocked selection/creation, custom project colors and metadata-filing isolation")
     }

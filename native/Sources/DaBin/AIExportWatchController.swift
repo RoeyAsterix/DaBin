@@ -37,6 +37,7 @@ final class AIExportWatchController: ObservableObject {
     @Published private(set) var activeImports = 0
     var onImport: (([Capture]) -> Void)?
     var onSelectedImport: ((Capture) -> Void)?
+    var onSelectedActivity: (([Capture], Date) -> Void)?
     var isProjectAvailable: ((String) -> Bool)?
     private var sessions: [AIToolProvider: Session] = [:]
     private var inFlight: [UUID: Task<Bool, Error>] = [:]
@@ -139,6 +140,9 @@ final class AIExportWatchController: ObservableObject {
     func importOnce(_ names: [String], from provider: AIToolProvider, project: String?,
                     didReview: (String, Bool) -> Void = { _, _ in }) async throws -> Int {
         guard !names.isEmpty else { return 0 }
+        let acceptedAt = Date()
+        var savedFiles: [Capture] = []
+        defer { if !savedFiles.isEmpty { onSelectedActivity?(savedFiles, acceptedAt) } }
         guard available(project), let link = folders.id(for: provider) else {
             throw CaptureStoreError.invalidOriginal("Choose a connected folder and an active project.")
         }
@@ -155,7 +159,10 @@ final class AIExportWatchController: ObservableObject {
                     throw CaptureStoreError.invalidOriginal("An export is no longer in the preview. Refresh the list.")
                 }
                 let imported = try await save(name, revision: revision, directory: directory, provider: provider,
-                                              link: link, project: project, onSaved: onSelectedImport) { self.lifetime == token }
+                                              link: link, project: project, onSaved: { capture in
+                    savedFiles.append(capture)
+                    self.onSelectedImport?(capture)
+                }) { self.lifetime == token }
                 didReview(name, imported)
                 if imported { count += 1 }
             }
@@ -166,7 +173,7 @@ final class AIExportWatchController: ObservableObject {
     /// The native picker still allows other files and subfolders. Only eligible
     /// top-level exports share the preview/watch receipt and duplicate policy.
     func importPicked(_ file: URL, folder: URL, from provider: AIToolProvider, project: String?,
-                      isCurrent: @escaping @MainActor () -> Bool) async throws -> Bool? {
+                      onSaved: ((Capture) -> Void)? = nil, isCurrent: @escaping @MainActor () -> Bool) async throws -> Bool? {
         guard AIExportWatchFiles.acceptsFilename(file.lastPathComponent),
               file.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path ==
                 folder.resolvingSymlinksInPath().standardizedFileURL.path,
@@ -178,7 +185,10 @@ final class AIExportWatchController: ObservableObject {
         let directory = try AIExportWatchFiles.Directory(folder)
         guard let revision = directory.stamp(file.lastPathComponent) else { throw CocoaError(.fileReadUnknown) }
         return try await save(file.lastPathComponent, revision: revision, directory: directory, provider: provider,
-                              link: link, project: project, onSaved: onSelectedImport, isCurrent: isCurrent)
+                              link: link, project: project, onSaved: { capture in
+            onSaved?(capture)
+            self.onSelectedImport?(capture)
+        }, isCurrent: isCurrent)
     }
 
     private func attach(_ provider: AIToolProvider, session existing: Session? = nil) throws {

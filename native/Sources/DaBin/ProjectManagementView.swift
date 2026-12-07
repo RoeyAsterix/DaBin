@@ -53,6 +53,11 @@ struct ProjectManagementView: View {
         selectedProject.flatMap { state.allProjectNames.contains($0) ? $0 : nil }
     }
 
+    private var managingCards: Bool {
+        if case .cards = form { return true }
+        return false
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header.padding(16).frame(maxWidth: 792)
@@ -60,8 +65,10 @@ struct ProjectManagementView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        searchAndScope.disabled(isBusy || form != nil)
-                        projectList.disabled(isBusy || form != nil)
+                        if !managingCards {
+                            searchAndScope.disabled(isBusy || form != nil)
+                            projectList.disabled(isBusy || form != nil)
+                        }
                         if let project = selection {
                             projectDetails(project).id("project-management-details")
                         }
@@ -128,17 +135,19 @@ struct ProjectManagementView: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Manage projects").font(.system(size: 21, weight: .semibold, design: .rounded))
+                Text(managingCards ? "Manage cards" : "Manage projects").font(.system(size: 21, weight: .semibold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
-                Text("Drag projects to change their order.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                if !managingCards {
+                    Text("Drag projects to change their order.")
+                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                }
             }
             Spacer(minLength: 0)
-            Button("Done") { state.showingProjectManagement = false }
+            Button(managingCards ? "Done with cards" : "Done", action: handleBack)
                 .buttonStyle(DaBinActionButtonStyle(compact: true))
-                .disabled(isBusy || form != nil)
+                .disabled(isBusy || (form != nil && !managingCards))
                 .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("project-management-done")
+                .accessibilityIdentifier(managingCards ? "project-management-cards-done" : "project-management-done")
         }
     }
 
@@ -187,6 +196,9 @@ struct ProjectManagementView: View {
             .background(workspaceStyle.usesRoundedSurfaces ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(workspaceStyle.usesRoundedSurfaces ? .clear : Palette.line))
             .accessibilityIdentifier("project-management-list")
+            .onAppear {
+                if let selectedProject { proxy.scrollTo(selectedProject) }
+            }
             .onChange(of: selectedProject) { _, project in
                 if let project { proxy.scrollTo(project) }
             }
@@ -299,7 +311,7 @@ struct ProjectManagementView: View {
             switch form {
             case .cards:
                 ProjectCardManagementList(state: state, project: project, archivedProject: archived,
-                                          all: projectCardItems(project, archived: archived), close: cancelForm)
+                                          all: projectCardItems(project, archived: archived))
                     .id(project)
             case .color(let editingProject):
                 ProjectColorEditor(initialHex: colorHex,
@@ -558,17 +570,16 @@ struct ProjectManagementView: View {
     let archivedProject: Bool
     let items: [ProjectWorkspaceItem]
     let collapsed: [UUID: [Capture]]
-    let close: () -> Void
+    @FocusState private var searchFocused: Bool
     @State private var checked: Set<String>
     @State private var query = ""
     @State private var actionStatus: AppStatusMessage?
 
-    init(state: AppState, project: String, archivedProject: Bool, all: [ProjectWorkspaceItem], close: @escaping () -> Void) {
+    init(state: AppState, project: String, archivedProject: Bool, all: [ProjectWorkspaceItem]) {
         self.state = state
         self.archivedProject = archivedProject
         items = ProjectWorkspaceItem.showingLatestDeliverables(all)
         collapsed = ProjectWorkspaceItem.collapsedRecords(in: all, showing: items)
-        self.close = close
         _checked = State(initialValue: state.projectPresentation[project]?.selectedIDs ?? [])
     }
 
@@ -579,15 +590,12 @@ struct ProjectManagementView: View {
         }
         let hiddenSelection = selected.count - filtered.filter { checked.contains($0.id) }.count
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Project cards").font(.headline)
-                Spacer()
-                Button("Done with cards", action: close).accessibilityIdentifier("project-management-cards-done")
-            }
             if items.isEmpty {
                 Text("No cards to manage.").foregroundStyle(Palette.muted)
             } else {
                 TextField("Find a card", text: $query).textFieldStyle(.roundedBorder)
+                    .focused($searchFocused)
+                    .onAppear { searchFocused = true }
                     .accessibilityIdentifier("project-management-find-card")
                 if filtered.isEmpty { Text("No matching cards.").font(.caption).foregroundStyle(Palette.muted) }
                 ScrollView {

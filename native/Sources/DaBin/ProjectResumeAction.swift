@@ -19,9 +19,10 @@ struct ProjectResumeAction: Codable, Equatable, Identifiable {
     }
     static func latest(_ actions: [Self]) -> [Self] {
         var seen = Set<UUID>()
-        return Array(actions.sorted {
-            $0.actedAt == $1.actedAt ? $0.id.uuidString < $1.id.uuidString : $0.actedAt > $1.actedAt
-        }.filter { seen.insert($0.id).inserted }.prefix(historyLimit))
+        // A picker action can save an exchange and its attachment at the same instant.
+        // Stable sorting preserves the incoming newest-first order for those receipts.
+        return Array(actions.sorted { $0.actedAt > $1.actedAt }
+            .filter { seen.insert($0.id).inserted }.prefix(historyLimit))
     }
 }
 

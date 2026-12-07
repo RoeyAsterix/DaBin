@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Isolated fictional archives and process-local AX actions only. Provider URLs
 /// are intercepted with OpenURLAction; no browser, external app or system clipboard.
@@ -119,6 +120,8 @@ private final class ResumeFixtureNotifications: ReminderNotificationClient {
         try await firstActivityAppears(state: state)
         print("PHASE: Project Resume first inline review and revisit")
         try await firstReviewKeepsBoardStable(state: state, output: output)
+        try await pendingFileKeepsLaterAction(state: state)
+        try await linkedExportBatchHistory(state: state)
         print("PHASE: Project Resume management and history integrity")
         try await integrity(state: state)
         print("PHASE: Project Resume explicit Claude import")
@@ -341,6 +344,78 @@ extension ProjectResumeTests {
         try await waitUntil("Opening the recap source did not reveal the expected saved task") {
             closed && state.selectedCapture?.id == source.id && state.route == .detail
         }
+    }
+
+    static func pendingFileKeepsLaterAction(state: AppState) async throws {
+        let project = "Pending project drop"
+        try state.workspace.createProject(name: project, colorHex: "7568D8")
+        let task = try state.store.createTask(text: "Finished while waiting for the file", projectName: project)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let document = directory.appendingPathComponent("brief.pdf")
+        try pdfCover().write(to: document)
+        let taskID = task.id
+        let provider = NSItemProvider()
+        provider.suggestedName = document.lastPathComponent
+        provider.registerFileRepresentation(forTypeIdentifier: UTType.pdf.identifier, fileOptions: [], visibility: .all) { finish in
+            Task { @MainActor in
+                // Completing the task before releasing the provider fixes the order without sleeping.
+                if let current = state.store.currentCapture(id: taskID) { state.toggleTaskCompletion(current) }
+                finish(document, false, nil)
+            }
+            return nil
+        }
+        try expect(state.explorerInput.receive([provider], project: project), "Explorer accepts the pending project file")
+        try await waitUntil("The delayed file never finished importing") { !state.explorerInput.isBusy }
+        guard let events = state.workspace.snapshot.projectResumeHistory?[project], events.count == 2,
+              let batch = events.first(where: { $0.kind == .files }), let id = batch.targetIDs.first,
+              let file = state.store.currentCapture(id: id), let completion = task.taskPlanning?.completedAt else {
+            throw problem("The pending drop or intervening completion was lost")
+        }
+        try expect(batch.actedAt == file.capturedAt && batch.actedAt < completion
+            && events.first?.kind == .completed && events.first?.targetIDs == [task.id],
+            "A delayed provider retains its acceptance time and leaves the later task completion first")
+        let reopened = WorkspaceStore(root: state.store.root)
+        try expect(reopened.snapshot.projectResumeHistory?[project] == events,
+            "Reopening the saved workspace preserves both actions in user order")
+        let text = ProjectResumeAction(id: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!,
+            kind: .imported, actedAt: completion, targetIDs: [task.id], title: "Recorded exchange", savedDigest: nil)
+        let attachment = ProjectResumeAction(id: UUID(uuidString: "ffffffff-ffff-4fff-8fff-ffffffffffff")!,
+            kind: .imported, actedAt: completion, targetIDs: [file.id], title: "Selected attachment", savedDigest: nil)
+        try expect(ProjectResumeAction.latest([attachment, text]) == [attachment, text],
+            "Same-action imports keep the newly committed attachment ahead of its preceding exchange")
+    }
+
+    static func linkedExportBatchHistory(state: AppState) async throws {
+        let project = "Selected tool exports"
+        try state.workspace.createProject(name: project, colorHex: "7568D8")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = ["first.txt", "second.md", "third.pdf"].map { folder.appendingPathComponent($0) }
+        for file in files { try Data(file.lastPathComponent.utf8).write(to: file) }
+        let sync = state.aiWorkSync
+        try sync.exportFolders.connect(folder, to: .windsurf)
+        defer { try? sync.exportFolders.disconnect(.windsurf) }
+        let imported = try await sync.importExportFiles(files, from: .windsurf, project: project)
+        guard let batch = state.workspace.snapshot.projectResumeHistory?[project]?.first else {
+            throw problem("The selected tool files did not create a project return action")
+        }
+        try expect(imported.saved == 3 && batch.kind == .files
+            && batch.targetIDs.compactMap { state.resumeItem($0, project: project)?.originalFilename } == files.map(\.lastPathComponent),
+            "The linked tool picker records every newly saved file in a single ordered batch")
+        let before = state.workspace.snapshot.projectResumeHistory?[project]
+        let repeated = try await sync.importExportFiles(files, from: .windsurf, project: project)
+        try expect(repeated.alreadySaved == 3 && state.workspace.snapshot.projectResumeHistory?[project] == before,
+            "Duplicate linked file selections leave project activity untouched")
+        let additional = folder.appendingPathComponent("new.txt")
+        try Data("New fixture".utf8).write(to: additional)
+        let count = try await sync.exportWatch.importOnce(["first.txt", "new.txt"], from: .windsurf, project: project)
+        let latest = state.workspace.snapshot.projectResumeHistory?[project]?.first
+        try expect(count == 1 && latest?.kind == .files && latest?.targetIDs.count == 1
+            && latest?.targetIDs.first.flatMap { state.resumeItem($0, project: project)?.originalFilename } == "new.txt",
+            "An explicit folder preview import records only the new file, excluding its duplicate")
     }
 
     static func firstActivityAppears(state: AppState) async throws {

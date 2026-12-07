@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import os
 
 /// One immutable snapshot is both the task identity and its payload. Binding
 /// reads inside a delayed ScrollViewReader task can belong to an older render.
@@ -10,6 +11,49 @@ private struct WorkspaceLazyColumnRequest: Equatable {
     let history: NavigationViewportAnchor?
     let layoutRevision: UInt64
     let revealID: String?
+}
+
+/// A deep lazy stack may ask for the size of many unplaced groups while a
+/// window is resized. Only the live zoom estimate is approximate. The actual
+/// group and every keyboard, drag and accessibility target stay mounted.
+private struct WorkspaceZoomGroupLayout: Layout {
+    let estimating: Bool
+    let count: Int
+    // SwiftUI can measure a layout off the main actor. Copies of the allocated
+    // lock retain the same per-group height hint until SwiftUI retires the group.
+    let measuredHeight: OSAllocatedUnfairLock<CGFloat?>
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        if estimating, let width = proposal.width, width.isFinite {
+            let height = measuredHeight.withLock { $0 } ?? CGFloat(count) * 144
+            return CGSize(width: width, height: height)
+        }
+        return subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if !estimating, bounds.height.isFinite, bounds.height > 0 {
+            measuredHeight.withLock { $0 = bounds.height }
+        }
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
+private struct WorkspaceZoomGroup<Content: View>: View {
+    let rowCount: Int
+    @ViewBuilder let content: () -> Content
+    @Environment(\.workspaceGestureActive) private var zooming
+    @State private var appeared = false
+    @State private var measuredHeight = OSAllocatedUnfairLock(initialState: CGFloat?.none)
+
+    var body: some View {
+        WorkspaceZoomGroupLayout(estimating: zooming && !appeared, count: rowCount, measuredHeight: measuredHeight) {
+            content()
+        }
+        .onAppear { appeared = true }
+        .onDisappear { appeared = false }
+    }
 }
 
 /// A rich-card column has a bounded number of lazy *groups*, rather than a
@@ -27,6 +71,7 @@ private struct WorkspaceLazyColumnRequest: Equatable {
     var rowIDForAnchor: (String) -> String? = { $0 }
     var revealID: String? = nil
     var reservesLegacyScroller = false
+    var estimatesUnplacedGroupsDuringZoom = false
     @ViewBuilder let row: (String) -> RowContent
 
     @State private var grouping: WorkspaceLazyRowGroups
@@ -39,6 +84,7 @@ private struct WorkspaceLazyColumnRequest: Equatable {
          onAnchor: @escaping (NavigationViewportAnchor) -> Void,
          marksRows: Bool = true, rowIDForAnchor: @escaping (String) -> String? = { $0 },
          revealID: String? = nil, reservesLegacyScroller: Bool = false,
+         estimatesUnplacedGroupsDuringZoom: Bool = false,
          batchConfiguration: WorkspaceLazyRowGroups.Configuration = .standard,
          @ViewBuilder row: @escaping (String) -> RowContent) {
         self.rowIDs = rowIDs
@@ -51,8 +97,20 @@ private struct WorkspaceLazyColumnRequest: Equatable {
         self.rowIDForAnchor = rowIDForAnchor
         self.revealID = revealID
         self.reservesLegacyScroller = reservesLegacyScroller
+        self.estimatesUnplacedGroupsDuringZoom = estimatesUnplacedGroupsDuringZoom
         self.row = row
         _grouping = State(initialValue: WorkspaceLazyRowGroups(configuration: batchConfiguration))
+    }
+
+    private func groupRows(_ batch: WorkspaceLazyRowGroups.Batch) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(batch.rowIDs, id: \.self) { id in
+                row(id)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(id)
+                    .modifier(WorkspaceLazyRowAnchor(id: id, enabled: marksRows))
+            }
+        }
     }
 
     var body: some View {
@@ -64,12 +122,11 @@ private struct WorkspaceLazyColumnRequest: Equatable {
             ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(batches) { batch in
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(batch.rowIDs, id: \.self) { id in
-                                row(id)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .id(id)
-                                    .modifier(WorkspaceLazyRowAnchor(id: id, enabled: marksRows))
+                        Group {
+                            if estimatesUnplacedGroupsDuringZoom {
+                                WorkspaceZoomGroup(rowCount: batch.rowIDs.count) { groupRows(batch) }
+                            } else {
+                                groupRows(batch)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

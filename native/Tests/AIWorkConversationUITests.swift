@@ -413,7 +413,7 @@ import SwiftUI
         state.navigateWorkspaceMode(.collection)
         let board = BoardView(state: state, theme: theme, dayExportController: export)
         defer { state.showingProjectManagement = false }
-        try await withSurface(board, width: 600, zoom: 1, dark: false, style: .bubble) { host, window in
+        try await withSurface(board, width: 400, zoom: 1, dark: false, style: .bubble) { host, window in
             @MainActor func answer(_ title: String) async throws {
                 for _ in 0..<40 {
                     if let sheet = window.attachedSheet, let content = sheet.contentView {
@@ -436,8 +436,31 @@ import SwiftUI
             try await press("project-select-capture:" + latest.id.uuidString, in: host)
             state.presentProjectManagement(project: project)
             await settle(host)
+            guard let projectSearch = nodes(host).compactMap({ $0.object as? NSTextField })
+                .first(where: { $0.accessibilityIdentifier() == "project-management-search" }) else {
+                throw failure("Missing project browser search")
+            }
+            projectSearch.stringValue = project
+            projectSearch.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: projectSearch))
+            await settle(host)
             try await press("project-management-cards", in: host)
             let currentRow = "project-management-card-capture:" + latest.id.uuidString
+            let manager = nodes(host)
+            guard let viewport = manager.first(where: { $0.identifier == "project-management-content" }),
+                  let title = manager.first(where: { $0.identifier == "project-management-selected-name" }) else {
+                throw failure("Missing card manager or selected project")
+            }
+            let titleInset = viewport.frame.maxY - title.frame.maxY
+            try expect(title.label == project && (0...32).contains(titleInset),
+                       "The selected project immediately follows the card manager header at 400pt (measured \(titleInset)pt)")
+            try expect(!manager.contains { $0.identifier == "project-management-list" },
+                       "Inactive project rows reserve no space while managing cards")
+            for id in [currentRow, "project-management-find-card", "project-management-cards-archive", "project-management-cards-delete"] {
+                try expect(manager.contains { $0.identifier == id && $0.enabled != false && !$0.frame.isEmpty && viewport.frame.contains($0.frame) },
+                           "Card control is enabled and visible in the compact viewport: " + id)
+            }
+            try expect(manager.contains { $0.identifier == "project-management-cards-done" && $0.enabled != false && window.frame.contains($0.frame) },
+                       "The compact card manager has an accessible exit")
             try expect(nodes(host).contains { $0.identifier == currentRow }
                        && !nodes(host).contains { $0.identifier == "project-management-card-capture:" + first.id.uuidString },
                        "Manage cards shows the same latest file as the project board")
@@ -464,6 +487,13 @@ import SwiftUI
             let restored = await state.restoreArchivedCards(captures: [first, latest])
             try expect(restored, "Archived file versions are restorable")
             try await press("project-management-cards-done", in: host)
+            let browser = nodes(host)
+            try expect(browser.contains { $0.identifier == "project-management-row-" + project && $0.enabled != false }
+                       && browser.contains { $0.identifier == "project-management-selected-name" && $0.label == project },
+                       "Done with cards returns to the selected project in the browser")
+            try expect(browser.compactMap { $0.object as? NSTextField }.contains {
+                $0.accessibilityIdentifier() == "project-management-search" && $0.stringValue == project && $0.isEnabled
+            }, "Closing cards restores the project search and its filter")
             try await press("project-management-cards", in: host)
             if !nodes(host).contains(where: { $0.label == "1 selected" }) {
                 try await press(currentRow, in: host)
