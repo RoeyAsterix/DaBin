@@ -834,7 +834,7 @@ import Darwin
         services.state.openLibrary(); services.state.openCapture(capture.id, focus: "task")
         let draft = services.state.selectedDraft!
         let theme = ThemeSettings(defaults: services.defaults); theme.setShowTooltips(false)
-        try await withHost(AnyView(BoardView(state: services.state, theme: theme)), size: CGSize(width: 760, height: 760)) { host, _ in
+        try await withHost(AnyView(BoardView(state: services.state, theme: theme)), size: CGSize(width: 760, height: 760)) { host, window in
             try await enter("Fictional unsubmitted navigation step", id: "task-checklist-new", in: host)
             try expect(draft.pendingChecklistText == "Fictional unsubmitted navigation step" && draft.hasChanges
                 && draft.planning.checklist.isEmpty, "Actual native composer binds pending text to its owner before Return or Add")
@@ -889,6 +889,9 @@ import Darwin
             try expect(!draft.hasUnresolvedValidation && !nodes(host).contains { $0.identifier == "detail-keep-draft-back" }
                 && capture.taskPlanning?.checklist.count == 3,
                 "Correcting and saving the kept draft removes the error-only escape control")
+            let project = "Fictional Field Notes — Editorial, Illustrations and Print Production"
+            try services.state.workspace.createProject(name: project, colorHex: "8B5CF6")
+            services.state.libraryProject = project
             services.state.openLibrary(); services.state.openNewTask()
             services.state.newTaskDraft.text = "Fictional native task with pending step"
             await settle(host)
@@ -901,11 +904,34 @@ import Darwin
             let newField = try nativeControl(try await find(host, id: "task-checklist-new"), in: host, type: NSTextField.self)
             try expect(services.state.route == .newTask && newField.stringValue == "Fictional new-task pending step",
                 "New-task Back remounts its native pending-step composer without losing typed text")
+            for width in [CGFloat(380), 400] {
+                let size = CGSize(width: width, height: 760)
+                window.setContentSize(size); host.frame = CGRect(origin: .zero, size: size)
+                await settle(host)
+                let destination = try await find(host, id: "new-task-project-menu")
+                let cancel = try await findLabel(host, label: "Cancel")
+                let add = try await findLabel(host, label: "Add task")
+                for control in [destination, cancel, add] {
+                    try contained(control, window: window)
+                    try expect(enabled(control) && control.frame.width >= 32 && control.frame.height >= 32,
+                        "New-task footer controls keep enabled 32-point targets at \(Int(width)) points")
+                }
+                try expect(destination.frame.maxX <= cancel.frame.minX + 1
+                    && cancel.frame.maxX <= add.frame.minX + 1
+                    && abs(destination.frame.midY - add.frame.midY) < 1,
+                    "The long project name, Cancel and Add task remain separate on the compact footer")
+                try expect(destination.label == "Save task to \(project)" && services.state.newTaskProject == project,
+                    "A compact project label retains the complete accessible destination")
+                let resizedField = try nativeControl(try await find(host, id: "task-checklist-new"), in: host, type: NSTextField.self)
+                try expect(resizedField === newField && resizedField.stringValue == "Fictional new-task pending step"
+                    && services.state.newTaskDraft.text == "Fictional native task with pending step",
+                    "Narrowing New Task preserves its native checklist field and unsubmitted task draft")
+            }
             try await pressLabel(host, label: "Add task")
             let created = services.store.captures.first { $0.originalText == "Fictional native task with pending step" }!
             try expect(created.taskPlanning?.checklist.map(\.text) == ["Fictional new-task pending step"]
-                && services.state.newTaskDraft.pendingChecklistText.isEmpty,
-                "Actual Add task includes its unsubmitted native checklist step exactly once")
+                && created.projectName == project && services.state.newTaskDraft.pendingChecklistText.isEmpty,
+                "Actual compact Add task saves to its chosen project and includes its pending checklist step exactly once")
         }
     }
 

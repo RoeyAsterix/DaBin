@@ -169,7 +169,7 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
             // SwiftUI keeps the accessibility identifier on its virtual
             // element, while the native text field retains its placeholder.
             if let field = view as? NSTextField, field.isEditable,
-               field.placeholderString == BoardView.searchPlaceholder { return field }
+               BoardView.isWorkspaceSearchPrompt(field.placeholderString) { return field }
             for child in view.subviews {
                 if let field = find(in: child) { return field }
             }
@@ -360,7 +360,7 @@ final class DailyCaptureHostingView: NSHostingView<BoardView> {
             let control = field ?? view
             let boundTarget = NavigationEditorRegionView.regions(in: self).first { $0.editor(in: self) === control }?.target
             let identifier = boundTarget?.rawValue ?? control.identifier?.rawValue
-                ?? (field?.placeholderString == BoardView.searchPlaceholder ? "global-search" : nil)
+                ?? (BoardView.isWorkspaceSearchPrompt(field?.placeholderString) ? "global-search" : nil)
             guard let identifier else { return nil }
             let focus = NativeNavigationFocus(identifier: identifier, location: editor?.selectedRange().location,
                                               length: editor?.selectedRange().length)

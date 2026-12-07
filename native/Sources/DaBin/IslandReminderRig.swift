@@ -5,6 +5,7 @@ import CoreGraphics
 struct IslandReminderRig {
     private static let modelScale: CGFloat = 33.8 / 362
     let atlas: IslandReminderAtlas
+    init(atlas: IslandReminderAtlas) { self.atlas = atlas }
 
     private struct Arm {
         let side: CGFloat

@@ -23,6 +23,7 @@ struct VoiceAutomaticTranscriptionReceipt: Equatable, Sendable {
     @Published private(set) var availability: VoiceTranscriptionAvailability?
     @Published private(set) var progress: VoiceTranscriptionProgress?
     @Published private(set) var errorMessage: String?
+    @Published private var unavailableOriginalID: UUID?
     let modelsDirectory: URL
     private let store: CaptureStore
     private let service: VoiceTranscriptionService
@@ -52,6 +53,10 @@ struct VoiceAutomaticTranscriptionReceipt: Equatable, Sendable {
         return work
     }
     func isTranscribing(_ capture: Capture) -> Bool { activity == .transcribing(capture.id) }
+
+    func hasUnavailableOriginal(for capture: Capture) -> Bool {
+        unavailableOriginalID == capture.id
+    }
 
     func refreshAvailability() async {
         guard activity == .idle else { return }
@@ -115,7 +120,12 @@ struct VoiceAutomaticTranscriptionReceipt: Equatable, Sendable {
     @discardableResult
     func transcribe(_ capture: Capture) -> WorkIdentity? {
         guard activity == .idle, var metadata = capture.voiceMetadata,
-              capture.deletedAt == nil, let original = store.managedURL(for: capture) else { return nil }
+              capture.deletedAt == nil else { return nil }
+        guard let original = store.managedURL(for: capture) else {
+            unavailableOriginalID = capture.id
+            return nil
+        }
+        if unavailableOriginalID == capture.id { unavailableOriginalID = nil }
         // Do not discard a corrected transcript until a complete replacement
         // has been returned and durably saved.
         let priorRefresh = availabilityRefresh

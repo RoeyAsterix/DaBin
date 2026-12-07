@@ -65,3 +65,56 @@ struct AIWorkFilterControls: View {
             .toggleStyle(.checkbox).accessibilityIdentifier(idPrefix + "-approved-only")
     }
 }
+
+/// Floating forms own their surface: the in-board popover host provides
+/// placement and dismissal, but deliberately does not paint behind content.
+@MainActor
+struct AIWorkFilterPanel: View {
+    @Binding var filter: AIWorkFilter
+    let servers: [String]
+    let idPrefix: String
+    let dismiss: () -> Void
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.daBinAccent) private var accent
+    @Environment(\.bubbleMenuWidth) private var availableWidth
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Label("AI filters", systemImage: "sparkles")
+                    .font(.system(size: 13, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                Button(action: dismiss) { Image(systemName: "xmark") }
+                    .buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true, toolbar: true))
+                    .accessibilityLabel("Close AI filters")
+                    .accessibilityIdentifier(idPrefix + "-ai-filter-close")
+            }
+            AIWorkFilterControls(filter: $filter, servers: servers, idPrefix: idPrefix)
+            Button { filter = AIWorkFilter() } label: {
+                Label("Clear AI filters", systemImage: "arrow.counterclockwise")
+            }
+            .buttonStyle(DaBinActionButtonStyle(compact: true, toolbar: true))
+            .disabled(!filter.isActive)
+            .accessibilityIdentifier(idPrefix + "-ai-filter-clear")
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Palette.foreground)
+        .padding(12)
+        .frame(width: availableWidth > 0 ? min(280, availableWidth) : 280, alignment: .leading)
+        .background {
+            if workspaceStyle.usesRoundedSurfaces {
+                DaBinBubbleSurface(tint: accent, role: .card)
+            } else {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Palette.surface)
+                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line) }
+            }
+        }
+        .environment(\.opaqueBubbleMenuFaces, true)
+        .onExitCommand(perform: dismiss)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(idPrefix + "-ai-filter-panel")
+        .daBinFormMenuHost()
+    }
+}

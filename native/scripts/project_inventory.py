@@ -10,6 +10,8 @@ TARGET = "arm64-apple-macosx14.0"
 RESOURCE_TYPES = {
     "Resources/AIWorkClaude.svg": "image.svg",
     "Resources/AIWorkFigma.svg": "image.svg",
+    "Resources/DevInLogoLight.svg": "image.svg",
+    "Resources/DevInLogoDark.svg": "image.svg",
     "Resources/AppIcon.icns": "image.icns",
     "Resources/DaBinIslandReminder.png": "image.png",
     "Resources/DaBinWalkthroughRobot.png": "image.png",
@@ -38,6 +40,13 @@ def resources():
 
 def source_group(path):
     name = path.stem
+    if name in {"LocalAssistanceService", "LocalAssistanceContext", "AIToolDiscovery", "AIToolApplicationClassifier",
+                "AIToolExportFolders", "AIToolExportDiscovery", "AIExportWatchFiles", "AIExportWatchController",
+                "MCPCodexDeclarations", "MCPConfiguration", "MCPConfigurationAccess", "MCPToolCatalog",
+                "MCPWorkspaceConfiguration"}:
+        return "Services"
+    if name in {"MCPRecordedExchanges", "LocalAssistanceTasks", "ProjectAssistanceContext"}:
+        return "State and Domain"
     if name.startswith("ReMarkable"):
         return "Interface" if name == "ReMarkableSettingsSection" else "Services"
     if name in {"DaBinMain", "AppDelegate", "AppComposition", "AppEnvironment", "AppDependencies", "StatusBarController"} or "Composition" in name or name.startswith("Application"):

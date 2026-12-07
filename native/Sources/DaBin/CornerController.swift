@@ -129,6 +129,16 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     private(set) var boardFrameApplicationCount = 0
     private var lastLayoutRoute: BoardRoute?
     private var lastLayoutFilter: CaptureFilter?
+    private struct SearchWindowPresentation {
+        let frame: NSRect
+        let restoreFrame: NSRect?
+        let expansionBelongsToWeek: Bool
+    }
+    private var searchWindowFrames: [UInt: SearchWindowPresentation] = [:]
+    private var lastSearchWindowRevision: UInt?
+    private var isWeeklyWindowContext: Bool {
+        state.route == .weekly || (state.route == .search && state.searchPresentationRoute == .weekly)
+    }
     private var weeklyDirection: WeeklyExpansionDirection?
     /// A Week stretch is temporary and must not replace the user's normal
     /// window size. Choosing other dates reopens full view; changing captures
@@ -976,7 +986,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             expansionBelongsToWeek = false
             // Automatic layouts retain their compact anchor, even when the
             // route changed while expanded from a left-opening Week.
-            if state.route == .weekly {
+            if isWeeklyWindowContext {
                 weeklyUserSize = target.size
             } else if userBoardSize != nil {
                 userBoardSize = target.size
@@ -984,7 +994,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             }
         } else {
             frameBeforeExpansion = board.frame
-            expansionBelongsToWeek = state.route == .weekly
+            expansionBelongsToWeek = isWeeklyWindowContext
             target = screen.visibleFrame
         }
         setBoardFrame(target)
@@ -1040,7 +1050,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         let fitted = BoardResizeGeometry.fitted(frame, visible: screen.visibleFrame)
         frameBeforeExpansion = nil
         expansionBelongsToWeek = false
-        if state.route == .weekly {
+        if isWeeklyWindowContext {
             weeklyUserSize = fitted.size
             let normalWidth = normalBoardFrame(on: screen).width
             boardTopLeft = CornerGeometry.compactTopLeft(weeklyFrame: fitted, compactWidth: normalWidth,
@@ -1232,7 +1242,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
               let screen = boardScreen(),
               let frame = workspaceZoomGeometry?.frame(at: factor, visible: screen.visibleFrame) else { return }
         workspaceZoomChangedGeometry = true
-        if state.route == .weekly {
+        if isWeeklyWindowContext {
             weeklyUserSize = frame.size
             boardTopLeft = CornerGeometry.compactTopLeft(weeklyFrame: frame,
                 compactWidth: normalBoardFrame(on: screen).width, direction: weeklyDirection ?? .right)
@@ -1250,7 +1260,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         state.workspaceZoom.anchorInWindow = nil
         guard workspaceZoomChangedGeometry else { return }
         workspaceZoomChangedGeometry = false
-        if state.route == .weekly {
+        if isWeeklyWindowContext {
             rememberBoardPosition()
             return
         }
@@ -1604,11 +1614,15 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     private func layoutBoard(on screen: NSScreen) {
         let previousRoute = lastLayoutRoute
         let previousFilter = lastLayoutFilter
+        if previousRoute == .search, let revision = lastSearchWindowRevision {
+            searchWindowFrames[revision] = SearchWindowPresentation(frame: boardAnimationTarget ?? board.frame,
+                restoreFrame: frameBeforeExpansion, expansionBelongsToWeek: expansionBelongsToWeek)
+        }
         let weeklyKey = WeeklyLayoutKey(selectedDays: state.weeklyDays)
         let weeklyDaysChanged = state.route == .weekly && lastWeeklyLayoutKey != weeklyKey
         let enteringWeek = state.route == .weekly && (previousRoute == .daily || previousRoute == .inbox)
         if weeklyDaysChanged || enteringWeek { weeklyUserSize = nil }
-        if expansionBelongsToWeek && state.route != .weekly {
+        if expansionBelongsToWeek && !isWeeklyWindowContext {
             frameBeforeExpansion = nil
             expansionBelongsToWeek = false
         }
@@ -1633,7 +1647,27 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
             }
         }
         let frame: NSRect
-        if frameBeforeExpansion != nil {
+        if state.route == .search {
+            // Query, filter and tab changes retain the user's workspace. A
+            // result may temporarily use a smaller reader, then Back restores
+            // this search session's own frame and chronological date columns.
+            let revision = state.searchSessionRevision
+            let saved = searchWindowFrames[revision]
+            let existing = saved?.frame
+                ?? (previousRoute == nil || !board.isVisible ? normalBoardFrame(on: screen) : boardAnimationTarget ?? board.frame)
+            if let saved {
+                frameBeforeExpansion = saved.restoreFrame
+                expansionBelongsToWeek = saved.expansionBelongsToWeek
+            }
+            frame = BoardResizeGeometry.fitted(existing, visible: screen.visibleFrame, minimum: .zero)
+            searchWindowFrames[revision] = SearchWindowPresentation(frame: frame,
+                restoreFrame: frameBeforeExpansion, expansionBelongsToWeek: expansionBelongsToWeek)
+            lastSearchWindowRevision = revision
+            if searchWindowFrames.count > NavigationHistory.maximumEntries,
+               let oldest = searchWindowFrames.keys.filter({ $0 != revision }).min() {
+                searchWindowFrames.removeValue(forKey: oldest)
+            }
+        } else if frameBeforeExpansion != nil {
             frame = screen.visibleFrame
         } else if workspaceZoomOwnsNormalSize && state.route != .weekly {
             // A coupled zoom remains the normal size beneath Week's
@@ -1660,7 +1694,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         if state.route == .weekly { lastWeeklyLayoutKey = weeklyKey }
         lastLayoutRoute = state.route
         lastLayoutFilter = state.filter
-        board.title = state.route == .weekly ? "DaBin Week" : "DaBin Daily"
+        board.title = state.route == .search ? "DaBin Search" : state.route == .weekly ? "DaBin Week" : "DaBin Daily"
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let weeklyTransition = CornerGeometry.shouldAnimateWeeklyTransition(from: previousRoute, to: state.route,
             visible: board.isVisible, reduceMotion: reduceMotion)
@@ -1758,7 +1792,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
                                                    minimum: userBoardSize == nil || workspaceZoomOwnsNormalSize ? .zero : nil)
             frameBeforeExpansion = nil
             expansionBelongsToWeek = false
-            if state.route == .weekly {
+            if isWeeklyWindowContext {
                 weeklyUserSize = restored.size
             } else if userBoardSize != nil { userBoardSize = restored.size }
             setBoardFrame(restored)
@@ -1821,12 +1855,13 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
                 workspaceZoomGeometry?.move(to: CGPoint(x: board.frame.minX, y: board.frame.maxY))
             } else { rebaseWorkspaceZoom() }
         }
-        if state.route == .daily || state.route == .search, let screen = boardScreen() {
+        if state.route == .daily, let screen = boardScreen() {
             let compactWidth = CornerGeometry.panelFrame(robot: .zero, visible: screen.visibleFrame,
                                                          corner: .bottomLeft).width
-            // A user drag can leave the header off screen, or interrupt a
-            // weekly fold at an intermediate width. Recover normal geometry
-            // before applying fixed-top resizing to subsequent filter changes.
+            // Daily may need to recover its compact content-driven geometry.
+            // Search instead owns a saved frame: retain its layout route so
+            // layoutBoard records this released frame before reading it back.
+            // Invalidating Search here restores the pre-drag frame and expansion.
             if !screen.visibleFrame.contains(board.frame) || abs(board.frame.width - compactWidth) > 0.5 {
                 lastLayoutRoute = nil
             }
@@ -1854,7 +1889,7 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
     private func rememberBoardPosition() {
         guard frameBeforeExpansion == nil else { return }
         let point: NSPoint
-        if lastLayoutRoute == .weekly, let direction = weeklyDirection {
+        if isWeeklyWindowContext, let direction = weeklyDirection {
             let visible = NSScreen.screens.first { $0.frame.contains(NSPoint(x: board.frame.midX, y: board.frame.maxY - 20)) }
                 ?? boardScreen()
             let compactWidth = visible.map { normalBoardFrame(on: $0).width } ?? 400
@@ -1943,7 +1978,9 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
         let conversation = state.aiWorkThreadCaptureID
         let aiFilter = state.timelineAIWorkFilter
         let projectQuery = state.workspace.explorerQuery
-        let projectDates = state.workspace.dateFilter
+        let projectDates = state.workspace.dateFilterKey
+        let projectSource = state.workspace.sourceApplication
+        let projectOrigin = state.workspace.originFilter
         let projectPresentation = destination.flatMap { state.projectPresentation[$0] }
         let revealInTimeline: Bool
         switch state.route {
@@ -1957,7 +1994,9 @@ final class CornerController: NSObject, WorkspaceWindowSizing {
                   self.state.aiWorkThreadCaptureID == conversation,
                   self.state.timelineAIWorkFilter == aiFilter,
                   self.state.workspace.explorerQuery == projectQuery,
-                  self.state.workspace.dateFilter == projectDates,
+                  self.state.workspace.dateFilterKey == projectDates,
+                  self.state.workspace.sourceApplication == projectSource,
+                  self.state.workspace.originFilter == projectOrigin,
                   destination.flatMap({ self.state.projectPresentation[$0] }) == projectPresentation,
                   let first = captures.first else { return }
             // Reveal today's caption and clear incompatible filters without

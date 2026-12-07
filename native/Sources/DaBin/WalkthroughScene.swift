@@ -302,7 +302,7 @@ struct WalkthroughScene: View {
         case .search: return phrase("Search is available on every tab.", "Type “blue ink”.", "The proof and voice memo both match.")
         case .filter: return phrase("Two items match “blue ink”.", "Choose the Tasks filter.", "Only the proof task remains.")
         case .day: return phrase("Monday shows the paper reference.", "Choose Tuesday in the date picker.", "Tuesday shows the copied PDF and screenshot.")
-        case .week: return phrase("The week starts on Monday, 11 May.", "Choose the \(workspaceStyle == .orbit ? "Images" : "Media") filter in Week.", "The screenshot appears on Tuesday.")
+        case .week: return phrase("The week starts on Monday, 11 May.", "Choose the \(workspaceStyle.usesOrbitBehavior ? "Images" : "Media") filter in Week.", "The screenshot appears on Tuesday.")
         case .appearance: return phrase("Open Settings, then choose Appearance.", "The expand arrows give the workspace more room.", "Use current size as default remembers your dimensions.")
         case .finish: return phrase("Choose where DaBin appears.", "Choose either location on approach and an external corner.", "Double-click my head to tuck me away. Click me to reopen.")
         }

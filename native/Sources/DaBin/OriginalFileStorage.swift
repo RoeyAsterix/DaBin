@@ -46,6 +46,7 @@ struct ImportJournal: Codable, Sendable {
     var voiceTitle: String? = nil
     var aiWork: AIWorkMetadata? = nil
     var captureOriginRaw: String? = nil
+    var fromWatchedExportFolder: Bool? = nil
     var automaticActionID: UUID? = nil
     var sourceApplicationName: String? = nil
     var sourceApplicationBundleIdentifier: String? = nil
@@ -69,6 +70,83 @@ struct OriginalVerification: Equatable, Sendable {
 
 /// File integrity and import receipt types, independent of metadata persistence.
 enum OriginalFileStorage {
+    struct Identity: Equatable, Sendable {
+        let device: dev_t
+        let inode: ino_t
+
+        fileprivate init(_ entry: stat) {
+            device = entry.st_dev
+            inode = entry.st_ino
+        }
+    }
+
+    /// A pathname revision binds a completed hash to the file still occupying
+    /// that path. Identity alone cannot detect an in-place edit after an await.
+    struct Revision: Equatable, Sendable {
+        let identity: Identity
+        let byteCount: Int64
+        private let modifiedSeconds: Int
+        private let modifiedNanoseconds: Int
+        private let changedSeconds: Int
+        private let changedNanoseconds: Int
+
+        fileprivate init(_ entry: stat) {
+            identity = Identity(entry)
+            byteCount = Int64(entry.st_size)
+            modifiedSeconds = entry.st_mtimespec.tv_sec
+            modifiedNanoseconds = entry.st_mtimespec.tv_nsec
+            changedSeconds = entry.st_ctimespec.tv_sec
+            changedNanoseconds = entry.st_ctimespec.tv_nsec
+        }
+    }
+
+    struct VerifiedRevision: Equatable, Sendable {
+        let revision: Revision
+        let verification: OriginalVerification
+    }
+
+    struct VerifiedFile: Equatable, Sendable {
+        let identity: Identity
+        let verification: OriginalVerification
+    }
+
+    /// Resolve a live pathname without following or adopting a replaced leaf.
+    static func identityIfPresent(_ url: URL, directory: Bool = false) throws -> Identity? {
+        var entry = stat()
+        guard url.path.withCString({ Darwin.lstat($0, &entry) }) == 0 else {
+            if errno == ENOENT { return nil }
+            throw posixError()
+        }
+        guard entry.st_mode & S_IFMT == (directory ? S_IFDIR : S_IFREG) else {
+            throw CaptureStoreError.invalidManagedPath
+        }
+        return Identity(entry)
+    }
+
+    static func revisionIfPresent(_ url: URL) throws -> Revision? {
+        guard url.isFileURL else { throw CaptureStoreError.invalidManagedPath }
+        var entry = stat()
+        guard url.path.withCString({ Darwin.lstat($0, &entry) }) == 0 else {
+            if errno == ENOENT { return nil }
+            throw posixError()
+        }
+        guard entry.st_mode & S_IFMT == S_IFREG, entry.st_size >= 0 else {
+            throw CaptureStoreError.invalidManagedPath
+        }
+        return Revision(entry)
+    }
+
+    /// Keep the descriptor hash and the pathname's complete revision together.
+    /// The caller rechecks this receipt after any actor/executor handoff.
+    static func verifyWithRevision(_ url: URL) throws -> VerifiedRevision {
+        guard let before = try revisionIfPresent(url) else { throw CaptureStoreError.invalidManagedPath }
+        let verified = try verifyWithIdentity(url)
+        guard verified.identity == before.identity, try revisionIfPresent(url) == before else {
+            throw CaptureStoreError.importVerificationFailed
+        }
+        return VerifiedRevision(revision: before, verification: verified.verification)
+    }
+
     static func validateRegularFile(_ url: URL) throws {
         guard url.isFileURL else { throw CaptureStoreError.invalidManagedPath }
         // URL resource metadata is cached. Inspect the current directory entry
@@ -89,6 +167,10 @@ enum OriginalFileStorage {
     }
 
     static func verify(_ url: URL) throws -> OriginalVerification {
+        try verifyWithIdentity(url).verification
+    }
+
+    static func verifyWithIdentity(_ url: URL) throws -> VerifiedFile {
         try validateRegularFile(url)
         // Read a validated descriptor, rather than reopening a checked pathname
         // with link-following semantics. Nonblocking open also prevents a FIFO
@@ -124,7 +206,8 @@ enum OriginalFileStorage {
               before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec else {
             throw CaptureStoreError.importVerificationFailed
         }
-        return OriginalVerification(byteCount: size, sha256: hasher.finalize().map { String(format: "%02x", $0) }.joined())
+        let verification = OriginalVerification(byteCount: size, sha256: hasher.finalize().map { String(format: "%02x", $0) }.joined())
+        return VerifiedFile(identity: Identity(after), verification: verification)
     }
 
     /// DaBin-owned roots are private directories, never symbolic-link redirects.

@@ -87,28 +87,28 @@ struct TaskPlanningEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             if showsSchedule {
-            BuddyActionFlow(spacing: 6) {
-                Text("Work on").foregroundStyle(Palette.muted).frame(minHeight: 32)
-                dayButton("Today", offset: 0)
-                dayButton("Tomorrow", offset: 1)
-                Button("Unplanned") { planning.plannedDay = nil; planning.plannedTime = nil; planning.order = nil }
-                    .buttonStyle(DaBinActionButtonStyle(selected: planning.plannedDay == nil))
-                    .accessibilityLabel("Leave task unplanned")
-                    .accessibilityIdentifier("task-plan-enabled")
-            }
-            if planning.plannedDay != nil {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { plannedDateField; plannedTimeField }
-                    VStack(alignment: .leading, spacing: 5) { plannedDateField; plannedTimeField }
+                BuddyActionFlow(spacing: 6) {
+                    Text("Work on").foregroundStyle(Palette.muted).frame(minHeight: 32)
+                    dayButton("Today", offset: 0)
+                    dayButton("Tomorrow", offset: 1)
+                    Button("Unplanned") { planning.plannedDay = nil; planning.plannedTime = nil; planning.order = nil }
+                        .buttonStyle(DaBinActionButtonStyle(selected: planning.plannedDay == nil, compact: true))
+                        .accessibilityLabel("Leave task unplanned")
+                        .accessibilityIdentifier("task-plan-enabled")
                 }
-            }
+                if planning.plannedDay != nil {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { plannedDateField; plannedTimeField }
+                        VStack(alignment: .leading, spacing: 5) { plannedDateField; plannedTimeField }
+                    }
+                }
             }
             BuddyActionFlow(spacing: 5) {
                 Text("Priority").foregroundStyle(Palette.muted).frame(minHeight: 32)
                 ForEach(TaskPriority.allCases) { priority in
                     Button { planning.priority = priority } label: {
                         TaskPriorityTag(priority: priority, isSelected: planning.priority == priority, isControlLabel: true)
-                    }.buttonStyle(DaBinActionButtonStyle(selected: planning.priority == priority))
+                    }.buttonStyle(DaBinActionButtonStyle(selected: planning.priority == priority, compact: true))
                         .accessibilityLabel(priority == .none ? priority.title : "\(priority.title) priority")
                         .accessibilityIdentifier("task-priority-choice-\(priority.rawValue)")
                         .accessibilityAddTraits(planning.priority == priority ? .isSelected : [])
@@ -117,42 +117,37 @@ struct TaskPlanningEditor: View {
             }.accessibilityElement(children: .contain).accessibilityIdentifier("task-priority")
             planningDetails
             if showsFocusDuration {
-                HStack(spacing: 8) {
-                    Text("Focus").foregroundStyle(Palette.muted)
-                    Spacer(minLength: 0)
+                BuddyActionFlow(spacing: 5) {
+                    Text("Focus").foregroundStyle(Palette.muted).frame(minHeight: 32)
                     if planning.effortMinutes == nil {
                         ForEach([25, 45, 60], id: \.self) { value in
                             Button("\(value)m") { planning.effortMinutes = value }
-                                .buttonStyle(DaBinActionButtonStyle())
+                                .buttonStyle(DaBinActionButtonStyle(compact: true))
                                 .accessibilityLabel("Set focus duration to \(value) minutes")
                         }
                     } else {
                         Button("Clear", systemImage: "xmark") { planning.effortMinutes = nil }
-                            .buttonStyle(DaBinActionButtonStyle())
+                            .buttonStyle(DaBinActionButtonStyle(compact: true))
                             .accessibilityLabel("Clear focus duration")
                     }
                 }
                 if planning.effortMinutes != nil { TaskDurationDraftFields(minutes: effort) }
             }
             checklistSection
-        }.font(.system(size: 12)).padding(workspaceStyle.usesRoundedSurfaces ? 4 : 10)
-            .background {
-                if workspaceStyle == .classic {
-                    RoundedRectangle(cornerRadius: 12).fill(Palette.surface.opacity(0.65))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(accent.opacity(0.17), lineWidth: 0.8))
-                }
-            }
+        }.font(.system(size: 12)).padding(.vertical, 4)
             .accessibilityElement(children: .contain).accessibilityLabel("Work plan")
     }
 
     private var plannedDateField: some View {
-                DaBinDateField(title: "Work on", selection: plannedDate, id: "task-planned-day")
+        DaBinDateField(title: "Work on", selection: plannedDate, id: "task-planned-day")
     }
 
     private var plannedTimeField: some View {
-                TextField("Time (optional)", text: plannedTime).textFieldStyle(.roundedBorder).frame(width: 106)
-                        .accessibilityLabel("Optional planned local time in HH:MM")
-                    .buddyHelp("Optional local work time, HH:MM")
+        TextField("Time (optional)", text: plannedTime).textFieldStyle(.plain)
+            .padding(.horizontal, 8).frame(width: 118, height: 32)
+            .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.soft, radius: 7)
+            .accessibilityLabel("Optional planned local time in HH:MM")
+            .buddyHelp("Optional local work time, HH:MM")
     }
 
     private var planningDetails: some View {
@@ -161,7 +156,7 @@ struct TaskPlanningEditor: View {
                 if planning.deadline == nil {
                     Button { planning.deadline = Date().addingTimeInterval(3_600) } label: {
                         Label("Add deadline", systemImage: "flag")
-                    }.buttonStyle(DaBinActionButtonStyle())
+                    }.buttonStyle(DaBinActionButtonStyle(compact: true))
                         .accessibilityIdentifier("task-deadline-add")
                         .buddyHelp("Choose when this task must be finished")
                 } else {
@@ -178,8 +173,8 @@ struct TaskPlanningEditor: View {
                 } label: {
                     Label(planning.recurrence == .none ? "No repeat" : planning.recurrence.title, systemImage: "repeat")
                         .lineLimit(1)
-                }.menuStyle(.button).buttonStyle(DaBinActionButtonStyle(selected: planning.recurrence != .none))
-                    .daBinActionMenuStyle(selected: planning.recurrence != .none).menuIndicator(.hidden)
+                }.menuStyle(.button).buttonStyle(DaBinActionButtonStyle(selected: planning.recurrence != .none, compact: true))
+                    .daBinActionMenuStyle(compact: true, selected: planning.recurrence != .none).menuIndicator(.hidden)
                     .accessibilityLabel("Repeat: " + planning.recurrence.title).accessibilityIdentifier("task-recurrence")
             }
             if planning.deadline != nil {
@@ -192,8 +187,8 @@ struct TaskPlanningEditor: View {
     }
 
     private var deadlineField: some View {
-                DaBinDateField(title: "Finish by", selection: deadlineDate, id: "task-deadline", includesTime: true)
-                    .buddyHelp("Finish-by date; separate from work time and reminders")
+        DaBinDateField(title: "Finish by", selection: deadlineDate, id: "task-deadline", includesTime: true)
+            .buddyHelp("Finish-by date; separate from work time and reminders")
     }
 
     private var removeDeadline: some View {
@@ -224,7 +219,7 @@ struct TaskPlanningEditor: View {
                     .accessibilityIdentifier("task-checklist-new")
                     .accessibilityLabel("New checklist step")
                 Button(action: addChecklistItem) { Label("Add step", systemImage: "plus") }
-                    .buttonStyle(DaBinActionButtonStyle(emphasis: .primary)).disabled(!canAddChecklistItem)
+                    .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true)).disabled(!canAddChecklistItem)
                     .accessibilityLabel("Add checklist step").buddyHelp("Add step, or press Return")
                     .accessibilityIdentifier("task-checklist-add")
             }
@@ -253,8 +248,10 @@ struct TaskPlanningEditor: View {
                         .accessibilityIdentifier("task-checklist-remove-" + item.id.uuidString)
                         .buddyHelp("Remove step")
                 }.padding(.horizontal, 3)
-                    .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent,
-                                        classic: item.isCompleted ? accent.opacity(0.035) : .clear, radius: 7)
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(Palette.line.opacity(0.45)).frame(height: 0.5)
+                            .padding(.leading, 35).allowsHitTesting(false).accessibilityHidden(true)
+                    }
             }
             if trimmedChecklistText.count > 500 {
                 Text("Keep this step within 500 characters (\(trimmedChecklistText.count)/500).")
@@ -279,7 +276,9 @@ struct TaskPlanningEditor: View {
             let date = Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date()
             planning.plannedDay = CaptureCalendar.dayString(date)
             planning.order = nil
-        }.buttonStyle(DaBinActionButtonStyle(selected: planning.plannedDay == CaptureCalendar.dayString(Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date())))
+        }.buttonStyle(DaBinActionButtonStyle(
+            selected: planning.plannedDay == CaptureCalendar.dayString(Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date()),
+            compact: true))
             .accessibilityLabel("Plan task for \(title.lowercased())")
             .accessibilityIdentifier("task-plan-" + title.lowercased())
     }
@@ -335,7 +334,7 @@ struct TaskDurationDraftFields: View {
             BuddyActionFlow(spacing: 6) {
                 ForEach([25, 45, 60], id: \.self) { value in
                     Button("\(value)m") { hoursText = String(value / 60); minutesText = String(value % 60); update() }
-                        .buttonStyle(DaBinActionButtonStyle(selected: minutes == value))
+                        .buttonStyle(DaBinActionButtonStyle(selected: minutes == value, compact: true))
                 }
             }
         }.onChange(of: minutes) { _, value in
@@ -348,8 +347,10 @@ struct TaskDurationDraftFields: View {
     }
     private func field(_ title: String, text: Binding<String>) -> some View {
         HStack(spacing: 5) {
-            TextField(title, text: text).font(.system(size: 16, design: .monospaced)).textFieldStyle(.roundedBorder)
-                .frame(width: 50).accessibilityLabel("Focus duration \(title.lowercased())")
+            TextField(title, text: text).font(.system(size: 16, design: .monospaced)).textFieldStyle(.plain)
+                .multilineTextAlignment(.center).padding(.horizontal, 6).frame(width: 56, height: 32)
+                .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: accent, classic: Palette.soft, radius: 7)
+                .accessibilityLabel("Focus duration \(title.lowercased())")
             Text(title.lowercased()).font(.system(size: 11)).foregroundStyle(Palette.muted)
         }
     }

@@ -77,10 +77,25 @@ import SwiftUI
     }
     var identifier: String? { (value("accessibilityIdentifier") as? String) ?? (attribute("AXIdentifier") as? String) }
     var label: String {
+        // A static-text/input value is content, not a semantic control name.
+        // Native Menu titles can be attributed strings; keep their decoding.
         [value("accessibilityLabel"), value("accessibilityTitle"), attribute("AXTitle"), attribute("AXDescription")]
-            .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
+            .compactMap { ($0 as? String) ?? ($0 as? NSAttributedString)?.string }.first { !$0.isEmpty } ?? ""
     }
-    var valueText: String { (value("accessibilityValue") as? String) ?? (attribute("AXValue") as? String) ?? "" }
+    var labelMetadata: [String: String] {
+        func text(_ candidate: Any?) -> String {
+            (candidate as? String) ?? (candidate as? NSAttributedString)?.string ?? ""
+        }
+        return ["class": String(describing: type(of: object)), "identifier": identifier ?? "", "role": role,
+                "accessibilityLabel": text(value("accessibilityLabel")), "accessibilityTitle": text(value("accessibilityTitle")),
+                "accessibilityValue": text(value("accessibilityValue")), "AXTitle": text(attribute("AXTitle")),
+                "AXDescription": text(attribute("AXDescription")), "AXValue": text(attribute("AXValue")),
+                "resolvedLabel": label, "frame": NSStringFromRect(frame), "actions": actions.joined(separator: ",")]
+    }
+    var valueText: String {
+        [value("accessibilityValue"), attribute("AXValue")]
+            .compactMap { ($0 as? String) ?? ($0 as? NSAttributedString)?.string }.first { !$0.isEmpty } ?? ""
+    }
     var role: String { (value("accessibilityRole") as? String) ?? (attribute("AXRole") as? String) ?? "" }
     var frame: NSRect {
         let selector = NSSelectorFromString("accessibilityFrame")
@@ -574,8 +589,8 @@ import SwiftUI
         try await press("project-date-filter", in: host, message: "Project calendar opens through its native toolbar button")
         for _ in 0..<8 {
             if let popup = calendarPopover() {
-                try expect(rounded ? popup.window === host.window : popup.window !== host.window,
-                    "Project dates use the production presentation: an inline Bubble panel or a Classic anchored popover")
+                try expect(popup.window !== host.window,
+                    "Project dates use a separate anchored calendar popover in every workspace style")
                 try await settle(popup.content)
                 return popup
             }
@@ -1034,6 +1049,88 @@ import SwiftUI
         }.joined(separator: "; "))
     }
 
+    /// Default fixtures use Orbit/Bubble. Keep an explicit Classic fixture:
+    /// masking an icon's ink must not erase its native Menu label or identifier.
+    private static func checkClassicProjectMenuAccessibility(state: AppState, project: String,
+                                                             pasteboard: NSPasteboard, output: URL) async throws {
+        let previousPresentation = state.projectPresentation[project]
+        defer { state.projectPresentation[project] = previousPresentation }
+        let host = NSHostingView(rootView: ProjectWorkspaceView(state: state, project: project, pasteboard: pasteboard,
+            chooseExportDestination: { _ in nil }, reviewDocument: { $0 })
+            .environment(\.daBinWorkspaceStyle, .classic).environment(\.daBinTooltipsEnabled, false)
+            .preferredColorScheme(.light))
+        host.sizingOptions = []
+        let window = ProjectWorkspaceFixtureWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 380, height: 600),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; window.orderBack(nil)
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        for width: CGFloat in [380, 760] {
+            window.setContentSize(NSSize(width: width, height: 600)); try await settle(host)
+            for (id, expected, entry) in [("project-actions", "Project actions", "Project notes"),
+                                          ("project-filter-menu", "Project item type: All", "Files")] {
+                _ = try await find(id, in: host)
+                let matches = nodes(in: host).filter { $0.identifier == id }
+                let diagnostic = matches.map(\.labelMetadata)
+                try JSONSerialization.data(withJSONObject: diagnostic, options: [.prettyPrinted, .sortedKeys])
+                    .write(to: output.appendingPathComponent("classic-" + id + "-" + String(Int(width)) + "-ax.json"))
+                // SwiftUI propagates identifiers to decorative descendants. The
+                // menu's real actionable object must own the spoken name.
+                guard let action = matches.first(where: {
+                    ["AXButton", "AXMenuButton", "AXPopUpButton"].contains($0.role)
+                        || $0.actions.contains("AXPress") || $0.actions.contains("AXShowMenu")
+                }) else { throw failure("Classic \(id) lacks an actionable menu: \(diagnostic)") }
+                try expect(action.isEnabled && !action.label.isEmpty && action.label.hasPrefix(expected),
+                    "Classic \(id) has an enabled action, spoken label and stable identifier at width \(Int(width)); AX=\(diagnostic)")
+                let menu = try await nativeMenu(host, id: id, containing: entry)
+                guard let item = menuItems(menu).first(where: { $0.title == entry }), let owner = item.menu else {
+                    throw failure("Classic \(id) has no real \(entry) destination")
+                }
+                try expect(item.isEnabled && !item.isHidden && item.action != nil,
+                    "Classic \(id) opens enabled real commands at width \(Int(width))")
+                if id == "project-filter-menu" {
+                    try expect(!menuItems(menu).contains { $0.title == "All" || $0.title == "Clear type filter" },
+                        "Unfiltered Classic projects omit redundant All and Clear actions")
+                    guard let unfilteredRows = column(in: host)?.logicalRowIDs, unfilteredRows.count > 1,
+                          let image = state.activeCaptures.first(where: { $0.projectName == project && $0.kind == .image }) else {
+                        throw failure("Classic filter QA needs its actual mixed project rows and image fixture")
+                    }
+                    owner.performActionForItem(at: owner.index(of: item))
+                    try await settle(host)
+                    _ = try await find("project-card-" + ProjectWorkspaceIdentity.capture(image.id), in: host)
+                    try expect(state.projectPresentation[project]?.filterRawValue == "Files"
+                        && column(in: host)?.logicalRowIDs.count == 1
+                        && !nodes(in: host).contains { $0.identifier == "project-card-" + ProjectWorkspaceIdentity.note(project: project) },
+                        "Classic Files applies to the real project rows, showing the image and excluding notes")
+                    try expect(nodes(in: host).contains {
+                        $0.identifier == id && ["AXButton", "AXMenuButton", "AXPopUpButton"].contains($0.role)
+                            && $0.isEnabled && $0.label.hasPrefix("Project item type: Files")
+                    }, "The Classic filter's spoken name follows the chosen type")
+                    let filteredMenu = try await nativeMenu(host, id: id, containing: "Clear type filter")
+                    guard let clear = menuItems(filteredMenu).first(where: { $0.title == "Clear type filter" }),
+                          let clearOwner = clear.menu else {
+                        throw failure("Filtered Classic projects must offer Clear type filter")
+                    }
+                    try expect(clear.isEnabled && !clear.isHidden && clear.action != nil,
+                        "The conditional Classic clear action remains enabled and actionable")
+                    clearOwner.performActionForItem(at: clearOwner.index(of: clear))
+                    try await settle(host)
+                    try expect(state.projectPresentation[project]?.filterRawValue == "All"
+                        && column(in: host)?.logicalRowIDs == unfilteredRows,
+                        "Clear type filter restores every original project row in the same order")
+                    try expect(nodes(in: host).contains {
+                        $0.identifier == id && ["AXButton", "AXMenuButton", "AXPopUpButton"].contains($0.role)
+                            && $0.isEnabled && $0.label.hasPrefix("Project item type: All")
+                    }, "Clearing restores the enabled Classic filter's All spoken name")
+                }
+            }
+            if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])?
+                    .write(to: output.appendingPathComponent("project-classic-menu-\(Int(width)).png"))
+            }
+        }
+    }
+
     private static func checkExportReview() async throws {
         let host = NSHostingView(rootView: AnyView(EmptyView()))
         host.sizingOptions = []; host.autoresizingMask = [.width, .height]
@@ -1053,11 +1150,18 @@ import SwiftUI
         var copied: String?, decisions: [Bool] = []
         let row = ExportReviewRow(id: "approved-reference", title: "Approved proposal", filename: "Proposal.txt",
             detail: "Reference details only · Historical file was not retained", approval: "Approved 19 November", problem: nil)
-        for width: CGFloat in [380, 760] {
+        let appearanceCases: [(String, ExportReviewAppearance)] = [
+            ("orbit-light", ExportReviewAppearance(workspaceStyle: .orbit, accent: ThemeSettings.accentColor(for: "187F77"), colorScheme: .light)),
+            ("bubble-dark", ExportReviewAppearance(workspaceStyle: .bubble, accent: ThemeSettings.accentColor(for: "DD6C90"), colorScheme: .dark)),
+            ("classic-light", ExportReviewAppearance(workspaceStyle: .classic, accent: ThemeSettings.accentColor(for: "187F77"), colorScheme: .light))
+        ]
+        for (name, appearance) in appearanceCases {
+          for width: CGFloat in [380, 760] {
+            window.appearance = NSAppearance(named: appearance.colorScheme == .dark ? .darkAqua : .aqua)
             window.setContentSize(NSSize(width: width, height: 500))
             host.rootView = AnyView(ExportReviewContent(title: "Review export", scope: "Selected items · Fictional project",
                 rows: [row], brief: "Exact reviewed brief", includedDetails: "Only Proposal.txt and the listed metadata.",
-                copy: { copied = $0 }, finish: { decisions.append($0) }).id(width))
+                copy: { copied = $0 }, finish: { decisions.append($0) }).modifier(appearance).id(name + String(Int(width))))
             try await settle(host)
             let confirm = try await findExportReviewAction("Export included items", in: host)
             let copy = try await findExportReviewAction("Copy brief", in: host)
@@ -1068,6 +1172,15 @@ import SwiftUI
             try expect(copy.press(), "Copy brief is available before export")
             try await settle(host)
             try expect(copied == "Exact reviewed brief" && decisions.isEmpty, "Copy uses the reviewed brief and does not export or close")
+            if let output = ProcessInfo.processInfo.environment["DABIN_PROJECT_WORKSPACE_VIEW_QA_OUTPUT"],
+               let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                let folder = URL(fileURLWithPath: output, isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])?
+                    .write(to: folder.appendingPathComponent("export-review-" + name + "-" + String(Int(width)) + ".png"))
+            }
+          }
         }
         let blocked = ExportReviewRow(id: "missing-copy", title: "Missing proposal", filename: "Proposal.pdf",
             detail: "Saved copy", approval: "Approved 19 November", problem: "Saved copy unavailable.")
@@ -1081,10 +1194,13 @@ import SwiftUI
         try expect(decisions == [false], "Cancelling an unavailable-copy review never accepts export")
         let liveReview = Task { @MainActor in
             try await ProjectExportReview.confirm(parent: window, title: "Cancellation fixture", scope: "Selected items",
-                rows: [row], brief: "Fictional review", includedDetails: "Only the listed fictional item.")
+                rows: [row], brief: "Fictional review", includedDetails: "Only the listed fictional item.",
+                appearance: ExportReviewAppearance(workspaceStyle: .bubble, accent: ThemeSettings.accentColor(for: "DD6C90"), colorScheme: .dark))
         }
         for _ in 0..<40 where window.attachedSheet == nil { try await Task.sleep(for: .milliseconds(10)) }
         try expect(window.attachedSheet != nil, "The real review sheet opens before its caller is cancelled")
+        try expect(window.attachedSheet?.appearance?.name == .darkAqua,
+                   "The actual AppKit export sheet receives the calling workspace's dark appearance")
         liveReview.cancel()
         var sheetCancelled = false
         do { _ = try await liveReview.value } catch is CancellationError { sheetCancelled = true }
@@ -1232,6 +1348,8 @@ import SwiftUI
 
         let clipboard = NSPasteboard(name: .init("DaBin.ProjectActionsQA.\(UUID().uuidString)"))
         defer { clipboard.releaseGlobally() }
+        try await checkClassicProjectMenuAccessibility(state: state, project: project,
+                                                        pasteboard: clipboard, output: fixtures)
         var preparedExports: [ProjectWorkspaceExportDocument] = []
         var exportDestination: URL?
         let projectRoot = ProjectWorkspaceView(state: state, project: project, pasteboard: clipboard,
@@ -1558,13 +1676,26 @@ import SwiftUI
             let trigger = try await find(actionsID, in: hosting)
             try expect(trigger.press(), "Project card actions open with an accessible press")
             let menu = try await find("bubble-action-menu", in: hosting)
-            let buttons = nodes(in: hosting).filter {
-                $0.role == "AXButton" && menu.frame.insetBy(dx: -1, dy: -1).contains($0.frame)
+            var titles = bubbleMenuButtons(menu).map(\.label)
+            for section in ["edit", "organize", "files"] {
+                let branch = try await find("capture-menu-" + section + "-" + image.id.uuidString, in: hosting)
+                try expect(branch.isEnabled && branch.press(), "The project menu opens its " + section + " actions")
+                try await settle(hosting)
+                let page = try await find("bubble-action-menu", in: hosting)
+                let buttons = bubbleMenuButtons(page)
+                if section == "files" {
+                    let details = buttons.first { $0.label == "Open details" }
+                    try expect(details?.isEnabled == true && details?.supportsAccessiblePress == true,
+                        "File & details exposes the project detail action")
+                }
+                titles += buttons.map(\.label)
+                guard let back = buttons.first(where: { $0.label == "Back to previous menu" }) else {
+                    throw failure("The project menu section needs its Back action")
+                }
+                try expect(back.press(), "Return to the project item menu root")
+                try await settle(hosting)
             }
-            let details = buttons.first { $0.label == "Open details" }
-            try expect(details?.isEnabled == true && details?.supportsAccessiblePress == true,
-                "The in-card menu exposes the project detail action")
-            itemTitles = buttons.map(\.label)
+            itemTitles = titles
             try expect(trigger.press(), "The same upper-right button dismisses the item menu")
             try await settle(hosting)
             try expect(!nodes(in: hosting).contains { $0.identifier == "bubble-action-menu" },

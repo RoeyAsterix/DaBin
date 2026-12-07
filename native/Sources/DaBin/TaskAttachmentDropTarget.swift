@@ -19,7 +19,7 @@ struct TaskAttachmentMenu: View {
         let tasks = state.store.attachmentMenuTasks
         DaBinMenu(.taskChoice) {
             ForEach(tasks) { task in
-                DaBinMenuAction(task.title, systemImage: "paperclip") {
+                DaBinMenuAction(task.title + " · " + (task.projectName ?? "Unfiled"), systemImage: "paperclip") {
                     guard !task.isCompleted else {
                         state.reportFailure("This task was completed. Choose an open task.")
                         return
@@ -29,6 +29,7 @@ struct TaskAttachmentMenu: View {
                         state.status = AppStatusMessage(text: "Attached to \(task.title).", severity: .success)
                     } catch { state.reportFailure(error.localizedDescription) }
                 }
+                .accessibilityIdentifier("task-attachment-destination-" + capture.id.uuidString + "-" + task.id.uuidString)
             }
         } label: { Label("Attach to task", systemImage: "paperclip") }
             .disabled(tasks.isEmpty)

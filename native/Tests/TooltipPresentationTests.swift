@@ -67,6 +67,29 @@ import SwiftUI
     }
 }
 
+/// Deliver tracking events only to registered owners in this fixture's window.
+/// Like VoiceUIInteractionTests, this avoids global pointer movement and lets
+/// AppKit's actual tracking areas drive SwiftUI onHover rather than calling it.
+private final class TutorialTooltipTrackingEvent: NSEvent {
+    weak var targetWindow: NSWindow?
+    let area: NSTrackingArea
+    let point: NSPoint
+    let eventType: NSEvent.EventType
+    let stamp = ProcessInfo.processInfo.systemUptime
+    init(window: NSWindow, area: NSTrackingArea, point: NSPoint, type: NSEvent.EventType) {
+        targetWindow = window; self.area = area; self.point = point; eventType = type
+        super.init()
+    }
+    required init?(coder: NSCoder) { fatalError("Unused fixture decoder") }
+    override var type: NSEvent.EventType { eventType }
+    override var window: NSWindow? { targetWindow }
+    override var windowNumber: Int { targetWindow?.windowNumber ?? 0 }
+    override var locationInWindow: NSPoint { point }
+    override var trackingArea: NSTrackingArea? { area }
+    override var modifierFlags: NSEvent.ModifierFlags { [] }
+    override var timestamp: TimeInterval { stamp }
+}
+
 @MainActor private final class TooltipFocusModel: ObservableObject {
     @Published var isFocused = false
     @Published var isEnabled = true
@@ -369,11 +392,12 @@ import SwiftUI
         let theme = ThemeSettings(defaults: defaults, systemDarkMode: dark)
         theme.setDarkMode(dark)
         let controller = TimelineTooltipController(delay: 0.035)
+        let tutorial = DaBinTutorialController()
         state.openDaily()
         state.isBoardVisible = true
         var expansions = 0
         state.onToggleExpandedWindow = { expansions += 1 }
-        let hosting = NSHostingView(rootView: BoardView(state: state, theme: theme, tooltipController: controller)
+        let hosting = NSHostingView(rootView: BoardView(state: state, theme: theme, tooltipController: controller, tutorial: tutorial)
             .environment(\.displayScale, 2).frame(width: size.width, height: size.height)
             // Compare stationary tooltip artwork once the board's navigation transition has settled.
             .transaction { $0.animation = nil; $0.disablesAnimations = true })
@@ -534,7 +558,111 @@ import SwiftUI
                 && abs(activeField.frame.width - field.frame.width) <= 1,
                        "Entering Search from \(route) leaves the visible query control in place")
         }
+        if size.width == 380 && !dark {
+            try await tutorialHoverChecks(state: state, theme: theme, tutorial: tutorial,
+                                          hosting: hosting, window: window, output: output)
+        }
+    }
 
+    private static func tutorialHoverChecks(state: AppState, theme: ThemeSettings,
+                                            tutorial: DaBinTutorialController, hosting: NSView,
+                                            window: NSWindow, output: URL) async throws {
+        let previousRoute = state.route, previousQuery = state.query
+        let previousCount = state.store.captures.count
+        tutorial.start(in: state, style: theme.workspaceStyle)
+        defer { if tutorial.isPresented { tutorial.finish(in: state) }; theme.setShowTooltips(true) }
+        // Exercise the real BoardView environment. Reduce Motion is a read-only
+        // system setting, so let the finite production demonstration finish.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+        while tutorial.displayBeat != .result && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(30))
+            hosting.layoutSubtreeIfNeeded()
+        }
+        // The result sprite performs its final 0.56-second reaction and then
+        // holds. Waiting here prevents those pixels polluting tooltip diffs.
+        try await Task.sleep(for: .milliseconds(650))
+        await settle(hosting)
+        try expect(tutorial.isPresented && tutorial.displayBeat == .result && !tutorial.narrationEnabled,
+                   "The actual first-job tour reaches its stationary result and narration stays off")
+
+        func tracking(_ type: NSEvent.EventType, at frame: CGRect) throws {
+            let center = window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY))
+            var targets: [(NSTrackingArea, NSObject)] = []
+            func collect(_ view: NSView) {
+                view.updateTrackingAreas()
+                let local = view.convert(center, from: nil)
+                guard !view.isHiddenOrHasHiddenAncestor, view.visibleRect.contains(local) else { return }
+                for area in view.trackingAreas where area.options.contains(.mouseEnteredAndExited) {
+                    guard area.options.contains(.inVisibleRect) || area.rect.contains(local),
+                          let owner = area.owner as? NSObject,
+                          owner.responds(to: NSSelectorFromString("mouseEntered:")),
+                          owner.responds(to: NSSelectorFromString("mouseExited:")) else { continue }
+                    targets.append((area, owner))
+                }
+                view.subviews.forEach(collect)
+            }
+            collect(hosting)
+            try expect(!targets.isEmpty, "The visible guide control has a real native tracking-area owner")
+            let selector = NSSelectorFromString(type == .mouseEntered ? "mouseEntered:" : "mouseExited:")
+            for (area, owner) in targets {
+                _ = owner.perform(selector, with: TutorialTooltipTrackingEvent(window: window, area: area,
+                                                                              point: center, type: type))
+            }
+        }
+
+        for (id, help) in [("tutorial-replay", "Replay example"),
+                           ("tutorial-narration", "Hear DaBin explain this step")] {
+            theme.setShowTooltips(false)
+            await settle(hosting)
+            let control = try await node(hosting, id: id)
+            try expect(control.help == help && !control.label.isEmpty,
+                       "Disabling visual help preserves the guide control's accessible name and instructions")
+            let anchor = swiftUIBounds(control.frame, hosting: hosting, window: window)
+            guard let layout = HoverTooltipLayout.make(text: help, anchor: anchor,
+                                                       containerSize: hosting.bounds.size) else {
+                throw failure("The guide's actual native anchor must resolve a bounded tooltip")
+            }
+            try tracking(.mouseEntered, at: control.frame)
+            try await Task.sleep(for: .milliseconds(300))
+            await settle(hosting)
+            let disabled = try render(hosting)
+            theme.setShowTooltips(true)
+            try await Task.sleep(for: .milliseconds(300))
+            await settle(hosting)
+            let enabled = try render(hosting)
+            let changed = changedRegion(disabled, enabled)
+            try expect(changed.0 > 80 && layout.frame.insetBy(dx: -9, dy: -9).contains(changed.1),
+                       "Re-enabling Settings help under the stationary pointer draws the tour tooltip by its real control")
+            // Palette.surface is white in this light fixture. A tooltip painted
+            // below the 36% black scrim would be dimmed to approximately 64%.
+            let sample = CGPoint(x: layout.frame.maxX - 3, y: layout.frame.midY)
+            guard let color = enabled.colorAt(x: Int(sample.x * 2), y: Int(sample.y * 2))?.usingColorSpace(.deviceRGB) else {
+                throw failure("The guide tooltip must expose an interior background pixel")
+            }
+            try expect(min(color.redComponent, min(color.greenComponent, color.blueComponent)) > 0.90,
+                       "The tour's tooltip surface renders above the dimming scrim, not underneath it")
+            try save(enabled, name: "tour-hover-" + id, output: output)
+            theme.setShowTooltips(false)
+            await settle(hosting)
+            let hidden = try render(hosting)
+            try expect(changedRegion(disabled, hidden).0 == 0,
+                       "Turning off Settings help dismisses the visible tour bubble without moving its content")
+            let stillAccessible = try await node(hosting, id: id)
+            try expect(stillAccessible.help == help && stillAccessible.label == control.label,
+                       "Preference changes retain the guide's accessible instructions")
+            try tracking(.mouseExited, at: stillAccessible.frame)
+            await settle(hosting)
+            evidence.append(["fixture": "tour-hover", "controlID": id,
+                "actualAnchor": NSStringFromRect(anchor), "expectedTooltip": NSStringFromRect(layout.frame),
+                "changedPixels": changed.0, "changedRegion": NSStringFromRect(changed.1),
+                "surfaceAboveScrim": true, "settingsOffDismissed": true])
+        }
+        let exit = try await node(hosting, id: "tutorial-exit")
+        try expect(exit.press(), "The actual Exit control closes the guide after hover testing")
+        await settle(hosting)
+        try expect(!tutorial.isPresented && state.route == previousRoute && state.query == previousQuery
+                   && state.store.captures.count == previousCount && !tutorial.narrationEnabled,
+                   "Tour hover and tooltip changes preserve the user's route, query, captures and silent narration")
     }
 
     private static func focusedNativeChecks(output: URL) async throws {

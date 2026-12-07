@@ -27,7 +27,7 @@ struct VoiceRecordingPanel: View {
                 Spacer(minLength: 0)
                 Button { state.showingVoiceRecording = false } label: {
                     Image(systemName: "xmark").frame(width: 28, height: 28)
-                }.readerButtonStyle(.plain, iconOnly: true).accessibilityLabel("Hide recording controls")
+                }.buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true)).accessibilityLabel("Hide recording controls")
                     .accessibilityIdentifier("voice-panel-close")
             }.padding(workspaceStyle.usesRoundedSurfaces ? 14 : 20)
             if workspaceStyle == .classic { Divider() }
@@ -46,6 +46,8 @@ struct VoiceRecordingPanel: View {
                         if (recording.recorder.result != nil || recording.recorder.recoverableDirectoryURL != nil)
                             && recording.savedCaptureID == nil {
                             Button("Retry saving") { Task { await recording.retrySaving() } }
+                                .buttonStyle(DaBinActionButtonStyle(compact: true))
+                                .accessibilityIdentifier("voice-retry-saving")
                         }
                     }
                     if !recording.hasActiveSession && !recording.recoverableSessions.isEmpty {
@@ -81,8 +83,9 @@ struct VoiceRecordingPanel: View {
             }
             Button { Task { await recording.start() } } label: {
                 Label("Start recording", systemImage: "record.circle")
-                    .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity).padding(.vertical, 5)
-            }.readerButtonStyle(.borderedProminent).tint(.red)
+                    .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity)
+            }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
+                .environment(\.daBinAccent, Color.red)
                 .accessibilityIdentifier("voice-start")
                 .disabled(transcription.activity == .installing)
             Divider()
@@ -101,10 +104,12 @@ struct VoiceRecordingPanel: View {
                 HStack(spacing: 10) {
                     Button(recording.isPaused ? "Resume" : "Pause", systemImage: recording.isPaused ? "play.fill" : "pause.fill") {
                         Task { await recording.pauseOrResume() }
-                    }.readerButtonStyle(.automatic).accessibilityIdentifier("voice-pause-resume")
+                    }.buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityIdentifier("voice-pause-resume")
                     Button("Stop & save", systemImage: "stop.fill") {
                         Task { await recording.stopAndSave() }
-                    }.readerButtonStyle(.borderedProminent).tint(.red).accessibilityIdentifier("voice-stop-save")
+                    }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
+                        .environment(\.daBinAccent, Color.red)
+                        .accessibilityIdentifier("voice-stop-save")
                 }
                 Text("You can hide these controls and keep working. The red ear and the robot’s recorder show that audio is recording.")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
@@ -126,17 +131,18 @@ struct VoiceRecordingPanel: View {
                 Button("Open caption") {
                     state.showingVoiceRecording = false
                     state.openCapture(capture.id)
-                }.readerButtonStyle(.automatic).accessibilityIdentifier("voice-open-caption")
+                }.buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityIdentifier("voice-open-caption")
                 if !capture.isTask && capture.parentTaskID == nil {
                     Button("Make a task", systemImage: "checklist") {
                         state.showingVoiceRecording = false
                         state.convertToTask(capture, openDetails: true)
-                    }.readerButtonStyle(.automatic).accessibilityIdentifier("voice-make-task")
+                    }.buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityIdentifier("voice-make-task")
                 }
             }
             Button("New recording", systemImage: "plus") {
                 recording.prepare(project: state.libraryProject)
-            }.buttonStyle(.plain).foregroundStyle(accent)
+            }.buttonStyle(DaBinActionButtonStyle(compact: true))
+                .accessibilityIdentifier("voice-new-recording")
         }
     }
 
@@ -152,7 +158,8 @@ struct VoiceRecordingPanel: View {
                 } label: {
                     Label(item.title.isEmpty ? item.createdAt.formatted(date: .abbreviated, time: .shortened) : item.title,
                           systemImage: "arrow.counterclockwise")
-                }.accessibilityIdentifier("voice-recover-" + item.id.uuidString)
+                }.buttonStyle(DaBinActionButtonStyle(compact: true))
+                    .accessibilityIdentifier("voice-recover-" + item.id.uuidString)
             }
         }
     }
@@ -212,11 +219,13 @@ struct VoiceModelSetup: View {
                 if controller.availability?.supportsSpeakers == true && controller.availability?.speakerModelsReady == false {
                     downloadDisclosure("Optional download: about 22 MB for speaker labels. Your English model is kept.")
                     Button("Download speaker models", systemImage: "arrow.down.circle") { controller.installModels() }
+                        .buttonStyle(DaBinActionButtonStyle(compact: true))
                         .accessibilityIdentifier("voice-download-speaker-models")
                 }
             } else {
                 downloadDisclosure(initialDownloadSummary)
                 Button("Download English speech models", systemImage: "arrow.down.circle") { controller.installModels() }
+                    .buttonStyle(DaBinActionButtonStyle(compact: true))
                     .disabled(controller.availability?.helperAvailable != true)
                     .accessibilityIdentifier("voice-download-models")
                 if controller.availability?.helperAvailable == false {
@@ -230,7 +239,7 @@ struct VoiceModelSetup: View {
             Button("Speech models & licenses") {
                 let notices = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/VoiceLicenses/THIRD_PARTY_NOTICES.md")
                 NSWorkspace.shared.activateFileViewerSelecting([notices])
-            }.buttonStyle(.plain).font(.system(size: 11))
+            }.buttonStyle(DaBinActionButtonStyle(compact: true))
                 .accessibilityIdentifier("voice-model-licenses")
         }.fixedSize(horizontal: false, vertical: true)
     }
@@ -259,7 +268,7 @@ struct VoiceModelProgress: View {
             HStack(alignment: .top) {
                 Text(controller.progress?.message ?? "Working locally…").font(.system(size: 12)).foregroundStyle(Palette.muted)
                 Spacer(minLength: 6)
-                Button("Cancel") { controller.cancel() }.buttonStyle(.plain).font(.system(size: 12))
+                Button("Cancel") { controller.cancel() }.buttonStyle(DaBinActionButtonStyle(compact: true))
                     .accessibilityIdentifier("voice-cancel-transcription")
             }
         }

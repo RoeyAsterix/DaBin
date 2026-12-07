@@ -161,8 +161,10 @@ import Foundation
         let beforeIndex = state.navigationHistory.index
         let beforeRevision = state.navigationTransitionRevision
         state.workspace.failureInjector = { throw CaptureStoreError.injectedInterruption }
-        try expect(!state.navigateProject(nil, unfiledOnly: true), "A failed Unfiled scope reports failure to its picker")
+        try expect(!state.navigateProject(nil, unfiledOnly: true, openContents: true),
+                   "A failed Unfiled scope reports failure to its picker")
         try expect(state.libraryProject == "First" && state.workspace.snapshot == before
+            && state.workspace.showsOrbitProjectBoard
             && state.workspace.selectedCaptureID == first.id && state.workspace.error != nil
             && state.status?.severity == .error,
                    "A failed project change keeps displayed and persisted scope and selected item together")
@@ -230,6 +232,20 @@ import Foundation
             && state.navigationHistory.entries == currentEntries && state.navigationHistory.index == currentIndex,
                    "A blocked project command reports failure without writing or creating a visit")
         state.navigationWindowInteractionBlocked = false
+        let ending = Date()
+        let starting = Calendar.current.date(byAdding: .day, value: -12, to: ending)!
+        let dates = ProjectDateSelection(start: starting, end: ending)
+        state.workspace.selectDates(dates)
+        state.openCapture(first.id)
+        state.workspace.dateFilter = .today
+        state.back()
+        try expect(state.route == .library && state.workspace.selectedDateRange == dates
+            && state.workspace.dateFilter == .anytime,
+                   "Back from a card restores the library's exact date range, not a relative preset")
+        state.forward()
+        try expect(state.route == .detail && state.workspace.selectedDateRange == nil
+            && state.workspace.dateFilter == .today,
+                   "Forward restores the destination's later date choice independently")
     }
 
     @MainActor private static func removalReturnPersistenceTests() async throws {

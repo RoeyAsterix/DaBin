@@ -457,7 +457,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
            connection.projects?.contains(where: { $0.destination == project }) == true {
             if connection.paused {
                 EmptyMessage(symbol: "pause.circle", title: "Codex sync is off",
-                    message: "Turn on Codex sync in Settings → Capture to import this project’s files.")
+                    message: "Open Settings → AI Tools to connect Codex and choose the chats to import into this project.")
             } else if sync.syncing {
                 EmptyMessage(symbol: "arrow.triangle.2.circlepath", title: "Checking Codex history…",
                     message: "Files appear here as DaBin finds deliverables in your selected chats.")
@@ -494,7 +494,7 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
         ProjectWorkspaceCard(state: state, item: item, selected: inputs.selection.contains(itemID),
             compact: inputs.compact, color: inputs.color, focus: focus,
             previewed: inputs.showsInspector && inputs.previewedItemID == itemID, relatedApproval: actions.relatedApproval(for: item),
-            open: { actions.open(item, showsInspector: inputs.showsInspector, inspectsAI: workspaceStyle == .orbit) }, select: { actions.select(item) }, details: { actions.details(item) },
+            open: { actions.open(item, showsInspector: inputs.showsInspector, inspectsAI: workspaceStyle.usesOrbitBehavior) }, select: { actions.select(item) }, details: { actions.details(item) },
             makeTask: { actions.makeTasks([item]) }, drag: { try actions.drag(item) })
     }
 }
@@ -558,7 +558,10 @@ private struct ProjectWorkspaceBrowserInputs: Equatable {
             position: $scrollPosition, contextID: navigationContext, historyAnchor: inputs.historyAnchor,
             store: store, onAnchor: { actions.recordHistory($0) }, marksRows: false,
             rowIDForAnchor: { layout.rowByItemID[$0] }, revealID: inputs.focusedItem,
-            reservesLegacyScroller: workspaceStyle == .classic) { id in
+            // Each lazy group contains eagerly laid-out rich cards. Keep the
+            // group small while retaining the same row IDs and viewport owner.
+            reservesLegacyScroller: workspaceStyle == .classic,
+            batchConfiguration: .compact) { id in
                 if let row = layout.byID[id] {
                     ProjectWorkspaceBrowserRow(row: row, inputs: inputs, state: state, actions: actions, focus: focus)
                         .padding(inputs.packsSmallCards ? EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10)
@@ -629,6 +632,9 @@ private struct ProjectColumnMeasurement: ViewModifier {
 
 @MainActor struct ProjectWorkspaceView: View {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
+    @Environment(\.daBinAccent) private var accent
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.daBinTextSize) private var textSize
     @ObservedObject var state: AppState
     @ObservedObject private var workspace: WorkspaceStore
     @ObservedObject private var store: CaptureStore
@@ -637,7 +643,7 @@ private struct ProjectColumnMeasurement: ViewModifier {
     let showsSearchEntry: Bool
     private let chooseExportDestination: @MainActor (ProjectWorkspaceExportDocument) -> URL?
     private let pasteboard: NSPasteboard
-    private let reviewDocument: ProjectExportReview.ReviewDocument
+    private let reviewDocument: ProjectExportReview.ReviewDocument?
     private var presentation: ProjectNavigationPresentation {
         get { state.projectPresentation[project] ?? ProjectNavigationPresentation() }
         nonmutating set { state.projectPresentation[project] = newValue }
@@ -648,7 +654,10 @@ private struct ProjectColumnMeasurement: ViewModifier {
     }
     private var dateFilter: WorkspaceDateFilter { presentation.dateFilter }
     private var dateFilterTitle: String { presentation.selectedDateRange?.displayTitle ?? dateFilter.title }
-    private var dateFilterKey: String { presentation.selectedDateRange?.cacheKey ?? dateFilter.rawValue }
+    private var dateWindow: WorkspaceDateWindow {
+        WorkspaceDateWindow(filter: dateFilter, selection: presentation.selectedDateRange)
+    }
+    private var dateFilterKey: String { dateWindow.cacheKey }
     private var hasDateFilter: Bool { presentation.selectedDateRange != nil || dateFilter != .anytime }
     private var usesCompactList: Bool { workspaceStyle == .classic && presentation.compact }
     private var selection: Set<String> {
@@ -679,7 +688,7 @@ private struct ProjectColumnMeasurement: ViewModifier {
              let count = document.itemCount
              panel.message = "\(document.scope.title) · \(count) \(count == 1 ? "item" : "items") from \(document.project ?? "DaBin").\nIncludes original files, text, links, notes and task details."
              return panel.runModal() == .OK ? panel.url : nil
-         }, reviewDocument: @escaping ProjectExportReview.ReviewDocument = ProjectExportReview.present) {
+         }, reviewDocument: ProjectExportReview.ReviewDocument? = nil) {
         self.state = state; self.project = project; self.showsSearchEntry = showsSearchEntry
         _contentCache = State(initialValue: ProjectWorkspaceContentCache(store: state.store, workspace: state.workspace))
         self.chooseExportDestination = chooseExportDestination
@@ -706,21 +715,25 @@ private struct ProjectColumnMeasurement: ViewModifier {
         items.sort { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
         return items
     }
-    private func matchingItems(_ all: [ProjectWorkspaceItem]) -> [ProjectWorkspaceItem] {
+    private func matchingItems(_ all: [ProjectWorkspaceItem], dates: WorkspaceDateWindow? = nil) -> [ProjectWorkspaceItem] {
         let type = filter
-        let dates = dateFilter
-        let selectedRange = presentation.selectedDateRange
-        if selectedRange == nil && dates == .anytime { return type == .all ? all : all.filter { type.includes($0) } }
+        let dates = dates ?? dateWindow
+        if dates.isUnrestricted { return type == .all ? all : all.filter { type.includes($0) } }
         return all.filter { item in
             guard type.includes(item) else { return false }
-            let day = item.capture?.captureDay ?? CaptureCalendar.dayString(item.date)
-            return selectedRange?.includes(day: day) ?? dates.includes(day)
+            let day = item.capture?.captureDay ?? CaptureCalendar.dayString(item.date, timeZone: dates.timeZone)
+            return dates.includes(day: day)
         }
     }
 
     private func visibleItems(_ all: [ProjectWorkspaceItem]) -> [ProjectWorkspaceItem] {
-        contentCache.visible(key: "\(filter.rawValue)-\(dateFilterKey)") {
-            let matching = matchingItems(all)
+        let dates = dateWindow
+        return contentCache.visible(key: "\(filter.rawValue)-\(dates.cacheKey)-\(presentation.resumeBatch?.id.uuidString ?? "")") {
+            let matching = matchingItems(all, dates: dates)
+            if let batch = presentation.resumeBatch {
+                let byID = Dictionary(uniqueKeysWithValues: matching.compactMap { item in item.capture.map { ($0.id, item) } })
+                return batch.targetIDs.compactMap { byID[$0] }
+            }
             return filter == .approved ? matching : ProjectWorkspaceItem.showingLatestDeliverables(matching)
         }
     }
@@ -734,6 +747,20 @@ private struct ProjectColumnMeasurement: ViewModifier {
                               approvedRevisions: contentCache.approvedRevisions, focus: $focusedItem, notePresented: $notePresented, undoReceipt: $undoReceipt)
         return VStack(spacing: 0) {
             header(all: all, selected: selected)
+            if presentation.resumeBatch != nil {
+                HStack(spacing: 8) {
+                    Text("Added together").daBinFont(12, weight: .semibold)
+                    Spacer(minLength: 0)
+                    Button("Show all project items") {
+                        var next = presentation
+                        next.resumeBatch = nil
+                        next.selectedIDs.removeAll()
+                        next.previewedItemID = nil
+                        presentation = next
+                    }.buttonStyle(DaBinActionButtonStyle(compact: true))
+                        .accessibilityIdentifier("project-resume-show-all")
+                }.padding(.horizontal, 14).padding(.bottom, 6)
+            }
             if !selected.isEmpty { selectionActions(selected) }
             ProjectBrowserSplit { expanded in
                 ProjectWorkspaceGrid(contentCache: contentCache, compact: usesCompactList) { layout, columns in
@@ -794,7 +821,9 @@ private struct ProjectColumnMeasurement: ViewModifier {
         }
         .sheet(isPresented: $notePresented) {
             VStack(spacing: 8) {
-                HStack { Text("Project notes").font(.headline); Spacer(); Button("Done") { notePresented = false }.keyboardShortcut(.cancelAction).accessibilityIdentifier("project-notes-done") }.padding()
+                HStack { Text("Project notes").font(.headline); Spacer(); Button("Done") { notePresented = false }.keyboardShortcut(.cancelAction)
+                    .buttonStyle(DaBinActionButtonStyle(compact: true))
+                    .accessibilityIdentifier("project-notes-done") }.padding()
                 ScratchpadView(state: state, workspace: workspace,
                     noteContext: workspace.scratchpadNote(project: project))
             }.frame(minWidth: 400, idealWidth: 680, minHeight: 450, idealHeight: 680)
@@ -835,8 +864,9 @@ private struct ProjectColumnMeasurement: ViewModifier {
             DaBinMenuAction("Clipboard view") { state.navigateWorkspaceMode(.clipboard) }.disabled(state.isNavigationBlocked)
             DaBinMenuAction("Shelf view") { state.navigateWorkspaceMode(.shelf) }.disabled(state.isNavigationBlocked)
         } label: {
-            Image(systemName: "ellipsis").daBinSymbolInk(Palette.foreground)
-                .frame(width: 32, height: 32).contentShape(Rectangle())
+            Label { Text("Project actions") } icon: {
+                Image(systemName: "ellipsis").daBinSymbolInk(Palette.foreground)
+            }.labelStyle(.iconOnly).frame(width: 32, height: 32).contentShape(Rectangle())
         }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("Project actions")
             .accessibilityIdentifier("project-actions")
@@ -854,6 +884,7 @@ private struct ProjectColumnMeasurement: ViewModifier {
             }
             filterMenu
             viewOptions
+            ProjectConversationControls(allowsRecap: presentation.resumeBatch == nil)
             ProjectFolderButton(state: state, project: project)
             Spacer(minLength: 0)
             Button { export(selected, scope: .selection) } label: {
@@ -889,8 +920,9 @@ private struct ProjectColumnMeasurement: ViewModifier {
                     .accessibilityIdentifier("project-filter-clear")
             }
         } label: {
-            Image(systemName: "line.3.horizontal.decrease").daBinSymbolInk(filter == .all ? Palette.muted : color)
-                .frame(width: 32, height: 32)
+            Label { Text("Project item type: \(filter.rawValue)") } icon: {
+                Image(systemName: "line.3.horizontal.decrease").daBinSymbolInk(filter == .all ? Palette.muted : color)
+            }.labelStyle(.iconOnly).frame(width: 32, height: 32)
                 .background(filter == .all ? Color.clear : color.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
         }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -909,7 +941,7 @@ private struct ProjectColumnMeasurement: ViewModifier {
                 .foregroundStyle(hasDateFilter ? color : Palette.muted)
                 .accessibilityLabel("Project date: \(presentation.selectedDateRange?.accessibilityLabel ?? dateFilter.title)")
                 .accessibilityIdentifier("project-date-filter").buddyHelp("Date: \(dateFilterTitle)")
-                .daBinPopover(isPresented: $datePickerPresented, arrowEdge: .bottom, floatingChoices: true) {
+                .daBinPopover(isPresented: $datePickerPresented, arrowEdge: .bottom) {
                     WorkspaceCalendarPicker(selection: presentation.selectedDateRange, dateFilter: dateFilter,
                         activityDays: Set(allItems.map { $0.capture?.captureDay ?? CaptureCalendar.dayString($0.date) }),
                         onSelect: selectDate, onClear: clearDate,
@@ -1030,11 +1062,14 @@ private struct ProjectColumnMeasurement: ViewModifier {
             let document = try ProjectWorkspaceExport.document(project: project, captures: items.compactMap(\.capture), store: store,
                 notes: notes(in: items), scope: scope, orderedItemIDs: items.map(\.id), richNotes: richNote(in: items),
                 workspace: workspace)
+            let appearance = ExportReviewAppearance(workspaceStyle: workspaceStyle, accent: accent,
+                                                    colorScheme: colorScheme, textSize: textSize)
+            let review = reviewDocument ?? { try await ProjectExportReview.present($0, appearance: appearance) }
             exporting = true
             exportTask = Task { @MainActor in
                 defer { exporting = false; exportTask = nil }
                 do {
-                    guard let reviewed = try await reviewDocument(document) else { return }
+                    guard let reviewed = try await review(document) else { return }
                     try Task.checkCancellation()
                     guard let url = chooseExportDestination(reviewed) else { return }
                     try Task.checkCancellation()

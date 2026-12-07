@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import Darwin
 import UniformTypeIdentifiers
 
 /// Undo owns one exact reply, never a snapshot of the whole conversation.
@@ -10,9 +11,14 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
 }
 
 @MainActor final class CaptureStore: ObservableObject {
+    // Generous budgets cover legacy receipts and optional AI/voice metadata,
+    // while rejecting oversized/sparse files before buffering during recovery.
+    static let maximumImportJournalBytes = 16 * 1_024 * 1_024
+    static let maximumRemovalJournalBytes = 64 * 1_024
     @Published private(set) var captures: [Capture] = [] {
         didSet {
             currentCaptureLookup = nil
+            liveAttachmentIndex.invalidate()
             captureListRevision &+= 1
         }
     }
@@ -24,7 +30,11 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     private var cachedAIThread: (source: String, workspace: String, threadID: String, history: AIWorkThreadHistory)?
     private var currentCaptureLookup: [UUID: Capture]?
     private var importingAITurns = Set<UUID>()
-    @Published private(set) var trashedCaptures: [Capture] = []
+    private var liveAttachmentIndex = CaptureAttachmentIndex()
+    private var trashAttachmentIndex = CaptureAttachmentIndex()
+    @Published private(set) var trashedCaptures: [Capture] = [] {
+        didSet { trashAttachmentIndex.invalidate() }
+    }
     @Published var error: String?
     let root: URL
     private var loadedWorkspace: WorkspaceStore?
@@ -40,6 +50,12 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     private var lastArchiveWarning: String?
     private var archiveFailures: [UUID: String] = [:]
     var failureInjector: ((ImportCheckpoint) throws -> Void)?
+    /// Tests place an external edit precisely after hashing and before the
+    /// main-actor cleanup continuation. Production uses the real verifier.
+    var reMarkableCleanupVerifier: @Sendable (URL) throws -> OriginalFileStorage.VerifiedRevision? = {
+        guard FileManager.default.fileExists(atPath: $0.path) else { return nil }
+        return try OriginalFileStorage.verifyWithRevision($0)
+    }
     var removalFailureInjector: ((RemovalCheckpoint) throws -> Void)?
     var backupFailureInjector: ((ArchiveRestoreCheckpoint) throws -> Void)?
     var managementFailureInjector: ((ManagementCheckpoint) throws -> Void)?
@@ -364,11 +380,27 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             if !committed { rollbackModel?() }
             if case CaptureStoreError.injectedInterruption = error { throw error }
             if committed {
-                self.error = "The notebook is updated. Temporary file cleanup will be retried on launch."
+                if case CaptureStoreError.importVerificationFailed = error {
+                    // Match interrupted-replacement recovery: the new original
+                    // is committed, while changed obsolete bytes are user work.
+                    // Retire the receipt so reopening cannot delete those bytes.
+                    do {
+                        try FileManager.default.removeItem(at: journalURL)
+                        self.error = "An earlier notebook PDF changed outside DaBin and was preserved in its folder."
+                    } catch {
+                        self.error = "The notebook is updated. Temporary file cleanup will be retried on launch."
+                    }
+                } else {
+                    self.error = "The notebook is updated. Temporary file cleanup will be retried on launch."
+                }
                 synchronizeLiveReMarkableCapture(id: capture.id); objectWillChange.send()
             } else {
-                try? await finishReMarkableReplacementOffMain(journal, committed: false)
-                try? FileManager.default.removeItem(at: journalURL)
+                do {
+                    try await finishReMarkableReplacementOffMain(journal, committed: false)
+                    try FileManager.default.removeItem(at: journalURL)
+                } catch {
+                    self.error = "An interrupted notebook update was preserved for recovery when DaBin opens."
+                }
                 throw error
             }
         }
@@ -444,11 +476,17 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         }
     }
 
+    private enum ReMarkableCleanupVerification: Sendable {
+        case absent
+        case file(OriginalFileStorage.VerifiedRevision)
+    }
+
     private func finishReMarkableReplacementOffMain(_ receipt: ReMarkableReplacementReceipt, committed: Bool) async throws {
         let obsolete = try safeURL(committed ? receipt.oldPath : receipt.newPath)
-        let task = Task.detached(priority: .utility) { () throws -> OriginalVerification? in
-            guard FileManager.default.fileExists(atPath: obsolete.path) else { return nil }
-            return try OriginalFileStorage.verify(obsolete)
+        let verifier = reMarkableCleanupVerifier
+        let task = Task.detached(priority: .utility) { () throws -> ReMarkableCleanupVerification in
+            if let verified = try verifier(obsolete) { return .file(verified) }
+            return .absent
         }
         let verification = try await withTaskCancellationHandler(
             operation: { try await task.value }, onCancel: { task.cancel() })
@@ -456,15 +494,31 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     }
 
     private func finishReMarkableReplacement(_ receipt: ReMarkableReplacementReceipt, committed: Bool,
-                                             verifiedObsolete: OriginalVerification? = nil) throws {
+                                             verifiedObsolete: ReMarkableCleanupVerification? = nil) throws {
         let obsoletePath = committed ? receipt.oldPath : receipt.newPath
         let obsolete = try safeURL(obsoletePath)
         if FileManager.default.fileExists(atPath: obsolete.path) {
             let expected = committed ? receipt.oldSHA256 : receipt.newSHA256
-            guard let expected, try (verifiedObsolete ?? OriginalFileStorage.verify(obsolete)).sha256 == expected else {
+            let verified: OriginalFileStorage.VerifiedRevision
+            if let verifiedObsolete {
+                switch verifiedObsolete {
+                case .file(let value): verified = value
+                case .absent: throw CaptureStoreError.importVerificationFailed
+                }
+            } else {
+                verified = try OriginalFileStorage.verifyWithRevision(obsolete)
+            }
+            guard let expected, verified.verification.sha256 == expected,
+                  try OriginalFileStorage.revisionIfPresent(obsolete) == verified.revision else {
                 throw CaptureStoreError.importVerificationFailed
             }
-            try FileManager.default.removeItem(at: obsolete)
+            // Re-resolve after hashing and require the same inode AND stamps;
+            // a late replacement or in-place edit belongs to its new writer.
+            let checked = try safeURL(obsoletePath)
+            guard try OriginalFileStorage.revisionIfPresent(checked) == verified.revision else {
+                throw CaptureStoreError.importVerificationFailed
+            }
+            try FileManager.default.removeItem(at: checked)
         }
         let staging = try safeURL(receipt.stagingPath)
         if FileManager.default.fileExists(atPath: staging.path) {
@@ -545,6 +599,19 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         }
     }
 
+    /// A watched export commits with the same identity after a restart. Its source
+    /// reader pins the selected directory and verifies the file bytes before commit.
+    func importWatchedExport(_ file: URL, id: UUID, verification: OriginalVerification, project: String?,
+                             receipt: CaptureReceiptContext,
+                             commitGuard: @escaping () -> Bool,
+                             copy: @escaping @Sendable (URL) throws -> Void) async throws -> Capture {
+        let type = UTType(filenameExtension: file.pathExtension)
+        return try await importOriginal(filename: file.lastPathComponent, contentType: type, at: Date(), timeZone: .current,
+                                        source: CaptureSource(filePath: file.path), receipt: receipt, projectName: project,
+                                        parentTask: nil, stableImportID: id, expectedBytes: verification,
+                                        commitGuard: commitGuard, copy: copy)
+    }
+
     /// Authored notes remain one exact text original even when every line is a URL.
     func createNote(text: String, at: Date = Date(), projectName: String? = nil) throws -> Capture {
         try requireManagementReady()
@@ -585,6 +652,16 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         return task
     }
 
+    /// Publish the whole reviewed selection after its single durable metadata save.
+    func insertReviewedTasks(_ tasks: [Capture]) throws {
+        guard !tasks.isEmpty else { return }
+        try requireManagementReady()
+        try failureInjector?(.beforeMetadataSave)
+        try repository.save(tasks)
+        insertCommittedCaptures(tasks)
+        synchronizeArchive(tasks)
+    }
+
     /// Converts in place. Content type and receipt identity stay immutable, so
     /// previews, originals, clipboard copies and reminders retain their meaning.
     func convertToTask(_ capture: Capture) throws {
@@ -592,7 +669,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         guard !capture.isTask else { return }
         let previous = (capture.convertedToTask, capture.isCompleted, capture.updatedAt, capture.parentTaskID)
         // Promoting an attached item makes it independently actionable; nesting tasks is not supported.
-        capture.setParentTaskID(nil)
+        setAttachmentParent(of: capture, to: nil)
         capture.setConvertedToTask(true)
         capture.isCompleted = false
         capture.updatedAt = Date()
@@ -604,7 +681,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             capture.setConvertedToTask(previous.0)
             capture.isCompleted = previous.1
             capture.updatedAt = previous.2
-            capture.setParentTaskID(previous.3)
+            setAttachmentParent(of: capture, to: previous.3)
             throw error
         }
     }
@@ -702,9 +779,9 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             }
         }
         let old = (capture.updatedAt, capture.parentTaskID, capture.taskPlanning)
-        capture.setConvertedToTask(false); capture.setParentTaskID(previousParentID); capture.setTaskPlanning(nil); capture.updatedAt = Date()
+        capture.setConvertedToTask(false); setAttachmentParent(of: capture, to: previousParentID); capture.setTaskPlanning(nil); capture.updatedAt = Date()
         do { try failureInjector?(.beforeMetadataSave); try persist(capture); objectWillChange.send() }
-        catch { capture.setConvertedToTask(true); capture.setParentTaskID(old.1); capture.setTaskPlanning(old.2); capture.updatedAt = old.0; throw error }
+        catch { capture.setConvertedToTask(true); setAttachmentParent(of: capture, to: old.1); capture.setTaskPlanning(old.2); capture.updatedAt = old.0; throw error }
     }
 
     /// A project-filtered reorder preserves the positions of other projects.
@@ -1156,7 +1233,11 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                 }
                 let temporary = try safeURL("Deletions/.\(journal.id.uuidString)-\(UUID().uuidString).pending")
                 do {
-                    try JSONEncoder().encode(journal).write(to: temporary, options: .atomic)
+                    let bytes = try JSONEncoder().encode(journal)
+                    guard bytes.count <= Self.maximumRemovalJournalBytes else {
+                        throw CaptureStoreError.invalidOriginal("The removal recovery receipt exceeds the supported 64 KiB metadata limit. The capture and its originals were kept.")
+                    }
+                    try bytes.write(to: temporary, options: .atomic)
                     try FileManager.default.moveItem(at: temporary, to: journalURL)
                 } catch {
                     try? FileManager.default.removeItem(at: temporary)
@@ -1477,6 +1558,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                                 source: CaptureSource, receipt: CaptureReceiptContext, projectName: String?,
                                 parentTask: Capture?,
                                 voiceMetadata: VoiceCaptionMetadata? = nil, voiceTitle: String? = nil,
+                                stableImportID: UUID? = nil,
                                 aiWork: AIWorkMetadata? = nil, expectedBytes: OriginalVerification? = nil,
                                 commitGuard: @escaping () -> Bool,
                                 copy: @escaping @Sendable (URL) throws -> Void) async throws -> Capture {
@@ -1484,7 +1566,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         let effectiveProject: String?
         if let parentTask { effectiveProject = normalizedProjectName(parentTask.projectName) }
         else { effectiveProject = normalizedProjectName(projectName) }
-        let id = aiWork?.captureID ?? UUID()
+        let id = aiWork?.captureID ?? stableImportID ?? UUID()
         let safeName = CaptureClassifier.storageFilename(filename)
         var journal = ImportJournal(id: id, capturedAt: at, captureDay: CaptureCalendar.dayString(at, timeZone: timeZone),
                                     timeZoneID: timeZone.identifier, utcOffset: timeZone.secondsFromGMT(for: at),
@@ -1492,7 +1574,8 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                                     parentTaskID: parentTask?.id,
                                     projectName: effectiveProject,
                                     voiceMetadata: voiceMetadata, voiceTitle: voiceTitle, aiWork: aiWork,
-                                    captureOriginRaw: receipt.origin.rawValue,
+                                    captureOriginRaw: receipt.origin.compatibleBase,
+                                    fromWatchedExportFolder: receipt.origin == .watchedExport ? true : nil,
                                     automaticActionID: receipt.origin.isAutomatic ? receipt.automaticActionID : nil,
                                     sourceApplicationName: receipt.sourceApplicationName,
                                     sourceApplicationBundleIdentifier: receipt.sourceApplicationBundleIdentifier,
@@ -1507,6 +1590,9 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
         let original = try safeURL(journal.relativePath)
         let journalURL = root.appendingPathComponent("Imports/\(id.uuidString).json")
         let stageDirectory = staging.deletingLastPathComponent()
+        if stableImportID != nil, [original, journalURL, stageDirectory].contains(where: { FileManager.default.fileExists(atPath: $0.path) }) {
+            throw CaptureStoreError.invalidOriginal("An interrupted export is waiting for recovery when DaBin opens.")
+        }
         if let aiWork {
             // The source identity is stable across retries. Only reuse a pre-commit stage when
             // the new receipt can supply the same bytes. Never compensate another import's files.
@@ -1516,7 +1602,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             let hasJournal = FileManager.default.fileExists(atPath: journalURL.path)
             if hasJournal {
                 try OriginalFileStorage.validateRegularFile(journalURL)
-                let pending = try JSONDecoder().decode(ImportJournal.self, from: Data(contentsOf: journalURL))
+                let pending = try JSONDecoder().decode(ImportJournal.self, from: LocalMetadataReader.read(journalURL, maximumBytes: Self.maximumImportJournalBytes))
                 guard pending.phase == "receiving", pending.id == id, pending.aiWork?.matchesReceipt(aiWork) == true,
                       pending.stagingRelativePath == journal.stagingRelativePath,
                       pending.sha256 == journal.sha256, pending.byteCount == journal.byteCount else {
@@ -1531,16 +1617,25 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             }
         }
         var inserted: Capture?
+        var ownedStage: OriginalFileStorage.Identity?
+        var publishedJournal = false
+        var verifiedOriginal: OriginalFileStorage.VerifiedFile?
+        var movedOriginal = false
         var committed = false
         do {
             if aiWork != nil { try archive.ensureDirectory("Staging/\(id.uuidString)") }
             else { try FileManager.default.createDirectory(at: stageDirectory, withIntermediateDirectories: false) }
+            ownedStage = try OriginalFileStorage.identityIfPresent(stageDirectory, directory: true)
+            guard ownedStage != nil else { throw CaptureStoreError.invalidManagedPath }
             try writeJournal(journal, at: journalURL)
+            publishedJournal = true
             try failureInjector?(.beforeCopy)
-            let verification = try await Task.detached(priority: .utility) {
+            let file = try await Task.detached(priority: .utility) {
                 try copy(staging)
-                return try OriginalFileStorage.verify(staging)
+                return try OriginalFileStorage.verifyWithIdentity(staging)
             }.value
+            verifiedOriginal = file
+            let verification = file.verification
             guard expectedBytes == nil || expectedBytes == verification else { throw CaptureStoreError.importVerificationFailed }
             journal.byteCount = verification.byteCount
             journal.sha256 = verification.sha256
@@ -1549,6 +1644,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             try failureInjector?(.afterCopy)
             try archive.ensureDirectory((journal.relativePath as NSString).deletingLastPathComponent)
             try FileManager.default.moveItem(at: staging, to: original)
+            movedOriginal = true
             journal.phase = "moved"
             try writeJournal(journal, at: journalURL)
             try failureInjector?(.afterMove)
@@ -1567,7 +1663,11 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             // An interruption fixture models abrupt process exit, leaving the journal for next launch.
             if case CaptureStoreError.injectedInterruption = error { throw error }
             if !committed {
-                compensateOwnedImport(journal, journalURL: journalURL)
+                if let ownedStage {
+                    compensateOwnedImport(journal, journalURL: journalURL, publishedJournal: publishedJournal,
+                                          ownedStage: ownedStage, verifiedOriginal: verifiedOriginal,
+                                          movedOriginal: movedOriginal)
+                }
                 throw error
             }
             // A committed original remains successful even if housekeeping fails afterwards.
@@ -1968,9 +2068,22 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
 
     /// Excludes the task's original: that content stays on the task itself.
     func attachments(for task: Capture, includingTrashed: Bool = false) -> [Capture] {
-        let records = includingTrashed ? captures + trashedCaptures : captures
-        return records.filter { $0.parentTaskID == task.id }
-            .sorted { $0.capturedAt == $1.capturedAt ? $0.id.uuidString < $1.id.uuidString : $0.capturedAt < $1.capturedAt }
+        let live = liveAttachmentIndex.children(of: task.id) { captures }
+        guard includingTrashed else { return live }
+        let trash = trashAttachmentIndex.children(of: task.id) { trashedCaptures }
+        return CaptureAttachmentIndex.merge(live, trash)
+    }
+
+    /// Every existing-record parent change, including transaction rollback,
+    /// goes through this boundary. Published observers may query synchronously
+    /// before the setter finishes, so invalidate again after it returns.
+    func setAttachmentParent(of capture: Capture, to parentID: UUID?) {
+        guard capture.parentTaskID != parentID else { return }
+        liveAttachmentIndex.invalidate()
+        trashAttachmentIndex.invalidate()
+        capture.setParentTaskID(parentID)
+        liveAttachmentIndex.invalidate()
+        trashAttachmentIndex.invalidate()
     }
 
     /// Callers cancel preview/index/reminder jobs for these records before removing a task.
@@ -1987,12 +2100,12 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             throw CaptureStoreError.invalidOriginal("Choose an independent capture to attach to this task.")
         }
         let previous = (capture.parentTaskID, capture.projectName, capture.updatedAt)
-        capture.setParentTaskID(task.id)
+        setAttachmentParent(of: capture, to: task.id)
         if capture.projectName == nil { capture.projectName = task.projectName }
         capture.updatedAt = Date()
         do { try failureInjector?(.beforeMetadataSave); try persist(capture); objectWillChange.send() }
         catch {
-            capture.setParentTaskID(previous.0)
+            setAttachmentParent(of: capture, to: previous.0)
             capture.projectName = previous.1
             capture.updatedAt = previous.2
             throw error
@@ -2043,7 +2156,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
             do {
                 _ = try safeURL("Deletions/\(url.lastPathComponent)")
                 try OriginalFileStorage.validateRegularFile(url)
-                let journal = try JSONDecoder().decode(CaptureRemovalJournal.self, from: Data(contentsOf: url))
+                let journal = try JSONDecoder().decode(CaptureRemovalJournal.self, from: LocalMetadataReader.read(url, maximumBytes: Self.maximumRemovalJournalBytes))
                 guard url.lastPathComponent == "\(journal.id.uuidString).json" else { throw CaptureStoreError.invalidManagedPath }
                 _ = try journal.ownedPaths()
                 if (captures + trashedCaptures).contains(where: { $0.id == journal.id }) {
@@ -2140,10 +2253,15 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     }
 
     private func writeJournal(_ journal: ImportJournal, at url: URL) throws {
-        try JSONEncoder().encode(journal).write(to: url, options: .atomic)
+        let bytes = try JSONEncoder().encode(journal)
+        guard bytes.count <= Self.maximumImportJournalBytes else {
+            throw CaptureStoreError.invalidOriginal("The import recovery receipt exceeds the supported 16 MiB metadata limit. The source file was not changed.")
+        }
+        try bytes.write(to: url, options: .atomic)
     }
 
     private func model(for journal: ImportJournal) -> Capture {
+        let origin = CaptureOrigin.resolvedRaw(journal.captureOriginRaw, fromWatchedExportFolder: journal.fromWatchedExportFolder)
         let capture = Capture(id: journal.id, capturedAt: journal.capturedAt,
                               timeZone: TimeZone(identifier: journal.timeZoneID) ?? TimeZone(secondsFromGMT: journal.utcOffset) ?? TimeZone(secondsFromGMT: 0)!,
                               kind: journal.kind, attachmentRelativePath: journal.relativePath,
@@ -2153,7 +2271,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                               captureUTCOffsetSeconds: journal.utcOffset,
                               sourceFilePath: journal.sourceFilePath, sourceURL: journal.sourceURL,
                               receipt: CaptureReceiptContext(
-                                origin: CaptureOrigin(rawValue: journal.captureOriginRaw ?? "") ?? .manual,
+                                origin: CaptureOrigin(rawValue: origin) ?? .manual,
                                 automaticActionID: journal.automaticActionID,
                                 sourceApplicationName: journal.sourceApplicationName,
                                 sourceApplicationBundleIdentifier: journal.sourceApplicationBundleIdentifier),
@@ -2169,23 +2287,60 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
     }
 
     private func cleanupCompleted(_ journal: ImportJournal, journalURL: URL) {
-        if let staging = try? safeURL("Staging/\(journal.id.uuidString)") { try? FileManager.default.removeItem(at: staging) }
+        if let staging = try? safeURL("Staging/\(journal.id.uuidString)") {
+            try? removeEmptyImportStage(staging)
+        }
         try? FileManager.default.removeItem(at: journalURL)
     }
 
-    private func compensateOwnedImport(_ journal: ImportJournal, journalURL: URL) {
-        var cleanupFailed = false
-        let imported = ProjectFileArchive.ownsOriginal(journal.relativePath, id: journal.id, day: journal.captureDay,
-            kind: journal.kind, filename: journal.originalFilename)
-            ? journal.relativePath : (journal.relativePath as NSString).deletingLastPathComponent
-        for relative in ["Staging/\(journal.id.uuidString)", imported] {
-            do {
-                let url = try safeURL(relative)
-                if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
-            } catch { cleanupFailed = true }
+    private func removeEmptyImportStage(_ directory: URL) throws {
+        // Remove only the empty staging directory. A concurrent sibling file
+        // or an unknown file left by a prior interruption remains untouched.
+        guard directory.path.withCString({ Darwin.rmdir($0) }) == 0 || errno == ENOENT else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
-        if !cleanupFailed { try? FileManager.default.removeItem(at: journalURL) }
-        else { self.error = "An interrupted import was preserved for recovery. Your existing captures are unchanged." }
+    }
+
+    private func compensateOwnedImport(_ journal: ImportJournal, journalURL: URL,
+                                       publishedJournal: Bool, ownedStage: OriginalFileStorage.Identity,
+                                       verifiedOriginal: OriginalFileStorage.VerifiedFile?, movedOriginal: Bool) {
+        let manager = FileManager.default
+        do {
+            if publishedJournal {
+                // A later launch must not commit an import whose rollback was
+                // interrupted. Leave its receipt until all owned cleanup succeeds.
+                var aborted = journal
+                aborted.phase = "aborted"
+                aborted.byteCount = nil
+                aborted.sha256 = nil
+                try writeJournal(aborted, at: journalURL)
+            }
+            let stage = try safeURL("Staging/\(journal.id.uuidString)")
+            if let currentStage = try OriginalFileStorage.identityIfPresent(stage, directory: true) {
+                guard currentStage == ownedStage else { throw CaptureStoreError.invalidManagedPath }
+                if !movedOriginal {
+                    let stagedFile = try safeURL(journal.stagingRelativePath)
+                    try removeFailedImportFile(stagedFile, matching: verifiedOriginal)
+                }
+                try removeEmptyImportStage(stage)
+            }
+            if movedOriginal {
+                let original = try safeURL(journal.relativePath)
+                try removeFailedImportFile(original, matching: verifiedOriginal)
+            }
+            if publishedJournal { try manager.removeItem(at: journalURL) }
+        } catch {
+            self.error = "An interrupted import was preserved for recovery. Your existing captures are unchanged."
+        }
+    }
+
+    private func removeFailedImportFile(_ url: URL, matching expected: OriginalFileStorage.VerifiedFile?) throws {
+        guard let found = try OriginalFileStorage.identityIfPresent(url) else { return }
+        guard let expected, found == expected.identity, try OriginalFileStorage.verifyWithIdentity(url) == expected,
+              try OriginalFileStorage.identityIfPresent(url) == found else {
+            throw CaptureStoreError.importVerificationFailed
+        }
+        try FileManager.default.removeItem(at: url)
     }
 
     private func recoverInterruptedImports() throws -> Bool {
@@ -2201,7 +2356,7 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                     continue
                 }
                 try OriginalFileStorage.validateRegularFile(journalURL)
-                let journal = try JSONDecoder().decode(ImportJournal.self, from: Data(contentsOf: journalURL))
+                let journal = try JSONDecoder().decode(ImportJournal.self, from: LocalMetadataReader.read(journalURL, maximumBytes: Self.maximumImportJournalBytes))
                 // Treat journal paths as untrusted persisted input; IDs bind ownership and filenames.
                 guard journalURL.lastPathComponent == "\(journal.id.uuidString).json",
                       journal.captureOriginRaw.map({ CaptureOrigin(rawValue: $0) != nil }) ?? true,
@@ -2211,6 +2366,10 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                           captureDay: journal.captureDay, utcOffset: journal.utcOffset, filename: journal.originalFilename, kind: journal.kind),
                       journal.stagingRelativePath == "Staging/\(journal.id.uuidString)/\(CaptureClassifier.storageFilename(journal.originalFilename))" else {
                     throw CaptureStoreError.invalidManagedPath
+                }
+                guard journal.phase != "aborted" else {
+                    warnings.append("A canceled import could not finish cleanup. Its remaining files were preserved.")
+                    continue
                 }
                 let original = try safeURL(journal.relativePath)
                 let staging = try safeURL(journal.stagingRelativePath)
@@ -2244,7 +2403,12 @@ struct CaptureCommentRemovalReceipt: Equatable, Sendable {
                     warnings.append("An incomplete import remains in Staging; its bytes have been preserved.")
                     continue
                 }
-                let candidate = manager.fileExists(atPath: original.path) ? original : staging
+                let hasOriginal = manager.fileExists(atPath: original.path)
+                let hasStaging = manager.fileExists(atPath: staging.path)
+                // A move on the archive volume cannot leave both files.
+                // Matching bytes alone do not make a destination collision ours.
+                guard !(hasOriginal && hasStaging) else { throw CaptureStoreError.importVerificationFailed }
+                let candidate = hasOriginal ? original : staging
                 let verification = try OriginalFileStorage.verify(candidate)
                 guard verification.byteCount == expectedSize, verification.sha256 == expectedHash else {
                     throw CaptureStoreError.importVerificationFailed

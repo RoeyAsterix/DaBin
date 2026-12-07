@@ -8,6 +8,8 @@ struct NewTaskScreen: View {
     @FocusState private var textFocused: Bool
     @State private var planningExpanded = false
     @State private var reminderExpanded = false
+    @State private var projectPickerPresented = false
+    @FocusState private var projectPickerFocused: Bool
 
     private var isEmpty: Bool { draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -32,9 +34,8 @@ struct NewTaskScreen: View {
                         TextEditor(text: $draft.text)
                             .background(NavigationEditorRegion(target: .newTask))
                             .font(.system(size: zoom.fontSize(18), weight: .medium, design: .rounded)).scrollContentBackground(.hidden)
-                            .padding(zoom.value(8)).frame(height: zoom.value(82)).background(Palette.surface)
+                            .padding(zoom.value(8)).frame(height: zoom.value(82)).background(Palette.soft.opacity(0.55))
                             .clipShape(RoundedRectangle(cornerRadius: 11))
-                            .overlay(RoundedRectangle(cornerRadius: 11).stroke(Palette.line))
                             .focused($textFocused).accessibilityLabel("Task text")
                             .onChange(of: draft.text) { _, _ in draft.message = nil }
                     }
@@ -60,12 +61,12 @@ struct NewTaskScreen: View {
                         Text(message).font(.system(size: 12)).foregroundStyle(Palette.task)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                }.padding(.horizontal, 16).padding(.bottom, 14)
+                }.frame(maxWidth: 780, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.bottom, 10)
+                    .frame(maxWidth: .infinity)
             }
             HStack(spacing: 10) {
-                DaBinMenu(.projectChoice) {
-                    DaBinMenuAction("Manage projects…") { state.presentProjectManagement(project: state.newTaskProject) }
-                } label: {
+                Button { projectPickerPresented.toggle() } label: {
                     HStack(spacing: 5) {
                         Label(state.newTaskProject ?? "Unfiled", systemImage: state.newTaskProject == nil ? "tray" : "folder")
                             .lineLimit(2)
@@ -73,17 +74,26 @@ struct NewTaskScreen: View {
                             .accessibilityHidden(true)
                     }.font(.system(size: 11)).foregroundStyle(Palette.muted).frame(minHeight: 32)
                         .contentShape(Rectangle())
-                }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                }.buttonStyle(DaBinActionButtonStyle(compact: true))
+                    .focused($projectPickerFocused)
                     .accessibilityIdentifier("new-task-project-menu")
                     .accessibilityLabel("Save task to \(state.newTaskProject ?? "Unfiled")")
                     .buddyHelp("Save task to \(state.newTaskProject ?? "Unfiled")")
+                    .daBinPopover(isPresented: $projectPickerPresented, arrowEdge: .bottom,
+                        floatingChoices: true, handlesMenuKeys: true) {
+                        ProjectPickerPanel(state: state, selectedProject: state.newTaskProject,
+                            onSelect: { project, _ in try state.chooseNewTaskProject(project) },
+                            onDismiss: { projectPickerPresented = false; projectPickerFocused = true })
+                            .hoverTooltips()
+                    }
                 Spacer(minLength: 0)
-                Button("Cancel") { state.cancelNewTask() }.buttonStyle(.bordered)
-                Button("Add task") { state.saveNewTask() }.buttonStyle(.borderedProminent)
+                Button("Cancel") { state.cancelNewTask() }.buttonStyle(DaBinActionButtonStyle(compact: true))
+                Button("Add task") { state.saveNewTask() }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                     .disabled(isEmpty || !draft.planning.isValid
                         || !ChecklistDraftPolicy.isValid(draft.pendingChecklistText, planning: draft.planning))
                     .keyboardShortcut(.return, modifiers: .command)
-            }.controlSize(.regular).padding(13)
+            }.controlSize(.regular).frame(maxWidth: 780).padding(.horizontal, 16).padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
                 .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
         }.onAppear { textFocused = true }
     }

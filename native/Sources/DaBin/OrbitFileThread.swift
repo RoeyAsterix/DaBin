@@ -81,12 +81,18 @@ struct OrbitFileThreadContents {
     @Binding var disclosure: OrbitFileThreadDisclosure
     var producingConnectionGroup: String? = nil
     @ViewBuilder let fileCard: (Capture) -> FileCard
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var expandedPrompts = Set<String>()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            section(contents.producing, label: "Producing prompt", outputLabel: "Also from this turn", externalGroup: producingConnectionGroup)
+            if producingConnectionGroup != nil && contents.producing.totalFiles == 0
+                && contents.earlierCount == 0 && contents.laterCount == 0 && contents.otherCount == 0 {
+                Text("No other saved files or turns in this view.")
+                    .daBinFont(13).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("orbit-file-thread-empty-" + contents.anchorID.uuidString)
+            }
+            // Projects keeps this prompt above its anchor even while history is
+            // closed. Reuse that connection for siblings without repeating it.
+            section(contents.producing, label: "Your prompt", outputLabel: "Also from this turn", externalGroup: producingConnectionGroup)
             if contents.earlierCount > 0 {
                 Divider()
                 Text("Earlier saved turns").daBinFont(11, weight: .semibold).foregroundStyle(Palette.muted)
@@ -116,7 +122,6 @@ struct OrbitFileThreadContents {
         }
         .buttonStyle(DaBinActionButtonStyle(compact: true))
         .padding(.trailing, 4).padding(.vertical, 10)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: expandedPrompts)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Saved thread for this file")
         .accessibilityIdentifier("orbit-file-thread-" + contents.anchorID.uuidString)
@@ -126,7 +131,7 @@ struct OrbitFileThreadContents {
                                       externalGroup: String? = nil) -> some View {
         let group = externalGroup ?? "orbit-turn-" + contents.anchorID.uuidString + "-" + value.id
         if externalGroup != nil {
-            sectionContent(value, label: label, outputLabel: outputLabel, group: group)
+            sectionContent(value, label: label, outputLabel: outputLabel, group: group, showsPrompt: false)
         } else {
             OrbitConnectedThread(id: group, tint: tint) {
                 sectionContent(value, label: label, outputLabel: outputLabel, group: group)
@@ -135,33 +140,16 @@ struct OrbitFileThreadContents {
     }
 
     private func sectionContent(_ value: OrbitFileThreadContents.Section, label: String,
-                                outputLabel: String, group: String) -> some View {
+                                outputLabel: String, group: String, showsPrompt: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(label).fontWeight(.semibold)
-                    Spacer(minLength: 2)
-                    Text(verbatim: value.source)
-                }.daBinFont(11).foregroundStyle(Palette.muted)
-                if value.prompt.isEmpty {
-                    Text("No producing prompt was saved for this exchange.").daBinFont(13).foregroundStyle(Palette.muted)
-                } else {
-                    Text(verbatim: value.prompt).daBinFont(13).textSelection(.enabled)
-                        .lineLimit(expandedPrompts.contains(value.id) ? nil : 5)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(expandedPrompts.contains(value.id) ? "Collapse prompt" : "Read full prompt") {
-                        if !expandedPrompts.insert(value.id).inserted { expandedPrompts.remove(value.id) }
-                    }.buttonStyle(DaBinActionButtonStyle(compact: true))
-                }
-                Text(verbatim: value.receipt).daBinFont(11).foregroundStyle(Palette.muted)
+            if showsPrompt {
+                OrbitPromptCard(prompt: value.prompt, source: value.source, tint: tint,
+                    identifier: "orbit-file-thread-turn-" + contents.anchorID.uuidString + "-" + value.id,
+                    title: label, receipt: value.receipt)
+                    .id(value.id)
+                    .orbitThreadEndpoint(group: value.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : group,
+                                         id: "prompt-" + value.id, role: .prompt)
             }
-            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(tint.opacity(0.25)).allowsHitTesting(false))
-            .orbitThreadEndpoint(group: value.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : group,
-                                 id: "prompt-" + value.id, role: .prompt)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("orbit-file-thread-turn-" + contents.anchorID.uuidString + "-" + value.id)
             if !value.files.isEmpty {
                 Text(outputLabel).daBinFont(11, weight: .medium).foregroundStyle(Palette.muted).padding(.top, 3)
                 ForEach(value.files) { file in

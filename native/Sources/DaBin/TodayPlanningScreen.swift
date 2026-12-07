@@ -7,6 +7,8 @@ struct TodayPlanningScreen: View {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var state: AppState
+    @AppStorage(LocalAssistancePreference.enabledKey) private var assistanceEnabled = true
+    @State private var showsTaskActionPicker = false
     private var scope: String {
         get { state.todayPlanningScope }
         nonmutating set { state.todayPlanningScope = newValue }
@@ -17,7 +19,7 @@ struct TodayPlanningScreen: View {
     }
     var body: some View {
         let groups = state.taskPageSections.sections(for: scope)
-        let orbit = workspaceStyle == .orbit
+        let orbit = workspaceStyle.usesOrbitBehavior
         let projects = orbit ? TaskPageSections.projects(in: groups, workspace: state.workspace.snapshot) : []
         let items = orbit ? projects.filter { !state.collapsedTaskProjectKeys.contains($0.id) }.flatMap(\.items)
                           : groups.flatMap(\.items)
@@ -62,7 +64,7 @@ struct TodayPlanningScreen: View {
                 LazyVStack(alignment: .leading, spacing: zoom.value(9)) {
                     if groups.isEmpty {
                         emptyState
-                    } else if workspaceStyle == .orbit {
+                    } else if workspaceStyle.usesOrbitBehavior {
                         ForEach(projects) { project in
                             projectSection(project, showsPane: showsPane)
                         }
@@ -152,6 +154,13 @@ struct TodayPlanningScreen: View {
                 .frame(maxWidth: .infinity).layoutPriority(1)
                 .accessibilityElement(children: .contain).accessibilityLabel("Task views")
                 .accessibilityIdentifier("task-view-scope")
+            if assistanceEnabled {
+                TaskActionEntryButton(action: { showsTaskActionPicker = true }, iconOnly: true)
+                    .sheet(isPresented: $showsTaskActionPicker) {
+                        TaskActionSourcePicker(state: state, scope: .init(project: state.libraryProject,
+                                                                           unfiledOnly: state.workspace.explorerUnfiledOnly))
+                    }
+            }
             if workspaceStyle == .classic { Spacer(minLength: 0) }
         }.accessibilityElement(children: .contain).accessibilityLabel("Task controls")
             .accessibilityIdentifier("today-toolbar")

@@ -48,7 +48,7 @@ struct ProjectTaskConversionReceipt {
         }
         for (item, entry) in zip(changed, entries) {
             item.projectName = entry.promotedProject
-            item.setParentTaskID(nil)
+            setAttachmentParent(of: item, to: nil)
             item.setConvertedToTask(true)
             item.isCompleted = false
             item.updatedAt = revision
@@ -57,7 +57,7 @@ struct ProjectTaskConversionReceipt {
             try failureInjector?(.beforeMetadataSave)
             try save(captures: changed)
         } catch {
-            for (item, fields) in zip(changed, before) { fields.restore(item) }
+            for (item, fields) in zip(changed, before) { fields.restore(item, in: self) }
             throw error
         }
         return ProjectTaskConversionReceipt(entries: entries)
@@ -77,7 +77,7 @@ struct ProjectTaskConversionReceipt {
         let now = Date()
         for (item, entry) in zip(items, receipt.entries) {
             item.setConvertedToTask(false)
-            item.setParentTaskID(entry.parentID)
+            setAttachmentParent(of: item, to: entry.parentID)
             item.projectName = entry.projectName
             item.isCompleted = entry.completed
             item.updatedAt = now
@@ -86,7 +86,7 @@ struct ProjectTaskConversionReceipt {
             try failureInjector?(.beforeMetadataSave)
             try save(captures: items)
         } catch {
-            for (item, fields) in zip(items, before) { fields.restore(item) }
+            for (item, fields) in zip(items, before) { fields.restore(item, in: self) }
             throw error
         }
     }
@@ -123,8 +123,8 @@ struct ProjectTaskConversionReceipt {
         promoted = item.convertedToTask; completed = item.isCompleted
         parentID = item.parentTaskID; projectName = item.projectName; updatedAt = item.updatedAt
     }
-    func restore(_ item: Capture) {
+    func restore(_ item: Capture, in store: CaptureStore) {
         item.setConvertedToTask(promoted); item.isCompleted = completed
-        item.setParentTaskID(parentID); item.projectName = projectName; item.updatedAt = updatedAt
+        store.setAttachmentParent(of: item, to: parentID); item.projectName = projectName; item.updatedAt = updatedAt
     }
 }

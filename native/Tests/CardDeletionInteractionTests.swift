@@ -582,34 +582,32 @@ import SwiftUI
         state.openCapture(task.id, focus: "comment")
         guard let draft = state.selectedDraft else { throw failure("Task comment fixture requires its owned draft") }
         draft.title = "Uncommitted task title stays local"
-        draft.commentComposer = "Unposted task reply survives hiding and Undo"
+        draft.commentComposer = "Unposted task reply survives reminder editing and Undo"
         try await mount(TaskDetailContent(state: state, capture: task, draft: draft), in: host)
         try await press("delete-comment-" + entry.id.uuidString, in: host)
         try await answer("Delete comment", host: host)
         try expect(!task.commentThread.contains { $0.id == entry.id },
             "Real task comment confirmation deletes only its exact saved reply")
         _ = try await find("capture-undo-comment-delete", in: host)
-        try await press("capture-close-comment-composer", in: host)
-        try expect(!nodes(in: host, includeSubviews: false).contains { $0.identifier == "capture-comment-composer" }
+        try expect(nodes(in: host, includeSubviews: false).contains { $0.identifier == "capture-comment-composer" }
             && nodes(in: host, includeSubviews: false).contains { $0.identifier == "detail-pane-comments" }
             && nodes(in: host, includeSubviews: false).contains { $0.identifier == "capture-undo-comment-delete" },
-            "Closing the task composer hides its editor while inline Comments and deletion Undo remain accessible")
+            "Task Comments keeps its input and deletion Undo accessible together")
         try await press("detail-section-reminder", in: host)
-        try await press("detail-section-comments", in: host)
         let reminder = try await find("detail-section-reminder", in: host)
         try expect(reminder.valueText.hasPrefix("Expanded."),
-            "Continuing the task comment leaves the independent Reminder expanded")
+            "The task comment input and independent Reminder can remain open together")
         try await revealTaskControl("reminder-preset-15", in: host)
         try await revealTaskControl("capture-undo-comment-delete", in: host)
         try await press("capture-undo-comment-delete", in: host)
         try expect(task.commentThread == [entry] && task.title == "Fictional task comment recovery"
             && draft.title == "Uncommitted task title stays local"
-            && draft.commentComposer == "Unposted task reply survives hiding and Undo",
-            "Task Comments retains its Undo receipt across hiding/continuing the composer and restores the exact reply without committing drafts")
+            && draft.commentComposer == "Unposted task reply survives reminder editing and Undo",
+            "Task Comments retains its Undo receipt across Reminder navigation and restores the exact reply without committing drafts")
         _ = try await find("capture-comment-card-" + entry.id.uuidString, in: host)
         try expect(!nodes(in: host).contains { $0.identifier == "capture-undo-comment-delete" },
             "Successful task comment Undo removes the consumed receipt")
-        try snapshot(host, name: "task-comment-undo-after-composer-hide")
+        try snapshot(host, name: "task-comment-undo-with-persistent-composer")
     }
 
     private static func groupChecks(state: AppState, host: NSHostingView<AnyView>) async throws {

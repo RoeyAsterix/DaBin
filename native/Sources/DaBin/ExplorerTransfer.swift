@@ -664,6 +664,7 @@ final class ExplorerCaptureController: ObservableObject {
         guard let state else { return }
         let errors = failures
         state.didCapture(captures)
+        state.recordManualFiles(captures)
         let affected = captures + moved
         // InputService owns accepted destinations, including late promises
         // remapped by project management. Never reapply a stale closure value.

@@ -34,14 +34,14 @@ struct OrbitProjectGroup: Identifiable {
 
         let acceptsNotes = (state.filter == .all || state.filter == .text)
             && workspace.sourceApplication == nil && workspace.originFilter == .all
-        let unfiltered = state.filter == .all && workspace.dateFilter == .anytime
+        let unfiltered = state.filter == .all && !workspace.hasDateFilter
             && workspace.sourceApplication == nil && workspace.originFilter == .all
         let groups: [Self] = projects.compactMap { project in
             let items = (grouped[project] ?? []).map(ProjectWorkspaceItem.capture)
             let shown = ProjectWorkspaceItem.showingLatestDeliverables(items).compactMap(\.capture)
             let note = workspace.snapshot.scratchpads[WorkspaceSnapshot.projectKey(project)].flatMap { note -> WorkspaceScratchpad? in
                 guard acceptsNotes, !note.text.isEmpty, !workspace.isNoteArchived(project: project),
-                      workspace.dateFilter.includes(CaptureCalendar.dayString(note.updatedAt)) else { return nil }
+                      workspace.includesDate(CaptureCalendar.dayString(note.updatedAt)) else { return nil }
                 return note
             }
             guard !shown.isEmpty || note != nil || (unfiltered && project != nil) else { return nil }
@@ -59,7 +59,7 @@ struct OrbitProjectGroup: Identifiable {
                 && (!(workspace.explorerUnfiledOnly && state.libraryProject == nil) || project == nil)
                 && state.filter.includes(capture)
                 && (workspace.sourceApplication == nil || WorkspaceQuery.sourceName(capture) == workspace.sourceApplication)
-                && workspace.dateFilter.includes(capture.captureDay)
+                && workspace.includesDate(capture.captureDay)
                 && workspace.originFilter.includes(capture.captureOrigin)
         }
         let eligibleGroups = Dictionary(grouping: visible + context) { capture in
@@ -219,7 +219,7 @@ struct OrbitProjectGroup: Identifiable {
                         .buddyHelp("Open project notes")
                     }
                     Button {
-                        if state.navigateProject(group.project, unfiledOnly: group.project == nil) { workspace.showsOrbitProjectBoard = false }
+                        state.navigateProject(group.project, unfiledOnly: group.project == nil, openContents: true)
                     } label: {
                         Image(systemName: "folder").frame(width: 32, height: 32).contentShape(Rectangle())
                     }
@@ -236,10 +236,19 @@ struct OrbitProjectGroup: Identifiable {
                         let connected = thread?.anchorID == item.id
                         let producingGroup = "orbit-producing-" + item.id.uuidString
                         OrbitConnectedThread(id: producingGroup, tint: connectorInk, enabled: OrbitFileThreadContents.supports(item)) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                fileCard(item, color: color, expanded: expanded, shown: shown, allowsThread: true)
-                                    .orbitThreadEndpoint(group: connected ? producingGroup : nil, id: item.id.uuidString, role: .output)
-                                    .orbitProjectLineEndpoint(group: group.id, id: item.id.uuidString, role: .card)
+                            VStack(alignment: .leading, spacing: 8) {
+                                if OrbitFileThreadContents.supports(item), let work = item.aiWork {
+                                    OrbitPromptCard(prompt: work.prompt, source: work.source, tint: connectorInk,
+                                        identifier: "orbit-file-thread-turn-" + item.id.uuidString + "-" + work.turnID)
+                                        .id(item.id)
+                                        .orbitThreadEndpoint(group: work.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : producingGroup,
+                                                             id: "prompt-" + work.turnID, role: .prompt)
+                                        .orbitProjectLineEndpoint(group: group.id, id: item.id.uuidString, role: .card)
+                                }
+                                let card = fileCard(item, color: color, expanded: expanded, shown: shown, allowsThread: true)
+                                    .orbitThreadEndpoint(group: producingGroup, id: item.id.uuidString, role: .output)
+                                if OrbitFileThreadContents.supports(item) { card }
+                                else { card.orbitProjectLineEndpoint(group: group.id, id: item.id.uuidString, role: .card) }
                                 if let thread, connected {
                                     OrbitFileThread(contents: thread, tint: connectorInk, disclosure: $threadDisclosure,
                                                     producingConnectionGroup: producingGroup) { child in
@@ -295,6 +304,7 @@ struct OrbitProjectGroup: Identifiable {
             else {
                 workspace.selectedCaptureID = id
                 openThreadID = id; threadDisclosure = OrbitFileThreadDisclosure()
+                if let item = state.store.currentCapture(id: id) { state.recordAgentAction(item, kind: .reviewed) }
             }
         }
     }

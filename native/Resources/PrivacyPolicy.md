@@ -1,12 +1,16 @@
 # DaBin privacy & your data
 
-Updated 21 November 2026
+Updated 7 December 2026
 
 ## Your daily board stays on your Mac
 
 DaBin saves the content you choose to paste, drop or type: text, links, files, tasks, comments and reminders. If you separately enable Auto Capture, it can also save later clipboard changes and new image files from a folder you authorize as your screenshot location. DaBin keeps capture time, any available source path or URL, best-effort source-application information for automatic captures, and local preview information. These help you find your work again. Original files stay at their source; DaBin keeps its own copies.
 
 DaBin has no account, cloud sync, ads or developer analytics. The developer does not receive your captures or searches. Text recognition and transcription run on your Mac. DaBin does not track you across apps or websites.
+
+## Optional Apple Intelligence assistance
+
+When you choose Catch me up, Find actions or Draft with Apple Intelligence, DaBin passes short excerpts of the relevant saved items to Apple’s on-device language model. The model runs on this Mac. DaBin keeps source links with the result so you can review the saved work. You choose which tasks to add, which files to include in a handoff and whether to use the suggested brief. You can turn these controls off in Settings → AI Tools → Local assistance.
 
 ## Local text recognition and search
 
@@ -58,13 +62,21 @@ Models are kept in VoiceModels inside the DaBin data folder; helper scratch audi
 
 ## Optional AI work import
 
-Choose **Connect Codex** in Settings → Capture → AI work. macOS asks you to select your local Codex sessions folder and DaBin keeps a read-only bookmark. DaBin reads local workspace paths, conversation identifiers and titles or a short opening prompt to build the project and chat picker. Choose a workspace, all its chats or individual chats, a date scope, and a destination in DaBin. Each connected project has its own chat selection and destination.
+Opening Settings → AI Tools checks for supported installed apps and the expected Codex sessions folder. Discovery uses local app and folder metadata. When local assistance is enabled and available, DaBin can also ask Apple Intelligence to identify additional AI apps using public app metadata, such as app names, from the Applications folders on this Mac. The on-device model can suggest a setup action using the detected tools. Paths, chats and file contents stay out of these model requests. Discovery does not create a connection.
+
+Choose **Connect Codex** in Settings → AI Tools. macOS asks you to select your local Codex sessions folder and DaBin keeps a read-only bookmark. DaBin reads local workspace paths, conversation identifiers and titles or a short opening prompt to build the project and chat picker. Choose a workspace, all its chats or individual chats, a date scope, and a destination in DaBin. Each connected project has its own chat selection and destination.
 
 DaBin saves completed user prompts, available final replies, conversation and turn identifiers, dates, reported file changes, explicit output references, and historical file contents when present in the record. It saves the names of MCP servers associated with an exchange. Internal model reasoning, tool arguments and tool results are excluded. You can search the saved exchanges offline. Opening the original chat reads visible user and assistant messages, including progress updates, from the connected local history within your selection. A current file revealed in Finder can differ from the saved version. Codex operates under its own account and data settings.
 
 DaBin watches for changes while open and catches up when it reopens. **All chats** includes future chats in that workspace. **Pause capture** defers imports until you resume. You can stop syncing individual projects or disconnect Codex and remove its history bookmark. Previously saved captures remain in your archive. Older activity-export connections can switch to automatic capture.
 
 **Import Claude chats** reads a data export you select on your Mac. You choose which conversations to save. DaBin stores their visible prompts, replies, dates, conversation identifiers and any MCP server names identified by tool calls in the export. It copies files you explicitly attach to an exchange.
+
+DaBin checks a few named export locations and can look for recognizable export folders inside a folder you choose. Discovery uses folder and file names. Choose a result to grant read-only access to that export folder. You can preview and import files once, or choose a project and enable watching. A watch saves new and changed supported files from the top level of the connected folder, including changes it finds when DaBin reopens. Disconnect removes the grant. Saved copies stay in your archive until you remove them.
+
+In AI Tools you can also review MCP servers declared by supported apps. A configured server and a server recorded in a project’s imported work are labeled separately. DaBin reads the configuration you authorize locally. Server commands and credentials stay out of Apple Intelligence requests.
+
+For supported public HTTPS servers, choosing to list tools sends a technical request to the displayed server. That server receives your IP address and the MCP protocol messages needed to return its tool catalog. DaBin sends no project contents or saved account credentials and does not invoke any listed tool. Other connections can be managed in the original AI app.
 
 **Save Figma Make work** stores the editor link, text, date, optional file and any MCP server names you supply. Opening the editor link takes you to Figma. Importing either source takes place locally without signing in to Claude or Figma through DaBin. Items you select for a project ZIP include their saved conversation text, MCP server names when present, and attachments.
 

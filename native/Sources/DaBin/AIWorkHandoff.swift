@@ -113,6 +113,8 @@ struct AIWorkHandoffDraft {
     @State private var error: String?
     @State private var plan: HandoffExportPlan?
     @State private var selected = Set<UUID>()
+    @State private var assistedBriefs = HandoffScopedBriefs()
+    @AppStorage(LocalAssistancePreference.enabledKey) private var assistanceEnabled = true
     @State private var exporting = false
     @State private var activePresentation: UUID?
     let candidates: [HandoffExportCandidate]
@@ -153,6 +155,13 @@ struct AIWorkHandoffDraft {
             ScrollView {
               VStack(alignment: .leading, spacing: 14) {
                 if !candidates.isEmpty { fileReview }
+                if assistanceEnabled, let plan {
+                    HandoffAssistance(plan: plan, context: .init(scope: briefScope, constraints: draft.constraints,
+                        nextAction: draft.nextQuestion, existingBrief: briefField.wrappedValue)) { suggestion in
+                        assistedBriefs[briefScope] = suggestion
+                        preview = false
+                    }.disabled(exporting)
+                }
                 if preview {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(candidates.isEmpty ? "Brief" : "Handoff.txt").font(.headline)
@@ -165,7 +174,7 @@ struct AIWorkHandoffDraft {
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Prompt excerpt / brief").font(.headline)
-                        TextEditor(text: $draft.brief).font(.body).frame(minHeight: 62)
+                        TextEditor(text: briefField).font(.body).frame(minHeight: 62)
                             .accessibilityLabel("Brief").accessibilityIdentifier("ai-handoff-brief")
                             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.secondary.opacity(0.25)))
                         Text("Constraints to keep").font(.headline)
@@ -201,9 +210,10 @@ struct AIWorkHandoffDraft {
                 if !candidates.isEmpty {
                     Button(exporting ? "Saving…" : "Save ZIP…", action: exportFiles)
                         .disabled(exporting || plan == nil || selected.isEmpty)
+                        .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                         .keyboardShortcut(.defaultAction).accessibilityIdentifier("ai-handoff-export")
                 }
-            }
+            }.buttonStyle(DaBinActionButtonStyle(compact: true))
         }.padding(18).frame(minWidth: 326, idealWidth: 490, minHeight: 340, idealHeight: 620)
             .background(Palette.surface)
             .daBinBubbleMenuHost()
@@ -225,9 +235,26 @@ struct AIWorkHandoffDraft {
             }
     }
 
+    private var briefScope: HandoffBriefScope {
+        HandoffBriefScope(selected: selected, includeApproval: draft.includeApproval)
+    }
+
+    private var briefField: Binding<String> {
+        Binding(get: { assistedBriefs[briefScope] ?? draft.brief }, set: { value in
+            if assistedBriefs[briefScope] != nil { assistedBriefs[briefScope] = value }
+            else { draft.brief = value }
+        })
+    }
+
+    private var effectiveDraft: AIWorkHandoffDraft {
+        var result = draft
+        result.brief = briefField.wrappedValue
+        return result
+    }
+
     private var reviewedText: String {
-        guard let plan else { return draft.text }
-        return draft.text + "\n\nFiles reviewed\n" + plan.summary(selected: selected, includeApproval: draft.includeApproval)
+        guard let plan else { return effectiveDraft.text }
+        return effectiveDraft.text + "\n\nFiles reviewed\n" + plan.summary(selected: selected, includeApproval: draft.includeApproval)
     }
 
     private var fileReview: some View {
@@ -275,7 +302,7 @@ struct AIWorkHandoffDraft {
 
     private func exportFiles() {
         guard let plan, let presentation = activePresentation, !selected.isEmpty, !exporting else { return }
-        let entries = plan.entries(selected: selected, brief: draft.text, includeApproval: draft.includeApproval)
+        let entries = plan.entries(selected: selected, brief: effectiveDraft.text, includeApproval: draft.includeApproval)
         let count = selected.count
         exporting = true
         error = nil

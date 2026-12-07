@@ -38,7 +38,104 @@ import CryptoKit
         try await trashJournalRecovery(root.appendingPathComponent("journals"))
         try await backupRoundTrip(root.appendingPathComponent("backups"))
         try await unknownImportReceipt(root.appendingPathComponent("unknown-receipt"))
+        try await boundedRecoveryReceipts(root.appendingPathComponent("bounded-receipts"))
+        try await boundedReceiptWrites(root.appendingPathComponent("bounded-writes"))
         print("PASS: \(checks) recoverable-trash and archive backup/restore assertions")
+    }
+
+    @MainActor private static func boundedReceiptWrites(_ root: URL) async throws {
+        let importStore = try CaptureStore(root: root.appendingPathComponent("import"))
+        let original = Data("An oversized recovery receipt never admits this original".utf8)
+        let receipt = CaptureReceiptContext(origin: .manual, automaticActionID: nil,
+            sourceApplicationName: String(repeating: "x", count: CaptureStore.maximumImportJournalBytes),
+            sourceApplicationBundleIdentifier: nil)
+        var importRejected = false
+        do { _ = try await importStore.importData(original, filename: "kept.txt", receipt: receipt) }
+        catch { importRejected = error.localizedDescription.contains("16 MiB") }
+        try expect(importRejected && importStore.captures.isEmpty
+            && (try files.contentsOfDirectory(atPath: importStore.root.appendingPathComponent("Imports").path)).isEmpty
+            && (try files.contentsOfDirectory(atPath: importStore.root.appendingPathComponent("Staging").path)).isEmpty,
+            "An oversized encoded import receipt is rejected before copying, without publishing unreadable recovery data")
+
+        let removalStore = try CaptureStore(root: root.appendingPathComponent("removal"))
+        let capture = try await removalStore.importData(original, filename: "kept.txt")
+        // Character-count limits do not bound UTF-8 bytes: this remains one
+        // valid project-name grapheme while requiring an oversized receipt.
+        let project = "a" + String(repeating: "\u{0301}", count: CaptureStore.maximumRemovalJournalBytes)
+        try removalStore.setOrganization(capture, pinned: false, projectName: project)
+        let before = try JSONEncoder().encode(CaptureSnapshot(capture))
+        let managed = removalStore.managedURL(for: capture)!
+        var removalRejected = false
+        do { _ = try removalStore.remove(capture) }
+        catch { removalRejected = error.localizedDescription.contains("64 KiB") }
+        try expect(removalRejected && removalStore.currentCapture(id: capture.id) === capture
+            && (try JSONEncoder().encode(CaptureSnapshot(capture))) == before
+            && (try contents(managed)) == original
+            && (try files.contentsOfDirectory(atPath: removalStore.root.appendingPathComponent("Deletions").path)).isEmpty,
+            "An oversized encoded removal receipt cannot delete metadata, originals or publish an unreadable intent")
+    }
+
+    @MainActor private static func boundedRecoveryReceipts(_ root: URL) async throws {
+        for kind in ["import", "removal"] {
+            let limit = kind == "import" ? CaptureStore.maximumImportJournalBytes : CaptureStore.maximumRemovalJournalBytes
+            for mode in ["exact", "over", "sparse"] {
+                let folder = root.appendingPathComponent(kind + "-" + mode)
+                let store = try CaptureStore(root: folder)
+                let original = Data("Fictional original retained across rejected recovery metadata".utf8)
+                let journalURL: URL
+                let staging: URL?
+                if kind == "import" {
+                    store.failureInjector = { if $0 == .afterCopy { throw CaptureStoreError.injectedInterruption } }
+                    do { _ = try await store.importData(original, filename: "bounded.txt") }
+                    catch CaptureStoreError.injectedInterruption {}
+                    let journals = try files.contentsOfDirectory(at: folder.appendingPathComponent("Imports"), includingPropertiesForKeys: nil)
+                    journalURL = journals[0]
+                    let receipt = try JSONDecoder().decode(ImportJournal.self, from: contents(journalURL))
+                    staging = folder.appendingPathComponent(receipt.stagingRelativePath)
+                } else {
+                    let capture = try store.capture(text: "Keep this committed caption")[0]
+                    journalURL = folder.appendingPathComponent("Deletions/" + capture.id.uuidString + ".json")
+                    try JSONEncoder().encode(CaptureRemovalJournal(capture, projectName: nil)).write(to: journalURL)
+                    staging = nil
+                }
+                let encoded = try contents(journalURL)
+                if mode == "sparse" {
+                    let handle = try FileHandle(forWritingTo: journalURL)
+                    try handle.truncate(atOffset: UInt64(limit * 4 + 1))
+                    try handle.close()
+                } else {
+                    var padded = encoded
+                    padded.append(Data(repeating: 0x20, count: limit + (mode == "over" ? 1 : 0) - encoded.count))
+                    try padded.write(to: journalURL)
+                }
+                let before = try files.attributesOfItem(atPath: journalURL.path)
+                let reopened = try CaptureStore(root: folder, repairArchiveOnOpen: false)
+                if mode == "exact" {
+                    try expect(!files.fileExists(atPath: journalURL.path),
+                        "Exact-limit \(kind) metadata still completes its existing recovery path")
+                    try expect(reopened.captures.count == 1,
+                        "Exact-limit \(kind) recovery retains exactly its durable capture")
+                    if kind == "import" {
+                        try expect(try contents(reopened.managedURL(for: reopened.captures[0])!) == original,
+                            "Exact-limit import recovery retains the verified original")
+                    }
+                } else {
+                    let after = try files.attributesOfItem(atPath: journalURL.path)
+                    let handle = try FileHandle(forReadingFrom: journalURL)
+                    let prefix = try handle.read(upToCount: encoded.count)
+                    try handle.close()
+                    try expect(before[.systemFileNumber] as? NSNumber == after[.systemFileNumber] as? NSNumber
+                        && before[.size] as? NSNumber == after[.size] as? NSNumber && prefix == encoded,
+                        "\(mode) \(kind) metadata is rejected without changing its inode, size or original bytes")
+                    try expect(reopened.error != nil && reopened.captures.count == (kind == "import" ? 0 : 1),
+                        "\(mode) \(kind) metadata reports recovery failure without committing or deleting a capture")
+                    if let staging {
+                        try expect(try contents(staging) == original,
+                            "Rejected \(mode) import metadata preserves its only staged original")
+                    }
+                }
+            }
+        }
     }
 
     @MainActor private static func unknownImportReceipt(_ root: URL) async throws {

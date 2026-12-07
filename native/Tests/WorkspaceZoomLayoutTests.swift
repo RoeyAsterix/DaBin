@@ -270,19 +270,44 @@ private struct ZoomCardContentRegion {
         let root = cardNodes(in: host)
         try expect(root.contains { $0.identifier == "bubble-action-menu" }, "More attaches the native Bubble command list")
         let commands = try menuNodes()
-        for name in primary { _ = try option(name, in: commands) }
-        let branch = try option("More actions", in: commands)
-        try expect(branch.perform("accessibilityPerformPress"), "The card opens its secondary actions")
-        await settle()
-        let child = try menuNodes()
-        for name in secondary { _ = try option(name, in: child) }
+        let required = primary + secondary
+        let editCommands = ["Comments…", "Add reminder", "Set focus time", "Plan for today"]
+        let organizeCommands = ["Move up", "Move down"]
+        let fileCommands = ["Source and file details"]
+        for name in required where !(editCommands + organizeCommands + fileCommands).contains(name) {
+            _ = try option(name, in: commands)
+        }
+        func openSection(_ section: String) async throws -> [ZoomLayoutAX] {
+            let current = try menuNodes()
+            guard let branch = current.first(where: { $0.identifier == "capture-menu-" + section + "-" + capture.id.uuidString }) else {
+                throw NSError(domain: "WorkspaceZoomLayoutTests", code: 5,
+                              userInfo: [NSLocalizedDescriptionKey: "Missing grouped menu section: " + section])
+            }
+            try expect(branch.perform("accessibilityPerformPress"), "The card opens its " + section + " actions")
+            await settle()
+            return try menuNodes()
+        }
+        func backToRoot() async throws {
+            let back = try option("Back to previous menu", in: menuNodes())
+            try expect(back.perform("accessibilityPerformPress"), "The grouped menu returns to its root")
+            await settle()
+        }
+        for (section, names) in [("files", fileCommands), ("edit", editCommands)] {
+            let child = try await openSection(section)
+            for name in required where names.contains(name) { _ = try option(name, in: child) }
+            try await backToRoot()
+        }
+        let organized = try await openSection("organize")
+        for name in required where organizeCommands.contains(name) { _ = try option(name, in: organized) }
         if capture.isTask {
-            try expect((try? option("Show capture day", in: child)) == nil,
+            try expect((try? option("Show capture day", in: organized)) == nil,
                        "Task actions do not send the user back to its old Captions day")
-            let focus = try option("Set focus time", in: child)
+            try await backToRoot()
+            let editing = try await openSection("edit")
+            let focus = try option("Set focus time", in: editing)
             try expect(focus.perform("accessibilityPerformPress"), "Set focus time opens the task editor")
         } else {
-            let showDay = try option("Show capture day", in: child)
+            let showDay = try option("Show capture day", in: organized)
             try expect(showDay.perform("accessibilityPerformPress"), "Show capture day accepts a native press")
         }
         await settle()
@@ -865,10 +890,26 @@ private struct ZoomCardContentRegion {
                         let project = targets.first { $0.identifier == "capture-project-picker-" + suffix }!
                         try expect(project.frame.maxY <= open.frame.minY + 1,
                                    "Project metadata follows the captured content")
+                        let actionIDs = ["capture-copy-", "capture-convert-to-task-", "capture-trash-"].map { $0 + suffix }
+                        let inlineActions = nodes.filter { actionIDs.contains($0.identifier ?? "") && !$0.frame.isEmpty }
+                        try expect(inlineActions.count == actionIDs.count
+                                   && Set(inlineActions.compactMap(\.identifier)) == Set(actionIDs),
+                                   "Copy, Make task and Delete each have one visible inline hit target")
+                        let receiptIDs = ["capture-receipt-time-", "capture-receipt-category-"].map { $0 + suffix }
+                        let receiptTop = nodes.filter { receiptIDs.contains($0.identifier ?? "") && !$0.frame.isEmpty }
+                            .map(\.frame.maxY).max() ?? project.frame.maxY
+                        for (index, action) in inlineActions.enumerated() {
+                            try expect(action.frame.width >= 31.5 && action.frame.height >= 31.5
+                                       && card.frame.insetBy(dx: -1, dy: -1).contains(action.frame)
+                                       && action.frame.minY >= max(project.frame.maxY, receiptTop) - 1
+                                       && targets.allSatisfy { !$0.frame.intersects(action.frame) }
+                                       && inlineActions.prefix(index).allSatisfy { !$0.frame.intersects(action.frame) },
+                                       "Caption commands precede the final receipt with separate in-card targets: \(action.identifier ?? "")")
+                        }
                         try expect(!nodes.contains { node in
-                            ["capture-copy-", "capture-trash-", "capture-trail-", "task-focus-duration-", "task-focus-play-"]
-                                .contains { node.identifier == $0 + suffix && node.frame.width > 0 && node.frame.height > 0 }
-                        }, "Secondary copy, deletion, history and focus controls do not compete with the visible content")
+                            ["capture-trail-", "task-focus-duration-", "task-focus-play-"]
+                                .contains { node.identifier == $0 + suffix && !node.frame.isEmpty }
+                        }, "Caption cards reserve the More menu for history and omit task timers")
                         // SwiftUI exposes the preview Button as one AX action and
                         // combines its thumbnail child. Measure that actual action;
                         // validate the real fallback thumbnail separately below.
@@ -901,7 +942,7 @@ private struct ZoomCardContentRegion {
                         let measuredIDs = Set(["capture-open-", "capture-more-", "shelf-pin-",
                             "capture-project-picker-", "caption-select-",
                             "capture-receipt-time-", "capture-receipt-category-", "card-media-open-"]
-                            .map { $0 + suffix })
+                            .map { $0 + suffix } + actionIDs)
                         let regions = nodes.map { node in
                             ZoomCardContentRegion(identifier: node.identifier, frame: node.frame,
                                 isLeafText: node.role == "AXStaticText" && node.children.isEmpty)

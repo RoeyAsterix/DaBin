@@ -430,6 +430,7 @@ struct CaptureZoomControls: View {
                         .accessibilityIdentifier("capture-zoom-reset")
                 } label: { Image(systemName: "ellipsis").frame(width: 32, height: 32) }
                 .menuStyle(.borderlessButton).fixedSize()
+                .daBinActionMenuStyle(iconOnly: true, compact: true)
                 .accessibilityLabel("More preview zoom options")
                 .accessibilityIdentifier("capture-zoom-more")
             }.fixedSize()
@@ -450,7 +451,7 @@ struct CaptureZoomControls: View {
                 }.fixedSize()
             }
         }
-        .readerButtonStyle(.borderless, iconOnly: true)
+        .buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true))
         .controlSize(.small)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Capture zoom controls")

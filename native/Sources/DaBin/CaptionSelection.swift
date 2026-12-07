@@ -70,12 +70,12 @@ final class CaptionSelectionTransfer: ObservableObject {
     private let clipboard: CaptureClipboardService
     private let chooseDestination: ChooseDestination
     private let exportDocument: Export
-    private let reviewDocument: ProjectExportReview.ReviewDocument
+    private let reviewDocument: ProjectExportReview.ReviewDocument?
 
     init(clipboard: CaptureClipboardService,
          chooseDestination: @escaping ChooseDestination = CaptionSelectionTransfer.chooseDestination,
          exportDocument: @escaping Export = { try await ProjectWorkspaceExport.export($0, to: $1) },
-         reviewDocument: @escaping ProjectExportReview.ReviewDocument = ProjectExportReview.present) {
+         reviewDocument: ProjectExportReview.ReviewDocument? = nil) {
         self.clipboard = clipboard
         self.chooseDestination = chooseDestination
         self.exportDocument = exportDocument
@@ -89,13 +89,15 @@ final class CaptionSelectionTransfer: ObservableObject {
 
     /// The value-only document freezes exactly this selection before the panel
     /// opens. A later arrival cannot be added to an in-progress export.
-    func export(_ captures: [Capture], store: CaptureStore) async throws -> Int? {
+    func export(_ captures: [Capture], store: CaptureStore, appearance: ExportReviewAppearance? = nil) async throws -> Int? {
+        let appearance = appearance ?? ExportReviewAppearance()
         try Task.checkCancellation()
         guard !isExporting else { return nil }
         isExporting = true
         defer { isExporting = false }
         let requested = try ProjectWorkspaceExport.document(project: nil, captures: captures, store: store, scope: .selection)
-        guard let document = try await reviewDocument(requested) else { return nil }
+        let review = reviewDocument ?? { try await ProjectExportReview.present($0, appearance: appearance) }
+        guard let document = try await review(requested) else { return nil }
         try Task.checkCancellation()
         guard let url = chooseDestination(document) else { return nil }
         try Task.checkCancellation()
@@ -123,6 +125,8 @@ final class CaptionSelectionTransfer: ObservableObject {
 struct CaptionSelectionScope<Content: View>: View {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.daBinTextSize) private var textSize
     @ObservedObject var state: AppState
     let captures: [Capture]
     let contextID: String
@@ -242,10 +246,12 @@ struct CaptionSelectionScope<Content: View>: View {
     private func exportSelected() {
         guard !unavailable, !selected.isEmpty, exportTask == nil else { return }
         let chosen = selected
+        let appearance = ExportReviewAppearance(workspaceStyle: workspaceStyle, accent: accent,
+                                                colorScheme: colorScheme, textSize: textSize)
         exportTask = Task { @MainActor in
             defer { exportTask = nil }
             do {
-                if let count = try await transfer.export(chosen, store: state.store) {
+                if let count = try await transfer.export(chosen, store: state.store, appearance: appearance) {
                     try Task.checkCancellation()
                     state.status = AppStatusMessage(text: "\(count) selected \(count == 1 ? "item" : "items") saved as ZIP.", severity: .success)
                 }

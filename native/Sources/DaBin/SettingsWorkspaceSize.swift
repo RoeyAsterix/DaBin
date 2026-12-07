@@ -32,7 +32,7 @@ struct SettingsWorkspaceSize: View {
                         sizing?.clearDefaultWorkspaceSize()
                         loadSize()
                     }
-                    .buttonStyle(.link)
+                    .buttonStyle(DaBinActionButtonStyle(compact: true))
                     .accessibilityLabel("Reset default workspace size")
                     .accessibilityIdentifier("settings-workspace-size-reset")
                 }
@@ -40,6 +40,12 @@ struct SettingsWorkspaceSize: View {
             HStack(spacing: 12) {
                 dimensionField("Width", value: $width)
                 dimensionField("Height", value: $height)
+            }
+            if requestedSize == nil {
+                Text("Enter whole numbers greater than zero for width and height.")
+                    .font(.caption).foregroundStyle(Palette.task)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-workspace-size-validation")
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { sizeActions }
@@ -59,10 +65,12 @@ struct SettingsWorkspaceSize: View {
 
     @ViewBuilder private var sizeActions: some View {
         Button("Apply size") { apply(requestedSize) }
+            .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
             .disabled(requestedSize == nil)
             .accessibilityHint("Resizes the workspace and sets its opening dimensions")
             .accessibilityIdentifier("settings-workspace-size-apply")
         Button("Use current size as default") { apply(sizing?.currentWorkspaceSize) }
+            .buttonStyle(DaBinActionButtonStyle(compact: true))
             .accessibilityIdentifier("settings-workspace-size-use-current")
             .daBinTutorialAnchor(.demonstrationDestination)
     }

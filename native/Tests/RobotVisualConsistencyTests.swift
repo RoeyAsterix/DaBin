@@ -230,6 +230,7 @@ private final class RobotVisualConsistencyTests: NSObject, NSApplicationDelegate
                          isDirectory: true).appendingPathComponent("build/qa/robot-visual-consistency", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         try await checkProductionHead(output: output)
+        try checkDevinLogos(output: output)
         try await checkFullApplication(output: output)
         let report: [String: Any] = [
             "schemaVersion": 1,
@@ -400,11 +401,26 @@ private final class RobotVisualConsistencyTests: NSObject, NSApplicationDelegate
         let state = AppState(store: store, previews: previews,
             reminders: ReminderService(store: store, client: VisualRobotReminderClient()))
         let theme = ThemeSettings(defaults: preferences, systemDarkMode: false)
+        let controller = CornerController(state: state, input: InputService(store: store),
+            placementDefaults: preferences, theme: theme, animateRobotTransitions: false)
         defer {
+            controller.shutdown()
             previews.cancelNetwork()
             preferences.removePersistentDomain(forName: suiteName)
             try? FileManager.default.removeItem(at: fixtureRoot)
         }
+        // RobotView hosts the canonical renderer as an NSView child. A hidden
+        // panel need not have attached that child's backing layer to its host
+        // layer yet; inspect the real owner without waking the desktop robot.
+        let renderers = controller.robot.subviews.compactMap { $0 as? RobotCharacterView }
+        try expect(renderers.count == 1 && !controller.robot.isPresented,
+                   "The dormant desktop host retains one canonical renderer before presentation")
+        guard let renderer = renderers.first else { throw failure("Missing desktop robot renderer") }
+        for view in [renderer as NSView, controller.appFrame as NSView] {
+            try checkDevinAppearance(in: view, theme: theme)
+        }
+        try expect(controller.robot.accessibilityLabel()?.contains("purple robot") == true,
+                   "The desktop robot’s accessible label identifies its actual finish")
         let captured = try store.capture(text: "Workshop notes: the same soft-violet robot in both views.", at: Date())[0]
         try store.update(captured, comment: "A fictional local visual fixture.", reminderAt: nil, reminderTimeZoneID: nil)
         state.route = .daily
@@ -514,5 +530,83 @@ private final class RobotVisualConsistencyTests: NSObject, NSApplicationDelegate
         frame.setVisible(false)
         try expect(frame.hitTest(point) == nil,
                    "Hidden robot chrome cannot intercept a stale native control hit")
+    }
+
+    private static func checkDevinAppearance(in view: NSView, theme: ThemeSettings) throws {
+        theme.setWorkspaceStyle(.orbit)
+        let head = try named("quietOrbit.head", in: view.layer)
+        let shell = try named("quietOrbit.headShell", in: head) as? CAGradientLayer
+        let gradients = allLayers(head).compactMap { layer -> (CAGradientLayer, [CGColor])? in
+            guard let gradient = layer as? CAGradientLayer, let colors = gradient.colors as? [CGColor] else { return nil }
+            return (gradient, colors)
+        }
+        let paths = allLayers(head).compactMap { layer -> (CAShapeLayer, CGPath)? in
+            guard let shape = layer as? CAShapeLayer, let path = shape.path else { return nil }
+            return (shape, path.copy()!)
+        }
+        let ids = allLayers(head).map(ObjectIdentifier.init)
+        let motion = CABasicAnimation(keyPath: "transform.rotation.z")
+        motion.fromValue = 0; motion.toValue = 0.1; motion.duration = 10
+        head.add(motion, forKey: "robot.appearance-regression")
+        defer { head.removeAnimation(forKey: "robot.appearance-regression") }
+        func checkFinish() throws {
+            let currentHead = try named("quietOrbit.head", in: view.layer)
+            try expect(currentHead === head && allLayers(currentHead).map(ObjectIdentifier.init) == ids,
+                       "Theme selection preserves the original robot and its layers")
+            try expect(colorsMatch((shell?.colors as? [CGColor])?.last, QuietOrbitVisualStyle.color(0x6D5387)),
+                       "The robot keeps the authored DaBin purple while the workspace appearance changes")
+            try expect(gradients.allSatisfy { gradient, original in
+                guard let current = gradient.colors as? [CGColor] else { return false }
+                return current.count == original.count && zip(current, original).allSatisfy { colorsMatch($0, $1) }
+            }, "Theme switching preserves the complete head finish including visor and highlights")
+            let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+            try expect(paths.allSatisfy { shape, original in
+                shape.path.map { pathsMatch($0, reference: unit, original, reference: unit) } ?? false
+            }, "The robot face keeps its original geometry")
+            try expect(head.animation(forKey: "robot.appearance-regression") != nil,
+                       "Selecting a workspace theme leaves the active robot animation running")
+        }
+        theme.setWorkspaceStyle(.devin)
+        try checkFinish()
+        theme.setHex("226644")
+        theme.setDarkMode(false)
+        let saved = try theme.saveCurrentTheme(named: "Robot finish " + String(describing: type(of: view)))
+        theme.setWorkspaceStyle(.classic)
+        try theme.selectSavedTheme(id: saved.id)
+        try expect(theme.workspaceStyle == .devin && theme.selectedHex == "226644" && !theme.darkModeEnabled,
+                   "Selecting a saved light DevIn theme restores its custom accent")
+        try checkFinish()
+        theme.setWorkspaceStyle(.orbit)
+        try checkFinish()
+    }
+
+    private static func checkDevinLogos(output: URL) throws {
+        for dark in [false, true] {
+            guard let logo = DaBinLogo.devinLogo(dark: dark), let data = logo.tiffRepresentation,
+                  let bitmap = NSBitmapImageRep(data: data) else {
+                throw failure("The packaged DevIn logo must render in each color mode")
+            }
+            // The SVG is 128 points wide. In its native coordinates the robot
+            // lives left of x30; the I and n share the range x86 through x115.
+            func purpleFraction(in range: Range<Int>) -> Double {
+                var purple = 0, opaque = 0
+                for y in 0..<bitmap.pixelsHigh {
+                    for x in (range.lowerBound * bitmap.pixelsWide / 128)..<(range.upperBound * bitmap.pixelsWide / 128) {
+                        guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                              c.alphaComponent > 0.8 else { continue }
+                        opaque += 1
+                        if c.blueComponent > c.redComponent + 0.025 && c.redComponent > c.greenComponent + 0.035 {
+                            purple += 1
+                        }
+                    }
+                }
+                return Double(purple) / Double(max(1, opaque))
+            }
+            try expect(purpleFraction(in: 0..<30) > 0.5, "The DevIn emblem renders the original purple robot")
+            try expect(purpleFraction(in: 86..<116) > 0.95, "Both In letters render in purple in each mode")
+            try expect(purpleFraction(in: 34..<84) < 0.05, "The Dev prefix remains neutral for a distinct two-tone wordmark")
+            try save(bitmap, named: "devin-brand-" + (dark ? "dark" : "light"), output: output,
+                     pixelScale: max(1, bitmap.pixelsWide / 128))
+        }
     }
 }

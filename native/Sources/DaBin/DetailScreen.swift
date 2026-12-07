@@ -9,6 +9,11 @@ struct DetailLayout {
     private var zoom: WorkspaceZoomLayout { WorkspaceZoomLayout(factor: factor) }
     private var logicalWidth: CGFloat { viewport.width / zoom.factor }
     var horizontalInset: CGFloat { zoom.value(min(24, max(16, 16 + (logicalWidth - 380) * 0.025))) }
+    /// Align task commands, editor content and Save to the same readable column.
+    static func taskInset(width: CGFloat, style: WorkspaceStyle) -> CGFloat {
+        max(style.usesRoundedSurfaces ? 10 : 16, (width - 780) / 2)
+    }
+
     var contentWidth: CGFloat { max(0, viewport.width - horizontalInset * 2) }
     var previewHeight: CGFloat { max(zoom.value(100), min(viewport.height - 70, contentWidth * 0.85)) }
     var commentHeight: CGFloat { min(zoom.value(260), max(zoom.value(108), viewport.height * 0.25)) }
@@ -260,9 +265,8 @@ struct DetailScreen: View {
     private var usesTaskPresentation: Bool { inTaskPane || capture.isTask || state.primaryBoardRoute == .reminders }
     private var hasOriginal: Bool { capture.attachmentRelativePath != nil || capture.kind == .link }
 
-    private var inspectorSection: CapturePageSection {
-        pageSection == .preview || pageSection == .comments ? .details : pageSection
-    }
+    private var inspectorSection: CapturePageSection { pageSection }
+    private var showsInspector: Bool { [.reminder, .text, .details].contains(pageSection) }
     private var readingAnchor: String {
         switch pageSection {
         case .preview: return "capture-preview"
@@ -291,8 +295,8 @@ struct DetailScreen: View {
                         ScrollViewReader { proxy in
                             ScrollView {
                                 let arrangement = paneLayout.usesInspectorColumn
-                                    ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
-                                    : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                                    ? AnyLayout(HStackLayout(alignment: .top, spacing: showsInspector ? 16 : 0))
+                                    : AnyLayout(VStackLayout(alignment: .leading, spacing: showsInspector ? 16 : 0))
                                 arrangement {
                                     VStack(alignment: .leading, spacing: 12) {
                                         if capture.voiceMetadata != nil {
@@ -300,7 +304,8 @@ struct DetailScreen: View {
                                                 .id("capture-preview")
                                         } else {
                                             originalContent(layout: paneLayout)
-                                                .frame(height: max(132, paneLayout.readingHeight * 0.74))
+                                                .frame(height: SavedFilePreviewPolicy.isHTML(filename: primaryCapture.originalFilename ?? primaryCapture.aiWork?.path)
+                                                       ? nil : max(132, paneLayout.readingHeight * 0.74))
                                                 .id("capture-preview")
                                         }
                                         if let work = capture.aiWork, work.path != nil {
@@ -312,10 +317,13 @@ struct DetailScreen: View {
                                         if workspaceStyle == .classic { Divider() }
                                         CaptureDetailPanels(state: state, capture: capture, draft: draft,
                                             selection: .constant(.comments), showsTabs: false, inlineComments: true,
-                                            addCommentIdentifier: "capture-add-comment")
+                                            addCommentIdentifier: "capture-add-comment", compactComments: true)
                                             .accessibilityElement(children: .contain)
                                             .accessibilityIdentifier("detail-pane-comments")
                                             .id("capture-comments")
+                                        CaptureTrailView(state: state, capture: capture, compact: false)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.top, 4)
                                     }
                                     // A legacy vertical scroller reserves native width inside the viewport.
                                     // Let the reader take the space remaining beside the inspector.
@@ -323,11 +331,21 @@ struct DetailScreen: View {
                                     .background(Color.clear.workspaceZoomItem("capture:" + capture.id.uuidString))
                                     inspector(layout: DetailLayout(viewport: CGSize(
                                         width: paneLayout.inspectorWidth, height: paneLayout.readingHeight), factor: zoom.factor))
+                                        // Keep the reader's finite geometry and native selection
+                                        // while its outer slot closes. A hidden panel owns no space
+                                        // or keyboard input on Preview and Comments.
                                         .frame(width: paneLayout.usesInspectorColumn ? paneLayout.inspectorWidth : nil,
                                                height: paneLayout.readingHeight)
+                                        .frame(width: paneLayout.usesInspectorColumn
+                                               ? (showsInspector ? paneLayout.inspectorWidth : 0) : nil,
+                                               height: showsInspector ? paneLayout.readingHeight : 0,
+                                               alignment: .topLeading)
+                                        .clipped().opacity(showsInspector ? 1 : 0)
+                                        .disabled(!showsInspector).allowsHitTesting(showsInspector)
+                                        .accessibilityHidden(!showsInspector)
                                         .id("capture-inspector")
                                 }
-                                .padding(.horizontal, paneLayout.horizontalInset).padding(.vertical, 12)
+                                .padding(.horizontal, paneLayout.horizontalInset).padding(.vertical, 8)
                             }
                             .background {
                                 WorkspaceScrollHistory(anchor: state.workspaceViewport,
@@ -359,7 +377,7 @@ struct DetailScreen: View {
                         }
                     }
                 }
-                saveFooter
+                saveFooter(layout: layout)
             }.frame(width: geometry.size.width, height: geometry.size.height)
             .captureProjectAccent(workspace: state.workspace, projectName: ExplorerQuery.project(of: capture, in: state.store.captures))
                 .accessibilityElement(children: .contain).accessibilityIdentifier("detail-content")
@@ -403,7 +421,6 @@ struct DetailScreen: View {
                     .buddyHelp("Read or copy the text recognized in this capture")
                 }
                 CaptureSourceView(capture: capture)
-                CaptureTrailView(state: state, capture: capture, compact: false)
                 if let error = capture.previewError, !error.isEmpty {
                     Label(error, systemImage: "info.circle")
                         .font(.system(size: zoom.fontSize(12, maximum: 14))).foregroundStyle(Palette.muted)
@@ -432,11 +449,20 @@ struct DetailScreen: View {
     }
 
     private func header(layout: DetailLayout) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
+            if !usesTaskPresentation {
+                CaptionTitleEditor(state: state, capture: capture, draft: draft,
+                                   fontSize: min(layout.titleSize, zoom.fontSize(22, maximum: 26)))
+            }
             // Reflow the existing controls so a resize keeps the open timer
             // popover and its unsaved duration attached to the same button.
             BuddyActionFlow(spacing: workspaceStyle.usesRoundedSurfaces ? 4 : 8) {
-                CaptureProjectPickerButton(state: state, capture: capture)
+                CaptureProjectPickerButton(state: state, capture: capture, inlineReceipt: true)
+                    // When the actions wrap, the project can use the whole
+                    // preceding line instead of keeping a short wide-layout slot.
+                    .frame(maxWidth: layout.contentWidth < 470
+                           ? nil : min(180, layout.contentWidth * 0.25), alignment: .leading)
+                actionRail
                 if capture.aiWork != nil {
                     AIWorkThreadLink(state: state, capture: capture) {
                         compactActionLabel("View thread", symbol: "text.bubble")
@@ -446,20 +472,17 @@ struct DetailScreen: View {
                             .font(.caption).foregroundStyle(Palette.muted)
                     }
                 }
-                actionRail
-            }
-            if !usesTaskPresentation {
-                CaptionTitleEditor(state: state, capture: capture, draft: draft, fontSize: layout.titleSize)
             }
             CaptureConversionUndo(state: state, capture: capture)
-        }.padding(.horizontal, layout.horizontalInset).padding(.vertical, 8)
+        }.padding(.horizontal, usesTaskPresentation ? DetailLayout.taskInset(width: layout.viewport.width, style: workspaceStyle) : layout.horizontalInset)
+            .padding(.vertical, 8)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("detail-context-bar")
     }
 
     private var capturedDate: some View {
         Button { state.showCaptureDay(capture) } label: {
-            Label(captureReceiptText(capture, includeWeekday: true), systemImage: "calendar")
+            Label(captureReceiptText(capture, includeWeekday: false), systemImage: "calendar")
                 .monospacedDigit().lineLimit(1).fixedSize(horizontal: true, vertical: false)
         }.font(.system(size: zoom.fontSize(11, maximum: 13), weight: .medium)).buttonStyle(.plain)
             .foregroundStyle(Palette.muted)
@@ -469,18 +492,20 @@ struct DetailScreen: View {
 
     private func sectionNavigation(layout: DetailLayout) -> some View {
         let compact = layout.contentWidth < 470
-        let row = workspaceStyle.usesRoundedSurfaces ? AnyLayout(BuddyActionFlow(spacing: 3)) : AnyLayout(HStackLayout(spacing: 2))
-        return row {
+        return HStack(spacing: 3) {
             ForEach([CapturePageSection.preview, .reminder, .comments, .details]) { section in
                 let selected = pageSection == section || (section == .details && pageSection == .text)
                 Button { selectSection(section) } label: {
                     Text(section.title)
                         .font(.system(size: compact ? 11 : controlFont, weight: selected ? .bold : .medium))
                         .lineLimit(1).minimumScaleFactor(0.85)
-                        .padding(.horizontal, workspaceStyle.usesRoundedSurfaces ? 8 : compact ? 2 : 8)
-                        .frame(maxWidth: workspaceStyle.usesRoundedSurfaces ? nil : .infinity, minHeight: 32)
+                        .padding(.horizontal, compact ? 2 : 8)
+                        .frame(maxWidth: .infinity, minHeight: 28)
                         .foregroundStyle(selected ? accent : Palette.muted)
-                        .taskControlSurface(bubble: workspaceStyle.usesRoundedSurfaces, tint: selected ? accent : Palette.muted, classic: selected ? accent.opacity(0.14) : .clear, radius: 7)
+                        .background(selected ? accent.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(alignment: .bottom) {
+                            if selected { Capsule().fill(accent).frame(height: 2).padding(.horizontal, 8) }
+                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -489,13 +514,7 @@ struct DetailScreen: View {
                 .accessibilityIdentifier("detail-section-" + section.rawValue)
             }
         }
-        .padding(3)
-        .background {
-            if workspaceStyle == .classic {
-                RoundedRectangle(cornerRadius: 10).fill(Palette.soft)
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 0.7))
-            }
-        }
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line.opacity(0.5)).frame(height: 0.5) }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: pageSection)
         .accessibilityElement(children: .contain).accessibilityLabel("Capture sections")
         .accessibilityIdentifier("detail-section-navigation")
@@ -503,7 +522,7 @@ struct DetailScreen: View {
 
     private func navigationBar(layout: DetailLayout) -> some View {
         sectionNavigation(layout: layout)
-            .padding(.horizontal, layout.horizontalInset).padding(.vertical, 5)
+            .padding(.horizontal, layout.horizontalInset).padding(.bottom, 4)
     }
 
     private func pane<Content: View>(_ section: CapturePageSection, layout: DetailLayout,
@@ -520,14 +539,14 @@ struct DetailScreen: View {
             .accessibilityIdentifier("detail-pane-" + section.rawValue)
     }
 
-    private var saveFooter: some View {
+    private func saveFooter(layout: DetailLayout) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 if let message = draft.visibleMessage {
                     Text(message).foregroundStyle(draft.hasError ? Color.red : Palette.muted)
                         .accessibilityIdentifier("detail-save-feedback")
                 } else {
-                    Text(draft.hasChanges ? "Draft kept locally · Save to apply" : usesTaskPresentation ? "Saved on this Mac" : "Captured day stays the same").foregroundStyle(Palette.muted)
+                    Text(draft.hasChanges ? "Draft kept locally · Save to apply" : "Saved on this Mac").foregroundStyle(Palette.muted)
                 }
                 if !inTaskPane && draft.hasUnresolvedValidation {
                     Button { state.keepDetailDraftAndGoBack() } label: {
@@ -542,10 +561,11 @@ struct DetailScreen: View {
             }.font(.system(size: zoom.fontSize(11, maximum: 13))).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button("Save changes", action: saveChanges)
-                .buttonStyle(DaBinActionButtonStyle(emphasis: .primary))
+                .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                 .controlSize(.regular).disabled(!draft.hasChanges).keyboardShortcut("s", modifiers: .command)
                 .accessibilityIdentifier("detail-save")
-        }.padding(.horizontal, 13).padding(.vertical, workspaceStyle.usesRoundedSurfaces ? 3 : 13)
+        }.padding(.horizontal, usesTaskPresentation ? DetailLayout.taskInset(width: layout.viewport.width, style: workspaceStyle) : layout.horizontalInset)
+            .padding(.vertical, 4)
             .overlay(alignment: .top) { if workspaceStyle == .classic { Rectangle().fill(Palette.line).frame(height: 1) } }
     }
 
@@ -578,7 +598,9 @@ struct DetailScreen: View {
             ExtendedCaptureCanvas(store: state.store, capture: primary, zoom: captureZoom,
                 onOpenOriginal: { state.openOriginal(primary) })
                 .id(primary.id.uuidString + "-" + String(previewReloadRevision))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity,
+                       maxHeight: SavedFilePreviewPolicy.isHTML(filename: primary.originalFilename ?? primary.aiWork?.path) ? nil : .infinity,
+                       alignment: .topLeading)
             }
             VStack(alignment: .leading, spacing: 4) {
                 if primary.kind != .task {
@@ -611,6 +633,7 @@ struct DetailScreen: View {
         return BuddyActionFlow(spacing: spacing) {
             HStack(spacing: spacing) { originalActions }.fixedSize()
             focusAction
+            LocalAssistanceTaskButton(state: state, capture: capture)
             HStack(spacing: spacing) { moreActions }.fixedSize()
         }.foregroundStyle(accent).accessibilityElement(children: .contain).accessibilityLabel("Capture actions")
             .accessibilityIdentifier("detail-actions")
@@ -640,31 +663,45 @@ struct DetailScreen: View {
                 .disabled(state.removingCaptureID == capture.id)
         }
         DaBinMenu(.capture) {
-            if capture.isTask {
-                DaBinMenuAction("Reset focus", systemImage: "arrow.counterclockwise") { _ = state.resetTaskFocus(capture) }
-                    .disabled(capture.taskPlanning?.effortMinutes == nil)
-                    .accessibilityIdentifier("detail-reset-focus")
+            CaptureActionMenuLayout(captureID: capture.id, showsEditing: capture.isTask,
+                                    showsOrganizing: capture.parentTaskID != nil || state.canReturnCaptureToInbox(capture)) {
+                DaBinMenuAction("Open Extended View", systemImage: "arrow.up.left.and.arrow.down.right") { state.openExtendedCapture(capture.id) }
+            } editing: {
+                if capture.isTask {
+                    DaBinMenuAction("Reset focus", systemImage: "arrow.counterclockwise") { _ = state.resetTaskFocus(capture) }
+                        .disabled(capture.taskPlanning?.effortMinutes == nil)
+                        .accessibilityIdentifier("detail-reset-focus")
+                }
+            } organizing: {
+                if let parent = capture.parentTaskID {
+                    DaBinMenuAction("Back to task", systemImage: "arrow.turn.up.left") { state.openCapture(parent, focus: "task") }
+                }
+                CaptureReturnToInboxMenuItem(state: state, capture: capture)
+            } files: {
+                DaBinMenuAction("Reload preview", systemImage: "arrow.clockwise") { previewReloadRevision &+= 1 }
+                    .accessibilityIdentifier("detail-action-reload-preview")
+                if hasOriginal {
+                    DaBinMenuAction("Open original", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
+                        .accessibilityIdentifier("detail-action-open-original")
+                }
+                DaBinMenuAction("Show saved folder", systemImage: "folder") { state.showArchiveFolder(for: capture) }
+                    .accessibilityLabel("Show saved folder").accessibilityIdentifier("detail-action-folder")
+            } removal: {
+                Divider()
+                DaBinMenuAction("Trash", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
+                    .accessibilityLabel("Move \(capture.title.isEmpty ? "capture" : capture.title) to Recently Deleted")
+                    .accessibilityIdentifier("capture-trash-" + capture.id.uuidString)
+                    .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
             }
-            DaBinMenuAction("Reload preview", systemImage: "arrow.clockwise") { previewReloadRevision &+= 1 }
-                .accessibilityIdentifier("detail-action-reload-preview")
-            DaBinMenuAction("Open Extended View", systemImage: "arrow.up.left.and.arrow.down.right") { state.openExtendedCapture(capture.id) }
-            if hasOriginal {
-                DaBinMenuAction("Open original", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
-                    .accessibilityIdentifier("detail-action-open-original")
-            }
-            DaBinMenuAction("Saved folder", systemImage: "folder") { state.showArchiveFolder(for: capture) }
-                .accessibilityLabel("Show saved folder").accessibilityIdentifier("detail-action-folder")
-            if let parent = capture.parentTaskID {
-                DaBinMenuAction("Back to task", systemImage: "arrow.turn.up.left") { state.openCapture(parent, focus: "task") }
-            }
-            CaptureReturnToInboxMenuItem(state: state, capture: capture)
-            Divider()
-            DaBinMenuAction("Trash", systemImage: "trash") { state.requestRemoval(capture) }
-                .accessibilityLabel("Move \(capture.title.isEmpty ? "capture" : capture.title) to Recently Deleted")
-                .accessibilityIdentifier("capture-trash-" + capture.id.uuidString)
-                .disabled(state.removingCaptureID != nil || state.isArchiveOperationRunning)
-        } label: { compactActionLabel("More", symbol: "ellipsis") }
-            .menuStyle(.button).buttonStyle(DaBinActionButtonStyle(compact: true)).daBinActionMenuStyle(compact: true).menuIndicator(.hidden).fixedSize()
+        } label: {
+            Label {
+                Text("More capture actions")
+            } icon: {
+                Image(systemName: "ellipsis").daBinSymbolInk(Palette.foreground)
+            }.labelStyle(.iconOnly).frame(width: 34, height: 32)
+        }
+            .menuStyle(.button).buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true))
+            .daBinActionMenuStyle(iconOnly: true, compact: true).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("More capture actions").accessibilityIdentifier("detail-actions-more")
             .buddyHelp("Open, organize, locate or remove this capture")
     }

@@ -35,6 +35,8 @@ final class NewTaskDraft: ObservableObject {
     @Published var reminderDate = Date().addingTimeInterval(3600)
     @Published var message: String?
     @Published var destination: ComposerDestination?
+    /// Choosing a destination is an edit even before the task text is entered.
+    @Published var projectWasChosen = false
     @Published var validationFailed = false
 
     var hasUnresolvedValidation: Bool {
@@ -48,7 +50,7 @@ final class NewTaskDraft: ObservableObject {
         return false
     }
 
-    var hasChanges: Bool { !text.isEmpty || !pendingChecklistText.isEmpty || reminderEnabled || planning != TaskPlanning() }
+    var hasChanges: Bool { projectWasChosen || !text.isEmpty || !pendingChecklistText.isEmpty || reminderEnabled || planning != TaskPlanning() }
 
     func reset() {
         text = ""
@@ -61,6 +63,7 @@ final class NewTaskDraft: ObservableObject {
         reminderDate = Date().addingTimeInterval(3600)
         message = nil
         destination = nil
+        projectWasChosen = false
         validationFailed = false
     }
 }
@@ -71,6 +74,9 @@ final class CaptureDraft: ObservableObject {
     // Presentation survives Back/Forward with the draft, but is not capture
     // metadata and does not create unsaved edits or disk writes.
     var taskDetailExpandedSections: Set<String> = []
+    // Remember one resolved media ratio, not pixels. Returning through history
+    // must not first lay out a different placeholder above the saved viewport.
+    var taskPreviewAspect: (source: String, aspect: CGFloat)?
     @Published var title: String
     private var savedTitle: String
     // A filename may be hidden behind a naming prompt. Typing that exact

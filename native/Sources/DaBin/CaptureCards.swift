@@ -230,22 +230,28 @@ struct CaptureRow: View {
             }
         return Group {
             if previewLedCaption {
-                VStack(alignment: .leading, spacing: 4) {
-                    CaptureCardMedia(state: state, capture: capture, previewFocused: true)
-                    HStack(alignment: .top, spacing: 4) {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 6) {
                         CaptionSelectionButton(state: state, captures: [capture]).fixedSize()
-                        BuddyActionFlow(spacing: 6) {
-                            captionFileIdentity
-                            projectReceipt
-                        }
+                        Spacer(minLength: 0)
+                        ShelfPinButton(state: state, workspace: state.workspace, captures: [capture]).fixedSize()
+                        CaptureControls(state: state, capture: capture, includesRemoval: true).fixedSize()
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("caption-preview-header-" + capture.id.uuidString)
+                    CaptureCardMedia(state: state, capture: capture, previewFocused: true)
+                    BuddyActionFlow(spacing: 8) {
+                        captionFileIdentity
+                        projectReceipt
                     }
                     if capture.aiApproval != nil { AIWorkApprovalBadge(state: state, displayed: capture, approved: capture) }
                     CaptureCardCommentPreview(state: state, capture: capture)
                     matchDetails
                     if capture.aiWork != nil { AIWorkCardActions(state: state, capture: capture) }
-                    CaptionCardActions(state: state, capture: capture, showsCopy: showsCopyButton, includesShelfAndMenu: true)
+                    CaptionCardActions(state: state, capture: capture, showsCopy: showsCopyButton)
                     CaptureConversionUndo(state: state, capture: capture)
                 }
+                .environment(\.unifiedTaskActionControls, true)
             } else if workspaceStyle.usesRoundedSurfaces {
                 BubbleCardFace(header: header) {
                     CaptureCardMedia(state: state, capture: capture, compact: compactReceipt || capture.isMinimized)
@@ -268,9 +274,13 @@ struct CaptureRow: View {
             ?? (CaptureCardPreviewPolicy.isFilenameTitle(capture) || capture.title.isEmpty ? filename ?? savedTitle : savedTitle)
         return CaptureCardOpenButton(state: state, capture: capture) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: title).daBinFont(15, weight: .semibold).lineLimit(2).truncationMode(.middle)
+                Text(verbatim: title).daBinFont(15, weight: .semibold, design: workspaceStyle == .devin && title == filename ? .monospaced : .default)
+                    .foregroundStyle(workspaceStyle == .devin && title == filename ? Palette.devLink : .primary)
+                    .lineLimit(2).truncationMode(.middle)
                 if let filename, filename != title {
-                    Text(verbatim: filename).daBinFont(12).foregroundStyle(Palette.muted).lineLimit(2).truncationMode(.middle)
+                    Text(verbatim: filename).daBinFont(12, design: workspaceStyle == .devin ? .monospaced : .default)
+                        .foregroundStyle(workspaceStyle == .devin ? Palette.devLink : Palette.muted)
+                        .lineLimit(2).truncationMode(.middle)
                 }
             }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(Rectangle())
         }.captureDragSource(state: state, capture: capture)
@@ -287,7 +297,7 @@ struct CaptureRow: View {
                 CaptureCardCommentPreview(state: state, capture: capture)
             }
             matchDetails
-            projectReceipt
+            if capture.isTask { projectReceipt }
             if workspaceStyle.usesRoundedSurfaces && capture.isTask {
                 BuddyActionFlow(spacing: 4) {
                     if !capture.isMinimized {
@@ -305,6 +315,7 @@ struct CaptureRow: View {
                 CaptionCardActions(state: state, capture: capture, showsCopy: showsCopyButton)
             }
             CaptureConversionUndo(state: state, capture: capture)
+            if !capture.isTask { projectReceipt }
     }
 
     private var projectReceipt: some View {
@@ -329,13 +340,12 @@ struct CaptureRow: View {
     }
 }
 
-/// Actions are siblings of the card's open and drag targets. Wrap controls as
-/// whole buttons when a Day or Week column is narrow.
+/// Keep content actions together, independent of preview/open/drag targets.
+/// Whole native controls wrap when a Day or Week column is narrow.
 @MainActor struct CaptionCardActions: View {
     let state: AppState
     @ObservedObject var capture: Capture
     var showsCopy = true
-    var includesShelfAndMenu = false
 
     var body: some View {
         BuddyActionFlow(spacing: 6) {
@@ -344,20 +354,31 @@ struct CaptureRow: View {
                 CaptureTaskConversionButton(state: state, capture: capture,
                     visualLabel: capture.parentTaskID == nil ? "Make task" : "Make standalone task")
                 CaptureOriginalFolderButton(state: state, capture: capture, compact: true)
+                LocalAssistanceTaskButton(state: state, capture: capture)
                 if let reminder = capture.reminderAt {
-                    BuddyIconButton(symbol: "bell", title: "Edit reminder", visualLabel: reminder.formatted(date: .abbreviated, time: .shortened)) {
+                    Button {
                         state.openCapture(capture.id, focus: "reminder")
-                    }.accessibilityIdentifier("caption-edit-reminder-" + capture.id.uuidString)
+                    } label: {
+                        Label(reminder.formatted(date: .abbreviated, time: .shortened), systemImage: "bell")
+                    }.buttonStyle(DaBinActionButtonStyle(compact: true))
+                        .accessibilityLabel("Edit reminder")
+                        .buddyHelp("Edit reminder")
+                        .accessibilityIdentifier("caption-edit-reminder-" + capture.id.uuidString)
                 }
                 if let parent = capture.parentTaskID {
-                    BuddyIconButton(symbol: "arrow.turn.up.left", title: "Open parent task") { state.openCapture(parent, focus: "task") }
+                    Button { state.openCapture(parent, focus: "task") } label: {
+                        Image(systemName: "arrow.turn.up.left")
+                    }.buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true))
+                        .accessibilityLabel("Open parent task")
+                        .buddyHelp("Open parent task")
                         .accessibilityIdentifier("caption-parent-task-" + capture.id.uuidString)
                 }
             }
-            if includesShelfAndMenu { ShelfPinButton(state: state, workspace: state.workspace, captures: [capture]) }
             CaptureTrashButton(state: state, capture: capture)
-            if includesShelfAndMenu { CaptureControls(state: state, capture: capture, includesRemoval: true) }
         }
+        .environment(\.unifiedTaskActionControls, true)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("caption-content-actions-" + capture.id.uuidString)
     }
 }
 
@@ -375,14 +396,17 @@ private struct CaptureHeaderTitle: LayoutValueKey {
 
 /// Retain the native control sizes. If they leave too little space for the
 /// title, move the title below the controls instead of squeezing their targets.
-private struct BubbleCardHeaderLayout: Layout {
+private struct CaptureIdentityHeaderLayout: Layout {
     let spacing: CGFloat
     let favorsFullExcerpt: Bool
+    var fillsAvailableWidth = false
 
     private func frames(width proposal: CGFloat?, views: Subviews) -> [CGRect] {
         var sizes = views.map { $0.sizeThatFits(.unspecified) }
         let intrinsic = sizes.reduce(CGFloat.zero) { $0 + $1.width } + CGFloat(max(0, sizes.count - 1)) * spacing
-        let width = min(intrinsic, proposal.flatMap { $0.isFinite ? max(0, $0) : nil } ?? intrinsic)
+        let availableWidth = proposal.flatMap { $0.isFinite ? max(0, $0) : nil } ?? intrinsic
+        // Preview cards fill their column; text bubbles retain their natural width.
+        let width = fillsAvailableWidth ? availableWidth : min(intrinsic, availableWidth)
         var order = Array(views.indices)
         var titleOwnRow: Int?
         if let title = views.indices.first(where: { views[$0][CaptureHeaderTitle.self] }) {
@@ -452,7 +476,7 @@ private struct BubbleCardHeaderLayout: Layout {
     }
 
     private var content: some View {
-        let layout = workspaceStyle.usesRoundedSurfaces ? AnyLayout(BubbleCardHeaderLayout(spacing: spacing, favorsFullExcerpt: inlineExcerpt != nil))
+        let layout = workspaceStyle.usesRoundedSurfaces ? AnyLayout(CaptureIdentityHeaderLayout(spacing: spacing, favorsFullExcerpt: inlineExcerpt != nil))
             : AnyLayout(HStackLayout(alignment: .top, spacing: spacing))
         return layout {
             selection().fixedSize()
@@ -543,10 +567,11 @@ private struct BubbleCardHeaderLayout: Layout {
 
     var body: some View {
         if let title = CaptureCardPreviewPolicy.cardTitle(capture) {
+            let fileLink = workspaceStyle == .devin && !capture.isTask && title == capture.originalFilename
             Text(title)
-                .font(.system(size: zoom.fontSize(14, maximum: 22), weight: .semibold))
+                .font(.system(size: zoom.fontSize(14, maximum: 22), weight: .semibold, design: fileLink ? .monospaced : .default))
                 .strikethrough(capture.isTask && capture.isCompleted)
-                .foregroundStyle(capture.isCompleted ? Palette.muted : Palette.foreground)
+                .foregroundStyle(capture.isCompleted ? Palette.muted : fileLink ? Palette.devLink : Palette.foreground)
                 .lineLimit(2).truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minWidth: workspaceStyle.usesRoundedSurfaces ? 32 : nil, minHeight: 32, alignment: .leading)
@@ -762,6 +787,7 @@ struct CaptureProjectMenu: View {
                     }
                 }
             } label: { Label("File to project", systemImage: "folder") }
+                .accessibilityIdentifier("capture-project-menu-" + capture.id.uuidString)
         }
     }
 }
@@ -784,7 +810,6 @@ struct CaptionTitleMenuItem: View {
 
 @MainActor
 struct CaptureActionMenuItems: View {
-    @Environment(\.daBinWorkspaceStyle) private var style
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     let includesRemoval: Bool
@@ -792,42 +817,56 @@ struct CaptureActionMenuItems: View {
     var showsParentTask = false
     var openingLabel = "Open capture"
     var includesCopy = true
+    var copyTitle = "Copy"
+    var copyAction: (() -> Void)? = nil
+    var extraPlanningActions: AnyView? = nil
+    var extraOrganizationActions: AnyView? = nil
+    var fileSummary: String? = nil
+
     var body: some View {
-        if style.usesRoundedSurfaces {
-            titleAndCopy
-            conversionAndProject
-            DaBinMenu(.moreActions) {
-                openCapture
-                fileAndPlanning
-                management
-            } label: { Label("More actions", systemImage: "ellipsis") }
-        } else {
-            openCapture
-            titleAndCopy
-            fileAndPlanning
-            conversionAndProject
-            management
+        CaptureActionMenuLayout(captureID: capture.id) {
+            if includesCopy {
+                DaBinMenuAction(copyTitle, systemImage: "doc.on.doc") {
+                    if let copyAction { copyAction() }
+                    else { state.copyCapturesToClipboard([capture]) }
+                }.accessibilityIdentifier(CaptureCopyButton.accessibilityIdentifier(for: [capture]))
+            }
+            if capture.isTask {
+                DaBinMenuAction(capture.isCompleted ? "Mark incomplete" : "Complete task", systemImage: "checkmark.circle") {
+                    state.toggleTaskCompletion(capture)
+                }.accessibilityIdentifier("capture-complete-menu-" + capture.id.uuidString)
+            } else { CaptureTaskConversionMenu(state: state, capture: capture) }
+        } editing: {
+            CaptionTitleMenuItem(state: state, capture: capture)
+            DaBinMenuAction("Comments…", systemImage: "text.bubble") { state.openCapture(capture.id, focus: "comment") }
+                .accessibilityIdentifier("capture-comment-menu-" + capture.id.uuidString)
+            DaBinMenuAction(capture.reminderAt == nil ? "Add reminder" : "Edit reminder", systemImage: "bell") {
+                state.openCapture(capture.id, focus: "reminder")
+            }.accessibilityIdentifier("capture-reminder-menu-" + capture.id.uuidString)
+            if capture.isTask {
+                CaptureTaskFocusMenuItems(state: state, capture: capture)
+                DaBinMenuAction("Add task attachments", systemImage: "paperclip") { state.openCapture(capture.id, focus: "task") }
+            }
+            extraPlanningActions
+        } organizing: {
+            CaptureProjectMenu(state: state, capture: capture)
+            CaptureReturnToInboxMenuItem(state: state, capture: capture)
+            organizationActions
+            extraOrganizationActions
+            CaptureArchiveMenuItem(state: state, capture: capture)
+        } files: {
+            if let fileSummary { Text(fileSummary) }
+            DaBinMenuAction(openingLabel, systemImage: "arrow.up.forward.square") { state.openCapture(capture.id) }
+            fileActions
+        } removal: {
+            if includesRemoval {
+                Divider()
+                DaBinMenuAction("Move to Recently Deleted", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
+            }
         }
     }
 
-    private var openCapture: some View {
-        DaBinMenuAction(openingLabel, systemImage: "arrow.up.forward.square") { state.openCapture(capture.id) }
-    }
-
-    @ViewBuilder private var titleAndCopy: some View {
-        CaptionTitleMenuItem(state: state, capture: capture)
-        if includesCopy {
-            DaBinMenuAction("Copy", systemImage: "doc.on.doc") { state.copyCapturesToClipboard([capture]) }
-                .accessibilityIdentifier(CaptureCopyButton.accessibilityIdentifier(for: [capture]))
-        }
-    }
-
-    @ViewBuilder private var conversionAndProject: some View {
-        CaptureTaskConversionMenu(state: state, capture: capture)
-        CaptureProjectMenu(state: state, capture: capture)
-    }
-
-    @ViewBuilder private var fileAndPlanning: some View {
+    @ViewBuilder private var fileActions: some View {
         if capture.attachmentRelativePath != nil || capture.kind == .link {
             DaBinMenuAction("Open in default app", systemImage: "arrow.up.forward.app") { state.openOriginal(capture) }
         }
@@ -835,18 +874,10 @@ struct CaptureActionMenuItems: View {
             DaBinMenuAction("Show original folder", systemImage: "folder") { state.openOriginalFolder(capture) }
         }
         DaBinMenuAction("Source and file details", systemImage: "info.circle") { state.openCapture(capture.id, focus: "details") }
-        DaBinMenuAction("Comments…", systemImage: "text.bubble") { state.openCapture(capture.id, focus: "comment") }
-        DaBinMenuAction(capture.reminderAt == nil ? "Add reminder" : "Edit reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
-        CaptureReturnToInboxMenuItem(state: state, capture: capture)
+            .accessibilityIdentifier("capture-source-details-menu-" + capture.id.uuidString)
     }
 
-    @ViewBuilder private var management: some View {
-        if capture.isTask {
-            CaptureTaskFocusMenuItems(state: state, capture: capture)
-            DaBinMenuAction("Add task attachments", systemImage: "paperclip") { state.openCapture(capture.id, focus: "task") }
-            DaBinMenuAction(capture.isCompleted ? "Mark incomplete" : "Complete task", systemImage: "checkmark.circle") { state.toggleTaskCompletion(capture) }
-        }
-        Divider()
+    @ViewBuilder private var organizationActions: some View {
         if showsParentTask, let parentID = capture.parentTaskID {
             DaBinMenuAction("Open parent task", systemImage: "arrow.turn.up.left") { state.openCapture(parentID, focus: "task") }
                 .accessibilityIdentifier("capture-parent-task-menu-\(capture.id.uuidString)")
@@ -856,10 +887,6 @@ struct CaptureActionMenuItems: View {
         }
         if !capture.isTask {
             DaBinMenuAction("Show capture day", systemImage: "calendar") { state.showCaptureDay(capture) }
-        }
-        CaptureArchiveMenuItem(state: state, capture: capture)
-        if includesRemoval {
-            DaBinMenuAction("Move to Recently Deleted", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
         }
     }
 }
@@ -908,11 +935,24 @@ struct CaptureArchiveMenuItem: View {
 @MainActor
 struct CaptureTaskConversionButton: View {
     @Environment(\.daBinAccent) private var accent
+    @Environment(\.unifiedTaskActionControls) private var unifiedControls
     @ObservedObject var state: AppState
     @ObservedObject var capture: Capture
     var visualLabel: String? = nil
     var body: some View {
-        BuddyIconButton(symbol: "checkmark.square", title: "Turn into task", visualLabel: visualLabel) { state.convertToTask(capture) }
+        Group {
+            if unifiedControls {
+                Button { state.convertToTask(capture) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark.square")
+                        if let visualLabel { Text(visualLabel) }
+                    }
+                }.buttonStyle(DaBinActionButtonStyle(iconOnly: visualLabel == nil, compact: true))
+                    .buddyHelp("Turn into task")
+            } else {
+                BuddyIconButton(symbol: "checkmark.square", title: "Turn into task", visualLabel: visualLabel) { state.convertToTask(capture) }
+            }
+        }
             .accessibilityLabel("Turn \(capture.title) into a task")
             .accessibilityHint("Keeps the captured content, note and reminder")
             .accessibilityIdentifier("capture-convert-to-task-\(capture.id.uuidString)")

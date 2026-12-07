@@ -339,6 +339,7 @@ struct AIWorkPresentationTests {
         try await verifyImageComparison(store: store)
         try await verifyVideoPreview(store: store, in: temp)
         try await verifyTextExcerpt(store: store)
+        try await verifyHTMLFileFallback(store: store)
         var opened: [URL] = []
         await state.openAIWorkVersion(reference, stagingRoot: staging) { opened.append($0); return true }
         guard opened.isEmpty else { throw NSError(domain: "ReferenceOpenedCurrentFile", code: 1) }
@@ -493,6 +494,9 @@ struct AIWorkPresentationTests {
             throw NSError(domain: "AIWorkTextExcerptFixture", code: 1)
         }
         let renderer = AIWorkConversationRenderer.shared
+        guard await renderer.hasVerifiedContents(for: version) else {
+            throw NSError(domain: "AIWorkBooleanVerificationValidMultichunkFile", code: 1)
+        }
         guard case .text(let compact, true) = await renderer.render(version),
               compact == String(repeating: "A", count: 512),
               case .text(let expanded, true) = await renderer.render(version, expanded: true),
@@ -502,9 +506,119 @@ struct AIWorkPresentationTests {
         var damaged = original
         damaged[damaged.count - 1] = 66
         try damaged.write(to: archive)
-        defer { try? original.write(to: archive) }
-        guard case .unavailable = await renderer.render(version) else {
+        defer {
+            // Always remove our fixture leaf first, even if a symlink assertion
+            // below fails, so cleanup cannot write through the substitute link.
+            try? FileManager.default.removeItem(at: archive)
+            try? original.write(to: archive)
+        }
+        guard case .unavailable = await renderer.render(version),
+              await renderer.hasVerifiedContents(for: version) == false else {
             throw NSError(domain: "AIWorkTextExcerptTailCorruption", code: 1)
+        }
+        for invalid in [Data(original.dropLast()), original + Data([0])] {
+            try invalid.write(to: archive)
+            guard await renderer.hasVerifiedContents(for: version) == false else {
+                throw NSError(domain: "AIWorkBooleanVerificationRejectsChangedSize", code: 1)
+            }
+        }
+        try FileManager.default.removeItem(at: archive)
+        guard await renderer.hasVerifiedContents(for: version) == false else {
+            throw NSError(domain: "AIWorkBooleanVerificationRejectsMissingFile", code: 1)
+        }
+        let outside = store.root.deletingLastPathComponent()
+            .appendingPathComponent("VerificationFixture-\(UUID()).txt")
+        try original.write(to: outside)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        try FileManager.default.createSymbolicLink(at: archive, withDestinationURL: outside)
+        guard await renderer.hasVerifiedContents(for: version) == false,
+              try Data(contentsOf: outside) == original else {
+            throw NSError(domain: "AIWorkBooleanVerificationRejectsSymlink", code: 1)
+        }
+        try FileManager.default.removeItem(at: archive)
+        try original.write(to: archive)
+        let cancelled = Task { @MainActor in await renderer.hasVerifiedContents(for: version) }
+        cancelled.cancel()
+        guard await cancelled.value == false,
+              await renderer.hasVerifiedContents(for: version) else {
+            throw NSError(domain: "AIWorkBooleanVerificationCancellationAndRetry", code: 1)
+        }
+        let emptyReceipt = AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: "/Acme",
+            threadID: "empty-verification", threadTitle: "Empty saved file", parentThreadID: nil,
+            turnID: "first", occurredAt: Date(timeIntervalSince1970: 3), prompt: "Create the empty file",
+            outputs: [.init(id: "empty", path: "empty.txt", operation: "created", content: Data())])
+        guard let emptyItem = try await store.importAIWork(emptyReceipt, projectName: nil).first,
+              let emptyFile = AIWorkConversationFile(store: store, item: emptyItem),
+              await renderer.verifiedBytes(for: emptyFile) == Data(),
+              await renderer.hasVerifiedContents(for: emptyFile) else {
+            throw NSError(domain: "AIWorkBooleanVerificationPreservesValidEmptyFile", code: 1)
+        }
+    }
+
+    @MainActor private static func verifyHTMLFileFallback(store: CaptureStore) async throws {
+        // Include more than one checksum chunk and an external dependency. The
+        // preview must verify every byte without parsing HTML or fetching it.
+        let original = Data(("<!doctype html><html><head><script src='https://example.invalid/client.js'></script>"
+            + "</head><body><h1>Approved client page</h1><!--" + String(repeating: "x", count: 70 * 1024)
+            + "--></body></html>").utf8)
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        for x in 0..<4 { for y in 0..<4 { bitmap.setColor(.white, atX: x, y: y) } }
+        guard let blankPNG = bitmap.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "AIWorkHTMLBlankThumbnailFixture", code: 1)
+        }
+        let renderer = AIWorkConversationRenderer.shared
+        for ext in ["HTML", "HtM", "XHTML"] {
+            let output = AIWorkReceipt.Output(id: "page", path: "client." + ext, operation: "created", content: original)
+            var receipt = AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: "/Acme",
+                threadID: "html-" + ext, threadTitle: "Client webpage", parentThreadID: nil, turnID: "approved",
+                occurredAt: Date(timeIntervalSince1970: 3), prompt: "Create the client page", outputs: [output])
+            // XHTML is not inferred as an uncited deliverable. Model an explicit
+            // source handoff so this fixture can test its independent approval.
+            receipt.deliveredOutputIDs = [output.id]
+            guard let item = try await store.importAIWork(receipt, projectName: nil).first,
+                  let thumbnail = await PreviewService.writeThumbnail(blankPNG, root: store.root, id: item.id) else {
+                throw NSError(domain: "AIWorkHTMLFixture", code: 1)
+            }
+            item.thumbnailRelativePath = thumbnail
+            item.previewState = "ready"
+            let approval = AIWorkApproval(at: receipt.occurredAt, reason: "Approved webpage")
+            try store.setAIApproval(approval, for: item, replacing: nil)
+            try store.convertToTask(item)
+            guard let version = AIWorkConversationFile(store: store, item: item), version.thumbnail != nil,
+                  let archive = await CapturePreviewImageCache.shared.resolvedURL(for: version.reference),
+                  !AIWorkFileOpenPolicy.canOpenAsDocument(archive) else {
+                throw NSError(domain: "AIWorkHTMLMustRemainAnExplicitFile", code: 1)
+            }
+            for expanded in [false, true] {
+                let result = await renderer.render(version, expanded: expanded)
+                guard case .file = result, result.available,
+                      !AIWorkCardPreviewContent(rendered: result, loading: false).usesMediaHeight else {
+                    throw NSError(domain: "AIWorkHTMLMustIgnoreBlankThumbnail", code: 1)
+                }
+            }
+            guard try Data(contentsOf: archive) == original else {
+                throw NSError(domain: "AIWorkHTMLPreviewMustPreserveBytes", code: 1)
+            }
+            let reopened = try CaptureStore(root: store.root, repairArchiveOnOpen: false)
+            guard let restored = reopened.currentCapture(id: item.id), restored.isTask, restored.aiApproval == approval,
+                  let reloaded = AIWorkConversationFile(store: reopened, item: restored),
+                  case .file = await renderer.render(reloaded, expanded: true) else {
+                throw NSError(domain: "AIWorkHTMLReloadMustKeepApprovedVersion", code: 1)
+            }
+            var damaged = original
+            damaged[damaged.count - 1] ^= 1
+            try damaged.write(to: archive)
+            for expanded in [false, true] {
+                guard case .unavailable = await renderer.render(version, expanded: expanded) else {
+                    throw NSError(domain: "AIWorkHTMLTailChecksumMustNotBeBypassed", code: 1)
+                }
+            }
+            try original.write(to: archive)
+            guard case .file = await renderer.render(version) else {
+                throw NSError(domain: "AIWorkHTMLRestoredExactCopy", code: 1)
+            }
         }
     }
 

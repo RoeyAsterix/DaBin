@@ -131,6 +131,8 @@ final class InputService {
         case failure(String)
     }
 
+    private static let invalidSourceURLCharacters = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
+
     /// WebKit exports the source page in a web archive's main resource. Only read
     /// these explicit fields; links inside text/RTF/HTML are not provenance.
     /// Format: WebKit Source/WebCore/loader/archive/cf/LegacyWebArchive.cpp.
@@ -139,7 +141,7 @@ final class InputService {
               let archive = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any],
               let main = archive["WebMainResource"] as? [String: Any],
               let raw = main["WebResourceURL"] as? String,
-              !raw.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.union(.controlCharacters).contains($0) }),
+              !raw.unicodeScalars.contains(where: { invalidSourceURLCharacters.contains($0) }),
               let url = URL(string: raw) else { return .unknown }
         if url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost",
            url.path.hasPrefix("/"), !url.path.contains("\0") {

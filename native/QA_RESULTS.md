@@ -1,6 +1,24 @@
 # DaBin QA results
 
-## Current full-flow QA — 0.4.104 (160), 8 November 2026
+## Latest task destination update — 0.4.108 (248), 3 December 2026
+
+**Build 248 is installed and running locally.** New tasks inherit the current project; the task dropdown now offers the searchable project chooser and Unfiled. Explicit choices remain with the draft through navigation and restart, including before typing. Four targeted suites passed on unchanged production code (1,500 checks), followed by the mandatory 1,873-check Search build gate. Three fixture images and the installed chooser were reviewed. The [targeted report](../../../output/qa/task-project-default-248-2026-12-03/REPORT.md) retains the initial test-fixture failure, correction, build identity and exact scope. The user's existing draft was left open and untouched after approval review blocked navigation away from it. Earlier full-platform release gates remain open; no Apple upload is implied.
+
+## Latest local presentation update — 0.4.108 (247), 3 December 2026
+
+**Build 247 is installed and running locally.** Project lobby cards show the entered title, file name or task name above the preview, beside the upper-left selection control. Both targeted card/Orbit suites passed, eight native fixture renders were reviewed, and the final Release build passed its 1,873-check Search gate. Installed hashes match the build receipt; native navigation to Projects and card title controls were verified. The [targeted report](../../../output/qa/project-lobby-titles-247-2026-12-03/REPORT.md) owns this result. The previous full-platform timing and qualification limits below remain open; no Apple upload is implied.
+
+## Most recent full-platform QA — 0.4.108 (246), 3 December 2026
+
+**Build 246 is installed and running locally, with open release gates.** The [full report](../../../output/qa/full-platform-245-2026-12-03/REPORT.md) owns the source identities, retained failures, corrections and delivery evidence. The complete 190-suite campaign passed 188; AI import cancellation/retry was corrected and the final affected cohort passed 14/14 with unchanged inputs. The final build also passed its 1,873-check native Search gate. Tooling passed 293 tests, and complete strict-concurrency main-app typechecking passed with zero warnings/errors. These separate cohorts are not an all-190 final-source pass claim.
+
+Corrections cover recovery-file ownership, bounded metadata reads/writes, AI cancellation compensation, submenu Back hit areas, project labels on task destinations, repeated normalization allocations and duplicate Shelf/Clipboard render queries. Actual local transcription passed fictional one-/two-speaker and silence cases, plus a network-denied App Sandbox host; packaged-helper resource observation remains unverified.
+
+Final-source 5,000/10,000-item fixtures passed every measured numeric launch/search/memory/idle-CPU budget on this M5 Pro. The 10,000-item run measured 66.52 ms cold search, 158.42 MiB settled footprint and 0.53% of one CPU core idle. **Whole-workspace zoom still fails the unchanged 50/33 ms timing gates** (full01: 440.95/107.56 ms); unsuccessful layout experiments were reverted. Minimum hardware, battery and physical multi-display coverage remain unverified. The unsigned Store build was stopped before compilation after Xcode stalled in macOS file coordination; no distribution qualification is implied.
+
+Strict local app verification and installed hashes match the build receipt. Trusted native UI checks verified typed search across tabs, retained Week selection/all-dates search, seven date controls, Week-to-Day navigation and task/voice/Auto Capture options. The test query was cleared, Projects restored and Auto Capture left paused. Existing archive data and the previous app bundle were preserved. See the report for live-session resource observations, warning limits and UX follow-ups.
+
+## Historical full-flow QA — 0.4.104 (160), 8 November 2026
 
 The [full-flow report](../docs/qa/full-flow-2026-11-08/REPORT.md) owns this campaign's exact evidence and local delivery. The frozen build-159 baseline completed **149/150 native suites**, including the actual attached 1×/2× display fixture. Workspace zoom's **35.942 ms** active run-loop p95 misses the unchanged **33 ms** gate; input-to-layout passes its separate 50 ms limit. This failure is retained.
 

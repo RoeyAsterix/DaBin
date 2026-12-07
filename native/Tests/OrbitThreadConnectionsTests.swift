@@ -35,23 +35,36 @@ import SwiftUI
 
     private static func assertVisibleAndSafe(_ value: OrbitThreadConnectionGeometry, in bounds: CGRect) throws {
         try expect(!value.path.isEmpty && value.branches.count >= 2, "A real prompt/output relationship is visible")
-        try expect(bounds.insetBy(dx: -0.001, dy: -0.001).contains(value.path.boundingRect),
-                   "The complete contour stays within the measured reading area")
+        let stroke = value.path.strokedPath(StrokeStyle(lineWidth: OrbitThreadConnectionGeometry.lineWidth,
+                                                       lineCap: .round, lineJoin: .round))
+        try expect(bounds.insetBy(dx: -0.001, dy: -0.001).contains(stroke.boundingRect),
+                   "The complete visible stroke stays within the measured reading area")
+        var closesSubpath = false
+        value.path.forEach { element in
+            if case .closeSubpath = element { closesSubpath = true }
+        }
+        try expect(!closesSubpath, "Prompt/file connections use open lines without a filled contour")
         guard let first = value.branches.first, let last = value.branches.last else { return }
-        for y in stride(from: first.terminal.y, through: last.terminal.y, by: 0.5) {
-            try expect(value.path.contains(CGPoint(x: value.spineCenterX, y: y)),
+        for y in stride(from: first.terminal.y + first.cornerRadius,
+                        through: last.terminal.y - last.cornerRadius, by: 0.5) {
+            try expect(stroke.contains(CGPoint(x: value.spineCenterX, y: y)),
                        "The spine stays visually continuous between every exact endpoint")
+            if value.branches.allSatisfy({ abs($0.terminal.y - y) > $0.cornerRadius + 2 }) {
+                try expect(!stroke.contains(CGPoint(x: value.spineCenterX - 2, y: y))
+                    && !stroke.contains(CGPoint(x: value.spineCenterX + 2, y: y)),
+                           "The spine remains a thin line between card joins")
+            }
         }
         for branch in value.branches {
-            try expect(value.path.contains(CGPoint(x: branch.cardFrame.minX - 0.1, y: branch.terminal.y)),
-                       "The liquid terminal reaches the actual card edge without a detached gap")
+            let edgeX = branch.cardFrame.minX - 0.1
+            try expect(stroke.contains(CGPoint(x: edgeX, y: branch.terminal.y)),
+                       "The line reaches the actual card edge without a detached gap")
+            try expect(!stroke.contains(CGPoint(x: edgeX, y: branch.terminal.y - 2))
+                && !stroke.contains(CGPoint(x: edgeX, y: branch.terminal.y + 2)),
+                       "Every card join remains thin instead of flaring into the card")
             for y in stride(from: branch.cardFrame.minY, to: branch.cardFrame.maxY, by: 2) {
-                try expect(!value.path.contains(CGPoint(x: branch.cardFrame.minX + 6, y: y)),
+                try expect(!stroke.contains(CGPoint(x: branch.cardFrame.minX + 6, y: y)),
                            "The connector never covers card text, previews or controls")
-            }
-            if branch.cardFrame.height >= 30 {
-                try expect(branch.terminalHalfHeight * 2 >= 14 && branch.terminalHalfHeight * 2 <= 20,
-                           "The join is a visible flared terminal, not a hairline")
             }
         }
     }
@@ -100,7 +113,7 @@ import SwiftUI
         try expectEmpty([producer, outputs[0]], bounds: CGRect(x: 0, y: 0, width: -400, height: 800),
                         "Negative raw container sizes are rejected before CGRect standardization")
         try expectEmpty([producer, node("overlapping", .output, y: 100)],
-                        "Overlapping nodes cannot create a contour over a card")
+                        "Overlapping nodes cannot create a line over a card")
         try expectEmpty([producer, node("side-by-side", .output, y: 10, x: 220)],
                         "A one-lane connection does not cross text to reach another grid column")
 
@@ -124,6 +137,6 @@ import SwiftUI
                              node("tiny-file", .output, y: 0.2, height: 0.1)])
         try expect(!tiny.path.isEmpty && bounds.contains(tiny.path.boundingRect),
                    "Very small transient rows keep finite, contained caps instead of overflowing the view")
-        print("PASS: \(checks) grouped prompt/file connection identity, visible-continuity, content-safety and responsive geometry checks.")
+        print("PASS: \(checks) grouped prompt/file connection identity, thin-stroke continuity, content-safety and responsive geometry checks.")
     }
 }

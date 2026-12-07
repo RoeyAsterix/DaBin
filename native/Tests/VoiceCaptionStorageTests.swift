@@ -108,7 +108,67 @@ struct VoiceCaptionStorageTests {
         try expect(!invalid.isValid, "Out-of-range timestamps are rejected")
         try expect(VoiceCaptionMetadata.clock(.nan) == "0:00" && VoiceCaptionMetadata.clock(3661) == "1:01:01", "Duration formatting stays bounded")
         try pendingReceipts(root: root)
+        try boundedPendingReceipts(root: root)
+        try boundedPendingReceiptWrite(root: root)
         print("PASS: \(checks) voice storage, task, backup, rollback, schema and recovery checks")
+    }
+
+    private static func boundedPendingReceiptWrite(root: URL) throws {
+        let pending = VoicePendingArchive(archiveRoot: root.appendingPathComponent("Pending-write-boundary"))
+        var receipt = try pending.create(title: "Retain this recovery receipt", project: nil, parentTaskID: nil, includeMicrophone: false)
+        let destination = pending.directory(for: receipt.id).appendingPathComponent("Destination.json")
+        let before = try Data(contentsOf: destination)
+        receipt.title = "a" + String(repeating: "\u{0301}", count: VoicePendingArchive.maximumReceiptBytes)
+        try expect(receipt.title.count <= 500, "The oversized voice fixture stays within the existing title-character limit")
+        var refused = false
+        do { try pending.save(receipt) }
+        catch { refused = error.localizedDescription.contains("32 KiB") }
+        try expect(refused && (try Data(contentsOf: destination)) == before,
+            "An oversized encoded recording receipt preserves the previously readable recovery details")
+    }
+
+    private static func boundedPendingReceipts(root: URL) throws {
+        for hasAudio in [false, true] {
+            for mode in ["exact", "over", "sparse"] {
+                let pending = VoicePendingArchive(archiveRoot: root.appendingPathComponent("Pending-boundary-\(hasAudio)-" + mode))
+                let receipt = try pending.create(title: "Bounded recovery", project: nil, parentTaskID: nil, includeMicrophone: false)
+                let folder = pending.directory(for: receipt.id)
+                if hasAudio {
+                    try FileManager.default.createDirectory(at: folder.appendingPathComponent("Voice-" + UUID().uuidString), withIntermediateDirectories: false)
+                }
+                let url = folder.appendingPathComponent("Destination.json")
+                let encoded = try Data(contentsOf: url)
+                if mode == "sparse" {
+                    let handle = try FileHandle(forWritingTo: url)
+                    try handle.truncate(atOffset: UInt64(VoicePendingArchive.maximumReceiptBytes * 16 + 1))
+                    try handle.close()
+                } else {
+                    var padded = encoded
+                    padded.append(Data(repeating: 0x20, count: VoicePendingArchive.maximumReceiptBytes + (mode == "over" ? 1 : 0) - encoded.count))
+                    try padded.write(to: url)
+                }
+                let before = try FileManager.default.attributesOfItem(atPath: url.path)
+                if hasAudio {
+                    try expect(try pending.discover().map(\.id) == (mode == "exact" ? [receipt.id] : []),
+                        "\(mode) pending metadata preserves the existing recovery admission boundary")
+                } else {
+                    var removed = false
+                    do { removed = try pending.removeEmptySetup(receipt) }
+                    catch LocalMetadataReader.ReadError.tooLarge {}
+                    try expect(removed == (mode == "exact"),
+                        "Only admitted exact-limit metadata authorizes removing an empty recording setup")
+                }
+                if mode != "exact" || hasAudio {
+                    let after = try FileManager.default.attributesOfItem(atPath: url.path)
+                    let handle = try FileHandle(forReadingFrom: url)
+                    let prefix = try handle.read(upToCount: encoded.count)
+                    try handle.close()
+                    try expect(before[.systemFileNumber] as? NSNumber == after[.systemFileNumber] as? NSNumber
+                        && before[.size] as? NSNumber == after[.size] as? NSNumber && prefix == encoded,
+                        "\(mode) pending metadata and recoverable audio remain unchanged after inspection")
+                }
+            }
+        }
     }
 
     private static func pendingReceipts(root: URL) throws {

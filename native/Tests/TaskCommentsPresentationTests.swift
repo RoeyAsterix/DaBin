@@ -193,7 +193,28 @@ import SwiftUI
         let viewport = screenFrame(host).insetBy(dx: -1, dy: -1), frame = node.frame
         try expect(frame.width > 0 && frame.height > 0 && viewport.contains(frame), reason)
     }
-    private static func render(_ host: NSView, output: URL, name: String) throws {
+    private static func render(_ host: NSView, output: URL, name: String) async throws {
+        // AX layout settles before the rounded control surfaces finish their
+        // transition. Wait for both stable geometry and the observed paint
+        // settling window; never change product animation settings for a render.
+        var previous: [String] = [], stable = 0, ready = false
+        for turn in 0..<24 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(50))
+            let geometry = nodes(host).filter { ($0.identifier ?? "").contains("comment") }
+                .map { ($0.identifier ?? "") + NSStringFromRect($0.frame) }.sorted()
+            stable = geometry == previous ? stable + 1 : 0
+            previous = geometry
+            if turn >= 13 && stable >= 3 { ready = true; break }
+        }
+        try expect(ready, "Comment render geometry becomes stable within the bounded readiness window")
+        func redraw(_ view: NSView) {
+            view.needsDisplay = true
+            view.layer?.setNeedsDisplay()
+            view.subviews.forEach(redraw)
+        }
+        redraw(host)
+        host.display()
         let size = host.bounds.size
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
             pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
@@ -242,7 +263,7 @@ import SwiftUI
         try await settle(host)
         try expect(abs(host.bounds.width - width) < 1 && abs(window.contentLayoutRect.width - width) < 1,
             "The actual task viewport remains \(Int(width)) points wide")
-        try render(host, output: output, name: "task-comments-\(Int(width))-before-assertions")
+        try await render(host, output: output, name: "task-comments-\(Int(width))-before-assertions")
         let initialGeometry: [String: Any] = ["widthPoints": width, "hostFrame": NSStringFromRect(host.frame),
             "windowFrame": NSStringFromRect(window.frame), "windowKey": window.isKeyWindow,
             "applicationActive": NSApp.isActive, "nodes": nodes(host).map {
@@ -260,23 +281,26 @@ import SwiftUI
         try visible(secondCard, in: host, reason: "The second saved comment is readable on initial open, without pressing Add")
         try expect(sourceNode.frame.minY >= firstCard.frame.maxY - 1,
             "Saved comments appear after the task source, in document reading order")
-        try expect(!nodes(host).contains { $0.identifier == "capture-comment-composer" },
-            "A clean task initially shows its saved conversation without an empty editor")
+        let initialComposer = try await find(host, "capture-comment-composer")
+        try visible(initialComposer, in: host, reason: "A clean task offers a visible input below the saved conversation")
+        try expect(!nodes(host).contains { ["detail-section-comments", "capture-close-comment-composer"].contains($0.identifier ?? "") },
+            "One Comments section needs no separate Add comment or Close disclosure")
+        try expect(secondCard.frame.minY >= initialComposer.frame.maxY - 1,
+            "The persistent composer follows the saved comments in reading order")
         for entry in [first, second] {
             _ = try await find(host, "edit-comment-" + entry.id.uuidString)
             _ = try await find(host, "delete-comment-" + entry.id.uuidString)
         }
-        try render(host, output: output, name: "task-comments-\(Int(width))-initial")
+        try await render(host, output: output, name: "task-comments-\(Int(width))-initial")
 
-        try await press(host, "detail-section-comments")
         let added = "Send revised sketches tomorrow · שלום · 日本語"
         try await enter(added, in: host)
         try expect(draft.commentComposer == added, "Native input updates the recoverable comment draft")
         try await press(host, "capture-post-comment")
         try expect(task.commentThread.map(\.text) == [first.text, second.text, added]
             && draft.commentComposer.isEmpty, "Posting appends exactly one saved comment after the existing conversation")
-        try expect(!nodes(host).contains { $0.identifier == "capture-comment-composer" },
-            "A successful post returns the task to reading its saved conversation")
+        _ = try await find(host, "capture-comment-composer")
+        try expect(draft.commentComposer.isEmpty, "A successful post leaves the same input ready for the next comment")
         let postedID = task.commentThread.last!.id
         _ = try await find(host, "capture-comment-card-" + postedID.uuidString)
         try await press(host, "edit-comment-" + first.id.uuidString)
@@ -289,22 +313,27 @@ import SwiftUI
             && task.commentThread.first?.text == revised && draft.editingCommentID == nil,
             "Saving an edit updates its existing identity without changing conversation order or adding a reply")
 
-        try await press(host, "detail-section-comments")
+        try await press(host, "edit-comment-" + first.id.uuidString)
+        try await enter("This edit should be discarded", in: host)
+        try await press(host, "capture-cancel-comment-edit")
+        try expect(draft.editingCommentID == nil && draft.commentComposer.isEmpty
+            && task.commentThread.first?.text == revised,
+            "Cancel edit returns to a blank comment input and preserves the saved entry")
         let pending = "  Unposted next step\nKeep these spaces · Résumé  "
         try await enter(pending, in: host)
-        let beforeClose = task.commentThread
-        let closingEditor = try await composer(host)
-        try expect(window.makeFirstResponder(closingEditor), "The composer owns editing focus before Close")
-        try await press(host, "capture-close-comment-composer")
-        try expect(!nodes(host).contains { $0.identifier == "capture-comment-composer" }
-            && draft.commentComposer == pending && task.commentThread == beforeClose
-            && window.firstResponder !== closingEditor,
-            "Close releases hidden editing focus and retains unposted text verbatim without committing it")
+        let beforeLeaving = task.commentThread
+        let pendingEditor = try await composer(host)
+        try expect(window.makeFirstResponder(pendingEditor), "The persistent composer accepts focus for its draft")
+        _ = window.makeFirstResponder(nil)
+        services.state.persistDrafts()
+        try await settle(host)
+        try expect(draft.commentComposer == pending && task.commentThread == beforeLeaving
+            && window.firstResponder !== pendingEditor,
+            "Leaving the composer retains unposted text verbatim without committing it")
         _ = try await find(host, "capture-comment-card-" + first.id.uuidString)
-        try await press(host, "detail-section-comments")
         let continuedEditor = try await composer(host)
-        try expect(continuedEditor.string == pending,
-            "Continue comment reopens the exact unfinished text after Close")
+        try expect(continuedEditor === pendingEditor && continuedEditor.string == pending,
+            "Leaving the input keeps the same native editor and exact unfinished text")
 
         // Navigation uses the real state route; asserted comment actions above
         // still go through native controls rather than application commands.
@@ -320,7 +349,7 @@ import SwiftUI
 
         services.store.failureInjector = { if $0 == .beforeMetadataSave { throw CaptureStoreError.importVerificationFailed } }
         try await press(host, "capture-post-comment")
-        try expect(draft.hasError && draft.commentComposer == pending && task.commentThread == beforeClose,
+        try expect(draft.hasError && draft.commentComposer == pending && task.commentThread == beforeLeaving,
             "A failed comment save retains the exact draft and all committed entries")
         services.store.failureInjector = nil
         try await press(host, "capture-post-comment")
@@ -334,7 +363,7 @@ import SwiftUI
             "Comments and edits survive reloading the committed metadata repository")
         try expect(services.notifications.calls == 0 && !NSApp.isActive && !window.isKeyWindow,
             "The focused fixture leaves notification permissions and desktop activation untouched")
-        try render(host, output: output, name: "task-comments-\(Int(width))-saved")
+        try await render(host, output: output, name: "task-comments-\(Int(width))-saved")
         evidence.append(["widthPoints": Int(width), "heightPoints": Int(size.height),
             "savedCommentIDs": task.commentThread.map { $0.id.uuidString }, "checks": checks])
     }
@@ -371,22 +400,55 @@ import SwiftUI
         }
     }
 
-    private static func taskPanelInput(width: CGFloat) async throws {
+    private static func revealCommentControl(_ host: NSView, _ id: String,
+                                              in window: NSWindow) async throws -> TaskCommentsNode {
+        let editor = try await composer(host)
+        let editorScroll = editor.enclosingScrollView
+        var ancestor = editor.superview, page: NSScrollView?
+        while let view = ancestor {
+            if let scroll = view as? NSScrollView, scroll !== editorScroll { page = scroll; break }
+            ancestor = view.superview
+        }
+        guard let page, let document = page.documentView else {
+            throw failure("The comment input belongs to the task's native page scroll view")
+        }
+        for _ in 0..<4 {
+            let target = try await find(host, id)
+            let rectangle = document.convert(window.convertFromScreen(target.frame), from: nil)
+            _ = document.scrollToVisible(rectangle.insetBy(dx: 0, dy: -4))
+            page.reflectScrolledClipView(page.contentView)
+            try await settle(host)
+            let revealed = try await find(host, id)
+            let viewport = screenFrame(page.contentView).insetBy(dx: -1, dy: -1)
+            if revealed.frame.width > 0 && revealed.frame.height > 0 && viewport.contains(revealed.frame) {
+                return revealed
+            }
+        }
+        throw failure("Ordinary task scrolling must reveal the entire \(id) control")
+    }
+
+    private static func taskPanelInput(width: CGFloat, height: CGFloat = 920) async throws {
         let services = try Services(); defer { services.close() }
         let state = services.state
         let task = try services.store.createTask(text: "Review the bound proof")
         try expect(state.scheduleTask(task, day: state.currentDayKey), "Schedule the task in Today")
         state.isBoardVisible = true; state.showReminders()
         let host = DailyCaptureHostingView(state: state)
-        let size = NSSize(width: width, height: 920)
+        let size = NSSize(width: width, height: height)
         let window = DailyCapturePanel(contentRect: NSRect(x: -10_000, y: -10_000, width: width, height: size.height),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         host.frame = NSRect(origin: .zero, size: size)
         window.isReleasedWhenClosed = false; window.becomesKeyOnlyIfNeeded = false
         window.captureHostingView = host; window.contentView = host
         defer { window.orderOut(nil); window.contentView = nil; window.close() }
-        window.orderFront(nil)
+        // The real board opens after activating DaBin and making its panel
+        // key. An inactive NSTextView intentionally uses its first click only
+        // to activate; that is a different precondition from typing in an open task.
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
         try await settle(host)
+        try expect(window.isKeyWindow && NSApp.isActive,
+            "Task pointer input starts after the real board's activation and key-window handoff")
         let ax = await Task.detached {
             let app = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
             AXUIElementSetMessagingTimeout(app, 3)
@@ -398,10 +460,10 @@ import SwiftUI
         try expect(!card.frame.isEmpty, "The task is present in the Tasks page")
         state.openCapture(task.id)
         try await settle(host)
-        try click(try await find(host, "detail-section-comments"), in: window)
+        try click(try await revealCommentControl(host, "capture-comment-composer", in: window), in: window)
         try await settle(host)
         let editor = try await composer(host)
-        try expect(window.firstResponder === editor, "Clicking Add comment puts the caret directly in the visible editor, got \(String(describing: window.firstResponder))")
+        try expect(window.firstResponder === editor, "Clicking the persistent comment input puts the caret directly in the editor, got \(String(describing: window.firstResponder))")
         guard let draft = state.selectedDraft else { throw failure("No draft for the open task") }
         try key(" ", code: 49, in: window); try await settle(host)
         try key("\r", code: 36, modifiers: .command, in: window); try await settle(host)
@@ -409,11 +471,12 @@ import SwiftUI
             "Whitespace cannot create a comment with the keyboard shortcut")
         editor.selectAll(nil)
         try key("a", in: window); try await settle(host)
-        try expect(draft.commentComposer == "a", "Typing immediately after Add comment reaches the reply")
+        try expect(draft.commentComposer == "a", "Typing directly into Comments reaches the reply")
         try key("\r", code: 36, in: window); try key("b", code: 11, in: window)
         try await settle(host)
         try expect(draft.commentComposer == "a\nb", "Return adds a line to the current reply")
-        try click(try await find(host, "capture-post-comment"), in: window); try await settle(host)
+        try click(try await revealCommentControl(host, "capture-post-comment", in: window), in: window)
+        try await settle(host)
         try expect(task.commentThread.map(\.text) == ["a\nb"], "A pointer post commits the active text editor exactly once")
 
         state.showReminders(); try await settle(host)
@@ -428,6 +491,58 @@ import SwiftUI
         let saved = try CaptureRepository(root: services.root).load()
         try expect(saved.first { $0.id == task.id }?.commentEntries == task.commentThread,
             "Both replies persist across reopening the task archive")
+        evidence.append(["widthPoints": Int(width), "heightPoints": Int(height),
+                         "scenario": "active-panel-pointer-and-keyboard", "checks": checks])
+    }
+
+    private static func largeTextLayout(width: CGFloat, style: WorkspaceStyle,
+                                        scheme: ColorScheme, output: URL) async throws {
+        let services = try Services(); defer { services.close() }
+        let task = try services.store.createTask(text: "Fictional comment layout")
+        let entry = try services.store.appendComment(task,
+            text: "Review the mobile layout before Friday. Keep the navigation clear. · שלום · 日本語")
+        let draft = services.state.detailDraft(for: task)
+        let host = NSHostingView(rootView: CaptureDetailPanels(state: services.state,
+            capture: task, draft: draft, selection: .constant(.comments), showsTabs: false,
+            inlineComments: true, compactComments: true, persistentCommentComposer: true)
+            .padding(16)
+            .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: 1, textSize: .extraLarge))
+            .environment(\.daBinTextSize, .extraLarge).environment(\.daBinWorkspaceStyle, style)
+            .environment(\.displayScale, 2).environment(\.daBinTooltipsEnabled, false)
+            .preferredColorScheme(scheme).background(Palette.background))
+        host.sizingOptions = []; host.frame = NSRect(x: 0, y: 0, width: width, height: 600)
+        let window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: width, height: 600),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        try await settle(host)
+        let mode = scheme == .dark ? "dark" : "light"
+        let name = "task-comments-\(style.rawValue)-\(mode)-\(Int(width))-font140"
+        for id in ["capture-comment-composer", "capture-post-comment",
+                   "capture-comment-text-" + entry.id.uuidString,
+                   "edit-comment-" + entry.id.uuidString, "delete-comment-" + entry.id.uuidString] {
+            try visible(try await find(host, id), in: host, reason: "\(name): \(id) remains inside the comment section")
+        }
+        let editor = try await composer(host)
+        try expect(abs((editor.font?.pointSize ?? 0) - 19.6) < 0.2,
+            "\(name): the native input honors the 140% text preference")
+        try expect(!nodes(host).contains { ["detail-section-comments", "capture-close-comment-composer"].contains($0.identifier ?? "") },
+            "\(name): the unified comment section exposes no duplicate disclosure")
+        try await render(host, output: output, name: name)
+        try await press(host, "edit-comment-" + entry.id.uuidString)
+        for id in ["capture-comment-composer", "capture-cancel-comment-edit", "capture-post-comment"] {
+            try visible(try await find(host, id), in: host, reason: "\(name): editing controls fit at 140% text")
+        }
+        let cancel = try await find(host, "capture-cancel-comment-edit")
+        let save = try await find(host, "capture-post-comment")
+        try expect(abs(cancel.frame.midY - save.frame.midY) < 1 && save.frame.minX - cancel.frame.maxX >= 7.5,
+            "\(name): Cancel and Save retain their separate targets and readable gap")
+        try await render(host, output: output, name: name + "-editing")
+        try await press(host, "capture-cancel-comment-edit")
+        try expect(draft.editingCommentID == nil && draft.commentComposer.isEmpty && task.commentThread == [entry],
+            "\(name): cancel leaves the saved conversation unchanged and its input ready")
+        evidence.append(["widthPoints": Int(width), "style": style.rawValue, "scheme": mode,
+                         "fontPercent": 140, "checks": checks])
     }
 
     private static func run() async throws {
@@ -437,6 +552,14 @@ import SwiftUI
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         for width in [CGFloat(400), 1_000] { try await fixture(width: width, output: output) }
         for width in [CGFloat(400), 1_000] { try await taskPanelInput(width: width) }
+        try await taskPanelInput(width: 400, height: 460)
+        for style in WorkspaceStyle.allCases {
+            for scheme in [ColorScheme.light, .dark] {
+                for width in [CGFloat(400), 1_000] {
+                    try await largeTextLayout(width: width, style: style, scheme: scheme, output: output)
+                }
+            }
+        }
         let report: [String: Any] = ["suite": "TaskCommentsPresentationTests", "checks": checks, "fixtures": evidence,
             "scope": "Native task detail presentation, accessibility actions, editable text, comment persistence and draft navigation; fictional local data only. Not physical keyboard or external accessibility qualification."]
         try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])

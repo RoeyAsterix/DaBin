@@ -213,7 +213,7 @@ struct ExplorerCaptureActionsLayout: Layout {
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
 
     private var inspectedExchange: AIWorkMetadata? {
-        workspaceStyle == .orbit && showsProjectDetails ? capture.aiWork : nil
+        workspaceStyle.usesOrbitBehavior && showsProjectDetails ? capture.aiWork : nil
     }
 
     var body: some View {
@@ -288,7 +288,7 @@ struct ExplorerCaptureActionsLayout: Layout {
                        let media = CaptureCardPreviewPolicy.primaryCapture(capture: capture, attachments: attachments),
                        media.id != capture.id {
                         let previewHeight = max(120, min(520, height * 0.6))
-                        if workspaceStyle == .orbit, let work = media.aiWork, AIWorkFileRetention(capture: media).isFileOutput {
+                        if workspaceStyle.usesOrbitBehavior, let work = media.aiWork, AIWorkFileRetention(capture: media).isFileOutput {
                             AIWorkFilePreview(state: state, item: media, version: state.store.aiWorkThreadHistory(for: work).version(for: media),
                                 expanded: true, openPreview: { state.openAIWorkThread(media.id) }, maximumMediaHeight: previewHeight)
                         } else {
@@ -337,58 +337,68 @@ struct ExplorerCaptureActionsLayout: Layout {
     var includesInspectorButtons = true
     var taskConversion: (() -> Void)? = nil
     var body: some View {
-        if includesInspectorButtons {
-            DaBinMenuAction("Open details", systemImage: "rectangle.and.text.magnifyingglass") { state.openCaptureDetails(capture.id) }
-            DaBinMenuAction("Copy", systemImage: "doc.on.doc") { state.copyCapturesToClipboard([capture]) }
-        }
-        if let work = capture.aiWork {
-            AIWorkSourceAction(state: state, work: work)
-            CodexCurrentFileAction(state: state, capture: capture)
-        }
-        CaptionTitleMenuItem(state: state, capture: capture)
-        if WorkspaceQuery.plainText(capture) != nil {
-            DaBinMenuAction("Copy as plain text", systemImage: "text.alignleft") {
-                do { try WorkspaceClipboard.copyPlainText(capture); state.status = AppStatusMessage(text: "Plain text copied.", severity: .success) }
-                catch { state.reportFailure(error.localizedDescription) }
+        CaptureActionMenuLayout(captureID: capture.id) {
+            if includesInspectorButtons {
+                DaBinMenuAction("Copy", systemImage: "doc.on.doc") { state.copyCapturesToClipboard([capture]) }
             }
-        }
-        if capture.attachmentRelativePath != nil || capture.kind == .link {
-            DaBinMenuAction("Open in default app", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
-        }
-        if capture.attachmentRelativePath != nil {
-            DaBinMenuAction("Reveal saved file", systemImage: "folder") {
-                guard let url = state.store.managedURL(for: capture) else {
-                    state.reportFailure("The saved file is unavailable. Your capture details are kept."); return
+            if capture.isTask {
+                DaBinMenuAction(capture.isCompleted ? "Mark incomplete" : "Complete task", systemImage: "checkmark.circle") { state.toggleTaskCompletion(capture) }
+            } else {
+                DaBinMenuAction("Make task", systemImage: "checkmark.circle") {
+                    if let taskConversion { taskConversion() } else { state.convertToTask(capture) }
                 }
-                NSWorkspace.shared.activateFileViewerSelecting([url])
             }
-            DaBinMenuAction("Copy saved path", systemImage: "link") {
-                do { try WorkspaceClipboard.copyManagedPath(capture, store: state.store); state.status = AppStatusMessage(text: "Saved path copied.", severity: .success) }
+        } editing: {
+            CaptionTitleMenuItem(state: state, capture: capture)
+            DaBinMenuAction("Comment", systemImage: "text.bubble") { state.openCapture(capture.id, focus: "comment") }
+            DaBinMenuAction("Reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
+            if capture.isTask {
+                CaptureTaskFocusMenuItems(state: state, capture: capture)
+            } else if capture.parentTaskID == nil {
+                TaskAttachmentMenu(state: state, capture: capture)
+            }
+        } organizing: {
+            CaptureProjectMenu(state: state, capture: capture)
+            CaptureReturnToInboxMenuItem(state: state, capture: capture)
+            DaBinMenuAction(workspace.shelfCaptureIDs.contains(capture.id) ? "Remove from shelf; keep capture" : "Add to shelf", systemImage: "tray") {
+                do { try workspace.setOnShelf([capture.id], included: !workspace.shelfCaptureIDs.contains(capture.id)) }
                 catch { state.reportFailure(error.localizedDescription) }
             }
-        }
-        Divider()
-        CaptureProjectMenu(state: state, capture: capture)
-        CaptureReturnToInboxMenuItem(state: state, capture: capture)
-        DaBinMenuAction(workspace.shelfCaptureIDs.contains(capture.id) ? "Remove from shelf; keep capture" : "Add to shelf", systemImage: "tray") {
-            do { try workspace.setOnShelf([capture.id], included: !workspace.shelfCaptureIDs.contains(capture.id)) }
-            catch { state.reportFailure(error.localizedDescription) }
-        }
-        if !capture.isTask {
-            DaBinMenuAction("Turn into task", systemImage: "checkmark.circle") {
-                if let taskConversion { taskConversion() } else { state.convertToTask(capture) }
+            CaptureArchiveMenuItem(state: state, capture: capture)
+        } files: {
+            if includesInspectorButtons {
+                DaBinMenuAction("Open details", systemImage: "rectangle.and.text.magnifyingglass") { state.openCaptureDetails(capture.id) }
             }
-            if capture.parentTaskID == nil { TaskAttachmentMenu(state: state, capture: capture) }
+            if let work = capture.aiWork {
+                AIWorkSourceAction(state: state, work: work)
+                CodexCurrentFileAction(state: state, capture: capture)
+            }
+            if capture.attachmentRelativePath != nil || capture.kind == .link {
+                DaBinMenuAction("Open in default app", systemImage: "arrow.up.forward.square") { state.openOriginal(capture) }
+            }
+            if capture.attachmentRelativePath != nil {
+                DaBinMenuAction("Reveal saved file", systemImage: "folder") {
+                    guard let url = state.store.managedURL(for: capture) else {
+                        state.reportFailure("The saved file is unavailable. Your capture details are kept."); return
+                    }
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+                DaBinMenuAction("Copy saved path", systemImage: "link") {
+                    do { try WorkspaceClipboard.copyManagedPath(capture, store: state.store); state.status = AppStatusMessage(text: "Saved path copied.", severity: .success) }
+                    catch { state.reportFailure(error.localizedDescription) }
+                }
+            }
+            if WorkspaceQuery.plainText(capture) != nil {
+                DaBinMenuAction("Copy as plain text", systemImage: "text.alignleft") {
+                    do { try WorkspaceClipboard.copyPlainText(capture); state.status = AppStatusMessage(text: "Plain text copied.", severity: .success) }
+                    catch { state.reportFailure(error.localizedDescription) }
+                }
+            }
+            DaBinMenuAction("Source and file details", systemImage: "info.circle") { state.openCapture(capture.id, focus: "details") }
+        } removal: {
+            Divider()
+            DaBinMenuAction("Move to Recently Deleted…", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
         }
-        if capture.isTask {
-            CaptureTaskFocusMenuItems(state: state, capture: capture)
-        }
-        DaBinMenuAction("Source and file details", systemImage: "info.circle") { state.openCapture(capture.id, focus: "details") }
-        DaBinMenuAction("Comment", systemImage: "text.bubble") { state.openCapture(capture.id, focus: "comment") }
-        DaBinMenuAction("Reminder", systemImage: "bell") { state.openCapture(capture.id, focus: "reminder") }
-        Divider()
-        CaptureArchiveMenuItem(state: state, capture: capture)
-        DaBinMenuAction("Move to Recently Deleted…", systemImage: "trash", role: .destructive) { state.requestRemoval(capture) }
     }
 
 }

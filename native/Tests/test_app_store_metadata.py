@@ -71,15 +71,21 @@ class StoreMetadataTests(unittest.TestCase):
         self.assertEqual(self.validate()["errors"], [])
 
     def test_store_draft_rejects_direct_privacy_url_when_the_archive_overrides_it(self):
-        self.fixture = self.retained_draft
-        if "storeBuildInfo" not in self.fixture:
-            self.skipTest("This draft uses the Direct configuration")
-        store = plistlib.loads((ROOT.parent / "docs/qa" / self.fixture["storeBuildInfo"]).read_bytes())
+        root = Path(self.temp.name) / "source/native"
         direct = plistlib.loads((ROOT / "Resources/Info.plist").read_bytes())
-        if store["DaBinPrivacyPolicyURL"] == direct["DaBinPrivacyPolicyURL"]:
-            self.skipTest("Current Store and Direct builds use the same policy URL")
-        self.fixture["productPage"]["privacyPolicyURL"] = direct["DaBinPrivacyPolicyURL"]
-        self.assertIn("draft privacy URL matches source bundle configuration", self.validate()["errors"])
+        source = root / "Resources/Info.plist"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(plistlib.dumps(direct))
+        self.fixture["storeBuildInfo"] = "retained/Store-Info.plist"
+        retained = root.parent / "docs/qa" / self.fixture["storeBuildInfo"]
+        retained.parent.mkdir(parents=True)
+        store = dict(direct, DaBinPrivacyPolicyURL="https://example.invalid/store-privacy")
+        retained.write_bytes(plistlib.dumps(store))
+        with mock.patch.object(validator, "ROOT", root):
+            self.fixture["productPage"]["privacyPolicyURL"] = store["DaBinPrivacyPolicyURL"]
+            self.assertEqual(self.validate()["errors"], [])
+            self.fixture["productPage"]["privacyPolicyURL"] = direct["DaBinPrivacyPolicyURL"]
+            self.assertEqual(self.validate()["errors"], ["draft privacy URL matches source bundle configuration"])
 
     def test_missing_store_archive_reports_failure(self):
         self.fixture["storeBuildInfo"] = "missing/Store-Info.plist"

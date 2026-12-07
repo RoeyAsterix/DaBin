@@ -10,12 +10,16 @@ struct HandoffExportCandidate: Sendable, Identifiable {
     let source: URL?
     let text: String?
     let filename: String
+    let promptExcerpt: String?
     let expected: OriginalVerification?
     let unavailable: String?
     let selectedByDefault: Bool
 
     @MainActor init(capture: Capture, store: CaptureStore, selected: Bool = true) {
         id = capture.id
+        promptExcerpt = capture.aiWork.flatMap { work in
+            work.isFigmaLinkOnly ? nil : String(work.prompt.prefix(800))
+        }
         title = AIWorkInputs.title(capture)
         project = capture.projectName
         approval = capture.aiApproval.map { "Approved " + $0.approvedAt.formatted(date: .abbreviated, time: .shortened) }
@@ -38,6 +42,7 @@ struct HandoffExportCandidate: Sendable, Identifiable {
 
     init(missingID: UUID) {
         id = missingID
+        promptExcerpt = nil
         title = "Linked input unavailable"
         project = nil
         approval = nil

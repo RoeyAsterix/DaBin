@@ -34,6 +34,7 @@ struct ReMarkableSettingsSection: View {
                 Button { chooseFolder() } label: {
                     Label("Connect local folder…", systemImage: "folder.badge.plus")
                 }
+                .buttonStyle(DaBinActionButtonStyle(compact: true))
                 .disabled(choosingFolder || sync.isSyncing)
                 .accessibilityIdentifier("remarkable-connect")
                 Text("Choose the companion’s local data folder, or a folder of exported PDFs. Open the reMarkable companion first and let your notebooks finish syncing.")
@@ -90,7 +91,7 @@ struct ReMarkableSettingsSection: View {
             if let url = sync.folderURL {
                 Text(url.lastPathComponent).font(.caption).foregroundStyle(Palette.muted)
                     .lineLimit(1).truncationMode(.middle)
-                    .help(url.path)
+                    .buddyHelp(url.path)
             }
             if let date = sync.lastSyncedAt {
                 Text("Last checked \(date.formatted(date: .abbreviated, time: .shortened))")
@@ -99,7 +100,7 @@ struct ReMarkableSettingsSection: View {
             }
             if let showNotes {
                 Button("View notes", action: showNotes)
-                    .buttonStyle(.link)
+                    .buttonStyle(DaBinActionButtonStyle(compact: true))
                     .disabled(sync.importedCount == 0)
                     .accessibilityIdentifier("remarkable-view-notes")
             }
@@ -128,12 +129,15 @@ struct ReMarkableSettingsSection: View {
         Button { sync.syncNow() } label: {
             Label("Sync now", systemImage: "arrow.triangle.2.circlepath")
         }
+        .buttonStyle(DaBinActionButtonStyle(compact: true))
         .disabled(sync.isSyncing || choosingFolder)
         .accessibilityIdentifier("remarkable-sync-now")
         Button("Change folder…") { chooseFolder() }
+            .buttonStyle(DaBinActionButtonStyle(compact: true))
             .disabled(sync.isSyncing || choosingFolder)
             .accessibilityIdentifier("remarkable-change-folder")
         Button("Disconnect") { sync.disconnect(); pickerError = nil }
+            .buttonStyle(DaBinActionButtonStyle(compact: true))
             .disabled(choosingFolder)
             .accessibilityIdentifier("remarkable-disconnect")
     }

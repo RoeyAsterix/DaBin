@@ -431,7 +431,8 @@ import SwiftUI
             try outsideSources(reader, in: host, window: window,
                                reason: "Task source retains native text selection outside the task-caption drag source")
             for identifier in ["detail-title", "capture-task-status-\(task.id.uuidString)",
-                               "task-focus-duration-\(task.id.uuidString)", "detail-section-comments", "detail-section-reminder"] {
+                               "task-focus-duration-\(task.id.uuidString)", "capture-comment-composer", "capture-post-comment",
+                               "detail-section-reminder"] {
                 let control = try await find(identifier, in: host)
                 try outsideSources(control, in: host, window: window,
                                    reason: "Task \(identifier) keeps its own input outside the static task-caption drag source")

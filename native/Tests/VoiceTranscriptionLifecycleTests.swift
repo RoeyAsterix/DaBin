@@ -32,6 +32,7 @@ import Foundation
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinVoiceLifecycle-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
+        try await missingOriginalFeedback(root: root.appendingPathComponent("MissingOriginal"))
         try await shutdown(root: root.appendingPathComponent("NewTranscript"), priorTranscript: false)
         try await shutdown(root: root.appendingPathComponent("PriorTranscript"), priorTranscript: true)
         try await staleStateRecovery(root: root.appendingPathComponent("Interrupted"))
@@ -280,6 +281,38 @@ import Foundation
                    "Interrupted-state repair is durably persisted and stable across another reopen")
         try expect(try Data(contentsOf: again.managedURL(for: again.captures.first { $0.id == ready.id }!)!) == original,
                    "Startup state repair leaves immutable audio untouched")
+    }
+
+    private static func missingOriginalFeedback(root: URL) async throws {
+        let helperURL = try helper(in: root)
+        let store = try CaptureStore(root: root.appendingPathComponent("Archive"))
+        let capture = try await fixture(store: store, root: root, priorTranscript: true)
+        let other = try await fixture(store: store, root: root, priorTranscript: false)
+        guard let originalURL = store.managedURL(for: capture) else {
+            throw NSError(domain: "VoiceTranscriptionLifecycleTests", code: -3,
+                          userInfo: [NSLocalizedDescriptionKey: "Expected the fixture's retained recording"])
+        }
+        let originalAudio = try Data(contentsOf: originalURL)
+        let metadata = capture.voiceMetadata
+        try FileManager.default.removeItem(at: originalURL)
+
+        let controller = VoiceTranscriptionController(store: store,
+            service: VoiceTranscriptionService(helperURL: helperURL), modelsDirectory: root.appendingPathComponent("Models"))
+        await controller.refreshAvailability()
+        try expect(controller.availability?.speechModelsReady == true, "Speech setup does not explain this unavailable original")
+        try expect(controller.transcribe(capture) == nil && controller.activeWork.isEmpty && !controller.isBusy,
+                   "A missing original does not start a transcription helper")
+        try expect(controller.hasUnavailableOriginal(for: capture) && !controller.hasUnavailableOriginal(for: other),
+                   "Only the caption whose recording is unavailable shows recovery guidance")
+        try expect(controller.errorMessage == nil, "Model Settings does not report a caption's unavailable original")
+        let reopened = try CaptureStore(root: store.root)
+        try expect(capture.voiceMetadata == metadata && reopened.captures.first { $0.id == capture.id }?.voiceMetadata == metadata,
+                   "Unavailable audio leaves the original transcript, edits and speaker labels intact")
+
+        try originalAudio.write(to: originalURL, options: .withoutOverwriting)
+        try expect(controller.transcribe(capture) != nil && !controller.hasUnavailableOriginal(for: capture),
+                   "Restoring the retained recording clears its error when retrying")
+        await controller.shutdown()
     }
 
     private static func partialModelSetup(root: URL) async throws {

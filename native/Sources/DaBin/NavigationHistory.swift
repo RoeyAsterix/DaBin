@@ -60,6 +60,7 @@ struct NavigationViewportAnchor: Equatable {
 /// Session presentation belongs to AppState, not a view's lifetime. It contains
 /// no notes, comments, file bodies, clipboard contents, or draft copies.
 struct ProjectNavigationPresentation: Equatable {
+    var resumeBatch: ProjectResumeAction?
     var filterRawValue = "All"
     var dateFilter: WorkspaceDateFilter = .anytime
     var selectedDateRange: ProjectDateSelection?
@@ -76,12 +77,14 @@ struct NavigationWorkspacePresentation: Equatable {
     var selectedID: UUID?
     var source: String?
     var dateFilter: WorkspaceDateFilter = .anytime
+    var selectedDateRange: ProjectDateSelection?
     var originFilter: WorkspaceOriginFilter = .all
     var snippetsOnly = false
     var unfiledOnly = false
     var grouping: ExplorerGrouping = .type
     var query = ""
     var dailyFiles = false
+    var showsOrbitProjectBoard = true
 }
 
 struct NavigationReturnContext: Equatable {
@@ -122,6 +125,7 @@ struct NavigationSnapshot: Equatable {
     var searchRangeStartDay = Date()
     var searchRangeEndDay = Date()
     var searchContext = false
+    var searchSessionRevision: UInt = 0
     var dailyScrollID: CaptureFeedCardID?
     var searchScrollID: UUID?
     var searchDateAnchor: String?
@@ -165,6 +169,7 @@ struct NavigationSnapshot: Equatable {
         case .searchNote: return selectedNoteProjectKey == other.selectedNoteProjectKey
         case .library: return project == other.project && workspace.mode == other.workspace.mode
             && workspace.unfiledOnly == other.workspace.unfiledOnly
+            && (workspace.mode != .collection || workspace.showsOrbitProjectBoard == other.workspace.showsOrbitProjectBoard)
         case .daily: return CaptureCalendar.dayString(day) == CaptureCalendar.dayString(other.day)
         case .weekly:
             let days = weeklyDays ?? WeeklyDateSelection.trailingWeek(ending: weekEndingDay)

@@ -60,16 +60,16 @@ struct TaskCompletionSwitchLabel: View {
                 }
                 .font(.system(size: 10, weight: .bold))
                 .frame(width: 20, height: 20)
-                .offset(x: (isCompleted ? 1 : -1) * (workspaceStyle == .orbit ? 7 : 10))
+                .offset(x: (isCompleted ? 1 : -1) * (workspaceStyle.usesOrbitBehavior ? 7 : 10))
             }
         }
-        .frame(width: workspaceStyle == .bubble ? 26 : workspaceStyle == .orbit ? 37 : 46, height: workspaceStyle == .orbit ? 24 : 26)
+        .frame(width: workspaceStyle == .bubble ? 26 : workspaceStyle.usesOrbitBehavior ? 37 : 46, height: workspaceStyle.usesOrbitBehavior ? 24 : 26)
         .transaction { transaction in
             // Project lists suppress layout animation. Allow only this fixed
             // artwork to animate its saved state, without animating the list.
             transaction.disablesAnimations = reduceMotion
             if reduceMotion { transaction.animation = nil }
         }
-        .frame(width: workspaceStyle == .bubble ? 32 : workspaceStyle == .orbit ? 41 : 50, height: 32)
+        .frame(width: workspaceStyle == .bubble ? 32 : workspaceStyle.usesOrbitBehavior ? 41 : 50, height: 32)
     }
 }

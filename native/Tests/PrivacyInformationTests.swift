@@ -23,6 +23,13 @@ struct PrivacyInformationTests {
         try expect(sections.allSatisfy { !$0.title.isEmpty && !$0.paragraphs.isEmpty }, "Every section has content")
         try expect(sections.first?.title == "Your daily board stays on your Mac", "Title and update line are not presented as a body section")
         try expect(sections.last?.title == "Backups and security", "Final policy section is retained")
+        let aiWork = sections.first { $0.title == "Optional AI work import" }?.paragraphs.joined(separator: " ") ?? ""
+        try expect(aiWork.contains("enable watching") && aiWork.contains("new and changed supported files")
+                   && aiWork.contains("Disconnect removes the grant"),
+                   "The AI import policy explains optional watching and revocation")
+        try expect(aiWork.contains("choosing to list tools") && aiWork.contains("receives your IP address")
+                   && aiWork.contains("no project contents or saved account credentials"),
+                   "Remote MCP review describes its separate request and data boundary")
         let updates = sections.first { $0.title == "Software updates" }
         try expect(updates?.paragraphs.joined(separator: " ").contains("does not check or download updates silently") == true,
                    "The in-app policy explains that GitHub update contact is user initiated")

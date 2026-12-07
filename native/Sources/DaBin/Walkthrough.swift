@@ -95,7 +95,7 @@ enum DaBinTutorialStep: String, CaseIterable, Identifiable {
         case .day:
             return "Open Captions and choose Day. Pick Tuesday on the calendar to see what you dropped or copied, with each item’s original time."
         case .week:
-            return "Choose Week to see your captions by day. Filter to \(style == .orbit ? "Images" : "Media") to find Tuesday’s screenshot."
+            return "Choose Week to see your captions by day. Filter to \(style.usesOrbitBehavior ? "Images" : "Media") to find Tuesday’s screenshot."
         case .appearance:
             if style == .bubble {
                 return "Open Settings and choose Appearance. Expand DaBin and Bubble’s submenus can open side by side. Choose Use current size as default to keep this width and height."

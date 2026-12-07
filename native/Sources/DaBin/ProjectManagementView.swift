@@ -135,6 +135,7 @@ struct ProjectManagementView: View {
             }
             Spacer(minLength: 0)
             Button("Done") { state.showingProjectManagement = false }
+                .buttonStyle(DaBinActionButtonStyle(compact: true))
                 .disabled(isBusy || form != nil)
                 .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("project-management-done")
@@ -287,8 +288,8 @@ struct ProjectManagementView: View {
                                 .overlay(Circle().strokeBorder(Palette.muted.opacity(0.65), lineWidth: 1))
                                 .frame(width: 12, height: 12)
                             Text("Color")
-                        }.frame(minHeight: 24)
-                    }.buttonStyle(.bordered).controlSize(.small).fixedSize()
+                        }
+                    }.buttonStyle(DaBinActionButtonStyle(compact: true)).fixedSize()
                         .disabled(isBusy)
                         .accessibilityLabel("Choose project color")
                         .accessibilityValue("#" + colorHex)
@@ -326,7 +327,7 @@ struct ProjectManagementView: View {
                             .disabled(destinations.isEmpty)
                         actionButton("Remove project…", symbol: "minus.circle", id: "remove") { begin(.remove, project: project) }
                     }
-                    actionButton("Delete project and contents…", symbol: "trash", id: "delete") { begin(.delete, project: project) }
+                    actionButton("Delete project and contents…", symbol: "trash", id: "delete", role: .destructive) { begin(.delete, project: project) }
                         .foregroundStyle(Palette.task)
                 }.disabled(isBusy)
                 Text(archived ? "Archived projects are hidden from project menus. Their content stays searchable."
@@ -404,10 +405,11 @@ struct ProjectManagementView: View {
         } catch { showError(error.localizedDescription); return false }
     }
 
-    private func actionButton(_ title: String, symbol: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol).frame(maxWidth: .infinity, minHeight: 32)
-        }.buttonStyle(.bordered).controlSize(.small)
+    private func actionButton(_ title: String, symbol: String, id: String, role: ButtonRole? = nil,
+                              action: @escaping () -> Void) -> some View {
+        Button(role: role, action: action) {
+            Label(title, systemImage: symbol).frame(maxWidth: .infinity)
+        }.buttonStyle(DaBinActionButtonStyle(compact: true))
             .accessibilityIdentifier("project-management-" + id)
     }
 
@@ -452,6 +454,7 @@ struct ProjectManagementView: View {
             }
             HStack {
                 Button("Cancel", action: cancelForm)
+                    .buttonStyle(DaBinActionButtonStyle(compact: true))
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("project-management-cancel")
                 Spacer()
@@ -464,7 +467,7 @@ struct ProjectManagementView: View {
                     case .remove: perform(.remove, project: project)
                     case .delete: perform(.delete, project: project)
                     }
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                     .disabled(form == .move && !destinations.contains(destination))
                     .accessibilityIdentifier("project-management-confirm")
             }

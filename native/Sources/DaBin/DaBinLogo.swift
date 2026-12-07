@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A compact wordmark and robot-bin drawn as native vectors, with no image asset or backdrop.
+/// Compact wordmarks for the board header and Appearance previews.
 struct DaBinLogo: View {
     enum Variant {
         case standard
@@ -10,6 +10,7 @@ struct DaBinLogo: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.daBinAccent) private var accent
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     let variant: Variant
 
     init(variant: Variant = .standard) {
@@ -28,7 +29,36 @@ struct DaBinLogo: View {
         return max(1, (scaled(value) * pixelsPerPoint).rounded()) / pixelsPerPoint
     }
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if workspaceStyle == .devin {
+            Group {
+                if let logo = Self.devinLogo(dark: isDark) {
+                    Image(nsImage: logo).resizable().scaledToFit()
+                } else {
+                    Self.devinWordmark(dark: isDark)
+                        .font(.system(size: scaled(24), weight: .bold, design: .monospaced))
+                }
+            }
+            .frame(width: scaled(96), height: scaled(27))
+            .accessibilityElement(children: .ignore).accessibilityLabel("DevIn").accessibilityAddTraits(.isHeader)
+        } else {
+            regularLogo
+        }
+    }
+
+    private static let lightLogo = loadLogo("DevInLogoLight")
+    private static let darkLogo = loadLogo("DevInLogoDark")
+    static func devinLogo(dark: Bool) -> NSImage? { dark ? darkLogo : lightLogo }
+    static func devinWordmark(dark: Bool) -> Text {
+        let ink = ThemeSettings.color(for: dark ? "F0F6FC" : "1F2328")
+        let purple = ThemeSettings.color(for: dark ? "AB92C6" : ThemeSettings.defaultHex)
+        return Text(verbatim: "Dev").foregroundColor(ink) + Text(verbatim: "In").foregroundColor(purple)
+    }
+    private static func loadLogo(_ name: String) -> NSImage? {
+        Bundle.main.url(forResource: name, withExtension: "svg").flatMap { NSImage(contentsOf: $0) }
+    }
+
+    private var regularLogo: some View {
         HStack(spacing: scaled(6)) {
             emblem
                 .accessibilityHidden(true)

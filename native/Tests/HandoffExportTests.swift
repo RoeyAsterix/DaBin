@@ -45,6 +45,17 @@ struct HandoffExportTests {
                    "Turning off approval removes its date from the copied review summary")
         try expect(reviewed.entries(selected: reviewed.defaultSelection, brief: "Brief", includeApproval: false)
                    .first?.text?.contains("Approved ") == false, "Export honors the approval privacy toggle")
+        let reviewedScope = HandoffBriefScope(selected: reviewed.defaultSelection, includeApproval: true)
+        let revisionSources = reviewed.assistanceSources(scope: reviewedScope, constraints: "Budget cap", nextAction: "Send Monday proof")
+        try expect(revisionSources.map(\.id) == [approved.id] && revisionSources.first?.title == "proposal.txt",
+                   "A handoff model source identifies the chosen retained revision")
+        try expect(revisionSources.first?.text.contains(receipt.prompt) == true &&
+                   revisionSources.first?.text.contains("Budget cap") == true &&
+                   revisionSources.first?.text.contains("Send Monday proof") == true,
+                   "The selected producing prompt, user constraints and next action reach the local draft")
+        let privateScope = HandoffBriefScope(selected: reviewed.defaultSelection, includeApproval: false)
+        try expect(reviewed.assistanceSources(scope: privateScope, constraints: "", nextAction: "")
+                    .first?.text.contains("Approved ") == false, "Approval toggle is honored in model input")
         let savedURL = try require(store.managedURL(for: approved))
         let expectedSaved = try OriginalFileStorage.verify(savedURL)
         let downloaded = root.appendingPathComponent("Downloaded proposal.txt")
@@ -108,6 +119,10 @@ struct HandoffExportTests {
         workspace.sourceApplication = nil
         let late = try store.capture(text: "Late arrival") [0]
         try workspace.setOnShelf([late.id], included: true)
+        let filteredSources = shelf.assistanceSources(scope: .init(selected: [visible.id, hidden.id, late.id], includeApproval: true),
+                                                     constraints: "", nextAction: "")
+        try expect(filteredSources.map(\.id) == [visible.id] && filteredSources.first?.text.contains("Visible Client A") == true,
+                   "A changed filter and extra IDs cannot leak hidden or later arrivals into the model request")
         let shelfZIP = root.appendingPathComponent("Filtered.zip")
         try ShelfExport.write(shelf.entries(selected: shelf.defaultSelection, brief: "Shown Shelf items"), to: shelfZIP)
         let shelfOut = try unpack(shelfZIP)
@@ -128,6 +143,20 @@ struct HandoffExportTests {
         try expect(selection.entries(selected: [visible.id], brief: "Brief").count == 2, "Unchecked inputs are absent from export payload")
         try expect(!selection.summary(selected: [visible.id]).contains("Confidential Client B"),
                    "Unchecked linked client names stay out of the exported brief and manifest")
+        let checked = HandoffBriefScope(selected: [visible.id], includeApproval: true)
+        try expect(selection.assistanceSources(scope: checked, constraints: "", nextAction: "").map(\.id) == [visible.id],
+                   "An unchecked input is excluded from the handoff draft even when it belongs to the review")
+        try expect(missing.assistanceSources(scope: .init(selected: [approved.id], includeApproval: true),
+                                            constraints: "", nextAction: "").isEmpty &&
+                   corrupt.assistanceSources(scope: reviewedScope, constraints: "", nextAction: "").isEmpty,
+                   "Even invalid selections cannot supply unavailable or corrupted copies to the model")
+        var scopedBriefs = HandoffScopedBriefs()
+        scopedBriefs[checked] = "Approved client A"
+        let otherScope = HandoffBriefScope(selected: [hidden.id], includeApproval: true)
+        try expect(scopedBriefs[otherScope] == nil && scopedBriefs[.init(selected: [visible.id], includeApproval: false)] == nil,
+                   "Changing membership or approval settings cannot reuse a stale generated brief")
+        scopedBriefs[checked] = ""
+        try expect(scopedBriefs[checked] == "", "An intentionally empty edited draft survives changing the selection")
         let duplicate = try HandoffExportPlan.prepare([HandoffExportCandidate(capture: visible, store: store),
                                                        HandoffExportCandidate(capture: visible, store: store)])
         try expect(Set(duplicate.items.compactMap { $0.entry?.name }).count == 2, "Collision naming preserves both reviewed payloads")

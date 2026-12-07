@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One action-control family for tasks and their editors. Emphasis changes the
+/// One action-control family for app-owned commands. Emphasis changes the
 /// tint, never the target geometry, and leaves Button's native keyboard and
 /// accessibility behavior intact. Completion switches and selection dots keep
 /// their distinct meanings rather than looking like another command.
@@ -10,10 +10,12 @@ struct DaBinActionButtonStyle: ButtonStyle {
     var selected = false
     var iconOnly = false
     var compact = false
+    var toolbar = false
     var focused = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Face(configuration: configuration, emphasis: emphasis, selected: selected, iconOnly: iconOnly, compact: compact, focused: focused)
+        Face(configuration: configuration, emphasis: emphasis, selected: selected, iconOnly: iconOnly,
+             compact: compact, toolbar: toolbar, focused: focused)
     }
 
     private struct Face: View {
@@ -22,6 +24,7 @@ struct DaBinActionButtonStyle: ButtonStyle {
         let selected: Bool
         let iconOnly: Bool
         let compact: Bool
+        let toolbar: Bool
         let focused: Bool
         @Environment(\.daBinAccent) private var accent
         @Environment(\.daBinWorkspaceStyle) private var style
@@ -31,29 +34,32 @@ struct DaBinActionButtonStyle: ButtonStyle {
         @Environment(\.colorSchemeContrast) private var contrast
         @State private var hovered = false
 
+        private var actionTint: Color { configuration.role == .destructive ? Palette.task : accent }
+
         private var highlighted: Bool {
             enabled && (selected || emphasis == .primary || hovered || focused || configuration.isPressed)
         }
 
         var body: some View {
             configuration.label
-                .font(.system(size: zoom.fontSize(12, minimum: 11, maximum: 15),
+                .font(.system(size: zoom.fontSize(toolbar ? 11 : 12, minimum: 11, maximum: toolbar ? 14 : 15),
                               weight: emphasis == .primary || selected ? .semibold : .medium))
-                .padding(.horizontal, iconOnly ? 0 : 10)
-                .padding(.vertical, iconOnly ? 0 : 6)
-                .frame(minWidth: iconOnly || compact ? 32 : 38, minHeight: iconOnly || compact ? 32 : 38)
-                .foregroundStyle(Palette.foreground)
+                .padding(.horizontal, iconOnly ? 0 : toolbar ? 7 : 10)
+                .padding(.vertical, iconOnly ? 0 : toolbar ? 4 : 6)
+                .frame(minWidth: toolbar ? 28 : iconOnly || compact ? 32 : 38,
+                       minHeight: toolbar ? 28 : iconOnly || compact ? 32 : 38)
+                .foregroundStyle(configuration.role == .destructive ? Palette.task : Palette.foreground)
                 .background {
                     if style.usesRoundedSurfaces {
-                        DaBinBubbleSurface(tint: accent, role: .control,
+                        DaBinBubbleSurface(tint: actionTint, role: .control,
                                            highlighted: highlighted,
                                            pressed: enabled && configuration.isPressed)
                     } else {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(accent.opacity(highlighted ? 0.16 : 0.055))
+                            .fill(actionTint.opacity(highlighted ? 0.16 : 0.055))
                             .overlay {
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(contrast == .increased ? Color.primary : accent.opacity(highlighted ? 0.5 : 0.22),
+                                    .strokeBorder(contrast == .increased ? Color.primary : actionTint.opacity(highlighted ? 0.5 : 0.22),
                                                   lineWidth: contrast == .increased ? 1.5 : 0.75)
                             }
                     }
@@ -61,7 +67,7 @@ struct DaBinActionButtonStyle: ButtonStyle {
                 .overlay {
                     if enabled && focused {
                         RoundedRectangle(cornerRadius: style.usesRoundedSurfaces ? 10 : 8, style: .continuous)
-                            .strokeBorder(contrast == .increased ? Color.primary : accent, lineWidth: 2)
+                            .strokeBorder(contrast == .increased ? Color.primary : actionTint, lineWidth: 2)
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
@@ -97,6 +103,7 @@ struct DaBinActionMenuControl {
     var iconOnly = false
     var compact = false
     var selected = false
+    var toolbar = false
 }
 private struct DaBinActionMenuControlKey: EnvironmentKey {
     static let defaultValue: DaBinActionMenuControl? = nil
@@ -108,8 +115,9 @@ extension EnvironmentValues {
     }
 }
 extension View {
-    func daBinActionMenuStyle(iconOnly: Bool = false, compact: Bool = false, selected: Bool = false) -> some View {
+    func daBinActionMenuStyle(iconOnly: Bool = false, compact: Bool = false,
+                             selected: Bool = false, toolbar: Bool = false) -> some View {
         environment(\.daBinActionMenuControl,
-                    DaBinActionMenuControl(iconOnly: iconOnly, compact: compact, selected: selected))
+                    DaBinActionMenuControl(iconOnly: iconOnly, compact: compact, selected: selected, toolbar: toolbar))
     }
 }

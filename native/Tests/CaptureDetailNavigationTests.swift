@@ -287,8 +287,8 @@ import SwiftUI
         guard value() else { throw NSError(domain: "CaptureDetailNavigationTests", code: 1,
             userInfo: [NSLocalizedDescriptionKey: message]) }
     }
-    private static func nodes(_ view: NSView, includeSubviews: Bool = false) -> [DetailNavigationAXNode] {
-        view.layoutSubtreeIfNeeded()
+    private static func nodes(_ root: NSObject, includeSubviews: Bool = false) -> [DetailNavigationAXNode] {
+        (root as? NSView)?.layoutSubtreeIfNeeded()
         var seen = Set<ObjectIdentifier>(), result: [DetailNavigationAXNode] = []
         func visit(_ value: Any, depth: Int) {
             guard depth < 60, let object = value as? NSObject,
@@ -299,8 +299,10 @@ import SwiftUI
                 nativeView.subviews.forEach { visit($0, depth: depth + 1) }
             }
         }
-        visit(view, depth: 0)
-        NSAccessibility.unignoredChildren(from: [view]).forEach { visit($0, depth: 0) }
+        visit(root, depth: 0)
+        if let view = root as? NSView {
+            NSAccessibility.unignoredChildren(from: [view]).forEach { visit($0, depth: 0) }
+        }
         return result
     }
     private static func settle(_ view: NSView) async {
@@ -465,7 +467,23 @@ import SwiftUI
     private static func menuAction(_ host: NSView, trigger: String, title: String, alternateTitle: String? = nil,
                                    bubbleID: String, ready: Bool = false) async throws {
         if bubbleMenus {
-            if !ready { try await openBubbleMenu(host, id: trigger) }
+            if !ready {
+                try await openBubbleMenu(host, id: trigger)
+                let section: String?
+                if bubbleID.hasPrefix("capture-edit-title-") { section = "edit" }
+                else if ["detail-action-open-original", "detail-action-folder", "detail-action-reload-preview"].contains(bubbleID) {
+                    section = "files"
+                } else { section = nil }
+                if let section {
+                    let panel = try await find(host, id: "bubble-action-menu")
+                    guard let submenu = nodes(panel.object).first(where: { $0.identifier?.hasPrefix("capture-menu-" + section + "-") == true }) else {
+                        throw NSError(domain: "CaptureDetailNavigationTests", code: 27,
+                                      userInfo: [NSLocalizedDescriptionKey: "Missing capture submenu: " + section])
+                    }
+                    try expect(submenu.press(), "The grouped menu exposes " + title)
+                    await settle(host)
+                }
+            }
             let item = try await find(host, id: bubbleID)
             try expect(item.role == "AXButton" && !item.label.isEmpty && item.press(),
                        "The Bubble option \(title) has an accessible name and performs its action")
@@ -487,9 +505,13 @@ import SwiftUI
                 scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView)
                 await settle(host)
             } else if section == "comments" {
-                if !nodes(host).contains(where: { $0.identifier == "capture-comment-composer" }) {
+                if nodes(host).contains(where: { $0.identifier == "detail-task-heading" }) {
+                    try expect(nodes(host).contains { $0.identifier == "capture-comment-composer" }
+                        && !nodes(host).contains { $0.identifier == "detail-section-comments" },
+                        "Task Comments exposes its persistent input without an Add disclosure")
+                } else if !nodes(host).contains(where: { $0.identifier == "capture-comment-composer" }) {
                     let button = try await find(host, id: "detail-section-comments")
-                    try expect(button.press(), "Add or Continue comment opens the task composer through native activation")
+                    try expect(button.press(), "Add or Continue comment opens the follow-up composer through native activation")
                     await settle(host)
                 }
                 _ = try await find(host, id: "capture-comment-composer")
@@ -513,9 +535,10 @@ import SwiftUI
         await settle(host)
         _ = try await find(host, id: "detail-pane-" + section)
         let exposed = Set(nodes(host).compactMap(\.identifier).filter { $0.hasPrefix("detail-pane-") })
-        let inspector = ["preview", "comments"].contains(section) ? "details" : section
-        try expect(exposed == Set(["detail-pane-preview", "detail-pane-comments", "detail-pane-" + inspector]),
-                   "Preview, its comment thread and the selected inspector remain available")
+        var expected = Set(["detail-pane-preview", "detail-pane-comments"])
+        if !["preview", "comments"].contains(section) { expected.insert("detail-pane-" + section) }
+        try expect(exposed == expected,
+                   "Preview and comments remain available; inspector controls appear only for the selected inspector tab")
     }
     private static func contained(_ node: DetailNavigationAXNode, in viewport: NSRect, context: String) throws {
         try expect(node.frame.width > 0 && node.frame.height > 0
@@ -610,12 +633,9 @@ import SwiftUI
                        "\(context): \(id) has real page geometry")
             frames[id] = node.frame
         }
-        // The hidden native composer stays mounted to preserve its selection
-        // and Undo state. Its descendants can extend the AX group's union
-        // bounds below the visible thread, even when its layout height is zero.
-        // Check the last visible comment action instead of that union's bottom.
-        let commentEndID = nodes(host).contains { $0.identifier == "detail-section-comments" }
-            ? "detail-section-comments" : "capture-post-comment"
+        // The persistent input and its Post action end the Comments section.
+        // Use the actual final control for the reading-order boundary.
+        let commentEndID = "capture-post-comment"
         let commentEnd = try await find(host, id: commentEndID)
         try expect(commentEnd.frame.width > 0 && commentEnd.frame.height > 0,
                    "\(context): the last visible comment action has real page geometry")
@@ -708,29 +728,42 @@ import SwiftUI
                         || $0.identifier == "detail-section-picker" || $0.identifier == "detail-content-label" },
                         "Fresh task has a fitted media preview without embedded zoom, filename caption or tabs dropdown")
                     try expect(nodes(host).contains { $0.identifier == "detail-pane-comments" }
-                        && !nodes(host).contains { ["detail-pane-task", "capture-comment-composer", "detail-pane-reminder"].contains($0.identifier ?? "") },
-                        "Fresh tasks show inline Comments while its composer, Plan and Reminder start closed")
+                        && nodes(host).contains { $0.identifier == "capture-comment-composer" }
+                        && !nodes(host).contains { ["detail-pane-task", "detail-section-comments", "detail-pane-reminder"].contains($0.identifier ?? "") },
+                        "Fresh tasks show Comments with its input ready while Plan and Reminder start closed")
                     let pending = DetailNavigationDraftSnapshot(draft)
                     try await assertRenderedCreative(host, name: context + "-initial", output: output)
+                    if width == 400 {
+                        let loadedPreview = try await find(host, id: "detail-pane-preview")
+                        try expect(loadedPreview.frame.width >= width * 0.85,
+                                   "Compact tasks devote most of their width to the loaded landscape preview")
+                    }
+                    for section in ["reminder", "task", "text", "details"] {
+                        let row = try await find(host, id: "detail-section-" + section)
+                        try expect(row.frame.height >= 32 && row.frame.minX >= viewport.minX - 1
+                            && row.frame.maxX <= viewport.maxX + 1,
+                                   "The quiet \(section) disclosure keeps its full-width pointer target inside the task")
+                    }
                     for section in ["comments", "reminder", "task", "text", "details"] {
-                        _ = try await revealTaskControl(host, id: "detail-section-" + section, window: window)
+                        let controlID = section == "comments" ? "capture-comment-composer" : "detail-section-" + section
+                        _ = try await revealTaskControl(host, id: controlID, window: window)
                         try await select(section, in: host)
                         let current = try await fixedControls(host, window: window, context: context + "-" + section)
-                        try expect(current == initial, "\(context): expanding \(section) leaves header, actions and Save fixed")
+                        try expect(current == initial, "\(context): visiting \(section) leaves header, actions and Save fixed")
                         try expect(DetailNavigationDraftSnapshot(draft) == pending,
                             "Opening \(section) cannot commit or mutate the current task draft")
-                        let closingID = section == "comments" ? "capture-close-comment-composer" : "detail-section-" + section
-                        let button = try await revealTaskControl(host, id: closingID, window: window)
+                        if section == "comments" {
+                            try expect(nodes(host).contains { $0.identifier == "capture-comment-composer" }
+                                && !nodes(host).contains { $0.identifier == "capture-close-comment-composer" },
+                                "Task Comments keeps one persistent input while other details remain independently collapsible")
+                            continue
+                        }
+                        let button = try await revealTaskControl(host, id: "detail-section-" + section, window: window)
                         try expect(button.press(), "\(section) editor can be closed using its visible control")
                         await settle(host)
-                        if section == "comments" {
-                            try expect(nodes(host).contains { $0.identifier == "detail-pane-comments" }
-                                && !nodes(host).contains { $0.identifier == "capture-comment-composer" },
-                                "Closing the task composer keeps inline Comments accessible without a hidden editable target")
-                        } else {
-                            try expect(!nodes(host).contains { $0.identifier == "detail-pane-" + section },
-                                "Collapsed \(section) no longer exposes interactive hidden controls")
-                        }
+                        try expect(!nodes(host).contains { $0.identifier == "detail-pane-" + section }
+                            && nodes(host).contains { $0.identifier == "capture-comment-composer" },
+                            "Collapsed \(section) hides its controls while the comment input stays available")
                     }
                     try await select("preview", in: host)
                     try await assertRenderedCreative(host, name: context + "-restored", output: output)
@@ -745,10 +778,10 @@ import SwiftUI
             }
         }
     }
-    private static func nonTaskLayoutRemainsResponsive() async throws {
+    private static func nonTaskLayoutRemainsResponsive(output: URL) async throws {
         let services = try Services(); defer { services.close() }
         let capture = try services.image(task: false), before = try captureData(capture)
-        for width in [CGFloat(380), 1_200] {
+        for width in [CGFloat(380), 400, 1_060, 1_200] {
             try await withFixture(services, capture: capture, size: CGSize(width: width, height: 680), factor: 1) { host, window, _ in
                 _ = try await fixedControls(host, window: window, context: "non-task-\(Int(width))")
                 let viewport = window.convertToScreen(host.convert(host.bounds, to: nil))
@@ -759,9 +792,14 @@ import SwiftUI
                     && abs(original.frame.midY - copy.frame.midY) < 1,
                     "An attachment capture keeps its original action labeled and next to Copy through compact and wide layouts")
                 let reader = try await find(host, id: "detail-pane-preview")
-                let inspector = try await find(host, id: "detail-inspector")
+                let defaultReaderWidth = reader.frame.width
                 let navigation = try await find(host, id: "detail-section-navigation")
                 let thread = try await find(host, id: "detail-pane-comments")
+                let fullReadingWidth = DetailLayout(viewport: host.bounds.size, factor: 1).contentWidth
+                try expect(reader.frame.width >= fullReadingWidth - 18,
+                           "Default Preview uses the full reading width, allowing only the native vertical scrollbar gutter")
+                try expect(!nodes(host).contains { ["detail-inspector", "detail-pane-details", "detail-pane-reminder", "detail-pane-text"].contains($0.identifier ?? "") },
+                           "Default Preview exposes no hidden inspector or interactive inspector controls")
                 try expect(thread.frame.maxY <= reader.frame.minY + 1 && abs(thread.frame.minX - reader.frame.minX) < 2,
                            "Comments always follow the preview in the same column")
                 for tab in ["preview", "comments", "reminder", "details"] {
@@ -770,13 +808,42 @@ import SwiftUI
                 }
                 try expect(navigation.frame.minY >= reader.frame.maxY - 1,
                            "Non-task captures keep section choices above the preview")
+                let pageScroll = nodes(host, includeSubviews: true).compactMap { $0.object as? NSScrollView }
+                    .filter { scroll in
+                        var ancestor = scroll.superview
+                        while let current = ancestor {
+                            if current is NSScrollView { return false }
+                            ancestor = current.superview
+                        }
+                        return true
+                    }
+                    .max { $0.contentView.bounds.width * $0.contentView.bounds.height < $1.contentView.bounds.width * $1.contentView.bounds.height }
+                guard let pageScroll, let document = pageScroll.documentView else {
+                    throw NSError(domain: "CaptureDetailNavigationTests", code: 34,
+                        userInfo: [NSLocalizedDescriptionKey: "The capture must retain its native reading-page scroll view"])
+                }
+                // The visible trail, spacing and padding may use one short
+                // footer row; an unopened inspector must not reserve a pane.
+                let visibleReadingHeight = reader.frame.height + thread.frame.height + 96
+                try expect(document.bounds.height <= max(pageScroll.contentView.bounds.height, visibleReadingHeight) + 2,
+                           "Default Preview reserves height only for content, comments and its compact trail")
+                try render(host, name: "capture-preview-\(Int(width))", output: output)
+                try await select("details", in: host)
+                let inspector = try await find(host, id: "detail-inspector")
+                let inspectedReader = try await find(host, id: "detail-pane-preview")
                 if DetailLayout(viewport: host.bounds.size, factor: 1).usesInspectorColumn {
-                    try expect(inspector.frame.minX >= reader.frame.maxX - 1,
+                    try expect(inspector.frame.minX >= inspectedReader.frame.maxX - 1,
                                "Wide non-task captures retain the inspector beside their preview")
                 } else {
-                    try expect(inspector.frame.maxY <= reader.frame.minY + 1,
+                    try expect(inspector.frame.maxY <= inspectedReader.frame.minY + 1,
                                "Compact non-task captures retain the inspector below their preview")
                 }
+                try render(host, name: "capture-details-\(Int(width))", output: output)
+                try await select("preview", in: host)
+                let restoredReader = try await find(host, id: "detail-pane-preview")
+                try expect(abs(restoredReader.frame.width - defaultReaderWidth) < 1
+                    && document.bounds.height <= max(pageScroll.contentView.bounds.height, visibleReadingHeight) + 2,
+                           "Returning to Preview reclaims the inspector's width and height")
             }
         }
         let after = try captureData(capture)
@@ -799,8 +866,6 @@ import SwiftUI
         let originalThread = task.commentThread
         try await withFixture(services, capture: task, size: CGSize(width: 400, height: 460), factor: 1) { host, window, draft in
             do {
-                let add = try await revealTaskControl(host, id: "detail-section-comments", window: window)
-                try clickLabel(add, in: window); await settle(host)
                 let composerNode = try await revealTaskControl(host, id: "capture-comment-composer", window: window)
                 let editor = (composerNode.object as? NSTextView) ?? nodes(host, includeSubviews: true)
                     .compactMap { $0.object as? NSTextView }.first { candidate in
@@ -809,7 +874,11 @@ import SwiftUI
                             && frame.intersects(composerNode.frame)
                     }
                 guard let editor else { throw NSError(domain: "CaptureDetailNavigationTests", code: 36) }
-                try expect(window.makeFirstResponder(editor), "Short task composer accepts native editing focus")
+                // This geometry/persistence fixture deliberately remains
+                // inactive. Active pointer entry is covered by the real panel
+                // fixture in TaskCommentsPresentationTests.
+                try expect(window.makeFirstResponder(editor),
+                    "The reachable short-task composer accepts native editing focus")
                 let reply = "A reachable short-window reply · שלום · 日本語"
                 editor.insertText(reply, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
                 await settle(host)
@@ -943,9 +1012,10 @@ import SwiftUI
                 services.state.detailFocus = focus; await settle(host)
                 _ = try await find(host, id: "detail-pane-" + section)
                 let exposed = Set(nodes(host).compactMap(\.identifier).filter { $0.hasPrefix("detail-pane-") })
-                let inspector = section == "comments" || section == "preview" ? "details" : section
-                try expect(exposed == Set(["detail-pane-preview", "detail-pane-comments", "detail-pane-" + inspector]),
-                           "Existing detail route \(focus) reveals its inspector while keeping content available")
+                var expected = Set(["detail-pane-preview", "detail-pane-comments"])
+                if !["preview", "comments"].contains(section) { expected.insert("detail-pane-" + section) }
+                try expect(exposed == expected,
+                           "Existing detail route \(focus) reveals only the requested controls while keeping content available")
             }
             for section in ["details", "preview", "reminder", "comments"] { try await select(section, in: host) }
             try expect(ObjectIdentifier(composer) == composerID && composer.string == pendingComment
@@ -967,6 +1037,9 @@ import SwiftUI
                 if width == 1_200 {
                     try expect(window.makeFirstResponder(composer) && window.firstResponder === composer,
                                "Visible native comment editor can receive the fixture's own first responder")
+                    let detailsAction = try await find(host, id: "detail-section-details")
+                    try expect(detailsAction.press(), "Details reveals the recognized-text action from Comments")
+                    await settle(host)
                     let textAction = try await find(host, id: "detail-section-text")
                     try expect(textAction.press(), "Wide Text button supports actual AX navigation away from focused Comments")
                     await settle(host)
@@ -1002,7 +1075,7 @@ import SwiftUI
                 ?? nodes(host, includeSubviews: true).compactMap { $0.object as? NSTextView }.first { $0.isEditable }
             guard let composer else { throw NSError(domain: "CaptureDetailNavigationTests", code: 34) }
             try expect(window.makeFirstResponder(composer) && window.firstResponder === composer,
-                "Inline Comments accepts native first responder before text entry and composer hiding")
+                "Inline Comments accepts native first responder before text entry and section navigation")
             let pendingComment = "Unposted fictional reply · שלום · 日本語"
             composer.insertText(pendingComment, replacementRange: NSRange(location: 0, length: composer.string.utf16.count))
             await settle(host)
@@ -1010,20 +1083,19 @@ import SwiftUI
             let composerID = ObjectIdentifier(composer), selection = NSRange(location: 3, length: 8)
             composer.setSelectedRange(selection)
             let pending = DetailNavigationDraftSnapshot(draft)
-            let closeComposer = try await find(host, id: "capture-close-comment-composer")
-            try expect(closeComposer.press(), "The task composer hides through its dedicated close control")
-            await settle(host)
-            try expect(!nodes(host).contains { $0.identifier == "capture-comment-composer" }
+            try await select("task", in: host)
+            try expect(nodes(host).contains { $0.identifier == "capture-comment-composer" }
                 && nodes(host).contains { $0.identifier == "detail-pane-comments" }
                 && window.firstResponder !== composer,
-                "Closing the composer leaves the comments section accessible and releases its editable keyboard target")
-            for section in ["task", "reminder", "comments"] { try await select(section, in: host) }
+                "Opening Plan releases comment editing focus while keeping the input and its unfinished reply available")
+            for section in ["reminder", "comments"] { try await select(section, in: host) }
+            _ = try await revealTaskControl(host, id: "capture-comment-composer", window: window)
             let restoredNode = try await find(host, id: "capture-comment-composer")
             let restored = (restoredNode.object as? NSTextView)
                 ?? nodes(host, includeSubviews: true).compactMap { $0.object as? NSTextView }.first { $0.isEditable && $0.string == pendingComment }
             try expect(restored.map { ObjectIdentifier($0) } == composerID && restored?.selectedRange() == selection
                 && restored?.string == pendingComment && DetailNavigationDraftSnapshot(draft) == pending,
-                "Continue comment retains the native editor, selection and all uncommitted values alongside Plan and Reminder")
+                "Revisiting Comments retains the native editor, selection and all uncommitted values alongside Plan and Reminder")
             for width in [CGFloat(1_200), 400] {
                 window.setContentSize(CGSize(width: width, height: 820)); host.frame.size = CGSize(width: width, height: 820)
                 await settle(host)
@@ -1035,7 +1107,7 @@ import SwiftUI
         let after = try captureData(capture)
         try expect(before == after && services.copies.isEmpty && services.openedFolders.isEmpty
             && services.notifications.requests == 0 && services.notifications.additions == 0,
-            "Inline editing, composer visibility and optional details cannot commit data or call external services")
+            "Inline editing and optional-detail navigation cannot commit data or call external services")
     }
     private static func actionsAndConditionalSections() async throws {
         let services = try Services(); defer { services.close() }
@@ -1053,7 +1125,11 @@ import SwiftUI
                        "One Copy activation writes exactly one synthetic payload through the injected spy")
             if bubbleMenus {
                 try await openBubbleMenu(host, id: "detail-actions-more")
-                for id in ["detail-action-open-original", "detail-action-folder", "capture-trash-" + capture.id.uuidString] {
+                _ = try await find(host, id: "capture-trash-" + capture.id.uuidString)
+                let files = try await find(host, id: "capture-menu-files-" + capture.id.uuidString)
+                try expect(files.press(), "File & details exposes the original and saved-folder actions")
+                await settle(host)
+                for id in ["detail-action-open-original", "detail-action-folder"] {
                     _ = try await find(host, id: id)
                 }
                 try await menuAction(host, trigger: "detail-actions-more", title: "Saved folder", bubbleID: "detail-action-folder", ready: true)
@@ -1303,6 +1379,14 @@ import SwiftUI
             try expect(page.contentView.bounds.minY > 0, "Task history fixture establishes a real nonzero native page position")
             let pending = DetailNavigationDraftSnapshot(draft)
             let originalFrame = try await find(host, id: "task-checklist-new").frame
+            try expect(draft.taskPreviewAspect?.aspect == 16.0 / 9.0,
+                "Task history retains the decoded image ratio so a placeholder cannot move the returning viewport")
+            // Finishing a background thumbnail job must not invalidate layout
+            // already resolved from the original. Keep the saved fixture intact.
+            let originalPreviewState = capture.previewState
+            defer { capture.previewState = originalPreviewState }
+            capture.previewState = originalPreviewState == "ready" ? "loading" : "ready"
+            await settle(host)
             let expanded = draft.taskDetailExpandedSections
             try expect(Set(["reminder", "task"]).isSubset(of: expanded)
                 && !expanded.contains("comments")
@@ -1341,6 +1425,10 @@ import SwiftUI
                         "Restored \(section) exposes its actual expanded disclosure state")
                 }
                 let current = try await find(host, id: "task-checklist-new").frame
+                let actualAnchor = WorkspaceZoomScrollAnchors.remember(near: try taskPageScroll(host))
+                try expect(actualAnchor?.itemID == anchor.itemID
+                    && abs((actualAnchor?.offset ?? .infinity) - anchor.offset) < 2,
+                    "Task history restores the actual native anchor offset after asynchronous preview decoding; saved=\(anchor), actual=\(String(describing: actualAnchor))")
                 try expect(services.state.workspaceViewport?.itemID == anchor.itemID
                     && abs(current.minY - originalFrame.minY) < 2,
                     "Back/Forward restores the real task scroll anchor and visible checklist position; original=\(originalFrame), current=\(current), anchor=\(anchor), restored=\(String(describing: services.state.workspaceViewport))")
@@ -1661,7 +1749,7 @@ import SwiftUI
         try await captionTitleEditing()
         try await boardBudgetAndValidation(output: output)
         try await layoutMatrix(output: output)
-        try await nonTaskLayoutRemainsResponsive()
+        try await nonTaskLayoutRemainsResponsive(output: output)
         try await shortTaskDeepLinks(output: output)
         try await shortTaskCommentPosting(output: output)
         try await persistenceAndRoutes(output: output)

@@ -201,9 +201,18 @@ import SwiftUI
         if EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces {
             try expect(target.enabled && target.press(), "The Bubble More button opens its actions")
             let panel = try await find(view, id: "bubble-action-menu")
-            let options = nodes(panel.object).filter { $0.role == "AXButton" }
-            try expect(!options.contains { $0.label == "Pin" || $0.label == "Unpin" },
+            let rootOptions = nodes(panel.object).filter { $0.role == "AXButton" }
+            try expect(!rootOptions.contains { $0.label == "Pin" || $0.label == "Unpin" },
                        "Bubble Projects More omits Pin while retaining snippet actions")
+            guard let organize = rootOptions.first(where: { $0.identifier?.hasPrefix("capture-menu-organize-") == true }) else {
+                throw failure("The Projects menu must expose its Organize submenu")
+            }
+            try expect(organize.enabled && organize.press(), "Organize exposes the snippet commands")
+            await settle(view)
+            let organized = try await find(view, id: "bubble-action-menu")
+            let options = nodes(organized.object).filter { $0.role == "AXButton" }
+            try expect(!options.contains { $0.label == "Pin" || $0.label == "Unpin" },
+                       "The Organize submenu omits Pin while retaining snippet actions")
             guard let command = options.first(where: { $0.label == title }) else {
                 throw failure("Missing Bubble snippet action " + title + ": " + options.map(\.label).joined(separator: ", "))
             }

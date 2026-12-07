@@ -130,7 +130,8 @@ private final class NavigationGestureEvent: NSEvent {
             try? FileManager.default.removeItem(at: root)
         }
         NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(host); await settle(host)
+        try expect(panel.makeFirstResponder(host), "The native panel accepts its Board host as first responder")
+        await settle(host)
         try expect(panel.isKeyWindow && panel.isVisible && panel.contentView === host
             && panel.captureHostingView === host, "Actual native panel and Board hosting view own the test window")
         let input = host.workspaceInput!
@@ -258,8 +259,8 @@ private final class NavigationGestureEvent: NSEvent {
               let editor = region.editor(in: host) else {
             throw NSError(domain: "NavigationGestureTests", code: checks, userInfo: [NSLocalizedDescriptionKey: "Actual task title editor missing"])
         }
-        if let field = editor as? NSTextField { panel.makeFirstResponder(field); field.selectText(nil) }
-        else { panel.makeFirstResponder(editor) }
+        try expect(panel.makeFirstResponder(editor), "The native panel accepts the task title editor")
+        if let field = editor as? NSTextField { field.selectText(nil) }
         guard let text = panel.firstResponder as? NSTextView else {
             throw NSError(domain: "NavigationGestureTests", code: checks, userInfo: [NSLocalizedDescriptionKey: "Title field has no native selected-text responder"])
         }

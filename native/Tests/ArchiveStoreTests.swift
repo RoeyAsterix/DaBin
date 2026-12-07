@@ -44,6 +44,9 @@ import Combine
         try legacyMigration(root.appendingPathComponent("legacy"), conflictingDestination: false)
         try legacyMigration(root.appendingPathComponent("legacy-conflict"), conflictingDestination: true)
         try await journalRecovery(root.appendingPathComponent("journals"))
+        try await destinationConflict(root.appendingPathComponent("destination-conflict"))
+        try await interruptedRollback(root.appendingPathComponent("aborted-import"))
+        try await unknownStagingSibling(root.appendingPathComponent("staging-sibling"))
         try await recoveredImportOrder(root.appendingPathComponent("recovered-order"))
         try mirrorFailure(root.appendingPathComponent("mirror-failure"))
         try await incrementalInsertionChecks(root.appendingPathComponent("incremental-inserts"))
@@ -304,6 +307,117 @@ import Combine
                 try expect(reopened.captures.count == 1 && reopened.captures[0].id.uuidString == id, "Second recovery launch does not duplicate the capture")
             }
         }
+    }
+
+    @MainActor static func destinationConflict(_ parent: URL) async throws {
+        let payload = Data("Incoming document bytes".utf8)
+        for interrupts in [false, true] {
+            let root = parent.appendingPathComponent(interrupts ? "interrupted" : "normal")
+            var store: CaptureStore? = try CaptureStore(root: root, repairArchiveOnOpen: false)
+            // Even an identical pre-existing file is not an owned publication.
+            let conflictingBytes = interrupts ? payload : Data("Existing project file".utf8)
+            var destination: URL?
+            var staged: URL?
+            store!.failureInjector = { checkpoint in
+                guard checkpoint == .afterCopy else { return }
+                let journalURL = try files.contentsOfDirectory(at: root.appendingPathComponent("Imports"),
+                                                              includingPropertiesForKeys: nil).first!
+                let journal = try JSONDecoder().decode(ImportJournal.self, from: bytes(journalURL))
+                let path = root.appendingPathComponent(journal.relativePath)
+                try files.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try conflictingBytes.write(to: path)
+                destination = path
+                staged = root.appendingPathComponent(journal.stagingRelativePath)
+                if interrupts { throw CaptureStoreError.injectedInterruption }
+            }
+            var rejected = false
+            do { _ = try await store!.importData(payload, filename: "proof.txt") }
+            catch { rejected = true }
+            guard let destination, let staged else {
+                throw NSError(domain: "DaBinArchiveStoreTests", code: 3,
+                              userInfo: [NSLocalizedDescriptionKey: "The collision fixture did not reach the copy checkpoint"])
+            }
+            try expect(rejected && store!.captures.isEmpty && (try bytes(destination)) == conflictingBytes,
+                       "An occupied destination rejects the import while preserving the existing original")
+            store = nil
+            let reopened = try CaptureStore(root: root, repairArchiveOnOpen: false)
+            try expect(reopened.captures.isEmpty && (try bytes(destination)) == conflictingBytes,
+                       "Reopen never adopts a conflicting destination")
+            let imports = try files.contentsOfDirectory(at: root.appendingPathComponent("Imports"),
+                                                       includingPropertiesForKeys: nil)
+            if interrupts {
+                try expect(imports.count == 1 && (try bytes(staged)) == payload && reopened.error != nil,
+                           "Interrupted collision preserves both files and reports that recovery is needed")
+            } else {
+                try expect(imports.isEmpty && !files.fileExists(atPath: staged.path),
+                           "Normal collision compensates only the failed import's stage and journal")
+            }
+        }
+    }
+
+    @MainActor static func interruptedRollback(_ root: URL) async throws {
+        var store: CaptureStore? = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let original = Data("Incoming document bytes".utf8)
+        var destination: URL?
+        store!.failureInjector = { checkpoint in
+            guard checkpoint == .afterMove else { return }
+            let journalURL = try files.contentsOfDirectory(at: root.appendingPathComponent("Imports"),
+                                                          includingPropertiesForKeys: nil).first!
+            let journal = try JSONDecoder().decode(ImportJournal.self, from: bytes(journalURL))
+            let path = root.appendingPathComponent(journal.relativePath)
+            // Same bytes, different filesystem identity after the atomic write.
+            try original.write(to: path, options: .atomic)
+            destination = path
+            throw CaptureStoreError.captureCancelled
+        }
+        var rejected = false
+        do { _ = try await store!.importData(original, filename: "proof.txt") }
+        catch CaptureStoreError.captureCancelled { rejected = true }
+        guard let destination else {
+            throw NSError(domain: "DaBinArchiveStoreTests", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "The rollback fixture did not reach the publication checkpoint"])
+        }
+        try expect(rejected && store!.captures.isEmpty && (try bytes(destination)) == original && store!.error != nil,
+                   "Rollback preserves an original that was replaced with identical bytes")
+        let imports = try files.contentsOfDirectory(at: root.appendingPathComponent("Imports"),
+                                                   includingPropertiesForKeys: nil)
+        try expect(imports.count == 1 &&
+                   JSONDecoder().decode(ImportJournal.self, from: bytes(imports[0])).phase == "aborted",
+                   "Incomplete rollback leaves a cancellation receipt instead of a recoverable move")
+        store = nil
+        let reopened = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        try expect(reopened.captures.isEmpty && (try bytes(destination)) == original && reopened.error != nil,
+                   "Reopen preserves the remaining file and does not resurrect a canceled import")
+    }
+
+    @MainActor static func unknownStagingSibling(_ root: URL) async throws {
+        let payload = Data("Incoming document bytes".utf8)
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let unknown = Data("An independent file beside the import".utf8)
+        var sibling: URL?
+        store.failureInjector = { checkpoint in
+            guard checkpoint == .afterCopy else { return }
+            let journalURL = try files.contentsOfDirectory(at: root.appendingPathComponent("Imports"),
+                                                          includingPropertiesForKeys: nil).first!
+            let journal = try JSONDecoder().decode(ImportJournal.self, from: bytes(journalURL))
+            let stage = root.appendingPathComponent(journal.stagingRelativePath).deletingLastPathComponent()
+            let path = stage.appendingPathComponent("unclaimed.txt")
+            try unknown.write(to: path)
+            sibling = path
+            throw CaptureStoreError.captureCancelled
+        }
+        var rejected = false
+        do { _ = try await store.importData(payload, filename: "proof.txt") }
+        catch CaptureStoreError.captureCancelled { rejected = true }
+        guard let sibling else {
+            throw NSError(domain: "DaBinArchiveStoreTests", code: 5,
+                          userInfo: [NSLocalizedDescriptionKey: "The staging fixture did not reach the copy checkpoint"])
+        }
+        try expect(rejected && (try bytes(sibling)) == unknown && store.error != nil,
+                   "Failed import leaves unknown staging siblings intact")
+        let reopened = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        try expect(reopened.captures.isEmpty && (try bytes(sibling)) == unknown && reopened.error != nil,
+                   "Reopen keeps unrelated staging bytes and leaves the canceled capture absent")
     }
 
     @MainActor static func mirrorFailure(_ root: URL) throws {

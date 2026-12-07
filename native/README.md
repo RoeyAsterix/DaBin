@@ -1,6 +1,14 @@
 # DaBin for macOS
 
-**The build 189 walkthrough** follows a reference from the project picker to a task, shows the red indicators for Auto Capture and voice recording, and points out Settings beside Search. [Illustrated walkthrough](../docs/guide/index.html) · [Current Mac screenshots](../docs/app-store/distribution-0.4.108-189/Screenshots).
+**AI Tools in build 257.** Open **Settings → AI Tools** and choose a tool to see its setup. **All tools** also includes manual connections for browser-only workflows. From a project's chat list, choose **Connect or import → Browse AI tools and integrations**. Manual imports start in that project, and you can change the destination or choose **Unfiled**. Searching an export folder lets you select the displayed files and import them once. Choose a named project to start watching future changes. **View saved work** keeps your current project and tool together. Under **MCP connections**, filter servers and open a specific saved exchange by its prompt and date.
+
+**Connect AI tools to a project (build 256).** Open **Settings → AI Tools** to see installed tools and recognizable export folders. Choose **Find export folders** to check another location. Preview a folder, choose the destination project, then import selected files or watch for future exports. Watching also catches up after DaBin reopens. Disconnecting preserves the copies already in your project.
+
+The same tab lets you sync selected Codex chats, import a Claude conversation export, or save a Figma Make link. With Apple Intelligence available, DaBin can identify additional installed AI apps and recommend a setup action. Expand **MCP connections** to review the servers a supported tool has configured. **Find in project folder** checks the project settings for Codex, Cursor and VS Code. Choose a server to see matching saved exchanges or open its host app. Supported public services also offer **List available tools**.
+
+**Build 249 release preparation — 0.4.108 (249), 6 December 2026.** Final qualification and a normal App Store Connect upload are in progress; this preparation does not establish upload or approval. The public draft still has build 203 attached. Build 243 is verified Internal / Testing in Personal Testing; the latest local installation receipt is 248. [Current materials and remaining gates](../docs/qa/app-store-249/MATERIALS.md).
+
+**The historical build 189 walkthrough** follows a reference from the project picker to a task, shows the red indicators for Auto Capture and voice recording, and points out Settings beside Search. [Illustrated walkthrough](../docs/guide/index.html) · [Historical build 189 screenshots](../docs/app-store/distribution-0.4.108-189/Screenshots).
 
 **The local Bubble workspace includes compact captions, task cards and an updated capture menu.** [Screenshots, animation and local QA](../docs/qa/bubble-workspace-2026-11-14/REPORT.md).
 
@@ -111,6 +119,16 @@ Open **DaBin.app in your personal Applications folder** (`~/Applications/DaBin.a
 - Search also reads text recognized locally in screenshots, images, PDF pages, Word `.docx` main-body paragraphs/tables and supported text documents (`txt`, Markdown, CSV, JSON, logs, XML/YAML, RTF and common source files). PDFs use their existing text layer and locally recognize image-only pages. An indexed-content hit shows the matching line on the result card, not an exact PDF-page jump. Capture Detail can copy all searchable text; **Settings → Rebuild text search** retries the archive. Apple frameworks and the macOS zlib library perform extraction here, never a website or external AI service. PDFs are limited to the first 100 pages; extracted text to 300,000 characters; text/RTF/DOCX files to 12 MiB. DOCX package-expanded data is also bounded; encrypted or unusual packages fail clearly. DOCX headers/footnotes/comments/embedded images, legacy `.doc` and Pages internal text are not indexed. Only files saved into DaBin are searched.
 - Enable website preview fetching under **Settings**. It is off initially; URL cards and Open original already work. Enabling previews contacts websites for new and earlier manually saved links that need previews. Automatically captured links never fetch website previews. Read **Settings → Privacy policy & data controls** for what stays local, optional website requests, backups and removal.
 - Saving the first reminder requests macOS notification permission. A saved reminder remains visible if permission is denied; the app reports its notification state. Delivery is subject to macOS permission, Focus, and system conditions.
+
+## Resume a project
+
+The build 251 source candidate adds **Pick up where you left off** inside a selected project. It remembers approved or reviewed AI work, explicitly selected Claude/Figma imports, manually added file batches and completed tasks. Background capture and watched imports do not replace the current return action. **Recent activity** shows up to eight entries. Opening an inline AI thread records the review without inserting a new strip above the card; revisiting the project makes that review eligible.
+
+**Continue in Codex/Claude** opens the recorded conversation in its source app or website. **Open saved copy** opens the exact retained revision separately, even if that conversation now contains newer work. Missing or changed saved bytes report an error rather than substituting the live file. Reference-only exchanges provide **Saved details**. A file-batch action shows precisely that batch; **Show all project items** leaves the temporary scope. Moved, archived or deleted targets become unavailable.
+
+For a task, expand **Plan & steps**, choose **Link a follow-up task**, and **Save changes**. After completion, the project's return action opens that linked, still-open task in the same project; otherwise it opens the completed task. The picker does not automatically create or infer a follow-up.
+
+These notes describe source behavior. Final qualification, performance limits and TestFlight delivery still require the build's own receipts.
 
 ## File threads in Orbit Projects
 

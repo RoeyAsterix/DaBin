@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="36" viewBox="0 0 128 36" role="img" aria-labelledby="devin-logo-title devin-logo-desc">
+<title id="devin-logo-title">DevIn</title>
+<desc id="devin-logo-desc">DaBin’s purple robot beside the DevIn wordmark with a purple In and terminal cursor.</desc>
+<g id="devin-lockup"><g id="devin-robot" fill="none" transform="translate(0 -1.5) scale(.45)"><defs>
+            <linearGradient id="devin-robot-shell" x1="12" y1="17" x2="53" y2="68" gradientUnits="userSpaceOnUse"><stop stop-color="#B89CCF"/><stop offset=".53" stop-color="#765D94"/><stop offset="1" stop-color="#503E6E"/></linearGradient>
+            <linearGradient id="devin-robot-lid" x1="16" y1="12" x2="51" y2="24" gradientUnits="userSpaceOnUse"><stop stop-color="#C9B5DA"/><stop offset="1" stop-color="#6B537F"/></linearGradient>
+          </defs>
+          <ellipse cx="32" cy="74" rx="18" ry="2.5" fill="#261E32" opacity=".18"/>
+          <path d="M18 63h10l-2 7h-9l1-7Zm18 0h10l1 7h-9l-2-7Z" fill="#4A3A62"/>
+          <path d="M14 43c-4-1-7 1-7 5s2 6 6 6m37-11c4-1 7 1 7 5s-2 6-6 6" stroke="#59466E" stroke-width="4" stroke-linecap="round"/>
+          <rect x="12" y="20" width="40" height="46" rx="10" fill="url(#devin-robot-shell)" stroke="#433451" stroke-width="1.5"/>
+          <path d="M16 24v34c0 2 1 4 3 5" stroke="#E2D1EF" stroke-opacity=".63" stroke-width="1.2" stroke-linecap="round"/>
+          <path d="M48 24v35c0 2-1 3-2 4" stroke="#35283F" stroke-opacity=".42" stroke-width="1.2" stroke-linecap="round"/>
+          <rect x="18" y="30" width="28" height="20" rx="6" fill="#292338" stroke="#B49CC7" stroke-width="1"/>
+          <g class="robot-eyes" fill="#D7F4EF"><circle cx="26" cy="39" r="2.7"/><circle cx="38" cy="39" r="2.7"/></g>
+          <path d="M29 45c1.6 1.1 4.4 1.1 6 0" stroke="#96CEC9" stroke-linecap="round" stroke-width="1.1"/>
+          <rect x="23" y="55" width="18" height="5" rx="2.5" fill="#30263C" stroke="#B398C7" stroke-width=".8"/>
+          <g class="robot-lid"><path d="M14 18c0-4 3-7 7-7h22c4 0 7 3 7 7v5H14v-5Z" fill="url(#devin-robot-lid)" stroke="#483556" stroke-width="1.4"/><path d="M17 16h30" stroke="#E9D9F1" stroke-opacity=".7" stroke-width="1" stroke-linecap="round"/></g></g><g id="devin-wordmark" transform="translate(34 7.4) scale(.72)" fill="#F0F6FC" fill-rule="evenodd">
+<path id="devin-letter-D" d="M0 0H9.7C18.4 0 23.6 5.3 23.6 14S18.4 28 9.7 28H0ZM5 4.4V23.6H9.5C15.5 23.6 18.5 20.1 18.5 14S15.5 4.4 9.5 4.4Z"/>
+<path id="devin-letter-e" transform="translate(26 0)" d="M20 19H5.1C5.6 22.4 7.8 24.5 11.2 24.5C13.8 24.5 15.7 23.7 17.5 22.2L19.8 25.3C17.4 27.4 14.5 28.5 11 28.5C4.4 28.5 0 24.3 0 18.1C0 12.1 4.1 7.6 10.5 7.6C16.5 7.6 20 11.7 20 17.8ZM5.1 15.6H15.3C15 12.7 13.2 11 10.5 11C7.7 11 5.8 12.7 5.1 15.6Z"/>
+<path id="devin-letter-v" transform="translate(48 0)" d="M0 8H5.2L10.7 22.9L16.2 8H21.3L13.2 28H8.1Z"/>
+<g fill="#AB92C6">
+<path id="devin-letter-I" transform="translate(73 0)" d="M0 0H15V4.2H10V23.8H15V28H0V23.8H5V4.2H0Z"/>
+<path id="devin-letter-n" transform="translate(91 0)" d="M0 8H4.6V10.7C6.1 8.8 8.4 7.6 11.4 7.6C17.3 7.6 20.2 11 20.2 16.6V28H15.4V17.1C15.4 13.8 13.9 11.9 11 11.9C7.4 11.9 4.8 14.4 4.8 18V28H0Z"/>
+</g></g>
+<rect id="devin-terminal-cursor" x="119.5" y="25.8" width="5.5" height="2.4" rx=".35" fill="#AB92C6"/></g>
+</svg>

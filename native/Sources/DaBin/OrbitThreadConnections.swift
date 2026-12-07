@@ -14,21 +14,19 @@ struct OrbitThreadConnectionNode {
     let frame: CGRect
 }
 
-/// One filled contour, kept outside card content, forms the spine and flared
-/// joins. This value owns no layout state, timer or application data.
+/// A thin, rounded line joins the saved prompt to its files in the reserved
+/// gutter. This value owns no layout state, timer or application data.
 struct OrbitThreadConnectionGeometry {
     struct Branch {
         let id: String
         let role: OrbitThreadNodeRole
         let cardFrame: CGRect
         let terminal: CGPoint
-        let terminalHalfHeight: CGFloat
-        let neckHalfHeight: CGFloat
+        let cornerRadius: CGFloat
     }
 
     static let gutterWidth: CGFloat = 24
-    static let spineWidth: CGFloat = 5.5
-    static let terminalHeight: CGFloat = 18
+    static let lineWidth: CGFloat = 1.5
     let branches: [Branch]
     let spineCenterX: CGFloat
 
@@ -62,39 +60,27 @@ struct OrbitThreadConnectionGeometry {
         branches = ordered.enumerated().map { index, node in
             let previousGap = index > 0 ? node.frame.midY - ordered[index - 1].frame.midY : .greatestFiniteMagnitude
             let nextGap = index + 1 < ordered.count ? ordered[index + 1].frame.midY - node.frame.midY : .greatestFiniteMagnitude
-            let terminalHalf = min(Self.terminalHeight / 2, node.frame.height * 0.4)
             return Branch(id: node.id, role: node.role, cardFrame: node.frame,
-                terminal: CGPoint(x: min(node.frame.minX + 0.75, node.frame.maxX), y: node.frame.midY),
-                terminalHalfHeight: terminalHalf,
-                neckHalfHeight: min(Self.spineWidth / 2, min(previousGap, nextGap) / 4, terminalHalf))
+                terminal: CGPoint(x: min(node.frame.minX + 0.5, node.frame.maxX), y: node.frame.midY),
+                cornerRadius: min(8, node.frame.height / 4, min(previousGap, nextGap) / 4))
         }
     }
 
     var path: Path {
         guard let first = branches.first, let last = branches.last else { return Path() }
-        let left = spineCenterX - Self.spineWidth / 2
-        let right = spineCenterX + Self.spineWidth / 2
-        let top = first.terminal.y - first.neckHalfHeight
-        let bottom = last.terminal.y + last.neckHalfHeight
         var path = Path()
-        path.move(to: CGPoint(x: left, y: top))
-        path.addQuadCurve(to: CGPoint(x: right, y: top),
-                          control: CGPoint(x: spineCenterX, y: max(first.cardFrame.minY, top - Self.spineWidth / 2)))
-        for branch in branches {
-            let y = branch.terminal.y, end = branch.terminal.x
-            let run = end - right
-            path.addLine(to: CGPoint(x: right, y: y - branch.neckHalfHeight))
-            path.addCurve(to: CGPoint(x: end, y: y - branch.terminalHalfHeight),
-                control1: CGPoint(x: right + run * 0.48, y: y - branch.neckHalfHeight),
-                control2: CGPoint(x: end - run * 0.18, y: y - branch.terminalHalfHeight))
-            path.addLine(to: CGPoint(x: end, y: y + branch.terminalHalfHeight))
-            path.addCurve(to: CGPoint(x: right, y: y + branch.neckHalfHeight),
-                control1: CGPoint(x: end - run * 0.18, y: y + branch.terminalHalfHeight),
-                control2: CGPoint(x: right + run * 0.48, y: y + branch.neckHalfHeight))
+        path.move(to: first.terminal)
+        path.addLine(to: CGPoint(x: spineCenterX + first.cornerRadius, y: first.terminal.y))
+        path.addQuadCurve(to: CGPoint(x: spineCenterX, y: first.terminal.y + first.cornerRadius),
+                          control: CGPoint(x: spineCenterX, y: first.terminal.y))
+        path.addLine(to: CGPoint(x: spineCenterX, y: last.terminal.y - last.cornerRadius))
+        for branch in branches.dropFirst() {
+            let y = branch.terminal.y
+            path.move(to: CGPoint(x: spineCenterX, y: y - branch.cornerRadius))
+            path.addQuadCurve(to: CGPoint(x: spineCenterX + branch.cornerRadius, y: y),
+                              control: CGPoint(x: spineCenterX, y: y))
+            path.addLine(to: branch.terminal)
         }
-        path.addQuadCurve(to: CGPoint(x: left, y: bottom),
-                          control: CGPoint(x: spineCenterX, y: min(last.cardFrame.maxY, bottom + Self.spineWidth / 2)))
-        path.closeSubpath()
         return path
     }
 
@@ -138,7 +124,6 @@ struct OrbitConnectedThread<Content: View>: View {
     let tint: Color
     var enabled = true
     @ViewBuilder let content: Content
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -155,13 +140,9 @@ struct OrbitConnectedThread<Content: View>: View {
                         let geometry = OrbitThreadConnectionGeometry(group: id, nodes: nodes,
                             bounds: CGRect(origin: .zero, size: proxy.size))
                         geometry.path
-                            .fill(LinearGradient(colors: [tint.opacity(fillOpacity), tint.opacity(fillOpacity * 0.84)],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .overlay {
-                                geometry.path.stroke(tint.opacity(contrast == .increased ? 0.95 : 0.65),
-                                                     style: StrokeStyle(lineWidth: contrast == .increased ? 1.5 : 0.85,
-                                                                        lineCap: .round, lineJoin: .round))
-                            }
+                            .stroke(tint.opacity(contrast == .increased || reduceTransparency ? 1 : 0.7),
+                                    style: StrokeStyle(lineWidth: contrast == .increased ? 2 : OrbitThreadConnectionGeometry.lineWidth,
+                                                       lineCap: .round, lineJoin: .round))
                     }
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -172,9 +153,5 @@ struct OrbitConnectedThread<Content: View>: View {
             .transformPreference(OrbitThreadEndpointKey.self) { endpoints in
                 endpoints.removeAll { $0.group == id }
             }
-    }
-
-    private var fillOpacity: Double {
-        contrast == .increased || reduceTransparency ? 0.92 : colorScheme == .dark ? 0.64 : 0.48
     }
 }

@@ -39,7 +39,7 @@ struct ExplorerProjectDay: Hashable, Sendable {
                   !(workspace.explorerUnfiledOnly && project == nil) || projectName == nil,
                   filter.includes(capture), !pinnedOnly || capture.isPinned,
                   workspace.sourceApplication == nil || WorkspaceQuery.sourceName(capture) == workspace.sourceApplication,
-                  workspace.dateFilter.includes(capture.captureDay, now: now),
+                  workspace.includesDate(capture.captureDay, now: now),
                   workspace.originFilter.includes(capture.captureOrigin) else { return false }
             // Browsing does not need to fold the full immutable content of every
             // capture. Large pasted documents must stay out of the empty-search path.

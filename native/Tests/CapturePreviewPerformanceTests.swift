@@ -160,6 +160,7 @@ private actor RegionDecodeProbe {
         try await checkRegionReuse(file: file, first: first)
         try await checkRegionPixels(root: root, cache: cache)
         try await checkCacheBudgets(file: file, sample: first)
+        try await checkArchiveRootBound(root: root)
         try checkRegionGeometry()
         try checkTransparentRegionDrawing(file: file)
         try await checkAtomicReplacement(file: file, url: url, cache: cache)
@@ -167,6 +168,77 @@ private actor RegionDecodeProbe {
         let removedImage = await cache.image(for: request)
         try expect(removedImage == nil, "A missing original cannot return its stale decoded cache entry")
         print("PASS: \(checks) bounded background preview/cache checks; no main-thread decode")
+    }
+
+    private static func checkArchiveRootBound(root: URL) async throws {
+        let files = FileManager.default
+        let cache = CapturePreviewImageCache()
+        let limit = CapturePreviewImageCache.maximumArchiveRoots
+        let bytes = try png(width: 32, height: 24)
+        var references: [CapturePreviewFileReference] = []
+        for index in 0..<(limit * 3) {
+            let folder = root.appendingPathComponent("private-reader-\(index)", isDirectory: true)
+            try files.createDirectory(at: folder, withIntermediateDirectories: false)
+            try bytes.write(to: folder.appendingPathComponent("fixture.png"))
+            references.append(CapturePreviewFileReference(root: folder, relativePath: "fixture.png"))
+        }
+        for file in references {
+            let image = await cache.image(for: CapturePreviewImageRequest(file: file,
+                maximumPixelSize: 32, revision: "private-reader"))
+            let roots = await cache.retainedArchiveRootCount
+            try expect(image?.image.width == 32 && image?.image.height == 24 && roots <= limit,
+                       "Distinct private readers decode correctly while archive-root bookkeeping stays bounded")
+        }
+        let retained = await cache.retainedArchiveRootCount
+        try expect(retained == limit, "Archive-root retention stops at its fixed small capacity")
+
+        let outside = root.appendingPathComponent("root-cache-outside", isDirectory: true)
+        try files.createDirectory(at: outside, withIntermediateDirectories: false)
+        let outsideFile = outside.appendingPathComponent("fixture.png")
+        try bytes.write(to: outsideFile)
+        // The first root has been evicted; the last is still warm. Both must
+        // revalidate paths, rather than trusting a cached object or decoded pixels.
+        for file in [references[0], references[references.count - 1]] {
+            let leaf = file.root.appendingPathComponent(file.relativePath)
+            let reopened = await cache.resolvedURL(for: file)
+            try expect(reopened == leaf, "Evicted and warm roots can resolve their original regular file")
+            try files.removeItem(at: leaf)
+            try files.createSymbolicLink(at: leaf, withDestinationURL: outsideFile)
+            let linkedLeaf = await cache.image(for: CapturePreviewImageRequest(file: file,
+                maximumPixelSize: 32, revision: "private-reader"))
+            try expect(linkedLeaf == nil, "A cached root rejects a replaced leaf symlink before pixel-cache reuse")
+            try files.removeItem(at: leaf)
+            try files.createDirectory(at: leaf, withIntermediateDirectories: false)
+            let directoryLeaf = await cache.resolvedURL(for: file)
+            try expect(directoryLeaf == nil, "A cached root repeats the regular-file check on every resolution")
+            try files.removeItem(at: leaf)
+            try bytes.write(to: leaf)
+
+            let parked = file.root.appendingPathExtension("parked")
+            try files.moveItem(at: file.root, to: parked)
+            try files.createSymbolicLink(at: file.root, withDestinationURL: outside)
+            let linkedRoot = await cache.resolvedURL(for: file)
+            try expect(linkedRoot == nil, "A cached archive never trusts a root replaced by a symlink")
+            try files.removeItem(at: file.root)
+            try files.moveItem(at: parked, to: file.root)
+            let restored = await cache.resolvedURL(for: file)
+            try expect(restored == leaf, "Restoring the real directory permits fresh safe resolution")
+        }
+        let successes = await withTaskGroup(of: Bool.self) { group in
+            for file in references {
+                group.addTask {
+                    await cache.resolvedURL(for: file) == file.root.appendingPathComponent(file.relativePath)
+                }
+            }
+            var count = 0
+            for await result in group { if result { count += 1 } }
+            return count
+        }
+        let afterConcurrent = await cache.retainedArchiveRootCount
+        try expect(successes == references.count && afterConcurrent <= limit,
+                   "Concurrent root creation and eviction preserve every in-flight resolution and the capacity bound")
+        try expect((try? Data(contentsOf: outsideFile)) == bytes,
+                   "Validation and eviction never mutate the outside sentinel")
     }
 
     private static func waitForStart<Value: Sendable>(_ gate: SuspendedPreviewResult<Value>) async throws {

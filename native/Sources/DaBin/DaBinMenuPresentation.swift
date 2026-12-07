@@ -11,7 +11,21 @@ extension View {
     }
 }
 
+private struct KeyboardToolbarMenuKey: EnvironmentKey { static let defaultValue = false }
+private extension EnvironmentValues {
+    var keyboardToolbarMenu: Bool {
+        get { self[KeyboardToolbarMenuKey.self] }
+        set { self[KeyboardToolbarMenuKey.self] = newValue }
+    }
+}
+private extension View {
+    @ViewBuilder func menuKeyboardTarget(_ active: Bool) -> some View {
+        if active { self.focusable(true, interactions: .edit) } else { self }
+    }
+}
+
 private struct BubbleMenuHostKey: EnvironmentKey { static let defaultValue = false }
+private struct NativeDaBinPopoverKey: EnvironmentKey { static let defaultValue = false }
 private struct BubbleMenuNavigation {
     let selected: Binding<UUID?>
     let dismiss: () -> Void
@@ -22,6 +36,10 @@ private struct BubbleMenuNavigationKey: EnvironmentKey {
     static var defaultValue: BubbleMenuNavigation? { nil }
 }
 private extension EnvironmentValues {
+    var insideNativeDaBinPopover: Bool {
+        get { self[NativeDaBinPopoverKey.self] }
+        set { self[NativeDaBinPopoverKey.self] = newValue }
+    }
     var hasBubbleMenuHost: Bool {
         get { self[BubbleMenuHostKey.self] }
         set { self[BubbleMenuHostKey.self] = newValue }
@@ -88,6 +106,7 @@ private struct BubbleMenuPreference: PreferenceKey {
     struct Value {
         var requests: [BubbleMenuRequest] = []
         var resizeButton: Anchor<CGRect>?
+        var commandPageActive = false
     }
 
     static var defaultValue: Value { Value() }
@@ -95,6 +114,7 @@ private struct BubbleMenuPreference: PreferenceKey {
         let next = nextValue()
         value.requests.append(contentsOf: next.requests)
         if let button = next.resizeButton { value.resizeButton = button }
+        value.commandPageActive = value.commandPageActive || next.commandPageActive
     }
 }
 
@@ -135,13 +155,19 @@ extension View {
             .overlayPreferenceValue(BubbleMenuPreference.self) { anchors in
                 BubbleMenuOverlay(request: anchors.requests.last, resizeButton: anchors.resizeButton)
                     .background {
-                        if let formPresented, anchors.requests.isEmpty {
+                        if let formPresented, anchors.requests.isEmpty, !anchors.commandPageActive {
                             BubbleMenuKeyboard(targets: [], selected: nil, isPresented: { formPresented.wrappedValue },
                                 dismiss: { formPresented.wrappedValue = false }, formOnly: true, returnClosesForm: returnClosesForm)
                                 .frame(width: 0, height: 0).accessibilityHidden(true)
                         }
                     }
             }
+    }
+
+    /// A choice within a floating form reuses that form's outside-click
+    /// owner. A second floating owner would dismiss the form beneath it.
+    func daBinFormMenuHost() -> some View {
+        modifier(BubbleFormChoiceHost())
     }
 }
 
@@ -296,8 +322,8 @@ private struct BubbleHeaderMenu: View {
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
                         if size.height > 0, activeID == request.id { measured = size }
                     }
-                    .background {
-                        if let presented = request.formIsPresented {
+                    .backgroundPreferenceValue(BubbleMenuPreference.self) { children in
+                        if let presented = request.formIsPresented, !children.commandPageActive {
                             BubbleMenuKeyboard(targets: [], selected: nil, isPresented: presented,
                                 dismiss: request.dismiss, formOnly: true)
                                 .frame(width: 0, height: 0).accessibilityHidden(true)
@@ -394,12 +420,17 @@ private struct DaBinPopoverAnchor<Panel: View>: ViewModifier {
     @State private var owner = BubblePopoverOwner()
     @Environment(\.bubbleHeaderMenuSession) private var headerSession
     @Environment(\.hasBubbleMenuHost) private var hasHost
+    @Environment(\.insideNativeDaBinPopover) private var insideNativePopover
     @Environment(\.daBinWorkspaceStyle) private var style
     @Environment(\.daBinAccent) private var accent
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let inline = options && hasHost && style.usesRoundedSurfaces
+        // A nested calendar needs its own natural-size surface. Confining an
+        // inline overlay to a small parent form clips its seven day columns or
+        // leaves only a header visible. Native child popovers retain the form
+        // and its draft while giving the calendar its own bounds and key loop.
+        let inline = options && hasHost && style.usesRoundedSurfaces && !insideNativePopover
         // Always apply the same modifiers to the originating control. Its
         // keyboard focus and its enclosing native text editor survive a switch.
         content
@@ -414,19 +445,22 @@ private struct DaBinPopoverAnchor<Panel: View>: ViewModifier {
                     formPresented: (style.usesRoundedSurfaces || returnClosesForm) && !handlesMenuKeys ? $presented : nil,
                     returnClosesForm: returnClosesForm))
                     .environment(\.bubblePopoverOwner, owner)
+                    .environment(\.insideNativeDaBinPopover, true)
                     .environment(\.daBinWorkspaceStyle, style)
                     .environment(\.daBinAccent, accent)
                     .environment(\.colorScheme, scheme)
             }
-            .anchorPreference(key: BubbleMenuPreference.self, value: .bounds) { anchor in
-                guard inline && presented else { return .init() }
+            .transformAnchorPreference(key: BubbleMenuPreference.self, value: .bounds) { value, anchor in
+                // A popover modifier can wrap a themed menu trigger. Preserve
+                // that menu's request while this popup is closed or native.
+                guard inline && presented else { return }
                 let presentationID = id
-                return .init(requests: [BubbleMenuRequest(id: presentationID, anchor: anchor,
+                value.requests.append(BubbleMenuRequest(id: presentationID, anchor: anchor,
                     panel: AnyView(panel().environment(\.daBinWorkspaceStyle, style)
                         .environment(\.daBinAccent, accent).environment(\.colorScheme, scheme)),
                     preferredEdge: edge, dismiss: { if id == presentationID { presented = false } },
                     ownsInput: { presented && id == presentationID },
-                    formIsPresented: handlesMenuKeys ? nil : { presented && id == presentationID })])
+                    formIsPresented: handlesMenuKeys ? nil : { presented && id == presentationID }))
             }
             .onChange(of: presented) { _, open in
                 if open && inline {
@@ -488,8 +522,9 @@ private struct BubbleMenuLayer: View {
                 .onTapGesture(perform: request.dismiss).accessibilityHidden(true)
             ScrollView(.vertical) {
                 request.panel
-                    .background {
-                        if let formIsPresented = request.formIsPresented, activeID == request.id {
+                    .backgroundPreferenceValue(BubbleMenuPreference.self) { children in
+                        if let formIsPresented = request.formIsPresented, activeID == request.id,
+                           !children.commandPageActive {
                             // SwiftUI keeps the outgoing form mounted during its close animation.
                             // It must release keyboard input as soon as the binding closes.
                             BubbleMenuKeyboard(targets: [], selected: nil, isPresented: formIsPresented,
@@ -663,6 +698,7 @@ private struct BubbleMenuButtonStyle: PrimitiveButtonStyle {
         @Binding var selected: UUID?
         let submenu: String?
         @Environment(\.isEnabled) private var enabled
+        @Environment(\.keyboardToolbarMenu) private var keyboardToolbarMenu
         @Environment(\.daBinAccent) private var accent
         @Environment(\.bubbleCommandViewport) private var viewport
         @State private var id = UUID()
@@ -693,6 +729,7 @@ private struct BubbleMenuButtonStyle: PrimitiveButtonStyle {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .menuKeyboardTarget(keyboardToolbarMenu)
             .focused($focused)
             .background {
                 if let viewport, selected == id { BubbleSelectedRow(viewport: viewport).accessibilityHidden(true) }
@@ -767,6 +804,36 @@ private struct BubbleMenuPageEntrance: ViewModifier {
     @Published fileprivate var pages: [Page] = []
 }
 
+private struct BubbleFormChoiceHost: ViewModifier {
+    @StateObject private var path = BubbleMenuPath()
+    @State private var selected: UUID?
+    @State private var formWidth: CGFloat = 0
+    @Environment(\.daBinWorkspaceStyle) private var style
+
+    func body(content: Content) -> some View {
+        if style.usesRoundedSurfaces {
+            Group {
+                if path.pages.isEmpty {
+                    content
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { formWidth = $0 }
+                        .environment(\.bubbleMenuNavigation, BubbleMenuNavigation(selected: $selected, dismiss: {}) { title, options in
+                            selected = nil
+                            path.pages = [BubbleMenuPath.Page(title: title, content: options)]
+                        })
+                } else {
+                    BubbleMenuPanel(title: "Filters", fillsAttachment: true, path: path,
+                        dismiss: { path.pages.removeAll() }, isPresented: { !path.pages.isEmpty }) { EmptyView() }
+                        .environment(\.bubbleMenuWidth, max(1, formWidth))
+                }
+            }
+            .environment(\.hasBubbleMenuHost, true)
+            .environment(\.bubbleHeaderMenuSession, nil)
+        } else {
+            content
+        }
+    }
+}
+
 struct BubbleMenuPanel<Options: View>: View {
     let title: String
     let fillsAttachment: Bool
@@ -830,12 +897,12 @@ struct BubbleMenuPanel<Options: View>: View {
                             .font(.system(size: 10, weight: .bold))
                         Text(page.title)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                 .accessibilityLabel("Back to previous menu")
+                .accessibilityIdentifier("bubble-menu-back")
                 .padding(.horizontal, 9)
             } else {
                 Text(page?.title ?? title)
@@ -890,6 +957,10 @@ struct BubbleMenuPanel<Options: View>: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(pages.last?.title ?? title)
         .accessibilityIdentifier("bubble-action-menu")
+        // Same-host choices replace their form without making an anchor
+        // request. Only this page should handle Escape and Return until Back
+        // restores the form, regardless of AppKit monitor installation order.
+        .transformPreference(BubbleMenuPreference.self) { $0.commandPageActive = isPresented() }
         .overlayPreferenceValue(BubbleMenuFocusOptions.self) { targets in
             BubbleMenuKeyboard(targets: targets, selected: selected, isPresented: isPresented,
                 dismiss: goBackOrDismiss, canGoBack: !pages.isEmpty, restoreSubmenu: restoreSubmenu, leave: dismiss)
@@ -944,6 +1015,8 @@ private struct BubbleMenuKeyboard: NSViewRepresentable {
         var isPresented: (() -> Bool)?
         private var monitor: Any?
         private var sentInitialFocus = false
+
+        override var acceptsFirstResponder: Bool { !formOnly && !targets.isEmpty }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -1024,6 +1097,15 @@ private struct BubbleMenuKeyboard: NSViewRepresentable {
             Task { @MainActor [weak self] in
                 guard let self, self.window != nil, self.isPresented?() == true,
                       self.selected == first.id else { return }
+                // Native popovers can retain a field editor after replacing
+                // a form with pure command rows. Establish command focus in
+                // this window before SwiftUI focuses the first row. Never
+                // alter another window's editor or interrupt marked text.
+                if !self.formOnly, let window = self.window,
+                   let editor = window.firstResponder as? NSTextView,
+                   editor.window === window, !editor.hasMarkedText() {
+                    window.makeFirstResponder(self)
+                }
                 first.focus()
             }
         }
@@ -1053,6 +1135,7 @@ private struct DaBinPopoverSurface<Content: View>: View {
 /// system editing, Services and menu-bar commands outside the styling boundary.
 enum DaBinMenuHeading: String, CaseIterable {
     case capture = "Capture actions", task = "Task actions", project = "Project actions", moreActions = "More actions"
+    case captureEditing = "Edit & plan", captureOrganizing = "Organize", captureFiles = "File & details"
     case projectChoice = "Choose a project", grouping = "Group captures", filters = "Filter captures"
     case attachments = "Attachments", files = "Saved files", taskChoice = "Attach to task"
     case views = "Workspace views"
@@ -1084,6 +1167,7 @@ struct DaBinChoiceMenu<Value: Hashable>: View {
     var showsTitle = true
     @Environment(\.daBinWorkspaceStyle) private var style
     @Environment(\.hasBubbleMenuHost) private var hasHost
+    @Environment(\.bubbleMenuNavigation) private var navigation
 
     init(_ title: String, heading: DaBinMenuHeading, selection: Binding<Value>, values: [Value],
          symbol: String? = nil, showsTitle: Bool = true, image: ((Value) -> Image?)? = nil, name: @escaping (Value) -> String) {
@@ -1120,9 +1204,11 @@ struct DaBinChoiceMenu<Value: Hashable>: View {
                 } label: {
                     HStack(spacing: 7) {
                         choiceLabel(selection).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Palette.muted)
-                            .accessibilityHidden(true)
+                        if navigation == nil {
+                            Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Palette.muted)
+                                .accessibilityHidden(true)
+                        }
                     }
                     .daBinFont(13, weight: .medium)
                     .padding(.horizontal, 9)
@@ -1160,7 +1246,7 @@ private struct BubbleMenuTriggerStyle: ButtonStyle {
     @ViewBuilder func makeBody(configuration: Configuration) -> some View {
         if let actionControl {
             DaBinActionButtonStyle(selected: actionControl.selected || open, iconOnly: actionControl.iconOnly,
-                                   compact: actionControl.compact, focused: focused)
+                                   compact: actionControl.compact, toolbar: actionControl.toolbar, focused: focused)
                 .makeBody(configuration: configuration)
         } else {
             configuration.label
@@ -1188,7 +1274,7 @@ private struct AttachedMenuTriggerStyle: ButtonStyle {
     @ViewBuilder func makeBody(configuration: Configuration) -> some View {
         if let actionControl {
             DaBinActionButtonStyle(selected: actionControl.selected, iconOnly: actionControl.iconOnly,
-                                   compact: actionControl.compact, focused: focused)
+                                   compact: actionControl.compact, toolbar: actionControl.toolbar, focused: focused)
                 .makeBody(configuration: configuration)
         } else { configuration.label }
     }
@@ -1212,12 +1298,15 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
     @State private var menuID = UUID()
     @FocusState private var triggerFocused: Bool
     let heading: DaBinMenuHeading
+    private let keyboardToolbarPresentation: Binding<Bool>?
     @ViewBuilder let content: () -> Content
     @ViewBuilder let label: () -> Trigger
 
-    init(_ heading: DaBinMenuHeading, @ViewBuilder content: @escaping () -> Content,
+    init(_ heading: DaBinMenuHeading, keyboardToolbarPresentation: Binding<Bool>? = nil,
+         @ViewBuilder content: @escaping () -> Content,
          @ViewBuilder label: @escaping () -> Trigger) {
         self.heading = heading
+        self.keyboardToolbarPresentation = keyboardToolbarPresentation
         self.content = content
         self.label = label
     }
@@ -1227,6 +1316,18 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
         floatingMenu = nil
         presented = false
         triggerFocused = true
+    }
+
+    private func toggleRootMenu() {
+        if presented { closeMenu(); return }
+        menuID = UUID()
+        if let grid, let floatingSource {
+            let menu = OpenBubbleFloatingMenu(id: menuID)
+            grid.floating.remember(menu, cardID: floatingSource, source: sourceID)
+            floatingMenu = menu
+        }
+        headerSession?.open(menuID) { presented = false }
+        presented = true
     }
 
     var body: some View {
@@ -1252,22 +1353,20 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
             .focused($triggerFocused)
             .onAppear { attachment.registerFocusReturn { triggerFocused = true } }
         } else if workspaceStyle.usesRoundedSurfaces && hasHost {
-            Button {
-                if presented { closeMenu() }
-                else {
-                    menuID = UUID()
-                    if let grid, let floatingSource {
-                        let menu = OpenBubbleFloatingMenu(id: menuID)
-                        grid.floating.remember(menu, cardID: floatingSource, source: sourceID)
-                        floatingMenu = menu
-                    }
-                    headerSession?.open(menuID) { presented = false }
-                    presented = true
-                }
-            } label: { label() }
+            let trigger = Button(action: toggleRootMenu) { label() }
             .buttonStyle(BubbleMenuTriggerStyle(accent: accent, open: presented, focused: triggerFocused, hovered: triggerHovered,
                                                     actionControl: actionControl))
             .onHover { triggerHovered = $0 }
+            Group {
+                if keyboardToolbarPresentation != nil {
+                    trigger.focusable(true, interactions: .edit)
+                        .onKeyPress(keys: [.return, .space]) { press in
+                            guard triggerFocused, !presented, press.modifiers.isEmpty else { return .ignored }
+                            toggleRootMenu()
+                            return .handled
+                        }
+                } else { trigger }
+            }
             .focused($triggerFocused)
             .anchorPreference(key: BubbleMenuPreference.self, value: .bounds) { anchor in
                 guard presented else { return .init() }
@@ -1282,6 +1381,7 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
                     .environment(\.daBinAccent, accent)
                     .environment(\.colorScheme, scheme)
                     .environment(\.daBinWorkspaceStyle, workspaceStyle)
+                    .environment(\.keyboardToolbarMenu, keyboardToolbarPresentation != nil)
                 return .init(requests: [BubbleMenuRequest(id: menuID, anchor: anchor, panel: AnyView(panel),
                                           preferredEdge: .bottom, dismiss: close,
                                           ownsInput: { presented && menuID == presentationID },
@@ -1299,8 +1399,12 @@ struct DaBinMenu<Content: View, Trigger: View>: View {
                 floatingMenu = menu
                 presented = true
             }
-            .onChange(of: presented) { _, open in if !open { headerSession?.close(menuID) } }
+            .onChange(of: presented) { _, open in
+                keyboardToolbarPresentation?.wrappedValue = open
+                if !open { headerSession?.close(menuID) }
+            }
             .onDisappear {
+                keyboardToolbarPresentation?.wrappedValue = false
                 grid?.floating.unmount(source: sourceID)
                 headerSession?.close(menuID)
                 presented = false

@@ -448,8 +448,8 @@ import SwiftUI
             try expect(try find(hosting, id: "timeline-action-add").isEnabled,
                 "The shared New task button remains available from Captions")
         }
-        func chooseProject(_ title: String) async throws {
-            try expect(try find(hosting, id: "workspace-project-picker").press(),
+        func chooseProject(_ title: String, controlID: String = "workspace-project-picker") async throws {
+            try expect(try find(hosting, id: controlID).press(),
                 "The shared project chooser opens through its real control")
             await settleNavigation()
             guard let popup = NSApp.windows.first(where: { candidate in
@@ -459,6 +459,9 @@ import SwiftUI
             }), let content = popup.contentView else {
                 throw NSError(domain: "WorkspaceWindowTests", code: 18,
                     userInfo: [NSLocalizedDescriptionKey: "The project chooser must expose its search field"])
+            }
+            if controlID == "new-task-project-menu" {
+                try saveImage(content, to: evidence.appendingPathComponent("new-task-project-picker.png"))
             }
             if title != "Unfiled" && title != "All projects" {
                 try expect(try find(content, id: "project-picker-search").setText(title),
@@ -472,16 +475,29 @@ import SwiftUI
                 "Selecting a project dismisses the chooser")
         }
         try checkRemovedComposer()
-        for (project, nextProject, taskText) in [
-            (projectA, projectB, "Fictional task retains its original project through Settings"),
-            ("Unfiled", projectA, "Fictional unfiled task remains unfiled"),
-            (projectB, projectB, "Fictional task follows the latest selected project")
-        ] {
+        let taskDestinations: [(String, String, String?, String)] = [
+            (projectA, projectB, nil, "Fictional task retains its original project through Settings"),
+            ("Unfiled", projectA, nil, "Fictional unfiled task remains unfiled"),
+            (projectB, projectB, nil, "Fictional task follows the latest selected project"),
+            (projectA, projectA, projectB, "Fictional task chooses another project before typing"),
+            (projectB, projectA, "Unfiled", "Fictional task explicitly chooses Unfiled before typing")
+        ]
+        for (project, nextProject, override, taskText) in taskDestinations {
             try await chooseProject(project)
             try expect(try find(hosting, id: "timeline-action-add").press(),
                 "Captions Plus opens its creation menu")
             try await chooseNewTaskFromPlus()
             try expect(state.route == .newTask, "The native Plus action opens New task")
+            try expect(state.newTaskProject == (project == "Unfiled" ? nil : project),
+                "A fresh task defaults to the project currently being viewed")
+            if let override {
+                try await chooseProject(override, controlID: "new-task-project-menu")
+                try expect(state.libraryProject == (project == "Unfiled" ? nil : project)
+                    && state.newTaskDraft.projectWasChosen,
+                    "The task dropdown changes its own destination without navigating the workspace")
+                try saveImage(hosting, to: evidence.appendingPathComponent(
+                    override == "Unfiled" ? "new-task-unfiled.png" : "new-task-chosen-project.png"))
+            }
             let input = try findLabeled(hosting, label: "Task text")
             guard let editor = input.object as? NSTextView, editor.isEditable, editor.window === window else {
                 throw NSError(domain: "WorkspaceWindowTests", code: 20,
@@ -490,7 +506,8 @@ import SwiftUI
             try expect(window.makeFirstResponder(editor), "The task editor accepts native keyboard focus")
             editor.insertText(taskText, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
             await settleNavigation()
-            let destination = project == "Unfiled" ? nil : project
+            let chosenProject = override ?? project
+            let destination = chosenProject == "Unfiled" ? nil : chosenProject
             try expect(state.newTaskDraft.text == taskText && state.newTaskProject == destination,
                 "Native task typing retains the project selected when the draft was opened")
             try expect(try find(hosting, id: "board-settings").press(), "Settings opens without discarding the task draft")
@@ -1230,9 +1247,8 @@ import SwiftUI
         state.openCapture(task.id, focus: "task")
         await settleNavigation()
         guard let draft = state.selectedDraft else { throw NSError(domain: "WorkspaceWindowTests", code: 9) }
-        try expect(try find(hosting, id: "detail-section-comments").press(),
-            "Add comment opens the composer before the user begins an unfinished reply")
-        await settleNavigation()
+        try expect(try find(hosting, id: "capture-comment-composer").frame.height > 0,
+            "Task Comments provides its input before the user begins an unfinished reply")
         draft.comment = "Unsaved note survives every resize"
         draft.commentComposer = "An unposted reply survives every resize"
         draft.reminderDate = savedReminder.addingTimeInterval(3600)
@@ -1274,8 +1290,8 @@ import SwiftUI
             try saveImage(hosting, to: evidence.appendingPathComponent("detail-task-editing-\(Int(size.width))x\(Int(size.height))-light.png"))
         }
         // The comment composer and independent disclosures retain their drafts.
-        // Exercise actual actions after native resize/focus checks; changing
-        // editor visibility must never implicitly save or hide saved comments.
+        // Exercise actual actions after native resize/focus checks; navigating
+        // between editors must never implicitly save or hide saved comments.
         try expect(try find(hosting, id: "detail-section-reminder").press(),
             "The retained Reminder section opens its actual scheduling panel")
         await settleNavigation()
@@ -1296,26 +1312,35 @@ import SwiftUI
                 && draft.reminderDate == savedReminder.addingTimeInterval(3600) && draft.hasChanges,
                 "Opening sections and resizing retain all unpublished changes in the original draft")
         }
-        try expect(try find(hosting, id: "capture-close-comment-composer").press(),
-            "The pending comment composer can be hidden without saving or removing the reminder")
+        _ = try await scrollControlIntoView(hosting, id: "capture-comment-composer", window: window)
+        guard let commentEditor = nodes(hosting, includeSubviews: true).compactMap({ $0.object as? NSTextView })
+            .first(where: { $0.isEditable && $0.string == "An unposted reply survives every resize" }) else {
+            throw NSError(domain: "WorkspaceWindowTests", code: 10,
+                userInfo: [NSLocalizedDescriptionKey: "The persistent comment input must retain its native editor"])
+        }
+        try expect(window.makeFirstResponder(commentEditor),
+            "The pending comment stays directly editable after every resize")
+        let commentSelection = NSRange(location: 3, length: 8)
+        commentEditor.setSelectedRange(commentSelection)
+        _ = window.makeFirstResponder(nil)
         await settleNavigation()
-        let commentsWithoutComposer = nodes(hosting, includeSubviews: false)
-        try expect(commentsWithoutComposer.contains { $0.identifier == "detail-pane-comments" }
-            && commentsWithoutComposer.contains { $0.identifier == "capture-comment-card-" + savedCommentID.uuidString }
-            && !commentsWithoutComposer.contains { $0.identifier == "capture-comment-composer" },
-            "Hiding the composer keeps the saved legacy task comment visible")
-        try expect(try find(hosting, id: "detail-section-comments").press(),
-            "Continue comment restores the retained composer without saving or removing the reminder")
-        await settleNavigation()
+        let commentsWithComposer = nodes(hosting, includeSubviews: false)
+        try expect(commentsWithComposer.contains { $0.identifier == "detail-pane-comments" }
+            && commentsWithComposer.contains { $0.identifier == "capture-comment-card-" + savedCommentID.uuidString }
+            && commentsWithComposer.contains { $0.identifier == "capture-comment-composer" }
+            && !commentsWithComposer.contains { ["detail-section-comments", "capture-close-comment-composer"].contains($0.identifier ?? "") }
+            && window.firstResponder !== commentEditor,
+            "Leaving the persistent input keeps the saved legacy comment and unfinished reply available without a duplicate disclosure")
         for section in ["reminder", "task"] {
             try expect(try find(hosting, id: "detail-section-" + section).valueText.hasPrefix("Expanded."),
-                "Continuing the comment keeps the independent \(section) disclosure expanded")
+                "Leaving the comment input keeps the independent \(section) disclosure expanded")
         }
         for control in ["capture-comment-composer", "reminder-mode-date", "task-checklist-new"] {
             _ = try await scrollControlIntoView(hosting, id: control, window: window)
         }
-        try expect(draft.commentComposer == "An unposted reply survives every resize",
-            "Comments retains its unposted reply while all three real editors remain reachable by ordinary scrolling")
+        try expect(draft.commentComposer == "An unposted reply survives every resize"
+            && commentEditor.string == draft.commentComposer && commentEditor.selectedRange() == commentSelection,
+            "Comments retains its native input, unposted reply and selection while all three editors remain reachable by ordinary scrolling")
         window.setContentSize(expandedSize); await settleNavigation()
         try expect(try find(hosting, id: "detail-section-task").press(),
             "The real Plan disclosure collapses its checklist")

@@ -12,6 +12,7 @@ struct TaskFocusControls: View {
     /// Compact work and capture cards opt into one readable focus action;
     /// detailed editors keep their existing controls.
     var taskCardStyle = false
+    var fillsFooterCell = false
     @Environment(\.daBinAccent) private var accent
     @Environment(\.daBinWorkspaceStyle) private var workspaceStyle
     @Environment(\.workspaceZoom) private var zoom
@@ -124,16 +125,19 @@ struct TaskFocusControls: View {
     }
 
     private var taskCardFocusControl: some View {
-        BuddyActionFlow(spacing: 6) {
+        let singleFooterButton = fillsFooterCell && capture.taskPlanning?.effortMinutes == nil
+        let layout = singleFooterButton ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(BuddyActionFlow(spacing: 6))
+        return layout {
             Button(action: openDuration) {
                 HStack(spacing: 5) {
-                    Image(systemName: "timer")
+                    Image(systemName: "timer").daBinSymbolInk(Palette.foreground)
                     if capture.taskPlanning?.effortMinutes == nil {
                         Text(workspaceStyle.usesRoundedSurfaces ? "Focus" : "Set focus time").lineLimit(1)
                     } else {
                         countdown(large: false)
                     }
                 }
+                .frame(maxWidth: singleFooterButton ? .infinity : nil)
             }.buttonStyle(DaBinActionButtonStyle(compact: compact))
                 .accessibilityLabel(capture.taskPlanning?.effortMinutes == nil ? "Set focus time" : "Set focus duration")
                 .accessibilityIdentifier("task-focus-duration-\(capture.id.uuidString)")
@@ -193,22 +197,18 @@ struct TaskFocusControls: View {
         scheduleTime = capture.taskPlanning?.plannedTime ?? ""
         error = nil; showSchedule = true
     }
-    @ViewBuilder private var durationForm: some View {
-        if workspaceStyle.usesRoundedSurfaces { bubbleDurationForm } else { classicDurationForm }
-    }
-
-    private var bubbleDurationForm: some View {
-        VStack(alignment: .leading, spacing: 5) {
+    private var durationForm: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Focus duration").font(.system(size: 12, weight: .semibold))
                 Spacer(minLength: 5)
                 Button { showDuration = false } label: {
                     Image(systemName: "xmark")
-                }.buttonStyle(DaBinActionButtonStyle(iconOnly: true)).keyboardShortcut(.cancelAction).accessibilityLabel("Close focus duration")
+                }.buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true)).keyboardShortcut(.cancelAction).accessibilityLabel("Close focus duration")
             }
             HStack(spacing: 5) {
-                bubbleTimeField("Hours", unit: "h", text: $hours)
-                bubbleTimeField("Minutes", unit: "m", text: $minutes)
+                focusTimeField("Hours", unit: "h", text: $hours)
+                focusTimeField("Minutes", unit: "m", text: $minutes)
             }
             HStack(spacing: 4) {
                 ForEach([15, 25, 45, 60], id: \.self) { preset in
@@ -232,7 +232,9 @@ struct TaskFocusControls: View {
                 Text(TaskFocusSession.clock(TimeInterval(total * 60))).font(.system(size: 18, weight: .semibold, design: .rounded))
                     .monospacedDigit().accessibilityLabel("Selected focus duration")
             }
+            Text("1 minute–168 hours").font(.system(size: 11)).foregroundStyle(Palette.muted)
             HStack(spacing: 5) {
+                Spacer(minLength: 0)
                 Button { saveDuration(start: false) } label: {
                     Text("Save")
                 }.buttonStyle(DaBinActionButtonStyle(compact: true))
@@ -243,58 +245,25 @@ struct TaskFocusControls: View {
             }
         }
         .font(.system(size: 12))
-        .padding(.horizontal, 15).padding(.vertical, 11)
-        .frame(width: 236, alignment: .leading)
-        .background { DaBinBubbleSurface(tint: accent, role: .card) }
+        .padding(12)
+        .frame(width: 260, alignment: .leading)
         .onExitCommand { showDuration = false }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bubble-focus-form")
     }
 
-    private func bubbleTimeField(_ title: String, unit: String, text: Binding<String>) -> some View {
+    private func focusTimeField(_ title: String, unit: String, text: Binding<String>) -> some View {
         HStack(spacing: 3) {
             TextField(title, text: text).textFieldStyle(.plain).multilineTextAlignment(.center)
                 .font(.system(size: 13, design: .monospaced)).frame(width: 32)
-                .padding(.horizontal, 6).padding(.vertical, 4)
-                .background { DaBinBubbleSurface(tint: accent, role: .control) }
+                .padding(.horizontal, 8).frame(minHeight: 32)
+                .background(accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(accent.opacity(0.18), lineWidth: 0.75))
                 .accessibilityLabel("Focus duration \(title.lowercased())")
             Text(unit).foregroundStyle(Palette.muted)
         }
     }
 
-    private var classicDurationForm: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Focus duration", systemImage: "timer").font(.system(size: 14, weight: .semibold))
-            HStack(spacing: 10) {
-                durationField("Hours", text: $hours)
-                Text(":").font(.system(size: 28, design: .monospaced)).foregroundStyle(Palette.muted)
-                durationField("Minutes", text: $minutes)
-            }
-            HStack(spacing: 8) {
-                ForEach([25, 45, 60], id: \.self) { value in
-                    Button("\(value)m") { hours = String(value / 60); minutes = String(value % 60); error = nil }
-                        .buttonStyle(DaBinActionButtonStyle(compact: true))
-                }
-            }
-            Text("1 minute–168 hours. This is separate from reminders.")
-                .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            if let error { Text(error).font(.system(size: 11)).foregroundStyle(Palette.task).fixedSize(horizontal: false, vertical: true) }
-            HStack {
-                Button("Cancel") { showDuration = false }.buttonStyle(DaBinActionButtonStyle(compact: true)).keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Save") { saveDuration(start: false) }.buttonStyle(DaBinActionButtonStyle(compact: true))
-                Button("Start") { saveDuration(start: true) }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true)).disabled(capture.isCompleted)
-            }.controlSize(.small)
-        }.padding(16).frame(width: 288).onExitCommand { showDuration = false }
-    }
-    private func durationField(_ title: String, text: Binding<String>) -> some View {
-        VStack(spacing: 5) {
-            TextField(title, text: text).font(.system(size: 28, design: .monospaced))
-                .multilineTextAlignment(.center).textFieldStyle(.roundedBorder).frame(width: 92)
-                .accessibilityLabel("Focus duration \(title.lowercased())")
-            Text(title).font(.system(size: 11)).foregroundStyle(Palette.muted)
-        }
-    }
     private func saveDuration(start: Bool) {
         guard let hour = Int(hours), let minute = Int(minutes), TaskFocusSession.duration(hours: hour, minutes: minute) != nil else {
             error = "Enter whole hours and minutes (0–59), up to 168 hours."; return
@@ -325,6 +294,7 @@ struct TaskFocusControls: View {
             if let error { Text(error).font(.system(size: 11)).foregroundStyle(Palette.task).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Button("Cancel") { showSchedule = false }.buttonStyle(DaBinActionButtonStyle(compact: true)).keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("task-focus-schedule-cancel")
                 Spacer()
                 Button("Save schedule") {
                     let time = scheduleTime.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -332,8 +302,11 @@ struct TaskFocusControls: View {
                     if state.scheduleTask(capture, day: CaptureCalendar.dayString(scheduleDate), time: time.isEmpty ? nil : time) { showSchedule = false }
                     else { error = "Could not save. Your entries are still here; try again." }
                 }.buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
+                    .accessibilityIdentifier("task-focus-schedule-save")
             }.controlSize(.small)
         }.padding(16).frame(width: 288).onExitCommand { showSchedule = false }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("task-focus-schedule-form")
     }
     private func quickSchedule(_ offset: Int) {
         let day = Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date()

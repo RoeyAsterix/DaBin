@@ -102,6 +102,8 @@ enum AIWorkFileRetention: Equatable, Sendable {
     @ObservedObject var capture: Capture
     var showsButtonBorder = false
     @Environment(\.unifiedTaskActionControls) private var unifiedControls
+    @Environment(\.daBinAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing = false
     @State private var original: AIWorkApproval?
     @State private var reason = ""
@@ -132,7 +134,7 @@ enum AIWorkFileRetention: Equatable, Sendable {
                             retentionVerified = false
                             return
                         }
-                        let available = await AIWorkConversationRenderer.shared.verifiedBytes(for: file) != nil
+                        let available = await AIWorkConversationRenderer.shared.hasVerifiedContents(for: file)
                         guard !Task.isCancelled else { return }
                         retentionVerified = available
                     }
@@ -141,23 +143,35 @@ enum AIWorkFileRetention: Equatable, Sendable {
     }
 
     private var approvalActions: some View {
-    HStack {
-        if original != nil {
-            Button("Remove approval", role: .destructive) { commit(nil) }
-                .accessibilityIdentifier("ai-approval-remove")
+        HStack {
+            if original != nil {
+                Button("Remove approval", role: .destructive) { commit(nil) }
+                    .accessibilityIdentifier("ai-approval-remove")
+            }
+            Spacer()
+            Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
+            Button(original == nil ? "Approve" : "Save") {
+                commit(AIWorkApproval(at: original?.approvedAt ?? Date(), reason: reason))
+            }
+            .keyboardShortcut(.defaultAction)
+            .accessibilityIdentifier("ai-approval-save")
         }
-        Spacer()
-        Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
-        Button(original == nil ? "Approve" : "Save") {
-            commit(AIWorkApproval(at: original?.approvedAt ?? Date(), reason: reason))
-        }.keyboardShortcut(.defaultAction).accessibilityIdentifier("ai-approval-save")
-    }
     }
 
+    private var isApproved: Bool { capture.aiApproval != nil }
+    private var showsControlFace: Bool { unifiedControls || showsButtonBorder }
+
     @ViewBuilder private var styledDecision: some View {
-        if unifiedControls { decisionButton.buttonStyle(DaBinActionButtonStyle(compact: true)) }
-        else if showsButtonBorder { decisionButton.buttonStyle(.bordered) }
-        else { decisionButton.buttonStyle(.link).font(.caption) }
+        if unifiedControls {
+            decisionButton
+                .buttonStyle(DaBinActionButtonStyle(selected: isApproved, compact: true))
+                .environment(\.daBinAccent, isApproved ? Palette.completed : accent)
+        } else if showsButtonBorder {
+            decisionButton.buttonStyle(.bordered)
+                .tint(isApproved ? Palette.completed : nil)
+        } else {
+            decisionButton.buttonStyle(.plain).font(.caption)
+        }
     }
 
     private var decisionButton: some View {
@@ -168,14 +182,22 @@ enum AIWorkFileRetention: Equatable, Sendable {
             retentionVerified = nil
             editing = true
         } label: {
-            Label(capture.aiApproval == nil ? "Approve" : "Approved",
-                  systemImage: capture.aiApproval == nil ? "checkmark.seal" : "checkmark.seal.fill")
+            // Measure both labels so confirming a version cannot move adjacent commands.
+            ZStack {
+                Label("Approve", systemImage: "checkmark.seal").opacity(isApproved ? 0 : 1)
+                Label("Approved", systemImage: "checkmark.seal.fill").opacity(isApproved ? 1 : 0)
+            }
+            .fontWeight(.medium)
+            .foregroundStyle(isApproved ? Palette.completed : (showsControlFace ? Palette.foreground : accent))
         }
+        .accessibilityLabel(isApproved ? "Approved" : "Approve")
+        .accessibilityHint(isApproved ? "Edit or remove approval for this version" : "Review and approve this version")
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isApproved)
     }
 
     private func commit(_ approval: AIWorkApproval?) {
         do {
-            try state.store.setAIApproval(approval, for: capture, replacing: original)
+            try state.saveProjectApproval(approval, for: capture, replacing: original)
             editing = false
         } catch { self.error = error.localizedDescription }
     }
@@ -185,6 +207,7 @@ enum AIWorkFileRetention: Equatable, Sendable {
     let state: AppState
     let displayed: Capture
     let approved: Capture
+    var compactControl = false
 
     var body: some View {
         Button {
@@ -192,6 +215,7 @@ enum AIWorkFileRetention: Equatable, Sendable {
         } label: {
             Label(displayed.id == approved.id ? "Approved" : "Approved revision", systemImage: "checkmark.seal.fill")
                 .lineLimit(1)
+                .frame(minHeight: compactControl ? 28 : nil).contentShape(Rectangle())
         }
         .buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(Palette.completed)
         .accessibilityHint("Open the approved revision")

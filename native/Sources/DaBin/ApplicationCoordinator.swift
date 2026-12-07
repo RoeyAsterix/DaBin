@@ -245,7 +245,7 @@ final class ApplicationCoordinator {
             openSearch: { [weak corners] in corners?.openSearch() },
             focusRobot: { [weak corners] in corners?.focusRobot() },
             checkForUpdates: { [weak state, weak corners] in
-                state?.showSettings()
+                state?.showSettings(.access)
                 corners?.showBoard()
                 state?.updates.checkForUpdates()
             },
@@ -335,6 +335,7 @@ final class ApplicationCoordinator {
         store.startArchiveRepair()
         state.reMarkableSync.start()
         state.aiWorkSync.start()
+        state.aiWorkSync.exportWatch.start()
     }
 
     /// Runtime publishers announce before storage changes. Keep protection for
@@ -449,6 +450,7 @@ final class ApplicationCoordinator {
         sessionEvents.stop()
         state.clipboardRetention.shutdown()
         state.reMarkableSync.stop()
+        state.aiWorkSync.exportWatch.stop()
         state.aiWorkSync.stop()
         store.cancelArchiveRepair()
         lifecycle.stop()

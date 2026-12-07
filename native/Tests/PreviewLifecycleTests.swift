@@ -68,7 +68,65 @@ private final class RequestProbe: @unchecked Sendable {
         try receiptConsentChecks()
         try currentMembershipChecks()
         try await unavailableOriginalChecks()
+        try await htmlPreviewChecks()
         print("PASS: \(checks) preview cancellation/shutdown checks; isolated callbacks, preferences and archive only")
+    }
+
+    private static func htmlPreviewChecks() async throws {
+        for name in ["page.html", "PAGE.HTML", "page.HtM", "page.xhtml", "nested/page.XHTML"] {
+            try expect(SavedFilePreviewPolicy.isHTML(filename: name), "Every HTML extension uses file details: \(name)")
+        }
+        let nonHTMLNames: [String?] = [nil, "", "page.html.txt", "photo.png", "report.pdf"]
+        for name in nonHTMLNames {
+            try expect(!SavedFilePreviewPolicy.isHTML(filename: name), "Supported non-HTML previews remain eligible")
+        }
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("DaBinHTMLPreview-" + UUID().uuidString)
+        let suite = "DaBinHTMLPreview." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { try? files.removeItem(at: root); defaults.removePersistentDomain(forName: suite) }
+        let store = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let service = PreviewService(store: store, defaults: defaults)
+        defer { service.shutdown() }
+        let bytes = Data("<!doctype html><html><body><h1>Saved client page</h1></body></html>".utf8)
+        let capture = try await store.importData(bytes, filename: "Client page.HTML")
+        guard let original = store.managedURL(for: capture),
+              let stale = await PreviewService.writeThumbnail(png(), root: root, id: capture.id) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        capture.thumbnailRelativePath = stale
+        capture.previewState = "ready"
+        capture.previewError = nil
+        try store.save(captures: [capture])
+        try expect(service.needsPreview(for: capture), "A stale HTML system thumbnail is retired once")
+        service.process([capture])
+        try expect(capture.thumbnailRelativePath == nil && capture.previewState == "unavailable"
+            && capture.previewError == SavedFilePreviewPolicy.htmlPreviewExplanation,
+            "An HTML thumbnail is cleared synchronously without scheduling another system preview")
+        try expect((try Data(contentsOf: original)) == bytes, "HTML preview cleanup preserves the saved original")
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let snapshot = try encoder.encode(CaptureSnapshot(capture))
+        var changes = 0
+        let observation = capture.objectWillChange.sink { changes += 1 }
+        defer { observation.cancel() }
+        service.process([capture])
+        service.process([capture])
+        try await Task.sleep(for: .milliseconds(50))
+        try expect(!service.needsPreview(for: capture) && changes == 0
+            && (try encoder.encode(CaptureSnapshot(capture))) == snapshot,
+            "Repeated HTML preview requests are terminal and never rewrite or queue work")
+        let reopened = try CaptureStore(root: root, repairArchiveOnOpen: false)
+        let fresh = PreviewService(store: reopened, defaults: defaults)
+        defer { fresh.shutdown() }
+        guard let restored = reopened.currentCapture(id: capture.id) else { throw CocoaError(.fileNoSuchFile) }
+        try expect(!fresh.needsPreview(for: restored)
+            && (try encoder.encode(CaptureSnapshot(restored))) == snapshot,
+            "Reopening the archive keeps the HTML fallback and does not restore its obsolete thumbnail")
+        let newHTML = try await store.importData(bytes, filename: "New page.xhtml")
+        service.process([newHTML])
+        try expect(newHTML.previewState == "unavailable" && newHTML.thumbnailRelativePath == nil
+            && !service.needsPreview(for: newHTML), "New HTML captures skip Quick Look entirely")
     }
 
     private static func unavailableOriginalChecks() async throws {

@@ -27,6 +27,8 @@ class QADistributionTests(unittest.TestCase):
         inventory = self.root / "scripts/project_inventory.py"
         inventory.parent.mkdir()
         inventory.write_text("# Fictional inventory\n")
+        for helper in ("check_architecture.py", "swift_source_scan.py"):
+            (inventory.parent / helper).write_text("# Fictional architecture helper\n")
         self.commands = []
         self.timeouts = []
         self.environments = []
@@ -74,6 +76,9 @@ class QADistributionTests(unittest.TestCase):
              mock.patch.object(run_qa, "resources", return_value=[]), \
              mock.patch.object(run_qa, "hashes", return_value={"Sources/DaBin/Fixture.swift": "fixture"}), \
              mock.patch.object(run_qa, "input_snapshot", return_value={"fixture": "unchanged"}), \
+             mock.patch.object(run_qa, "inspect_architecture", return_value={
+                 "status": "passed", "findings": [], "sourceFingerprint": "fixture",
+             }), \
              mock.patch.object(run_qa, "capture", return_value="fixture toolchain"), \
              mock.patch.object(run_qa, "operation", side_effect=self.operation), \
              mock.patch.object(run_qa.subprocess, "run"), \

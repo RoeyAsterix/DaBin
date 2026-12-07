@@ -42,12 +42,13 @@ import SwiftUI
     let item: ProjectWorkspaceItem
     let compact: Bool
     let actions: ProjectCardActions
+    var previewFocused = false
     @State private var selected = false
     @FocusState private var focus: String?
 
     var body: some View {
         ProjectWorkspaceCard(state: state, item: item, selected: selected, compact: compact,
-            color: ProjectColorChoice.color(for: "7568D8"), focus: $focus,
+            color: ProjectColorChoice.color(for: "7568D8"), focus: $focus, previewFocused: previewFocused,
             open: { actions.opened += 1 },
             select: { selected.toggle(); actions.selected += 1 },
             details: { actions.detailed += 1 }, makeTask: {}, drag: { [] })
@@ -61,6 +62,7 @@ import SwiftUI
     let actions: ProjectCardActions
     @ObservedObject var availability: ProjectCardAvailability
     var cardWidth: CGFloat = 320
+    var previewFocused = false
 
     var body: some View {
         let columns = compact ? 1 : min(3, items.count)
@@ -71,7 +73,8 @@ import SwiftUI
                     ForEach(0..<columns, id: \.self) { column in
                         let index = row * columns + column
                         if index < items.count {
-                            ProjectCardFixture(state: state, item: items[index], compact: compact, actions: actions)
+                            ProjectCardFixture(state: state, item: items[index], compact: compact, actions: actions,
+                                               previewFocused: previewFocused)
                                 .frame(width: cardWidth)
                         }
                     }
@@ -297,6 +300,7 @@ import SwiftUI
                                     dark: Bool, actions: ProjectCardActions, width: CGFloat? = nil, factor: CGFloat = 1,
                                     availability: ProjectCardAvailability? = nil,
                                     workspaceStyle: WorkspaceStyle? = nil,
+                                    previewFocused: Bool = false, textSize: DaBinTextSize = .standard,
                                     operation: (NSView) async throws -> Void) async throws {
         let columns = compact ? 1 : min(3, items.count)
         let rows = (items.count + columns - 1) / columns
@@ -308,12 +312,13 @@ import SwiftUI
         let size = CGSize(width: CGFloat(columns) * cardWidth + CGFloat(columns - 1) * 12 + 24,
                           height: CGFloat(rows * rowHeight + (rows - 1) * 12 + 24))
         let root = ProjectCardComparison(state: state, items: items, compact: compact, actions: actions,
-                                         availability: availability ?? ProjectCardAvailability(), cardWidth: cardWidth)
+                                         availability: availability ?? ProjectCardAvailability(), cardWidth: cardWidth,
+                                         previewFocused: previewFocused)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .daBinBubbleMenuHost()
             .environment(\.daBinWorkspaceStyle, workspaceStyle ?? EnvironmentValues().daBinWorkspaceStyle)
             .environment(\.daBinTooltipsEnabled, false).environment(\.displayScale, 2)
-            .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor))
+            .environment(\.workspaceZoom, WorkspaceZoomLayout(factor: factor, textSize: textSize))
             .preferredColorScheme(dark ? .dark : .light)
             .transaction { $0.animation = nil; $0.disablesAnimations = true }
         let hosting = NSHostingView(rootView: root)
@@ -339,6 +344,57 @@ import SwiftUI
     }
 
     private static let bubble = EnvironmentValues().daBinWorkspaceStyle.usesRoundedSurfaces
+
+    private static func checkLobbyReadability(state: AppState, output: URL) async throws {
+        let capture = try state.store.createTask(text: "Review the final artwork and confirm the print deadline",
+            planning: TaskPlanning(priority: .high),
+            projectName: "Fictional international print campaign and production review")
+        let item = ProjectWorkspaceItem.capture(capture)
+        let originalPlan = capture.taskPlanning
+        let actions = ProjectCardActions()
+        for style in [WorkspaceStyle.classic, .bubble, .orbit] {
+            for width: CGFloat in [260, 700] {
+                for dark in [false, true] {
+                    try await withFixture(state: state, items: [item], compact: false, dark: dark,
+                        actions: actions, width: width, factor: 2, workspaceStyle: style,
+                        previewFocused: true, textSize: .extraLarge) { view in
+                        let card = try await find("project-card-" + item.id, in: view)
+                        let footer = try await find("project-card-footer-" + item.id, in: view)
+                        let project = try await find("project-task-project-" + item.id, in: view)
+                        let receipt = try await find("project-receipt-" + item.id, in: view)
+                        let select = try await find("project-select-" + item.id, in: view)
+                        let more = try await find("project-more-" + item.id, in: view)
+                        let controls = try await find("project-card-controls-" + item.id, in: view)
+                        let title = try await heading(capture, in: view)
+                        let bounds = card.frame.insetBy(dx: -1, dy: -1)
+                        try expect([footer, project, receipt, select, more, controls, title].allSatisfy { bounds.contains($0.frame) },
+                            "Enlarged lobby text and independent controls fit the card in every theme")
+                        try expect(footer.frame.insetBy(dx: -1, dy: -1).contains(project.frame)
+                            && footer.frame.insetBy(dx: -1, dy: -1).contains(receipt.frame)
+                            && !project.frame.intersects(receipt.frame),
+                            "Full saved date and project share a bounded footer without colliding at 140% text")
+                        let sameLine = project.frame.minY < receipt.frame.maxY && receipt.frame.minY < project.frame.maxY
+                        try expect(sameLine ? project.frame.maxX <= receipt.frame.minX + 1 : receipt.frame.maxY <= project.frame.minY + 1,
+                            "The saved date follows its project, wrapping beneath it only when needed")
+                        try expect((receipt.label + receipt.valueText).contains(captureReceiptText(capture))
+                            && (project.label + project.valueText).contains(capture.projectName!),
+                            "Wrapped lobby metadata retains its complete saved date and project")
+                        try expect(select.frame.minX - card.frame.minX <= 24
+                            && card.frame.maxY - select.frame.maxY <= 24
+                            && !select.frame.intersects(title.frame) && !more.frame.intersects(title.frame)
+                            && footer.frame.maxY <= controls.frame.minY + 1,
+                            "Selection remains upper-left while commands stay separate from title and receipt")
+                        try saveFixture(view,
+                            name: "project-lobby-readable-\(style.rawValue)-\(Int(width))-text140-zoom200-\(dark ? "dark" : "light")",
+                            output: output)
+                    }
+                }
+            }
+        }
+        try expect(capture.taskPlanning == originalPlan && !capture.isCompleted
+            && actions.opened == 0 && actions.selected == 0 && actions.detailed == 0,
+            "Changing card scale and theme does not invoke actions or mutate the task")
+    }
 
     private static func openTarget(_ item: ProjectWorkspaceItem, in view: NSView) async throws -> ProjectCardAX {
         let body = "project-details-" + item.id
@@ -554,25 +610,21 @@ import SwiftUI
                            "The saved image leads with an accessible visual preview and both files retain accessible names")
                 if style == .orbit {
                     let referenceCard = try await find("project-card-" + ProjectWorkspaceItem.capture(slides).id, in: view)
-                    try expect(fallback.label == "Producing prompt, " + prompt
+                    let promptText = try await find(promptID + "-text", in: view)
+                    try expect((promptText.label == prompt || promptText.valueText == prompt)
                                && referenceCard.frame.insetBy(dx: -2, dy: -2).contains(fallback.frame)
-                               && !referenceSurface.frame.intersects(fallback.frame),
-                               "Orbit keeps the exact producing prompt in its own connected node, separate from the reference preview")
-                    try expect(fallback.valueText == "Collapsed" && fallback.role == "AXButton" && fallback.press(),
-                               "The Orbit producing prompt exposes an independently actionable collapsed node")
-                    try await settle(view)
-                    let expanded = try await find(promptID, in: view)
-                    try expect(expanded.valueText == "Expanded" && expanded.label == "Producing prompt, " + prompt
+                               && !referenceSurface.frame.intersects(fallback.frame)
+                               && fallback.frame.minY >= referenceSurface.frame.maxY - 1,
+                               "Orbit shows the exact producing prompt above its reference preview in a separate connected node")
+                    try expect(!nodes(view).contains { $0.identifier == promptID + "-expand" }
                                && actions.opened == 0 && actions.selected == 0 && actions.detailed == 0,
-                               "Expanding the exact prompt does not open the file, select the card or enter its inspector")
-                    try expect(expanded.press(), "The Orbit producing prompt collapses again")
-                    try await settle(view)
-                    let collapsed = try await find(promptID, in: view)
-                    try expect(collapsed.valueText == "Collapsed",
-                               "The Orbit producing prompt returns to its collapsed state")
+                               "A fully visible short prompt needs no redundant expansion control and leaves file actions untouched")
                     let imagePrompt = try await find("orbit-receipt-prompt-" + image.id.uuidString, in: view)
-                    try expect(imagePrompt.label == "Producing prompt, " + prompt && !imageSurface.frame.intersects(imagePrompt.frame),
-                               "Orbit connects the same exact prompt to the retained visual file without covering its preview")
+                    let imagePromptText = try await find("orbit-receipt-prompt-" + image.id.uuidString + "-text", in: view)
+                    try expect((imagePromptText.label == prompt || imagePromptText.valueText == prompt)
+                               && !imageSurface.frame.intersects(imagePrompt.frame)
+                               && imagePrompt.frame.minY >= imageSurface.frame.maxY - 1,
+                               "Orbit connects the same exact prompt above the retained visual file without covering its preview")
                 } else {
                     try expect(fallback.label.contains(prompt)
                                && referenceSurface.frame.insetBy(dx: -2, dy: -2).contains(fallback.frame),
@@ -681,6 +733,10 @@ import SwiftUI
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
                 .appendingPathComponent("build/qa/project-workspace-card/\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        if ProcessInfo.processInfo.environment["DABIN_PROJECT_CARD_READABILITY_ONLY"] == "1" {
+            try await checkLobbyReadability(state: state, output: output)
+            return
+        }
         try await checkAIFileCards(state: state, png: png)
 
         try await withFixture(state: state, items: [imageItem], compact: false, dark: false, actions: actions) { view in

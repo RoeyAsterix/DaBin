@@ -416,12 +416,13 @@ struct ProjectPickerPanel: View {
                 }.buttonStyle(DaBinMenuRowButtonStyle(grouped: bubble)).accessibilityIdentifier("project-picker-new")
                 if showsImport {
                     Button {
-                        let request: AIWorkSyncController.ProjectPickerRequest = state.route == .settings ? .settings : .projects
+                        let request: AIWorkSyncController.ProjectPickerRequest = selectedProject.map { .project($0) }
+                            ?? (state.route == .settings ? .settings : .projects)
                         onDismiss()
                         state.showSettings()
                         if state.route == .settings { state.aiWorkSync.projectPickerRequest = request }
                     } label: {
-                        Label("Import from Codex…", systemImage: "square.and.arrow.down")
+                        Label("Choose Codex chats…", systemImage: "bubble.left.and.bubble.right")
                             .padding(.horizontal, bubble ? 10 : 0)
                             .frame(maxWidth: .infinity, minHeight: bubble ? 29 : 36, alignment: .leading)
                     }.buttonStyle(DaBinMenuRowButtonStyle(grouped: bubble))

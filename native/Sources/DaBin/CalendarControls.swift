@@ -13,6 +13,7 @@ struct CalendarMonthHeader: View {
     var body: some View {
         HStack(spacing: 9) {
             Image(systemName: "calendar")
+                .daBinSymbolInk(accent)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(accent)
                 .frame(width: 30, height: 30)
@@ -36,6 +37,7 @@ struct CalendarMonthHeader: View {
     private func arrow(_ offset: Int, id: String) -> some View {
         Button { move(offset) } label: {
             Image(systemName: offset < 0 ? "chevron.left" : "chevron.right")
+                .daBinSymbolInk(Palette.foreground)
                 .font(.system(size: 11, weight: .semibold))
                 .frame(width: 28, height: 30).contentShape(Rectangle())
         }
@@ -128,6 +130,7 @@ struct DaBinDateField: View {
                         .lineLimit(1)
                 } icon: {
                     Image(systemName: "calendar")
+                        .daBinSymbolInk(accent)
                 }
                 .font(.system(size: 12, weight: .medium))
                 .padding(.horizontal, 8)

@@ -34,11 +34,7 @@ enum WorkspaceDateFilter: String, CaseIterable, Codable, Identifiable {
         }
     }
     func includes(_ day: String, now: Date = Date(), calendar: Calendar = .current) -> Bool {
-        guard self != .anytime else { return true }
-        let upper = CaptureCalendar.dayString(now, timeZone: calendar.timeZone)
-        let distance = self == .today ? 0 : self == .lastSevenDays ? 6 : 29
-        let start = calendar.date(byAdding: .day, value: -distance, to: now) ?? now
-        return day >= CaptureCalendar.dayString(start, timeZone: calendar.timeZone) && day <= upper
+        WorkspaceDateWindow(filter: self, now: now, calendar: calendar).includes(day: day)
     }
 }
 
@@ -126,6 +122,7 @@ struct WorkspaceSnapshot: Codable, Equatable {
     var explorerShowsDailyFiles: Bool?
     /// Optional for older workspaces. Each complete project order can include
     /// both capture identities and that project's scratchpad identity.
+    var projectResumeHistory: [String: [ProjectResumeAction]]?
     var projectItemOrders: [String: [String]]?
 
     static func projectKey(_ name: String?) -> String { name.map { "project:" + $0 } ?? "inbox:" }
@@ -140,7 +137,7 @@ struct WorkspaceSnapshot: Codable, Equatable {
     }
 
     func validated() throws -> WorkspaceSnapshot {
-        guard schemaVersion == 1, scratchpads.count <= 5_000,
+        guard schemaVersion == 1, hasValidResumeHistory, scratchpads.count <= 5_000,
               (projectDeletionDates?.count ?? 0) <= 5_000,
               projectDeletionDates?.allSatisfy({
                   WorkspaceStore.isValidProjectName($0.key) && $0.value.timeIntervalSinceReferenceDate.isFinite
@@ -245,6 +242,7 @@ struct WorkspaceSnapshot: Codable, Equatable {
         // A restored library must not install global key bindings on this Mac.
         // Keep the shortcuts already chosen here through the additive merge.
         var result = current
+        try result.mergeResumeHistory(incoming)
         for (key, note) in incoming.scratchpads {
             guard let existing = current.scratchpads[key], !existing.text.isEmpty else {
                 result.scratchpads[key] = note
@@ -362,6 +360,9 @@ enum WorkspaceError: LocalizedError {
 final class WorkspaceStore: ObservableObject {
     /// A navigation choice for this session. Both presentations use the same archive.
     @Published var showsOrbitProjectBoard = true
+    /// Exact calendar dates are browsing state, like a project's date selection.
+    /// Keep them in session history instead of changing the workspace schema.
+    @Published private(set) var selectedDateRange: ProjectDateSelection?
 
     /// Keep parsed state and its exact stored representation together when a
     /// transaction must later prove that the same authored workspace remains.
@@ -460,14 +461,18 @@ final class WorkspaceStore: ObservableObject {
     func restoreNavigationScope(project: String?, presentation: NavigationWorkspacePresentation) throws {
         var next = projectScope(project, unfiledOnly: presentation.unfiledOnly)
         next.mode = presentation.mode; next.sourceApplication = presentation.source
-        next.dateFilter = presentation.dateFilter; next.originFilter = presentation.originFilter
+        next.dateFilter = presentation.selectedDateRange == nil ? presentation.dateFilter : .anytime
+        next.originFilter = presentation.originFilter
         next.snippetsOnly = presentation.snippetsOnly; next.explorerGrouping = presentation.grouping
         next.explorerQuery = String(presentation.query.prefix(2_000)); next.explorerShowsDailyFiles = presentation.dailyFiles
         var selections = next.projectSelections ?? [:]
         selections[WorkspaceSnapshot.projectKey(project)] = presentation.selectedID
         next.projectSelections = selections; next.selectedCaptureID = presentation.selectedID
-        guard next != snapshot else { return }
-        try save(next)
+        if next != snapshot { try save(next) }
+        if selectedDateRange != presentation.selectedDateRange { selectedDateRange = presentation.selectedDateRange }
+        if showsOrbitProjectBoard != presentation.showsOrbitProjectBoard {
+            showsOrbitProjectBoard = presentation.showsOrbitProjectBoard
+        }
     }
 
     private func projectScope(_ project: String?, unfiledOnly: Bool) -> WorkspaceSnapshot {
@@ -497,7 +502,32 @@ final class WorkspaceStore: ObservableObject {
     }
     var dateFilter: WorkspaceDateFilter {
         get { snapshot.dateFilter }
-        set { updatePreference { $0.dateFilter = newValue } }
+        set {
+            var next = snapshot
+            next.dateFilter = newValue
+            do {
+                if next != snapshot { try save(next) }
+                if selectedDateRange != nil { selectedDateRange = nil }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+    var hasDateFilter: Bool { selectedDateRange != nil || dateFilter != .anytime }
+    var dateFilterTitle: String { selectedDateRange?.displayTitle ?? dateFilter.title }
+    var dateFilterKey: String { selectedDateRange?.cacheKey ?? dateFilter.rawValue }
+
+    /// Commit the preference before publishing the exact selection. If its
+    /// write fails, the existing date scope remains active and an error is shown.
+    func selectDates(_ selection: ProjectDateSelection) {
+        var next = snapshot
+        next.dateFilter = .anytime
+        do {
+            if next != snapshot { try save(next) }
+            if selectedDateRange != selection { selectedDateRange = selection }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func includesDate(_ day: String, now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        selectedDateRange?.includes(day: day) ?? dateFilter.includes(day, now: now, calendar: calendar)
     }
     var originFilter: WorkspaceOriginFilter {
         get { snapshot.originFilter }
@@ -880,12 +910,16 @@ final class WorkspaceStore: ObservableObject {
         normalizedProjectColorHex(hex) != nil
     }
 
+    // Unicode character sets are immutable. Build the union once, not once
+    // per scalar for every project validation and visible card color lookup.
+    nonisolated private static let invalidProjectNameCharacters = CharacterSet.newlines.union(.controlCharacters)
+
     nonisolated private static func normalizedProjectName(_ value: String) -> String? {
         let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
             .precomposedStringWithCanonicalMapping
         guard !normalized.isEmpty, normalized.count <= 180,
               !normalized.unicodeScalars.contains(where: {
-                  CharacterSet.newlines.union(.controlCharacters).contains($0)
+                  invalidProjectNameCharacters.contains($0)
               }) else { return nil }
         return normalized
     }

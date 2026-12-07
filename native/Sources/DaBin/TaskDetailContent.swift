@@ -57,7 +57,8 @@ struct TaskDetailContent: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let width = min(780, max(0, geometry.size.width - (workspaceStyle.usesRoundedSurfaces ? 20 : 32)))
+            let inset = DetailLayout.taskInset(width: geometry.size.width, style: workspaceStyle)
+            let width = max(0, geometry.size.width - 2 * inset)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: workspaceStyle.usesRoundedSurfaces ? 8 : 14) {
@@ -65,11 +66,15 @@ struct TaskDetailContent: View {
                             .workspaceZoomItem(TaskDetailScrollAnchor.heading(capture.id))
                         sourceContent(width: width).id("capture-preview")
                             .workspaceZoomItem(TaskDetailScrollAnchor.preview(capture.id))
+                        if let origin = capture.taskPlanning?.assistanceOrigin {
+                            AssistanceTaskSourceView(state: state, task: capture, origin: origin)
+                        }
                         VStack(alignment: .leading, spacing: 9) {
-                            // Comments are part of the task's reading flow, not
-                            // an optional form to open before seeing saved replies.
+                            // One conversation follows the description, with
+                            // its input ready for the next comment.
                             CaptureDetailPanels(state: state, capture: capture, draft: draft,
-                                selection: .constant(.comments), showsTabs: false, inlineComments: true)
+                                selection: .constant(.comments), showsTabs: false, inlineComments: true,
+                                compactComments: true, persistentCommentComposer: capture.isTask)
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("detail-pane-comments")
                                 .id("task-comments")
@@ -83,6 +88,9 @@ struct TaskDetailContent: View {
                                         summary: TaskPlanningSummary.text(draft.planning, pendingStep: draft.pendingChecklistText)) {
                                     TaskPlanningEditor(planning: $draft.planning,
                                         pendingChecklistText: $draft.pendingChecklistText, showsFocusDuration: false)
+                                    if let project = capture.projectName {
+                                        ProjectFollowUpPicker(state: state, task: capture, project: project, selection: $draft.planning.followUpTaskID)
+                                    }
                                     if let previous = capture.taskPlanning?.previousOccurrenceID {
                                         Button("Previous occurrence", systemImage: "arrow.counterclockwise") {
                                             state.openCapture(previous)
@@ -153,6 +161,7 @@ struct TaskDetailContent: View {
                     if paneFocus == nil { revealFocus(using: proxy, scroll: false) }
                 }
                 .onChange(of: validationRevision) { _, _ in revealFocus(using: proxy) }
+                .onChange(of: previewReloadRevision) { _, _ in draft.taskPreviewAspect = nil }
                 .onChange(of: draft.editingCommentID) { _, id in
                     if id != nil {
                         Task { @MainActor in
@@ -167,7 +176,7 @@ struct TaskDetailContent: View {
     }
 
     private var heading: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             // Tasks and reminder-only captures keep a separate saved-content
             // drag handle, leaving title editing and text selection untouched.
             if workspaceStyle == .classic || !capture.isTask { captureHandle }
@@ -181,8 +190,8 @@ struct TaskDetailContent: View {
                     if workspaceStyle.usesRoundedSurfaces {
                         Image(systemName: "hand.draw").font(.system(size: 12))
                             .foregroundStyle(Palette.muted).frame(width: 32, height: 32)
-                            .background { DaBinBubbleSurface(tint: accent, role: .orb) }
-                            .contentShape(Circle())
+                            .background(accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
                             .accessibilityLabel("Drag saved task")
                             .accessibilityIdentifier("detail-task-caption")
                             .captureDragSource(state: state, capture: capture)
@@ -196,11 +205,10 @@ struct TaskDetailContent: View {
                         .accessibilityIdentifier("detail-follow-up-title")
                 }
             }
-            .padding(capture.isTask && workspaceStyle.usesRoundedSurfaces ? DaBinBubbleShape.contentInsets(for: .task) : EdgeInsets())
-            .background {
-                if capture.isTask && workspaceStyle.usesRoundedSurfaces {
-                    DaBinBubbleSurface(tint: accent, role: .task, highlighted: titleFocused)
-                        .modifier(BubbleCardMotionModifier(completed: capture.isCompleted, task: true))
+            .padding(.vertical, 2)
+            .overlay(alignment: .bottom) {
+                if capture.isTask && titleFocused {
+                    Rectangle().fill(accent.opacity(0.5)).frame(height: 1).allowsHitTesting(false)
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -235,6 +243,19 @@ struct TaskDetailContent: View {
             .buddyHelp(capture.reminderAt == nil ? "Follow-up completed" : "Complete follow-up")
     }
 
+    private func retainedPreviewAspect(for source: Capture) -> Binding<CGFloat?> {
+        // Thumbnail job status can change after the original has decoded; it
+        // does not change the original's proportions or invalidate its layout.
+        let key = [source.id.uuidString, source.kind.rawValue,
+                   source.attachmentRelativePath ?? ""].joined(separator: "|")
+        return Binding(get: {
+            draft.taskPreviewAspect?.source == key ? draft.taskPreviewAspect?.aspect : nil
+        }, set: { aspect in
+            guard let aspect, aspect.isFinite, aspect > 0 else { return }
+            draft.taskPreviewAspect = (source: key, aspect: aspect)
+        })
+    }
+
     @ViewBuilder private func sourceContent(width: CGFloat) -> some View {
         let source = primary
         if source.aiWork?.path != nil {
@@ -258,8 +279,9 @@ struct TaskDetailContent: View {
             VoiceCaptionDetailView(state: state, capture: source)
         } else if CaptureCardPreviewPolicy.hasMedia(source) {
             TaskAttachmentPreview(store: state.store, capture: source,
-                                  height: workspaceStyle.usesRoundedSurfaces ? min(188, max(100, width * 0.34)) : min(400, max(180, width * 0.65)),
-                                  onOpenOriginal: { state.openOriginal(source) })
+                                  height: workspaceStyle.usesRoundedSurfaces ? min(300, max(132, width * 0.60)) : min(400, max(180, width * 0.65)),
+                                  onOpenOriginal: { state.openOriginal(source) },
+                                  retainedMediaAspect: retainedPreviewAspect(for: source))
                 .id(source.id.uuidString + "-" + String(previewReloadRevision))
                 .accessibilityIdentifier("detail-pane-preview")
         } else {

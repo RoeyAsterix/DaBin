@@ -50,12 +50,6 @@ enum CodexSessionFolder {
         return URL(fileURLWithPath: path, isDirectory: true)
     }
 
-    /// A guessed path has no sandbox authority. Skip the permission panel only when the
-    /// same read-only bookmark used by automatic capture can be resolved and read.
-    static func automaticallyAccessibleLocation(_ candidate: URL) -> URL? {
-        try? readOnlyLocation(candidate)
-    }
-
     private static func readOnlyLocation(_ url: URL) throws -> URL {
         let fd = try openRoot(url)
         defer { close(fd) }
@@ -194,6 +188,14 @@ enum CodexSessionFolder {
             catch is CancellationError { throw CancellationError() }
             catch { continue } // A different conversation may have been removed or archived.
             defer { try? file.close() }
+            // Establish ownership before parsing the body. A damaged compressed
+            // header elsewhere in the history must not break this selected chat.
+            // Once a header identifies the chosen thread, body errors stay explicit.
+            do {
+                guard try CodexRolloutReader.owner(file: file)?.thread == threadID else { continue }
+            } catch is CancellationError { throw CancellationError() }
+            catch { continue }
+            try file.seek(toOffset: 0)
             if try CodexRolloutReader.readVisible(file: file, workspace: workspace, threadID: threadID,
                                                   since: since, until: until, allowRelocated: true, into: &result) {
                 found = true

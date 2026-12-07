@@ -7,7 +7,13 @@ struct CodexImportPresentation: Identifiable {
     let workspace: String?
     let freshGrant: Bool
     let returnsToPreviousView: Bool
+    var destination: String? = nil
     let chooseFolder: @MainActor (URL) async throws -> URL?
+
+    func hasFreshGrant(for source: URL, reselectedPath: String?) -> Bool {
+        let path = source.standardizedFileURL.path
+        return (freshGrant && path == folder.standardizedFileURL.path) || path == reselectedPath
+    }
 }
 
 @MainActor struct CodexImportPane: View {
@@ -20,7 +26,8 @@ struct CodexImportPresentation: Identifiable {
     var body: some View {
         CodexProjectImportView(history: request.folder, projects: projects, connection: sync.connection,
             legacyDestination: sync.selectedProject, preferredWorkspace: request.workspace,
-            nittyGrittyEnabled: sync.nittyGrittyEnabled, showChatsOnOpen: request.workspace != nil,
+            preferredDestination: request.destination,
+            nittyGrittyEnabled: sync.nittyGrittyEnabled, showChatsOnOpen: true,
             chooseHistoryFolder: { current in
                 guard let selected = try await request.chooseFolder(current) else { return nil }
                 chosenFolderPath = selected.standardizedFileURL.path
@@ -28,7 +35,7 @@ struct CodexImportPresentation: Identifiable {
             },
             save: { source, workspace, threads, destination, since, until, fileTypes in
                 let path = source.standardizedFileURL.path
-                let authorizedHere = request.freshGrant || chosenFolderPath == path
+                let authorizedHere = request.hasFreshGrant(for: source, reselectedPath: chosenFolderPath)
                 guard authorizedHere || sync.folderURL?.standardizedFileURL.path == path else {
                     throw CaptureStoreError.invalidOriginal("The connected history folder changed. Choose the folder again to save this import.")
                 }
@@ -43,14 +50,45 @@ struct CodexImportPresentation: Identifiable {
 @MainActor
 struct AIWorkSettingsSection: View {
     @ObservedObject var sync: AIWorkSyncController
-    var projects: [String]
+    let projects: [String]
+    let preferredProject: String?
+    let unfiledOnly: Bool
     var presentCodex: ((CodexImportPresentation) -> Void)? = nil
     var returnFromFolderPicker: (() -> Void)? = nil
+    let discovery: AIToolSettingsDiscovery
+    @ObservedObject private var exportFolders: AIToolExportFolders
     let showWork: (String) -> Void
+    private let archiveRevision: UInt
+    @AppStorage(LocalAssistancePreference.enabledKey) private var assistanceEnabled = true
+    @StateObject private var results: AIToolSettingsResults
+    @StateObject private var session: AIToolSetupSession
+    @State private var refresh: UUID?
     @State private var choosingFolder = false
     @State private var folderError: String?
     @State private var inlineCodex: CodexImportPresentation?
     @State private var sheet: ImportSheet?
+    @State private var requestedDestination: String?
+    @State private var projectProviders: Set<AIToolProvider> = []
+
+    init(sync: AIWorkSyncController, projects: [String], preferredProject: String? = nil, unfiledOnly: Bool = false,
+         presentCodex: ((CodexImportPresentation) -> Void)? = nil,
+         returnFromFolderPicker: (() -> Void)? = nil,
+         discovery: AIToolSettingsDiscovery = .init(),
+         results: AIToolSettingsResults? = nil, session: AIToolSetupSession? = nil,
+         archiveRevision: UInt = 0, showWork: @escaping (String) -> Void) {
+        _results = StateObject(wrappedValue: results ?? AIToolSettingsResults())
+        _session = StateObject(wrappedValue: session ?? AIToolSetupSession())
+        self.archiveRevision = archiveRevision
+        self.sync = sync
+        self.projects = projects
+        self.preferredProject = preferredProject.flatMap { projects.contains($0) ? $0 : nil }
+        self.presentCodex = presentCodex
+        self.returnFromFolderPicker = returnFromFolderPicker
+        self.discovery = discovery
+        self.unfiledOnly = unfiledOnly
+        self.exportFolders = sync.exportFolders
+        self.showWork = showWork
+    }
 
     private enum ImportSheet: Identifiable {
         case manual(Provider, String?)
@@ -73,27 +111,70 @@ struct AIWorkSettingsSection: View {
     }
 
     private var providers: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("AI Files", systemImage: "calendar.badge.clock")
-                .daBinFont(20, weight: .semibold, design: .rounded)
-                .accessibilityAddTraits(.isHeader)
-            codexSection
-            manualDestination
-            importControls(.figma, label: "Save Figma Make work…",
-                           detail: "Save an editor link and prompt. Add an exported file if you have one.",
-                           identifier: "ai-work-save-figma")
-            importControls(.claude, label: "Import Claude chats…",
-                           detail: "Choose chats from a Claude data export and attach their downloaded files.",
-                           identifier: "ai-work-import-claude")
+        let catalog = orderedProviders
+        let active = session.selectedProvider.flatMap { catalog.contains($0) ? $0 : nil } ?? .codex
+        return VStack(alignment: .leading, spacing: 12) {
+            discoveryHeader
+            AIExportSearchControl(found: session.showFoundFolders)
+            AIToolSourcePicker(tools: catalog, selection: active, results: visibleResults,
+                connected: Set(catalog.filter(hasConnection)), suggested: assistanceEnabled ? results.suggested : nil) {
+                    session.selectedProvider = $0
+                }
+            if active == .claude || active == .figma { manualDestination }
+            Group {
+                let tool = active
+                switch tool {
+                case .codex: codexSection
+                case .claude:
+                    importControls(.claude, label: "Import chats…",
+                                   detail: "Choose conversations from a Claude export. Reimport to add new exchanges.",
+                                   identifier: "ai-work-import-claude")
+                case .figma:
+                    importControls(.figma, label: "Save a link…",
+                                   detail: "Save a Figma Make link and its prompt, with an optional exported file.",
+                                   identifier: "ai-work-save-figma")
+                case .chatgpt, .cursor, .windsurf, .discovered:
+                    providerCard {
+                        providerHeading(tool, connectionStatus: exportFolders.isConnected(tool) ? "Export folder connected" : nil,
+                                        detail: "Preview exports, import files, or watch for new files in a project.")
+                        AIToolExportFolderControls(provider: tool, folders: exportFolders, sync: sync,
+                            watch: sync.exportWatch, projects: projects, preferredProject: preferredProject,
+                            suggestions: exportSuggestions.filter { $0.provider == tool }.map(\.folder),
+                            manualDestination: importDestination)
+                    }
+                }
+            }.id(active)
         }
         .disabled(choosingFolder)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ai-work-settings")
+        .task(id: ProjectEvidence(project: preferredProject, revision: archiveRevision)) {
+            projectProviders = sync.providersPreviouslyUsed(in: preferredProject)
+            if session.selectedProvider == nil {
+                let known = AIToolProvider.allCases
+                session.selectedProvider = known.first(where: projectProviders.contains) ?? known.first(where: hasConnection) ?? .codex
+            }
+        }
+        .task(id: refresh) { await results.check(using: discovery, refreshID: refresh) }
+        .task(id: AdditionalRequest(scanRevision: results.revision,
+                                    enabled: assistanceEnabled && !results.checking)) {
+            await results.identify(using: discovery, enabled: assistanceEnabled, scanRevision: results.revision)
+        }
+        .task(id: RecommendationRequest(scanRevision: results.revision, providers: eligibleSuggestions)) {
+            await results.suggest(using: discovery, eligible: eligibleSuggestions)
+        }
         .onChange(of: sync.projectPickerRequest, initial: true) { _, request in
             guard let request else { return }
             sync.projectPickerRequest = nil
-            openCodex(workspace: nil, returnsToPreviousView: request == .projects)
+            if case .project(let project) = request {
+                requestedDestination = project
+                let mapped = sync.connection?.projects?.filter { $0.destination == project } ?? []
+                openCodex(workspace: mapped.count == 1 ? mapped.first?.workspace : nil, returnsToPreviousView: true)
+            } else {
+                requestedDestination = nil
+                openCodex(workspace: nil, returnsToPreviousView: request == .projects)
+            }
         }
         .sheet(item: $sheet) { target in
             switch target {
@@ -115,15 +196,112 @@ struct AIWorkSettingsSection: View {
         }
     }
 
+    private var visibleResults: [AIToolDiscoveryResult] {
+        results.tools + (assistanceEnabled ? results.additional : [])
+    }
+
+    private var exportSuggestions: [AIExportFolderSuggestion] {
+        var seen = Set<AIExportFolderSuggestion>()
+        return (session.foundFolders + results.exportSuggestions).filter { seen.insert($0).inserted }
+    }
+
+    private var orderedProviders: [AIToolProvider] {
+        let found = Set(visibleResults.filter(\.isDetected).map(\.id)).union(exportSuggestions.map(\.provider))
+        var displayed = Set(AIToolProvider.allCases)
+        let extras = (visibleResults.map(\.id) + exportFolders.connectedProviders)
+            .filter { displayed.insert($0).inserted }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        // A browser user can always connect an export, even when no matching app is installed.
+        let searched = Set(session.foundFolders.map(\.provider))
+        let providers = AIToolProvider.allCases + extras
+        func priority(_ tool: AIToolProvider) -> Int {
+            if searched.contains(tool) { return -1 }
+            if tool == .codex && sync.needsHistoryAccess { return 0 }
+            if projectProviders.contains(tool) { return 1 }
+            if hasConnection(tool) { return 2 }
+            if found.contains(tool) { return 3 }
+            return 4
+        }
+        // Swift's stable sort keeps familiar ordering inside each group.
+        return providers.sorted { priority($0) < priority($1) }
+    }
+
+    private struct ProjectEvidence: Equatable {
+        let project: String?
+        let revision: UInt
+    }
+
+    private struct AdditionalRequest: Equatable {
+        let scanRevision: Int
+        let enabled: Bool
+    }
+
+    private func hasConnection(_ tool: AIToolProvider) -> Bool {
+        tool == .codex ? sync.connection != nil : exportFolders.isConnected(tool)
+    }
+
+    private struct RecommendationRequest: Equatable {
+        let scanRevision: Int
+        let providers: [AIToolProvider]
+    }
+
+    private var eligibleSuggestions: [AIToolProvider] {
+        // Confirmed setup actions can appear while additional apps are being identified.
+        guard assistanceEnabled, !results.checking else { return [] }
+        let available = results.tools.filter {
+            $0.isDetected && !hasConnection($0.id)
+        }.map(\.id)
+        let usedHere = available.filter(projectProviders.contains)
+        let candidates = usedHere.isEmpty ? available : usedHere
+        return results.canSuggest(for: candidates) ? candidates : []
+    }
+
+    private var discoveryHeader: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Text("AI connections").daBinFont(20, weight: .semibold, design: .rounded)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Button { refresh = UUID() } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true))
+                    .accessibilityLabel("Check for AI tools again").help("Check for AI tools again")
+                    .accessibilityIdentifier("ai-tools-refresh").disabled(results.checking)
+            }
+            if results.checking {
+                Text("Checking for supported apps and folders…").daBinFont(12).foregroundStyle(Palette.muted)
+            } else if results.scanFailed {
+                Text("DaBin couldn’t check this Mac. Try again or choose a tool below.")
+                    .daBinFont(12).foregroundStyle(Palette.muted)
+            } else if results.identifying && assistanceEnabled {
+                Text("Apple Intelligence is checking other installed apps…")
+                    .daBinFont(12).foregroundStyle(Palette.muted)
+            } else if !visibleResults.contains(where: \.isDetected) && exportSuggestions.isEmpty && !orderedProviders.contains(where: hasConnection) {
+                Text("No supported app or folder was detected. You can still choose a tool below.")
+                    .daBinFont(12).foregroundStyle(Palette.muted)
+            }
+        }.fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var importDestination: Binding<String?> {
+        Binding(get: {
+            session.destination(context: preferredProject, unfiledOnly: unfiledOnly, available: projects, global: sync.manualImportProject)
+        }, set: { project in
+            if preferredProject != nil || unfiledOnly { session.choose(project, in: preferredProject) }
+            else { sync.manualImportProject = project }
+        })
+    }
+
     private var manualDestination: some View {
-        let title = sync.connection?.projects == nil && sync.connection != nil
-            ? "New AI work goes to" : "Figma and Claude imports go to"
-        return VStack(alignment: .leading, spacing: 5) {
+        destinationPicker("Import to", selection: importDestination, identifier: "ai-manual-destination")
+    }
+
+    private func destinationPicker(_ title: String, selection: Binding<String?>, identifier: String) -> some View {
+        BuddyActionFlow(spacing: 8) {
             Text(title).daBinFont(12, weight: .semibold)
-            DaBinChoiceMenu(title, heading: .fileProject, selection: $sync.selectedProject,
+            DaBinChoiceMenu(title, heading: .fileProject, selection: selection,
                             values: [nil] + projects.map(Optional.some), symbol: "folder", showsTitle: false) {
                 $0 ?? "Unfiled"
-            }.labelsHidden()
+            }.labelsHidden().accessibilityLabel(title).accessibilityIdentifier(identifier)
         }
     }
 
@@ -133,25 +311,37 @@ struct AIWorkSettingsSection: View {
                 if sync.needsHistoryAccess { return choices.count == 1 ? "1 saved project" : "\(choices.count) saved projects" }
                 return choices.count == 1 ? "1 connected project" : "\(choices.count) connected projects"
             }
-            providerHeading("Codex", detail: subtitle ?? "Import delivered files with the prompts that produced them.")
+            let status = sync.connection.map { config in
+                if sync.needsHistoryAccess { return "Reconnect folder" }
+                return config.paused ? "Sync paused" : "Connected"
+            }
+            providerHeading(.codex, connectionStatus: status, detail: subtitle ??
+                            "Sync the projects and chats you choose. Saved files keep their prompts.")
             BuddyActionFlow(spacing: 8) {
                 if let config = sync.connection {
                     if sync.needsHistoryAccess {
                         Button("Reconnect Codex history…") { chooseHistory(workspace: nil, showProjects: false) }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                             .accessibilityIdentifier("ai-work-change-history-folder")
-                        editProjects(config).buttonStyle(.bordered)
+                        editProjects(config).buttonStyle(DaBinActionButtonStyle(compact: true))
                     } else {
-                        editProjects(config).buttonStyle(.borderedProminent)
+                        editProjects(config).buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
                     }
                 } else {
-                    Button("Import from Codex…") { openCodex(workspace: nil) }
-                        .buttonStyle(.borderedProminent).accessibilityIdentifier("ai-work-connect-codex")
+                    Button("Connect folder…") {
+                        let folder = results.tools.first(where: { $0.id == .codex })?.folderURL
+                        openCodex(workspace: nil, suggestedFolder: folder)
+                    }
+                    .accessibilityLabel("Connect Codex history folder")
+                    .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true)).accessibilityIdentifier("ai-work-connect-codex")
                 }
                 savedWorkButton("Codex")
             }.daBinFont(13, weight: .medium)
             if let config = sync.connection {
                 Divider()
+                if config.projects == nil {
+                    destinationPicker("New Codex work goes to", selection: $sync.selectedProject, identifier: "ai-legacy-codex-destination")
+                }
                 syncControls(config)
                 if let choices = config.projects {
                     connectedProjects(choices)
@@ -207,7 +397,7 @@ struct AIWorkSettingsSection: View {
                             Text(verbatim: title).daBinFont(13, weight: .medium).lineLimit(1).truncationMode(.middle)
                             Text(scope + " → " + (choice.destination ?? "Unfiled"))
                                 .daBinFont(12).foregroundStyle(Palette.muted).lineLimit(2)
-                            if let dates = CodexImportDates(since: choice.since, until: choice.until).summary {
+                            if let dates = AIImportDates(since: choice.since, until: choice.until).summary {
                                 Text(dates).daBinFont(12).foregroundStyle(Palette.muted)
                             }
                         }
@@ -243,6 +433,7 @@ struct AIWorkSettingsSection: View {
                 Button("Check now") { sync.syncNow() }
                     .disabled(config.paused || !config.hasSelectedChats || sync.syncing || sync.needsHistoryAccess)
                 Button("Disconnect") { sync.disconnect(); folderError = nil }
+                    .accessibilityIdentifier("ai-work-disconnect-codex")
             }.buttonStyle(.link).daBinFont(12)
         }
     }
@@ -250,21 +441,25 @@ struct AIWorkSettingsSection: View {
     private func importControls(_ provider: ImportSheet.Provider, label: String, detail: String,
                                 identifier: String) -> some View {
         providerCard {
-            providerHeading(provider.rawValue, detail: detail)
+            providerHeading(provider == .claude ? .claude : .figma, detail: detail)
             BuddyActionFlow(spacing: 8) {
-                Button(label) { sheet = .manual(provider, sync.selectedProject) }
-                    .buttonStyle(.bordered).accessibilityIdentifier(identifier)
+                Button(label) { sheet = .manual(provider, importDestination.wrappedValue) }
+                    .buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityIdentifier(identifier)
                 savedWorkButton(provider.rawValue)
             }.daBinFont(13, weight: .medium)
         }
     }
 
-    private func providerHeading(_ name: String, detail: String) -> some View {
-        HStack(alignment: .top, spacing: 9) {
-            AIWorkSourceIcon(source: name, size: 27).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(name).daBinFont(15, weight: .semibold).accessibilityAddTraits(.isHeader)
-                Text(detail).daBinFont(12).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+    private func providerHeading(_ provider: AIToolProvider, connectionStatus: String? = nil,
+                                 detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            AIToolProviderHeading(provider: provider, result: visibleResults.first { $0.id == provider },
+                                  connectionStatus: connectionStatus,
+                                  suggested: assistanceEnabled && results.suggested == provider, detail: detail)
+            if projectProviders.contains(provider) {
+                Label("Used in this project", systemImage: "folder")
+                    .daBinFont(12, weight: .medium).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("ai-tool-project-history-" + provider.rawValue)
             }
         }
     }
@@ -278,100 +473,52 @@ struct AIWorkSettingsSection: View {
 
     private func savedWorkButton(_ provider: String) -> some View {
         Button { showWork(provider) } label: { Label("View saved work", systemImage: "magnifyingglass") }
-            .buttonStyle(.link).accessibilityLabel("View saved work from " + provider)
+            .buttonStyle(.link).accessibilityLabel("View saved work from " + provider + (preferredProject.map { " in " + $0 } ?? ""))
             .accessibilityIdentifier("ai-work-browse-" + provider)
     }
 
-    private func openCodex(workspace: String?, returnsToPreviousView: Bool = false) {
+    private func openCodex(workspace: String?, returnsToPreviousView: Bool = false, suggestedFolder: URL? = nil) {
+        if !returnsToPreviousView { requestedDestination = importDestination.wrappedValue }
         if sync.connection?.usesHistory == true, let folder = sync.folderURL {
             folderError = nil
             showCodex(folder: folder, workspace: workspace, freshGrant: false,
                       returnsToPreviousView: returnsToPreviousView)
             return
         }
-        chooseHistory(workspace: workspace, autoDiscover: !sync.needsHistoryAccess && folderError == nil,
-                      returnsToPreviousView: returnsToPreviousView)
+        chooseHistory(workspace: workspace, suggestedFolder: suggestedFolder, returnsToPreviousView: returnsToPreviousView)
     }
 
-    private func chooseHistory(workspace: String?, autoDiscover: Bool = false,
+    private func chooseHistory(workspace: String?, suggestedFolder: URL? = nil,
                                showProjects: Bool = true, returnsToPreviousView: Bool = false) {
         guard !choosingFolder else { return }
         choosingFolder = true
         folderError = nil
-        let knownLocation = sync.folderURL
+        let knownLocation = sync.folderURL ?? suggestedFolder
         Task { @MainActor in
             defer { choosingFolder = false }
-            let (location, readable) = await Task.detached(priority: .userInitiated) {
-                let location = knownLocation ?? CodexSessionFolder.defaultLocation()
-                let readable = autoDiscover ? location.flatMap(CodexSessionFolder.automaticallyAccessibleLocation) : nil
-                return (location, readable)
-            }.value
-            if let readable {
-                showCodex(folder: readable, workspace: workspace, freshGrant: true,
-                          returnsToPreviousView: returnsToPreviousView)
-                return
-            }
             let reconnecting = sync.connection?.usesHistory == true
-            guard let selected = await pickHistory(suggested: location, reconnecting: reconnecting) else {
-                if returnsToPreviousView { returnFromFolderPicker?() }
-                return
-            }
             do {
-                let folder = try await resolveHistoryFolder(selected)
+                let picker = CodexHistoryPicker()
+                guard let folder = try await picker.choose(suggested: knownLocation,
+                    purpose: reconnecting ? .reconnect : .connect) else {
+                    if returnsToPreviousView { returnFromFolderPicker?() }
+                    return
+                }
                 if showProjects {
                     showCodex(folder: folder, workspace: workspace, freshGrant: true,
                               returnsToPreviousView: returnsToPreviousView)
+                } else if reconnecting {
+                    try sync.reconnectHistory(folder: folder)
                 }
-                else if reconnecting { try sync.reconnectHistory(folder: folder) }
             } catch { folderError = error.localizedDescription }
         }
     }
 
     private func showCodex(folder: URL, workspace: String?, freshGrant: Bool, returnsToPreviousView: Bool) {
         let request = CodexImportPresentation(folder: folder, workspace: workspace, freshGrant: freshGrant,
-            returnsToPreviousView: returnsToPreviousView) { current in
-                guard let selection = await pickHistory(suggested: current, reconnecting: false, previewOnly: true) else { return nil }
-                return try await resolveHistoryFolder(selection)
+            returnsToPreviousView: returnsToPreviousView, destination: requestedDestination) { current in
+                try await CodexHistoryPicker().choose(suggested: current, purpose: .preview)
             }
         if let presentCodex { presentCodex(request) } else { inlineCodex = request }
-    }
-
-    private func resolveHistoryFolder(_ selected: URL) async throws -> URL {
-        // Powerbox granted the selection for this transaction. Keep only the sessions bookmark.
-        defer { selected.stopAccessingSecurityScopedResource() }
-        return try await Task.detached(priority: .userInitiated) {
-            try CodexSessionFolder.resolveSelection(selected)
-        }.value
-    }
-
-    private func pickHistory(suggested: URL?, reconnecting: Bool, previewOnly: Bool = false) async -> URL? {
-        let panel = NSOpenPanel()
-        if previewOnly {
-            panel.title = "Choose a Codex history folder"
-            panel.message = "Choose the Codex home or sessions folder to preview its projects. Your connection changes when you save the import."
-            panel.prompt = "Preview folder"
-        } else if reconnecting {
-            panel.title = "Reconnect Codex history"
-            panel.message = "Choose the Codex sessions folder to use with your saved projects and chats."
-            panel.prompt = "Use this folder"
-        } else {
-            panel.title = "Allow access to Codex history"
-            panel.message = "If the sessions folder is open, click Allow read access. You can also choose your Codex home folder. DaBin will show the projects and chats in its sessions folder."
-            panel.prompt = "Allow read access"
-        }
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.showsHiddenFiles = true
-        panel.directoryURL = suggested
-        return await withCheckedContinuation { continuation in
-            let finish: (NSApplication.ModalResponse) -> Void = { result in
-                continuation.resume(returning: result == .OK ? panel.url : nil)
-            }
-            if let window = NSApp.keyWindow?.attachedSheet ?? NSApp.keyWindow {
-                panel.beginSheetModal(for: window, completionHandler: finish)
-            } else { panel.begin(completionHandler: finish) }
-        }
     }
 }

@@ -935,6 +935,148 @@ import Foundation
                    "Clear filters restores ordinary cards and project notes without changing the search words")
     }
 
+    @MainActor private static func presentationContextCases(_ state: AppState) throws {
+        let phrase = "Fictional seven-date search continuity"
+        let project = "Weekly Search fixture"
+        let days = (1...7).map { date(String(format: "2024-04-%02d", $0)) }
+        let captures = try days.map { try state.store.capture(text: phrase, at: $0, projectName: project)[0] }
+        let outside = try state.store.capture(text: phrase, at: date("2024-03-15"), projectName: project)[0]
+        let allIDs = Set(captures.map(\.id) + [outside.id])
+        let weekKeys = Set(days.map { CaptureCalendar.dayString($0) })
+        state.selectedDay = days[2]
+        state.setWeekEndingDay(days[6])
+        state.navigate(to: .weekly)
+        state.filter = .files
+        let selectedDates = state.weeklyDays
+        state.updateOrbitSearch(phrase)
+        let weeklySession = state.searchSessionRevision
+        try expect(state.route == .search && state.searchPresentationRoute == .weekly
+            && state.searchScope == .all && matches(state) == allIDs
+            && Set(state.searchDateGroups.map(\.day)) == weekKeys.union([outside.captureDay]),
+            "Typing in Week searches every matching date, including all seven visible dates and an older receipt")
+        try expect(state.weeklyDays == selectedDates && state.selectedDay == days[2],
+            "Global Search keeps Week's selected range and its day action selection")
+        state.setSearchDay(days[2])
+        state.performSearchCommand()
+        try expect(state.searchScope == .day(captures[2].captureDay) && matches(state) == [captures[2].id]
+            && state.searchPresentationRoute == .weekly && state.searchSessionRevision == weeklySession,
+            "Only a deliberate day refinement narrows Week Search to one date, and refocusing retains it")
+        state.setSearchWeek(ending: days[6])
+        try expect(state.searchScope == .week(weekKeys) && matches(state) == Set(captures.map(\.id))
+            && state.searchPresentationRoute == .weekly,
+            "An explicit week refinement includes all seven receipt dates and preserves the Week presentation")
+        state.clearSearchFilters()
+        try expect(state.searchScope == .all && matches(state) == allIDs && state.searchPresentationRoute == .weekly,
+            "Clearing deliberate refinements restores all matching dates within the same Week Search presentation")
+        state.back()
+        try expect(state.route == .weekly && state.weeklyDays == selectedDates && state.filter == .files,
+            "Back from global Week Search restores the original calendar and file filter")
+        state.forward()
+        try expect(state.route == .search && state.searchSessionRevision == weeklySession,
+            "Forward restores the same Search presentation identity")
+        state.navigate(to: .library)
+        state.updateOrbitSearch(phrase)
+        let projectSession = state.searchSessionRevision
+        try expect(projectSession > weeklySession && state.searchPresentationRoute == .library,
+            "A new project Search receives its own presentation identity")
+        state.back()
+        state.back()
+        try expect(state.route == .search && state.searchSessionRevision == weeklySession
+            && state.searchPresentationRoute == .weekly && state.query == phrase,
+            "History restores the earlier Week Search identity after a different project Search session")
+        state.back()
+
+        for destination in [BoardRoute.library, .reminders, .inbox] {
+            state.navigate(to: .weekly)
+            state.updateOrbitSearch(phrase)
+            let pendingSession = state.searchSessionRevision
+            state.selectSearchProject(project)
+            state.setSearchWeek(ending: days[6])
+            state.selectOrbitDestination(destination)
+            try expect(state.route == .search && state.orbitSearchDestination == destination
+                && state.searchPresentationRoute == .weekly && state.query == phrase
+                && state.searchSessionRevision == pendingSession
+                && state.searchProject == project && state.searchScope == .week(weekKeys)
+                && matches(state) == Set(captures.map(\.id)),
+                "Choosing \(destination) retains the visible query and deliberate refinements until Search is cleared")
+            state.updateOrbitSearch("")
+            try expect(state.route == destination && state.query.isEmpty && state.orbitSearchDestination == nil
+                && state.weeklyDays == selectedDates,
+                "Clearing Search opens the chosen \(destination) tab without changing the saved Week dates")
+        }
+
+        for workspace in [BoardRoute.library, .reminders, .inbox, .daily, .weekly] {
+            state.navigate(to: workspace)
+            state.openCapture(captures[0].id)
+            state.showSettings()
+            state.performSearchCommand()
+            let workspaceSession = state.searchSessionRevision
+            try expect(state.searchPresentationRoute == workspace,
+                "Search above \(workspace) details and Settings resolves the original workspace")
+            state.updateOrbitSearch(phrase)
+            state.openCapture(captures[1].id)
+            state.openNewTask()
+            state.performSearchCommand()
+            let primary: BoardRoute = workspace == .library ? .library : workspace == .reminders ? .reminders : .inbox
+            try expect(state.searchPresentationRoute == workspace && state.primaryBoardRoute == primary
+                && state.searchSessionRevision == workspaceSession
+                && state.searchScope == .all && state.query == phrase && matches(state) == allIDs,
+                "Opening a result and composer retains \(workspace)'s Search presentation and tab after live return slots change")
+            state.back()
+            try expect(state.route == .settings, "Search Back restores the original Settings page above \(workspace)")
+            state.back()
+            state.back()
+            try expect(state.route == workspace, "The original detail and Settings still return to \(workspace)")
+        }
+    }
+
+    @MainActor private static func rangeEndpointEditingCases(_ state: AppState) throws {
+        let zone = TimeZone(identifier: "America/Los_Angeles")!
+        func day(_ value: String) -> Date { date(value, zone: zone) }
+        let phrase = "Fictional editable range boundaries"
+        let project = "Range endpoint fixture"
+        let days = ["2024-10-31", "2024-11-01", "2024-11-07", "2024-11-08",
+                    "2024-11-30", "2024-12-01", "2024-12-07", "2024-12-08"]
+        var captures: [String: Capture] = [:]
+        for key in days {
+            captures[key] = try state.store.capture(text: phrase, at: day(key), timeZone: zone, projectName: project)[0]
+        }
+        state.setWeekEndingDay(day("2024-11-07"))
+        state.navigate(to: .weekly)
+        let selectedDays = state.weeklyDays
+        let selectedDay = state.selectedDay
+        state.updateOrbitSearch(phrase)
+        state.selectSearchProject(project)
+        state.filter = .text
+        let session = state.searchSessionRevision
+        func expectScope(_ start: String, _ end: String, _ message: String) throws {
+            try expect(state.searchScope == .range(startDay: start, endDay: end)
+                && CaptureCalendar.dayString(state.searchRangeStartDay, timeZone: zone) == start
+                && CaptureCalendar.dayString(state.searchRangeEndDay, timeZone: zone) == end, message)
+            try expect(state.route == .search && state.searchPresentationRoute == .weekly
+                && state.searchSessionRevision == session && state.weeklyDays == selectedDays
+                && state.selectedDay == selectedDay && state.query == phrase
+                && state.searchProject == project && state.filter == .text,
+                "Editing a range retains the query, refinements, weekly dates and window presentation identity")
+            let expected = Set(captures.filter { $0.key >= start && $0.key <= end }.values.map(\.id))
+            try expect(matches(state) == expected, "Edited range results include both endpoints and exclude neighboring dates")
+        }
+        state.setSearchRange(start: day("2024-11-01"), end: day("2024-11-07"), timeZone: zone)
+        state.setSearchRangeStart(day("2024-12-01"), timeZone: zone)
+        try expectScope("2024-12-01", "2024-12-01", "Moving From past Through preserves the new From and advances Through")
+        state.setSearchRangeEnd(day("2024-12-07"), timeZone: zone)
+        try expectScope("2024-12-01", "2024-12-07", "Moving the range into the next month keeps the user's selected starting date")
+        state.setSearchRangeEnd(day("2024-11-07"), timeZone: zone)
+        try expectScope("2024-11-07", "2024-11-07", "Moving Through before From preserves the new Through and moves From back")
+        state.setSearchRangeStart(day("2024-11-01"), timeZone: zone)
+        try expectScope("2024-11-01", "2024-11-07", "Moving the range into the previous month preserves the chosen ending date across DST")
+        state.setSearchRangeStart(day("2024-11-03"), timeZone: zone)
+        try expectScope("2024-11-03", "2024-11-07", "Editing From within a valid range leaves Through unchanged")
+        state.setSearchRangeEnd(day("2024-11-08"), timeZone: zone)
+        try expectScope("2024-11-03", "2024-11-08", "Editing Through within a valid range leaves From unchanged")
+        state.back()
+    }
+
     @MainActor static func main() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DaBinSearchScopeQA-\(UUID())")
         let preferencesName = "DaBinSearchScopeQA.\(UUID())"
@@ -979,6 +1121,8 @@ import Foundation
         try workspaceSearchChanges(state)
         try await aiFilterCases(state)
         try selectedCaptureCases(state)
+        try presentationContextCases(state)
+        try rangeEndpointEditingCases(state)
         if let output = ProcessInfo.processInfo.environment["DABIN_SEARCH_SELECTION_BENCHMARK_OUTPUT"] {
             try selectionBenchmark(root: root, preferences: preferences, pasteboard: pasteboard,
                                    output: URL(fileURLWithPath: output))

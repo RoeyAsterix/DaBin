@@ -56,6 +56,24 @@ import SwiftUI
     }
 }
 
+/// Keep the menu host on the presenting surface, as in Projects → AI chats.
+/// A sheet is a separate preference tree: only the production import view may
+/// establish its local host. Adding one here would conceal the live regression.
+@MainActor private struct ClaudeDateSheetFixture: View {
+    let width: CGFloat
+    let save: (AIWorkReceipt) async throws -> Void
+    @State private var presented = false
+
+    var body: some View {
+        Button("Import Claude chats") { presented = true }
+            .accessibilityIdentifier("qa-open-claude-import")
+            .sheet(isPresented: $presented) {
+                ClaudeChatImportView(project: "Calendar client", save: save)
+                    .frame(width: width, height: 720, alignment: .topLeading)
+            }
+    }
+}
+
 /// Reads public accessibility selectors only inside this process's fixture.
 @MainActor private struct ConversationAX {
     let object: NSObject
@@ -232,7 +250,7 @@ import SwiftUI
         throw failure("Could not activate " + id)
     }
 
-    private static func verifyStorageFileTypes(state: AppState, theme: ThemeSettings, root: URL) async throws {
+    private static func verifyAIFileTypeSettings(state: AppState, theme: ThemeSettings, root: URL) async throws {
         let history = root.appendingPathComponent("settings-test-history")
         let workspace = root.appendingPathComponent("settings-test-workspace")
         for folder in [history, workspace] {
@@ -282,30 +300,51 @@ import SwiftUI
         }
         try await withSurface(SettingsScreen(state: state, theme: theme), width: 455,
                               zoom: 1, dark: false, style: .bubble) { host, window in
-            try await press("settings-tab-storage", in: host)
+            try await press("settings-tab-aiTools", in: host)
             try expect(!state.aiWorkSync.nittyGrittyEnabled && !nodes(host).contains { $0.identifier == "settings-codex-file-types" },
-                       "Storage starts with the simple deliverable import")
+                       "AI Tools starts with the simple deliverable import")
             try await press("settings-nitty-gritty-mode", in: host)
-            try expect(state.aiWorkSync.nittyGrittyEnabled, "The Storage switch enables per-project file controls")
+            try expect(state.aiWorkSync.nittyGrittyEnabled, "The AI Tools switch enables per-project file controls")
             try await press("settings-nitty-gritty-mode", in: host)
             try expect(!state.aiWorkSync.nittyGrittyEnabled && !nodes(host).contains { $0.identifier == "settings-codex-file-types" },
-                       "Turning the mode off restores the simple Storage controls")
+                       "Turning the mode off restores the simple AI Tools controls")
             try await press("settings-nitty-gritty-mode", in: host)
             try await press("settings-codex-file-types", in: host)
             for _ in 0..<18 where !nodes(host).contains(where: { $0.identifier == "codex-project-import" }) {
                 await settle(host)
             }
             try expect(window.attachedSheet == nil && nodes(host).contains { $0.identifier == "codex-project-import" },
-                       "Storage opens the native Codex project chooser in the same window")
+                       "AI Tools opens the native Codex project chooser in the same window")
             try await press("codex-project-cancel", in: host)
             try expect(!nodes(host).contains { $0.identifier == "codex-project-import" }
                 && nodes(host).contains { $0.identifier == "settings-title" }
                 && nodes(host).contains { $0.identifier == "ai-work-settings" },
-                       "Cancelling Codex import restores the Capture controls inside Settings")
-            try await press("settings-tab-storage", in: host)
+                       "Cancelling Codex import restores the AI Tools controls inside Settings")
+            try await press("settings-tab-aiTools", in: host)
             try expect(sync.nittyGrittyEnabled && nodes(host).contains { $0.identifier == "settings-codex-file-types" },
-                       "The Storage file-type preference remains enabled after closing Codex import")
+                       "The AI Tools file-type preference remains enabled after closing Codex import")
         }
+    }
+
+    private static func approvalAppearance(_ identifier: String, in host: NSView) throws
+        -> (label: String, width: CGFloat, greenFraction: Double) {
+        guard let node = nodes(host).first(where: { $0.identifier == identifier && !$0.frame.isEmpty }),
+              let window = host.window else { throw failure("Missing approval button frame") }
+        let bounds = host.convert(window.convertFromScreen(node.frame), from: nil).intersection(host.bounds).integral
+        guard !bounds.isEmpty, let bitmap = host.bitmapImageRepForCachingDisplay(in: bounds) else {
+            throw failure("Cannot render approval button")
+        }
+        host.cacheDisplay(in: bounds, to: bitmap)
+        var greenPixels = 0
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if color.alphaComponent > 0.8,
+                   color.greenComponent - color.redComponent > 0.12,
+                   color.greenComponent - color.blueComponent > 0.08 { greenPixels += 1 }
+            }
+        }
+        return (node.label, node.frame.width, Double(greenPixels) / Double(bitmap.pixelsWide * bitmap.pixelsHigh))
     }
 
     private static func verifyApproval(state: AppState) async throws {
@@ -317,8 +356,10 @@ import SwiftUI
             throw failure("Missing approval fixture")
         }
         let control = "ai-version-approval-" + capture.id.uuidString
-        try await withSurface(AIWorkConversationView(state: state, anchor: capture, onClose: {}),
-                              width: 380, zoom: 1, dark: false) { host, _ in
+        for (style, width, dark) in [(WorkspaceStyle.classic, CGFloat(380), false),
+                                     (.orbit, CGFloat(400), true), (.bubble, CGFloat(380), false)] {
+          try await withSurface(AIWorkConversationView(state: state, anchor: capture, onClose: {}),
+                                width: width, zoom: 1, dark: dark, style: style) { host, _ in
             @MainActor func pressPresented(_ id: String) async throws {
                 for _ in 0..<24 {
                     for surface in [host] + NSApp.windows.filter(\.isVisible).compactMap(\.contentView) {
@@ -331,12 +372,24 @@ import SwiftUI
                 }
                 throw failure("Missing approval action " + id)
             }
+            let initial = try approvalAppearance(control, in: host)
+            try expect(initial.label == "Approve" && initial.greenFraction < 0.01,
+                       "An unapproved version has a neutral action")
             try await press(control, in: host)
             try await pressPresented("ai-approval-save")
             try expect(capture.aiApproval != nil && capture.aiApproval?.reason == nil, "A native approval marks only this file without requiring a reason")
+            let approved = try approvalAppearance(control, in: host)
+            try expect(approved.label == "Approved" && approved.greenFraction > initial.greenFraction + 0.025,
+                       "Saving approval renders the green Approved control (green area \(approved.greenFraction))")
+            try expect(abs(approved.width - initial.width) < 2, "Approving a file keeps adjacent controls in place")
+            try snapshotReader(host, name: "reader-approved-" + style.rawValue + "-" + String(Int(width)) + "-" + (dark ? "dark" : "light"))
             try await press(control, in: host)
             try await pressPresented("ai-approval-remove")
             try expect(capture.aiApproval == nil, "The approval popover can remove the user’s mark")
+            let removed = try approvalAppearance(control, in: host)
+            try expect(removed.label == initial.label && removed.greenFraction < 0.01,
+                       "Removing approval restores the neutral action")
+          }
         }
     }
 
@@ -462,6 +515,64 @@ import SwiftUI
         try expect(heights[1] > heights[0], "Larger text gives the fallback prompt more reading space")
     }
 
+    /// Exercise actual footer widths independently from the window/inspector
+    /// split. Readable unified controls should wrap, never shrink or overlap.
+    private static func verifyCompactFileActionWidths(state: AppState, capture: Capture) async throws {
+        let definitions = [
+            ("ai-original-file-" + capture.id.uuidString, "Open in Codex"),
+            ("ai-card-chat-" + capture.id.uuidString, "View chat"),
+            ("ai-download-file-" + capture.id.uuidString, "Save copy")
+        ]
+        for width: CGFloat in [224, 360] {
+            let surface = VStack(alignment: .leading, spacing: 0) {
+                AIWorkCardActions(state: state, capture: capture)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .environment(\.unifiedTaskActionControls, true)
+            try await withSurface(surface, width: width, zoom: 1, dark: false, style: .bubble,
+                                  height: 140, textSize: .standard) { host, window in
+                let elements = nodes(host)
+                guard let footer = elements.first(where: {
+                    $0.identifier == "ai-card-actions-" + capture.id.uuidString && !$0.frame.isEmpty
+                }) else { throw failure("The isolated compact file footer is missing") }
+                let actions = try definitions.map { identifier, label in
+                    let matches = elements.filter { $0.identifier == identifier && !$0.frame.isEmpty }
+                    guard let action = matches.first else { throw failure("The isolated footer is missing " + identifier) }
+                    try expect(matches.allSatisfy { $0.label == label }
+                        && Set(matches.map { NSStringFromRect($0.frame) }).count == 1,
+                        "Each isolated footer command has one readable label and visible position")
+                    return action
+                }
+                let detail = "width=\(width), footer=\(NSStringFromRect(footer.frame)), actions=\(actions.map { NSStringFromRect($0.frame) })"
+                // SwiftUI reports this AX container as the tight union of its
+                // controls. The native host supplies the actual layout proposal.
+                try expect(abs(host.bounds.width - width) <= 1
+                    && abs(window.contentLayoutRect.width - width) <= 1,
+                    "The isolated test keeps its actual requested layout width: " + detail)
+                try expect(actions.allSatisfy {
+                    $0.enabled != false && $0.frame.width >= 28 && $0.frame.height >= 28
+                        && footer.frame.insetBy(dx: -1, dy: -1).contains($0.frame)
+                        && window.frame.insetBy(dx: -1, dy: -1).contains($0.frame)
+                }, "Every compact command remains reachable and contained: " + detail)
+                for (index, action) in actions.enumerated() {
+                    try expect(!actions.dropFirst(index + 1).contains { action.frame.intersects($0.frame) },
+                               "The isolated footer has no overlapping action targets: " + detail)
+                }
+                let sameRow = actions.allSatisfy { abs($0.frame.midY - actions[0].frame.midY) <= 2 }
+                if width == 360 {
+                    try expect(sameRow, "A genuinely wide file footer keeps all three commands on one row: " + detail)
+                } else {
+                    try expect(!sameRow && abs(actions[0].frame.midY - actions[1].frame.midY) <= 2
+                        && actions[2].frame.maxY <= min(actions[0].frame.minY, actions[1].frame.minY),
+                        "A narrow file footer places Save copy on a separate row without shrinking the other commands: " + detail)
+                }
+                print("AI isolated file footer: " + detail)
+                try snapshotReader(host, name: "compact-file-footer-bubble-\(Int(width))-light")
+            }
+        }
+    }
+
     private static func verifyDeliverableCards(state: AppState, theme: ThemeSettings,
                                                export: DayExportActionController, pdf: Capture) async throws {
         let project = "Preview proof"
@@ -495,6 +606,7 @@ import SwiftUI
         state.navigateProject(project)
         state.navigateWorkspaceMode(.collection)
         state.route = .library
+        try await verifyCompactFileActionWidths(state: state, capture: pdf)
         let layouts: [(width: CGFloat, style: WorkspaceStyle, textSize: DaBinTextSize, zoom: CGFloat, dark: Bool, height: CGFloat)] = [
             (380, .classic, .standard, 1, false, 640),
             (1060, .bubble, .standard, 1, false, 640),
@@ -608,10 +720,37 @@ import SwiftUI
                                 "Source, Chat and Save copy have independent compact hit targets")
                         }
                     }
-                    if layout.textSize == .standard {
-                        try expect(actions.allSatisfy { abs($0.frame.midY - actions[0].frame.midY) <= 2 },
-                            "Normal-size AI file actions share one compact row in \(style.rawValue) at \(Int(width)) points")
+                    // AX containers are a tight union of their children, so a
+                    // wrapped footer cannot tell us how much width was allocated.
+                    // Use the real native card marker and its existing insets.
+                    let scroll = try ownedProjectScroll()
+                    let identity = ProjectWorkspaceIdentity.capture(capture.id)
+                    let cardFrames = WorkspaceZoomScrollAnchors.materializedFrames(near: scroll.contentView)
+                    guard let cardFrame = cardFrames[identity], cardFrame.width > 0,
+                          let document = scroll.documentView else {
+                        throw failure("Missing allocated native card frame for " + identity
+                            + "; materialized=" + cardFrames.keys.sorted().joined(separator: ","))
                     }
+                    let insets = style.usesRoundedSurfaces
+                        ? DaBinBubbleShape.contentInsets(for: capture.isTask ? .task : .card)
+                        : EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
+                    let allocatedContentWidth = cardFrame.width - insets.leading - insets.trailing
+                    let cardOnScreen = window.convertToScreen(document.convert(cardFrame, to: nil))
+                    let contentLeft = cardOnScreen.minX + insets.leading
+                    try expect(allocatedContentWidth > 0 && actions.allSatisfy {
+                        $0.frame.minX >= contentLeft - 1
+                            && $0.frame.maxX <= contentLeft + allocatedContentWidth + 1
+                    }, "AI actions remain inside their independently measured card content width")
+                    let requiredRowWidth = actions.reduce(CGFloat(0)) { $0 + $1.frame.width }
+                        + 6 * CGFloat(max(0, actions.count - 1))
+                    let sameRow = actions.allSatisfy { abs($0.frame.midY - actions[0].frame.midY) <= 2 }
+                    let rowFits = requiredRowWidth <= allocatedContentWidth + 1
+                    let geometry = "allocatedWidth=\(allocatedContentWidth), card=\(NSStringFromRect(cardOnScreen)), footerAX=\(NSStringFromRect(footer.frame)), requiredRowWidth=\(requiredRowWidth), controls=\(actions.map { NSStringFromRect($0.frame) })"
+                    print("AI file footer \(style.rawValue) window=\(Int(width)) text=\(layout.textSize.rawValue): \(geometry)")
+                    try expect(rowFits ? sameRow : !sameRow,
+                        "AI file actions stay on one row when they fit and wrap whole controls otherwise: " + geometry)
+                    let footerKind = capture.id == pdf.id ? "saved" : "reference"
+                    try snapshotReader(host, name: "project-ai-footer-\(footerKind)-\(style.rawValue)-\(Int(width))-text\(layout.textSize.rawValue)-zoom\(Int(layout.zoom * 100))-\(layout.dark ? "dark" : "light")")
                 }
                 try await revealProjectControl("ai-card-actions-" + pdf.id.uuidString)
                 cardNodes = nodes(host)
@@ -725,6 +864,56 @@ import SwiftUI
         }
     }
 
+    /// AX can activate an offscreen SwiftUI button. Real reader navigation must
+    /// first expose that control and then bring lazy history into the viewport.
+    @discardableResult private static func revealReaderElement(in host: NSView, identifier: String? = nil,
+                                                               label: String? = nil,
+                                                               viewportID: String = "ai-chat-exchange-scroll") async throws -> ConversationAX {
+        guard let window = host.window,
+              let viewportNode = nodes(host).first(where: { $0.identifier == viewportID && !$0.frame.isEmpty }) else {
+            throw failure("The reader needs its owned native exchange viewport")
+        }
+        var scrolls: [NSScrollView] = []
+        func visit(_ view: NSView) {
+            if let scroll = view as? NSScrollView, scroll.window === window,
+               !scroll.isHiddenOrHasHiddenAncestor { scrolls.append(scroll) }
+            view.subviews.forEach(visit)
+        }
+        visit(host)
+        guard let scroll = scrolls.first(where: {
+            let actual = window.convertToScreen($0.convert($0.bounds, to: nil))
+            return abs(actual.minX - viewportNode.frame.minX) < 1 && abs(actual.minY - viewportNode.frame.minY) < 1
+                && abs(actual.width - viewportNode.frame.width) < 1 && abs(actual.height - viewportNode.frame.height) < 1
+        }), let document = scroll.documentView else {
+            throw failure("No owned NSScrollView matches the exchange viewport")
+        }
+        for _ in 0..<20 {
+            let current = nodes(host).first { node in
+                (identifier.map { node.identifier == $0 } ?? true)
+                    && (label.map { node.label == $0 } ?? true) && !node.frame.isEmpty
+            }
+            let clip = scroll.contentView.bounds
+            let viewport = window.convertToScreen(scroll.contentView.convert(clip, to: nil))
+            var requested = clip
+            if let current {
+                if viewport.insetBy(dx: -1, dy: -1).contains(current.frame) { return current }
+                let target = document.convert(window.convertFromScreen(current.frame), from: nil)
+                requested.origin.y = target.midY - clip.height / 2
+            } else {
+                // The preceding exchange lives in a LazyVStack. Scroll through
+                // real rows until it mounts instead of assuming AX loads it.
+                requested.origin.y += (document.isFlipped ? 1 : -1) * clip.height * 0.65
+            }
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            scroll.contentView.scroll(to: scroll.contentView.constrainBoundsRect(requested).origin)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+            await settle(host)
+        }
+        throw failure("Native reader scrolling could not reveal \(identifier ?? label ?? "element"); clip=\(scroll.contentView.bounds), document=\(document.bounds)")
+    }
+
     private static func verifyReaderUsability(state: AppState, capture: Capture) async throws {
         let citation = #":codex-file-citation{path="/private/tmp/cover.pdf" purpose="output"}"#
         let reply = "**Ready**\n[Cover PDF](https://example.invalid/cover)\n" + citation
@@ -760,17 +949,30 @@ import SwiftUI
                 try expect(nodes(host).contains { $0.identifier == "ai-chat-file-prompt-speaker" }
                     && !nodes(host).contains { $0.identifier == "ai-chat-previous-prompt" },
                     "A short reader starts with the producing prompt")
+                try await revealReaderElement(in: host, identifier: "ai-chat-earlier")
                 try await press("ai-chat-earlier", in: host)
+                try expect(nodes(host).contains { $0.identifier == "ai-chat-earlier" && $0.accessibleValue == "Expanded" },
+                           "Earlier expands through its real visible control on a short screen")
+                let preceding = try await revealReaderElement(in: host, label: "Use a blue cover.")
                 try snapshotReader(host, name: "compact-\(style.rawValue)-earlier")
-                try expect(nodes(host).contains { $0.label == "Use a blue cover." },
-                           "Earlier still reveals the preceding exchange on a short screen")
+                try expect(preceding.label == "Use a blue cover.",
+                           "Earlier's preceding exchange is readable in the actual short-screen viewport")
+                try await revealReaderElement(in: host, identifier: "ai-chat-earlier")
                 try await press("ai-chat-earlier", in: host)
+                try expect(nodes(host).contains { $0.identifier == "ai-chat-earlier" && $0.accessibleValue == "Collapsed" },
+                           "The visible Earlier control closes the prior exchange again")
+                try await revealReaderElement(in: host, identifier: "ai-chat-file-options")
                 try await press("ai-chat-file-options", in: host)
+                let inputs = try await revealReaderElement(in: host, identifier: "ai-work-inputs-" + capture.id.uuidString)
+                try expect(inputs.label.contains("Inputs") && inputs.enabled != false,
+                           "Expanded file options expose a readable, enabled Inputs action in the actual viewport")
                 try snapshotReader(host, name: "compact-\(style.rawValue)-file-options")
                 try assertReadable(minimumHeight: 105)
                 try expect(nodes(host).contains { $0.identifier == "ai-chat-file-options" && $0.accessibleValue == "Expanded" },
                            "Extra file options have an accessible expanded state")
+                try await revealReaderElement(in: host, identifier: "ai-chat-file-options")
                 try await press("ai-chat-file-options", in: host)
+                try await revealReaderElement(in: host, identifier: "ai-chat-find")
                 try expect(nodes(host).contains { $0.identifier == "ai-chat-find" },
                            "The conversation controls remain easy to reach after closing extra file options")
             }
@@ -780,7 +982,7 @@ import SwiftUI
             try verifyDeliverableActionLayout(in: host, window: window, capture: capture)
             try snapshotReader(host, name: "wide-bubble")
         }
-        for width: CGFloat in [400, 1024] {
+        for width: CGFloat in [380, 400, 1024] {
             for dark in [false, true] {
                 try await withSurface(AIWorkConversationView(state: state, anchor: capture, onClose: {}),
                                       width: width, zoom: 1, dark: dark, style: .orbit, height: 900) { host, window in
@@ -810,14 +1012,27 @@ import SwiftUI
         try expect(abs(file.frame.minX - chat.frame.minX) <= 2,
             "File and Chat actions share a leading edge at narrow and wide widths")
         let suffix = capture.id.uuidString
-        for (id, label, group) in [("ai-download-file-" + suffix, "Download", file),
+        var commands: [ConversationAX] = []
+        var expected = [("ai-download-file-" + suffix, "Download", file),
+            ("ai-original-file-" + suffix, "Open original", file),
             ("ai-version-approval-" + suffix, "Approv", file), ("ai-work-handoff-" + suffix, "Handoff", file),
-            ("ai-chat-full", "Chat", chat), ("ai-chat-find", "Find", chat)] {
+            ("ai-chat-file-options", "File options", file),
+            ("ai-chat-full", "Chat", chat), ("ai-chat-find", "Find", chat)]
+        if !capture.isTask { expected.append(("ai-chat-task-" + suffix, "Turn into task", file)) }
+        for (id, label, group) in expected {
             let control = try positioned(id)
-            try expect(control.label.localizedCaseInsensitiveContains(label) && control.frame.height >= 18
+            try expect(control.label.localizedCaseInsensitiveContains(label) && control.frame.height >= 31
                 && group.frame.insetBy(dx: -2, dy: -2).contains(control.frame)
                 && control.frame.minX >= window.frame.minX - 2 && control.frame.maxX <= window.frame.maxX + 2,
-                "The button \(id) has a clear name and keeps its hit target in the correct action group")
+                "The button \(id) retains its full label and compact 32-point action target in the correct group")
+            commands.append(control)
+        }
+        for (index, command) in commands.enumerated() {
+            for other in commands.dropFirst(index + 1) {
+                let overlap = command.frame.intersection(other.frame)
+                try expect(overlap.isEmpty || overlap.width < 1 || overlap.height < 1,
+                           "Reader commands wrap into distinct targets instead of overlapping")
+            }
         }
     }
 
@@ -1131,11 +1346,12 @@ import SwiftUI
         }
         try await verifyManagedCards(state: state, theme: theme, export: export)
         try await verifyApproval(state: state)
-        try await verifyStorageFileTypes(state: state, theme: theme, root: root)
+        try await verifyAIFileTypeSettings(state: state, theme: theme, root: root)
         try await verifyInputsAndHandoff(state: state)
         try await verifyFilteredShelfHandoff(state: state, root: root)
         try await verifyHandoffCompletionAfterNavigation(state: state, root: root)
         try await verifyRetainedTaskReader(state: state, root: root)
+        try await verifyExtendedSavedVersions(state: state, theme: theme, root: root)
         try await verifyExpandedProviderFileActions(state: state)
         try await verifyManualImports(state: state)
         try await verifyOriginalChat()
@@ -1234,19 +1450,24 @@ import SwiftUI
         }
     }
 
-    private static func chooseMenuItem(_ titlePrefix: String, in sheet: NSView, pickerID: String) async throws {
+    private static func chooseMenuItem(_ titlePrefix: String, in sheet: NSView, pickerID: String,
+                                       excluding forbidden: [String] = [],
+                                       confinedToSheet: Bool = false) async throws {
         guard let picker = nodes(sheet).first(where: { $0.identifier == pickerID }) else {
             throw failure("Missing picker " + pickerID)
         }
         let popups = nodes(sheet).compactMap { ($0.object as? NSPopUpButton) ?? (($0.object as? NSCell)?.controlView as? NSPopUpButton) }
         if let popup = popups.first(where: { $0.itemArray.contains { $0.title.hasPrefix(titlePrefix) } }),
            let item = popup.itemArray.first(where: { $0.title.hasPrefix(titlePrefix) }) {
+            try expect(!popup.itemArray.contains { item in forbidden.contains { item.title.hasPrefix($0) } },
+                       "The picker does not offer excluded import modes")
             if let action = popup.action {
                 popup.select(item)
                 try expect(NSApp.sendAction(action, to: popup.target, from: popup), "Choose " + titlePrefix)
             } else if let menu = popup.menu, item.action != nil {
                 menu.performActionForItem(at: menu.index(of: item))
             } else { throw failure("No native action for " + pickerID) }
+            await settle(sheet)
             return
         }
         // SwiftUI can expose a virtual popup. Exercise its real selection action
@@ -1267,12 +1488,41 @@ import SwiftUI
         if let button = (picker.object as? NSButton) ?? ((picker.object as? NSCell)?.controlView as? NSButton) {
             button.performClick(nil)
         } else {
-            try expect(picker.press(), "Open " + pickerID)
+            let opened = picker.press() || nodes(picker.object).contains { $0.identifier != pickerID && $0.press() }
+            try expect(opened, "Open " + pickerID)
         }
-        for _ in 0..<20 where tracking.menu == nil { await settle(sheet) }
+        for _ in 0..<20 {
+            if tracking.menu != nil { break }
+            // Rounded themes render real DaBin action rows in the owned menu
+            // host. Exercise those commands rather than requiring an NSMenu.
+            let surfaces = confinedToSheet ? [sheet]
+                : [sheet] + NSApp.windows.filter(\.isVisible).compactMap(\.contentView)
+            let choices = surfaces.flatMap { nodes($0) }.filter {
+                $0.identifier?.hasPrefix(DaBinMenuHeading.date.rawValue + "-choice-") == true
+            }
+            if let choice = choices.first(where: { $0.label.hasPrefix(titlePrefix) }) {
+                if confinedToSheet {
+                    try expect(sheet.window?.sheetParent != nil && !choice.frame.isEmpty
+                        && sheet.window!.frame.insetBy(dx: -1, dy: -1).contains(choice.frame),
+                        "The themed date choice appears inside the actual import sheet")
+                    if titlePrefix == "Last 7 days" {
+                        try snapshotReader(sheet, name: "claude-import-sheet-menu-\(Int(sheet.bounds.width))")
+                    }
+                }
+                try expect(!choices.contains { item in forbidden.contains { item.label.hasPrefix($0) } },
+                           "The themed picker does not offer excluded import modes")
+                try expect(choice.enabled == true && choice.press(), "Choose the real themed action " + titlePrefix)
+                await settle(sheet)
+                return
+            }
+            await settle(sheet)
+        }
         guard let menu = tracking.menu, let item = menu.items.first(where: { $0.title.hasPrefix(titlePrefix) }),
-              item.action != nil else { throw failure("Missing native menu item " + titlePrefix) }
+              item.action != nil else { throw failure("Missing menu item " + titlePrefix) }
+        try expect(!menu.items.contains { item in forbidden.contains { item.title.hasPrefix($0) } },
+                   "The native picker does not offer excluded import modes")
         menu.performActionForItem(at: menu.index(of: item))
+        await settle(sheet)
     }
 
     private static func verifySavedChatContext(store: CaptureStore) async throws {
@@ -1499,8 +1749,77 @@ import SwiftUI
             try expect(discoveries == 2 && calls == 1 && chosen == ["map"] && destination == "Hiking drafts" && cutoff == nil && exclusiveEnd == nil,
                        "Refresh retains the typed destination and selection of a chat with no previous deliverables")
         }
+        // Project-initiated imports retain their destination explicitly. The source
+        // workspace's basename must not silently replace the current client project.
+        var contextualSaves: [(Set<String>?, String)] = []
+        let contextual = CodexProjectImportView(history: history, projects: ["Atlas", "Client board"],
+            connection: nil, legacyDestination: nil, preferredWorkspace: path,
+            preferredDestination: "Client board", discover: { _ in fixtures },
+            save: { _, _, ids, name, _, _, _ in contextualSaves.append((ids, name)) }, remove: remove)
+        try await withSurface(contextual, width: 400, zoom: 1, dark: false, style: .classic) { host, window in
+            try expect(nodes(host).contains { $0.identifier == "codex-project-chat-map" && $0.switchIsOn == false }
+                && nodes(host).contains { $0.identifier == "codex-project-chat-cover" && $0.switchIsOn == false }
+                && contextualSaves.isEmpty,
+                "Entering import from a project exposes all chats without selecting or importing any")
+            try expect(nodes(host).contains { $0.identifier == "codex-project-destination" && $0.accessibleValue == "Client board" },
+                "The current DaBin project takes priority over the source workspace's matching basename")
+            for id in ["codex-project-chat-access-help", "codex-project-new-chat-policy", "codex-project-chat-map"] {
+                let item = try await revealReaderElement(in: host, identifier: id, viewportID: "codex-project-form-scroll")
+                try expect(item.frame.width > 0 && item.frame.minX >= window.frame.minX && item.frame.maxX <= window.frame.maxX,
+                           "Compact chat access, new-chat policy and selection stay within the 400-point window: \(id)")
+            }
+            try snapshotReader(host, name: "codex-project-chat-choice-400-light")
+            try await press("codex-project-chat-map", in: host)
+            let mapping = try await revealReaderElement(in: host, identifier: "codex-project-mapping-review",
+                                                         viewportID: "codex-project-form-scroll")
+            try expect(mapping.label.contains("Atlas") && mapping.label.contains("Client board"),
+                       "The review shows the source project and chosen DaBin destination together")
+            let scope = try await revealReaderElement(in: host, identifier: "codex-project-file-scope-help",
+                                                       viewportID: "codex-project-form-scroll")
+            try expect(scope.label.contains("only exchanges in these dates") && scope.label.contains("file cards")
+                       && scope.label.contains("chats without files"),
+                       "Date scope explicitly includes completed conversations without treating them as file cards")
+            for id in ["codex-project-cancel", "codex-project-confirm"] {
+                guard let control = nodes(host).first(where: { $0.identifier == id && !$0.frame.isEmpty }) else {
+                    throw failure("Missing compact import footer action " + id)
+                }
+                try expect(control.frame.height >= 32 && window.frame.insetBy(dx: -1, dy: -1).contains(control.frame),
+                           "Compact import footer actions remain visible with a 32-point target")
+            }
+            try await press("codex-project-confirm", in: host)
+            try expect(contextualSaves.count == 1 && contextualSaves[0].0 == ["map"] && contextualSaves[0].1 == "Client board",
+                       "Explicit save connects only the selected chat to the initiating project")
+        }
         let saved = AIWorkSyncController.Connection(bookmark: nil, workspace: path, since: date, paused: false,
             source: .codexSessions, projects: [.init(workspace: path, threadIDs: ["map"], destination: "Design", since: date)])
+        var conflictingSaves: [(Set<String>?, String)] = []
+        let conflicting = CodexProjectImportView(history: history, projects: ["Design", "Other client"],
+            connection: saved, legacyDestination: nil, preferredWorkspace: path,
+            preferredDestination: "Other client", discover: { _ in fixtures },
+            save: { _, _, ids, name, _, _, _ in conflictingSaves.append((ids, name)) }, remove: remove)
+        try await withSurface(conflicting, width: 400, zoom: 1, dark: true, style: .orbit) { host, _ in
+            try expect(nodes(host).contains { $0.identifier == "codex-project-chat-map" && $0.switchIsOn == true }
+                && nodes(host).contains { $0.identifier == "codex-project-chat-cover" && $0.switchIsOn == false },
+                "Reopening a connected project exposes the exact saved chat selection by default")
+            try expect(nodes(host).contains { $0.identifier == "codex-project-destination" && $0.accessibleValue == "Design" },
+                       "A different entry-project context cannot silently overwrite an existing destination mapping")
+            let warning = try await revealReaderElement(in: host, identifier: "codex-project-destination-conflict",
+                                                        viewportID: "codex-project-form-scroll")
+            try expect(warning.label.contains("Design") && warning.label.contains("Other client") && warning.label.contains("unless you change"),
+                       "A destination conflict explains both projects and preserves the user's saved mapping")
+            try snapshotReader(host, name: "codex-project-mapping-conflict-400-dark")
+            try await press("codex-project-confirm", in: host)
+            try expect(conflictingSaves.count == 1 && conflictingSaves[0].0 == ["map"] && conflictingSaves[0].1 == "Design",
+                       "Saving without changing the destination keeps the original chat mapping")
+            try await chooseMenuItem("Other client", in: host, pickerID: "codex-project-destination")
+            let changed = try await revealReaderElement(in: host, identifier: "codex-project-destination-change",
+                                                        viewportID: "codex-project-form-scroll")
+            try expect(changed.label.contains("Existing captures keep their projects") && changed.label.contains("Other client"),
+                       "Explicit destination changes explain that existing captured files stay in their projects")
+            try await press("codex-project-confirm", in: host)
+            try expect(conflictingSaves.count == 2 && conflictingSaves[1].0 == ["map"] && conflictingSaves[1].1 == "Other client",
+                       "Only an explicit destination choice changes where subsequent imports go")
+        }
         let some = CodexProjectImportView(history: history, projects: ["Design"], connection: saved, legacyDestination: nil,
             preferredWorkspace: path, showChatsOnOpen: true, discover: { _ in fixtures }, save: save, remove: remove)
         try await withSurface(some, width: 380, zoom: 1, dark: true) { host, _ in
@@ -1660,8 +1979,8 @@ import SwiftUI
             try expect(!nodes(host).contains { $0.identifier == "codex-project-find-chat" },
                        "Collapsing the chat list leaves selection controls in the import view")
             try await press("codex-project-all-chats", in: host)
-            try expect(!nodes(host).contains { $0.identifier == "codex-project-find-chat" },
-                       "All chats can be chosen directly while the individual rows stay collapsed")
+            try expect(nodes(host).contains { $0.identifier == "codex-project-find-chat" },
+                       "Choosing All chats reveals the included conversations rather than hiding the changed scope")
             try await press("codex-project-confirm", in: host)
             try expect(projectSelections == [path] && selectedAll && projectName == "Atlas",
                        "The chosen workspace is imported once to its suggested destination with all current and future chats")
@@ -1717,7 +2036,7 @@ import SwiftUI
         let springDate = spring.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 12))!
         let firstSpringDay = spring.startOfDay(for: springDate)
         let afterSpringDay = spring.date(byAdding: .day, value: 1, to: firstSpringDay)!
-        var daylight = CodexImportDates()
+        var daylight = AIImportDates()
         daylight.select(.custom, now: springDate, calendar: spring)
         try expect(daylight.since == firstSpringDay && daylight.until == afterSpringDay
                    && afterSpringDay.timeIntervalSince(firstSpringDay) == 23 * 3600,
@@ -1727,6 +2046,8 @@ import SwiftUI
                    && daylight.until == afterSpringDay, "The 30-day preset counts calendar days including today")
 
         try await withSurface(all, width: 380, zoom: 1, dark: true) { host, _ in
+            try await revealReaderElement(in: host, identifier: "codex-project-date-mode",
+                                          viewportID: "codex-project-form-scroll")
             try await chooseMenuItem("Last 7 days", in: host, pickerID: "codex-project-date-mode")
             await settle(host)
             try expect(nodes(host).contains { $0.identifier == "codex-project-date-detail" && $0.label.contains("Fixed dates") },
@@ -1836,16 +2157,19 @@ import SwiftUI
             for _ in 0..<25 where !summary().contains("2 of 2 chats checked") { await settle(host) }
             try expect(nodes(host).contains { $0.identifier == "codex-project-date-from" }
                        && nodes(host).contains { $0.identifier == "codex-project-date-through" }
-                       && summary().contains("0 matching file cards") && summary().contains("Extend the date range"),
-                       "A bounded saved project explains why its date range has zero matches and how to recover")
+                       && summary().contains("0 matching file cards") && summary().contains("0 completed exchanges")
+                       && summary().contains("Extend the date range"),
+                       "A bounded saved project explains that neither exchanges nor files match its dates and how to recover")
             try await openChats(in: host)
             try expect(nodes(host).contains { $0.label.contains("Outside the import date range") },
                        "An out-of-range chat stays selectable and explains its empty result")
             try await press("codex-project-choose-chats", in: host)
-            guard let dateOpener = nodes(host).first(where: {
-                $0.identifier == "codex-project-date-from" && $0.enabled == true
-                    && !$0.frame.isEmpty && window.frame.contains($0.frame)
-            }) else { throw failure("The embedded date control is not visible") }
+            let dateOpener = try await revealReaderElement(in: host, identifier: "codex-project-date-from",
+                                                          viewportID: "codex-project-form-scroll")
+            guard dateOpener.enabled == true, !dateOpener.frame.isEmpty, window.frame.contains(dateOpener.frame) else {
+                try snapshotReader(host, name: "failure-import-date-visibility")
+                throw failure("The embedded date control is not visible after scrolling: control=\(dateOpener.frame), window=\(window.frame), enabled=\(String(describing: dateOpener.enabled))")
+            }
             try expect(dateOpener.press(), "The visible date control accepts its native accessibility action")
             await settle(host)
             let dayID = "project-calendar-day-" + CaptureCalendar.dayString(delivered)
@@ -1861,7 +2185,8 @@ import SwiftUI
             try snapshotReader(calendar, name: "codex-import-calendar")
             try await press(dayID, in: calendar)
             await settle(host)
-            try expect(summary().contains("1 matching file card"), "Picking the file-producing day refreshes the matching card count")
+            try expect(summary().contains("1 matching file card") && summary().contains("1 completed exchange"),
+                       "Picking the completed exchange's day refreshes both the chat-exchange and matching file counts")
             try await press("codex-project-confirm", in: host)
             await sync.waitForSync()
             for _ in 0..<20 where state.route != .library { await settle(host) }
@@ -2103,6 +2428,8 @@ import SwiftUI
             for _ in 0..<20 where !taskControl("View full screen", in: host) { await settle(host) }
             let labels = taskNodes(in: host).map(\.label)
             try expect(taskControl("Approved", in: host), "The actual task independently shows its approval")
+            let appearance = try approvalAppearance("ai-version-approval-" + capture.id.uuidString, in: host)
+            try expect(appearance.greenFraction > 0.025, "The themed task renders the saved approval in green")
             try expect(labels.contains("Saved copy"), "The actual task independently confirms its retained copy")
             try expect(taskControl("Open saved copy", in: host), "The task exposes the exact saved-copy open action")
             try expect(taskControl("View full screen", in: host), "The task exposes the full-screen reading action")
@@ -2150,6 +2477,118 @@ import SwiftUI
                    "Failed historical readers leave the decision and the current workspace file untouched")
     }
 
+
+    private static func verifyExtendedSavedVersions(state: AppState, theme: ThemeSettings, root: URL) async throws {
+        @MainActor func png(_ color: CGColor) throws -> Data {
+            guard let context = CGContext(data: nil, width: 180, height: 90, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw failure("No image context") }
+            context.setFillColor(color)
+            context.fill(CGRect(x: 0, y: 0, width: 180, height: 90))
+            guard let image = context.makeImage(),
+                  let bytes = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                throw failure("No saved-version image fixture")
+            }
+            return bytes
+        }
+        @MainActor func metadata(_ capture: Capture) throws -> Data {
+            let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+            return try encoder.encode(CaptureSnapshot(capture))
+        }
+        @MainActor func blueImage(in host: NSView) -> Bool {
+            guard let node = nodes(host).first(where: { $0.object is CaptureImageViewportView }),
+                  let view = node.object as? CaptureImageViewportView, !node.frame.isEmpty,
+                  let pixel = renderedColor(in: view, at: NSPoint(x: node.frame.midX, y: node.frame.midY)) else { return false }
+            return pixel.blueComponent > 0.8 && pixel.redComponent < 0.2
+        }
+        let blue = CGColor(red: 0, green: 0, blue: 1, alpha: 1)
+        let red = CGColor(red: 1, green: 0, blue: 0, alpha: 1)
+        for (name, kind, attached) in [("standalone-pdf", CaptureKind.pdf, false),
+                                      ("attached-pdf", .pdf, true), ("converted-image", .image, false)] {
+            let original = try (kind == .pdf ? document(color: blue) : png(blue))
+            let replacement = try (kind == .pdf ? document(color: red) : png(red))
+            let filename = name + (kind == .pdf ? ".pdf" : ".png")
+            let source = root.appendingPathComponent(filename)
+            try replacement.write(to: source)
+            let receipt = AIWorkReceipt(schemaVersion: 1, source: "Codex", workspace: root.path,
+                threadID: "extended-versions", threadTitle: "Retained extended versions", parentThreadID: nil,
+                turnID: name, occurredAt: Date(), prompt: "Keep the approved blue version.",
+                outputs: [.init(id: name, path: filename, operation: "created", content: original)])
+            guard let capture = try await state.store.importAIWork(receipt, projectName: "Extended copies").first,
+                  let managed = state.store.managedURL(for: capture) else { throw failure("No extended saved file") }
+            try state.store.setAIApproval(AIWorkApproval(reason: "Approved blue version"), for: capture, replacing: nil)
+            let owner: Capture
+            if attached {
+                owner = try state.store.createTask(text: "Read the retained source attachment", projectName: "Extended copies")
+                try state.store.attachCapture(capture, to: owner)
+            } else {
+                if kind == .image { try state.store.convertToTask(capture) }
+                owner = capture
+            }
+            let draft = state.detailDraft(for: owner)
+            draft.commentComposer = "Keep this unsent comment"
+            let beforeOwner = try metadata(owner), beforeCapture = try metadata(capture)
+            let zoom = CaptureZoomState()
+            let screen = CaptureExtendedScreen(state: state, capture: owner, draft: draft, theme: theme,
+                zoomForPrimary: { _ in zoom }, onClose: {})
+            try await withSurface(screen, width: 980, zoom: 1, dark: false) { host, _ in
+                var displayedURL: URL?
+                for _ in 0..<20 {
+                    displayedURL = nodes(host).compactMap { ($0.object as? PDFView)?.document?.documentURL }.first
+                    if (kind == .pdf ? displayedURL != nil : blueImage(in: host)) { break }
+                    await settle(host)
+                }
+                if kind == .pdf {
+                    guard let displayedURL else { throw failure("Extended saved PDF did not mount") }
+                    try expect(displayedURL != managed && displayedURL != source
+                        && (try Data(contentsOf: displayedURL)) == original,
+                        name + " Extended View reads a verified private copy of the selected historical version")
+                } else {
+                    try expect(blueImage(in: host), "Extended View renders the converted AI task's approved blue pixels")
+                }
+                let previousScale = zoom.scale
+                zoom.zoomIn()
+                await settle(host)
+                try expect(zoom.scale > previousScale, "Verified Extended View retains native preview zoom")
+                try replacement.write(to: managed)
+                await settle(host)
+                if let displayedURL {
+                    try expect((try Data(contentsOf: displayedURL)) == original,
+                        "An archive edit cannot replace the PDF already open in Extended View")
+                } else {
+                    try expect(blueImage(in: host), "An archive edit cannot replace the image already open in Extended View")
+                }
+            }
+            for missing in [false, true] {
+                if missing { try FileManager.default.removeItem(at: managed) }
+                try await withSurface(screen, width: 980, zoom: 1, dark: false) { host, _ in
+                    for _ in 0..<20 where !nodes(host).contains(where: { $0.identifier == "capture-extended-unavailable" }) {
+                        await settle(host)
+                    }
+                    try expect(nodes(host).contains { $0.identifier == "capture-extended-unavailable" }
+                        && !nodes(host).contains { $0.object is PDFView || $0.object is CaptureImageViewportView },
+                        name + " Extended View rejects a " + (missing ? "missing" : "changed") + " saved copy without live-source substitution")
+                }
+            }
+            try original.write(to: managed)
+            try await withSurface(screen, width: 980, zoom: 1, dark: false) { host, _ in
+                for _ in 0..<20 {
+                    let ready = kind == .pdf
+                        ? nodes(host).contains { ($0.object as? PDFView)?.document != nil }
+                        : blueImage(in: host)
+                    if ready { break }
+                    await settle(host)
+                }
+                try expect(!nodes(host).contains { $0.identifier == "capture-extended-unavailable" }
+                    && (kind == .pdf ? nodes(host).contains { ($0.object as? PDFView)?.document != nil } : blueImage(in: host)),
+                    "Restoring exact bytes lets a new Extended View recover")
+            }
+            try expect((try metadata(owner)) == beforeOwner && (try metadata(capture)) == beforeCapture
+                && draft.commentComposer == "Keep this unsent comment"
+                && (try Data(contentsOf: source)) == replacement,
+                "Extended readers preserve capture/task metadata, approval, draft and live source bytes")
+        }
+    }
 
     private static func verifyExpandedProviderFileActions(state: AppState) async throws {
         let bytes = try document(color: CGColor(red: 0, green: 0, blue: 1, alpha: 1))
@@ -2241,15 +2680,16 @@ import SwiftUI
         var searchSource: String?
         let section = AIWorkSettingsSection(sync: state.aiWorkSync, projects: []) { searchSource = $0 }
         try await withSurface(section.daBinTextSize(.large), width: 380, zoom: 1, dark: false) { host, _ in
-            let controls = nodes(host)
-            try expect(controls.contains { $0.identifier == "ai-work-connect-codex" }
-                && controls.contains { $0.identifier == "ai-work-save-figma" }
-                && controls.contains { $0.identifier == "ai-work-import-claude" },
-                "Each source has a distinct entry point in narrow Capture settings with large text")
-            for source in ["Codex", "Claude", "Figma Make"] {
-                try expect(controls.contains { $0.label == "View saved work from " + source && $0.press() },
-                           "The source search is accessible for " + source)
-                try expect(searchSource == source, "The button filters the requested source")
+            for (tool, source, action) in [("codex", "Codex", "ai-work-connect-codex"),
+                                            ("claude", "Claude", "ai-work-import-claude"),
+                                            ("figma", "Figma Make", "ai-work-save-figma")] {
+                if !nodes(host).contains(where: { $0.identifier == "ai-tool-choose-" + tool }) {
+                    try await press("ai-tools-toggle-catalog", in: host)
+                }
+                try await press("ai-tool-choose-" + tool, in: host)
+                try expect(nodes(host).contains { $0.identifier == action }, "Selected tool exposes its setup action")
+                try await press("ai-work-browse-" + source, in: host)
+                try expect(searchSource == source, "The displayed source opens its own saved work")
             }
         }
         let failSave: (AIWorkReceipt) async throws -> Void = { _ in throw failure("Unexpected write before confirmation") }
@@ -2262,6 +2702,11 @@ import SwiftUI
             let ids = Set(nodes(host).compactMap(\.identifier))
             try expect(ids.contains("figma-make-link") && ids.contains("figma-make-choose-export") && ids.contains("figma-make-save"),
                        "Figma Make form exposes the editor link, attachment and commit controls")
+            try expect(nodes(host).contains { $0.identifier == "figma-make-destination" && $0.label.contains("Atlas") }
+                && nodes(host).contains { $0.label.contains("No automatic sync") },
+                "The Figma import shows its fixed destination and manual-only capability before saving")
+            try expect(nodes(host).contains { $0.identifier == "figma-make-save" && $0.frame.height >= 32 },
+                       "The Figma import uses the shared accessible commit target")
             @MainActor func enter(_ value: String, in id: String) async throws {
                 let control = nodes(host).first { $0.identifier == id }?.object
                 guard let field = (control as? NSTextField) ?? ((control as? NSCell)?.controlView as? NSTextField) else {
@@ -2300,9 +2745,129 @@ import SwiftUI
             let ids = Set(nodes(host).compactMap(\.identifier))
             try expect(ids.contains("claude-choose-export") && ids.contains("claude-import-selected"),
                        "Claude sheet exposes the export picker and explicit import action")
+            try expect(nodes(host).contains { $0.identifier == "claude-import-destination" && $0.label.contains("Atlas") }
+                && nodes(host).contains { $0.label.contains("No automatic sync") },
+                "Claude identifies its destination and manual-only import before choosing an export")
+            try expect(nodes(host).contains { $0.identifier == "claude-import-selected" && $0.frame.height >= 32 },
+                       "The Claude import keeps its shared commit target while disabled before selection")
         }
+        try await verifyClaudeImportDates()
     }
     
+    private static func verifyClaudeImportDates() async throws {
+        for (width, style, dark) in [(CGFloat(400), WorkspaceStyle.orbit, true), (CGFloat(760), .classic, false)] {
+            var saves = 0
+            let form = ClaudeDateSheetFixture(width: width, save: { _ in saves += 1 })
+            try await withSurface(form, width: width, zoom: 1, dark: dark, style: style, height: 720) { parent, presentingWindow in
+                try await press("qa-open-claude-import", in: parent)
+                var importSheet: NSWindow?
+                for _ in 0..<15 {
+                    if let sheet = presentingWindow.attachedSheet, let content = sheet.contentView,
+                       nodes(content).contains(where: { $0.identifier == "claude-import-dates-mode" }) {
+                        importSheet = sheet
+                        break
+                    }
+                    await settle(parent)
+                }
+                guard let window = importSheet, let host = window.contentView else {
+                    throw failure("Claude import must open as an actual SwiftUI sheet")
+                }
+                defer {
+                    if presentingWindow.attachedSheet === window { presentingWindow.endSheet(window) }
+                }
+                try expect(window.sheetParent === presentingWindow && abs(host.bounds.width - width) < 1,
+                           "The \(Int(width))-point date fixture uses the app’s actual sheet boundary")
+                // Native calendars can use a popover window. Admit only this
+                // sheet or a newly opened in-process window, never its presenter.
+                let existingWindows = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
+                @MainActor func calendarSurfaces() -> [NSView] {
+                    [host] + NSApp.windows.filter {
+                        $0.isVisible && !existingWindows.contains($0.windowNumber)
+                    }.compactMap(\.contentView)
+                }
+                let mode = "claude-import-dates-mode"
+                let forbidden = ["From now on", "Since connection"]
+                @MainActor func detail() -> String {
+                    nodes(host).first { $0.identifier == "claude-import-dates-detail" }?.label ?? ""
+                }
+                try expect(nodes(host).contains { $0.identifier == mode } && detail().contains("any date"),
+                           "Claude starts with visible All dates and no hidden future cutoff")
+                try await chooseMenuItem("Last 7 days", in: host, pickerID: mode, excluding: forbidden, confinedToSheet: true)
+                let week = detail()
+                try expect(week.contains("Fixed dates") && !nodes(host).contains { $0.identifier == "claude-import-dates-from" },
+                           "The seven-day preset is accessible and remains a compact fixed range")
+                try await chooseMenuItem("Last 30 days", in: host, pickerID: mode, excluding: forbidden, confinedToSheet: true)
+                try expect(detail().contains("Fixed dates") && detail() != week,
+                           "The thirty-day preset visibly changes the included date range")
+                try await chooseMenuItem("Custom range", in: host, pickerID: mode, excluding: forbidden, confinedToSheet: true)
+                let fromID = "claude-import-dates-from", throughID = "claude-import-dates-through"
+                for id in [mode, fromID, throughID] {
+                    guard let item = nodes(host).first(where: { $0.identifier == id && !$0.frame.isEmpty }) else {
+                        throw failure("Missing shared date control " + id)
+                    }
+                    try expect(window.frame.insetBy(dx: -1, dy: -1).contains(item.frame),
+                               "All import-date controls remain inside the \(Int(width))-point view")
+                    if id != mode { try expect(item.frame.height >= 32, "Custom date controls retain a 32-point calendar target") }
+                }
+                let oldFrom = nodes(host).first { $0.identifier == fromID }?.accessibleValue
+                let calendar = Calendar.current
+                let first = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: Date()))!
+                let step = calendar.component(.day, from: first) == 1 ? 1 : -1
+                let chosen = calendar.date(byAdding: .day, value: step, to: first)!
+                let dayID = "project-calendar-day-" + CaptureCalendar.dayString(chosen)
+                try await press(fromID, in: host)
+                var calendarHost: NSView?
+                for _ in 0..<20 {
+                    calendarHost = calendarSurfaces().first {
+                        nodes($0).contains { $0.identifier == dayID }
+                    }
+                    if calendarHost != nil { break }
+                    await settle(host)
+                }
+                guard let calendarHost else { throw failure("Claude's custom From control did not open its themed calendar") }
+                try expect(presentingWindow.attachedSheet === window
+                    && nodes(calendarHost).contains { $0.identifier == dayID && !$0.frame.isEmpty
+                        && calendarHost.window?.frame.insetBy(dx: -1, dy: -1).contains($0.frame) == true },
+                    "The custom calendar exposes visible days while its import sheet stays open")
+                try snapshotReader(calendarHost, name: "claude-import-calendar-\(Int(width))")
+                try await press(dayID, in: calendarHost)
+                await settle(host)
+                let updatedFrom = nodes(host).first { $0.identifier == fromID }?.accessibleValue
+                try expect(updatedFrom != nil && updatedFrom != oldFrom,
+                           "Selecting a real calendar day updates the shared From date")
+                // A return to the picker must retain the chosen dates; it must not
+                // recalculate the month preset or reset to today's date.
+                try await press(fromID, in: host)
+                var reopened: NSView?
+                for _ in 0..<20 {
+                    reopened = calendarSurfaces().first {
+                        nodes($0).contains { $0.identifier == dayID }
+                    }
+                    if reopened != nil { break }
+                    await settle(host)
+                }
+                guard let reopened else { throw failure("The shared From calendar could not be reopened") }
+                try await press(dayID, in: reopened)
+                await settle(host)
+                try expect(nodes(host).first { $0.identifier == fromID }?.accessibleValue == updatedFrom,
+                           "Reopening and confirming the calendar retains the chosen day")
+                try snapshotReader(host, name: "claude-import-dates-\(Int(width))-" + style.rawValue)
+                try await chooseMenuItem("All dates", in: host, pickerID: mode, excluding: forbidden, confinedToSheet: true)
+                try expect(!nodes(host).contains { $0.identifier == fromID || $0.identifier == throughID }
+                           && detail().contains("any date") && saves == 0,
+                           "Clearing date filters removes both bounds without importing anything")
+                guard let close = nodes(host).first(where: { $0.label == "Close" && $0.enabled == true
+                    && !$0.frame.isEmpty && window.frame.insetBy(dx: -1, dy: -1).contains($0.frame) }) else {
+                    throw failure("The import sheet needs a visible enabled Close action")
+                }
+                try expect(close.press(), "Close the import sheet with its real command")
+                for _ in 0..<10 where presentingWindow.attachedSheet != nil { await settle(parent) }
+                try expect(presentingWindow.attachedSheet == nil && saves == 0,
+                           "Closing date setup returns to its presenter without saving or importing")
+            }
+        }
+    }
+
     private static func pdfColor(_ input: AIWorkConversationFile) async throws -> NSColor {
         let preview = await AIWorkConversationRenderer.shared.render(input)
         guard case .image(let frame, let pages) = preview, pages == 2,

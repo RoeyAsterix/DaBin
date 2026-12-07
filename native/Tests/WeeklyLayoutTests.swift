@@ -287,7 +287,12 @@ import SwiftUI
                 try expect(nodes(view).first { $0.identifier == more }?.press() == true,
                            "Open the visible weekly card’s actions")
                 await settle(view)
-                try expect(nodes(view).first { $0.label == DaBinMenuHeading.projectChoice.rawValue }?.press() == true,
+                let organize = "capture-menu-organize-" + capture.id.uuidString
+                try expect(nodes(view).first { $0.identifier == organize }?.press() == true,
+                           "Open Organize for the same weekly card")
+                await settle(view)
+                let projectChoices = "capture-project-menu-" + capture.id.uuidString
+                try expect(nodes(view).first { $0.identifier == projectChoices }?.press() == true,
                            "Open the project submenu for the same weekly card")
                 await settle(view)
             }

@@ -33,7 +33,7 @@ struct VoiceCaptionDetailView: View {
                     if !metadata.searchableText.isEmpty {
                         Button(copied ? "Copied" : "Copy text", systemImage: "doc.on.doc") {
                             copied = AppClipboard.writeString(metadata.searchableText)
-                        }.buttonStyle(.plain).foregroundStyle(accent).accessibilityIdentifier("voice-copy-transcript")
+                        }.buttonStyle(DaBinActionButtonStyle(compact: true)).accessibilityIdentifier("voice-copy-transcript")
                     }
                 }
                 if !metadata.searchableText.isEmpty {
@@ -48,7 +48,8 @@ struct VoiceCaptionDetailView: View {
                     if controller.availability?.speechModelsReady == true {
                         Button(metadata.transcript.isEmpty ? "Transcribe in English" : "Transcribe again", systemImage: "text.bubble") {
                             controller.transcribe(capture)
-                        }.accessibilityIdentifier("voice-transcribe")
+                        }.buttonStyle(DaBinActionButtonStyle(compact: true))
+                        .accessibilityIdentifier("voice-transcribe")
                     } else {
                         VoiceModelSetup(controller: controller)
                     }
@@ -59,9 +60,7 @@ struct VoiceCaptionDetailView: View {
                 if let message = metadata.transcriptionError {
                     Text(message).font(.system(size: 12)).foregroundStyle(.red).textSelection(.enabled)
                 }
-                if let message = controller.errorMessage,
-                   message != metadata.transcriptionError,
-                   controller.availability?.speechModelsReady == true {
+                if let message = actionError, message != metadata.transcriptionError {
                     Text(message).font(.system(size: 12)).foregroundStyle(.red).textSelection(.enabled)
                         .accessibilityIdentifier("voice-transcription-action-error")
                 }
@@ -73,6 +72,13 @@ struct VoiceCaptionDetailView: View {
                 .task { await controller.refreshAvailability() }
                 .onChange(of: capture.id) { _, _ in visibleSegments = 40; showAllText = false; copied = false }
         }
+    }
+
+    private var actionError: String? {
+        if controller.hasUnavailableOriginal(for: capture) {
+            return "This recording is no longer available. Restore the original audio file to transcribe it."
+        }
+        return controller.availability?.speechModelsReady == true ? controller.errorMessage : nil
     }
 
     @ViewBuilder private func transcript(_ metadata: VoiceCaptionMetadata) -> some View {
@@ -100,7 +106,7 @@ struct VoiceCaptionDetailView: View {
                 }
             }
             if metadata.segments.count > visibleSegments {
-                Button("Show more transcript") { visibleSegments += 40 }.buttonStyle(.plain).foregroundStyle(accent)
+                Button("Show more transcript") { visibleSegments += 40 }.buttonStyle(DaBinActionButtonStyle(compact: true))
             }
         } else {
             Text(showAllText ? metadata.searchableText : String(metadata.searchableText.prefix(6_000)))
@@ -108,7 +114,7 @@ struct VoiceCaptionDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if metadata.searchableText.count > 6_000 {
                 Button(showAllText ? "Show less" : "Show full transcript") { showAllText.toggle() }
-                    .buttonStyle(.plain).foregroundStyle(accent)
+                    .buttonStyle(DaBinActionButtonStyle(compact: true))
             }
         }
     }

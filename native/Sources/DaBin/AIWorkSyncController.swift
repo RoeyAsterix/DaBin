@@ -131,7 +131,7 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
     }
 
     @Published private(set) var nittyGrittyEnabled: Bool
-    enum ProjectPickerRequest: Equatable { case projects, settings }
+    enum ProjectPickerRequest: Equatable { case projects, settings, project(String) }
     @Published var projectPickerRequest: ProjectPickerRequest?
     @Published private(set) var connection: Connection?
     @Published private(set) var folderURL: URL?
@@ -146,13 +146,25 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
             if syncing && oldValue != selectedProject { checkAgain = true }
         }
     }
-    var onImport: (([Capture]) -> Void)?
+    // Kept separate from the destination of legacy automatic Codex connections.
+    @Published var manualImportProject: String? {
+        didSet { defaults?.set(manualImportProject ?? "", forKey: Self.manualProjectKey) }
+    }
+    var onSelectedImport: ((Capture) -> Void)? {
+        didSet { exportWatch.onSelectedImport = onSelectedImport }
+    }
+    var onImport: (([Capture]) -> Void)? {
+        didSet { exportWatch.onImport = onImport }
+    }
 
+    let exportFolders: AIToolExportFolders
+    let exportWatch: AIExportWatchController
     private let store: CaptureStore
     private let defaults: UserDefaults?
     private let sessionMembership: CodexSessionMembership
     private static let connectionKey = "DaBin.aiWork.connection.v1"
     private static let nittyGrittyKey = "DaBin.aiWork.nittyGritty.v1"
+    private static let manualProjectKey = "DaBin.aiWork.manualProject.v1"
     private static let projectKey = "DaBin.aiWork.project.v1"
     private var observer: DispatchSourceFileSystemObject?
     private var historyObservation: CodexHistoryObservation?
@@ -227,8 +239,14 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
          sessionMembership: CodexSessionMembership = .shared) {
         self.store = store
         self.defaults = defaults
+        let folders = AIToolExportFolders(defaults: defaults)
+        self.exportFolders = folders
+        self.exportWatch = AIExportWatchController(folders: folders, store: store, defaults: defaults)
         self.sessionMembership = sessionMembership
-        selectedProject = defaults?.string(forKey: Self.projectKey)
+        let previousProject = defaults?.string(forKey: Self.projectKey)
+        selectedProject = previousProject
+        let manual = defaults?.string(forKey: Self.manualProjectKey) ?? previousProject
+        manualImportProject = manual.flatMap { $0.isEmpty ? nil : $0 }
         nittyGrittyEnabled = defaults?.bool(forKey: Self.nittyGrittyKey) ?? false
     }
 
@@ -395,6 +413,82 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
 
     func canReadOriginalChat(_ work: AIWorkMetadata) -> Bool { originalChatSelection(for: work) != nil }
 
+    /// A project's chat list is independent of delivered file cards and their
+    /// date/type filters. Only explicitly connected scopes may contribute rows.
+    func projectChats(destination: String?) async throws -> [AIProjectChat] {
+        if let config = connection, config.usesHistory, let folder = folderURL {
+            _ = recoverChangedHistory(folder, config: config)
+        }
+        guard let config = connection, config.usesHistory, let folder = folderURL else { return [] }
+        let selections = projectChatSelections(config).filter {
+            $0.threadIDs?.isEmpty != true && (destination == nil || $0.destination == destination)
+        }
+        let token = generation
+        let granted = folder.startAccessingSecurityScopedResource()
+        defer { if granted { folder.stopAccessingSecurityScopedResource() } }
+        let chats = try await AIProjectChatCatalog.discover(in: folder, selections: selections,
+                                                           membership: sessionMembership)
+        try checkCurrent(token)
+        return chats.filter { canReadProjectChat($0) }
+    }
+
+    private func projectChatSelections(_ config: Connection) -> [ProjectSelection] {
+        config.projects ?? [ProjectSelection(workspace: config.workspace, threadIDs: nil,
+                                            destination: selectedProject, since: config.since)]
+    }
+
+    /// Only an explicit selection can establish that a particular chat is missing.
+    /// Unreadable or excluded history belonging to other projects is not a warning here.
+    func unavailableProjectChatCount(in chats: [AIProjectChat], destination: String?) -> Int {
+        guard let config = connection, config.usesHistory, folderURL != nil else { return 0 }
+        return projectChatSelections(config).reduce(into: 0) { count, selection in
+            guard destination == nil || selection.destination == destination,
+                  let requested = selection.threadIDs else { return }
+            let available = Set(chats.lazy.filter {
+                $0.source == "Codex" && $0.workspace == selection.workspace && $0.destination == selection.destination
+            }.map(\.threadID))
+            count += requested.subtracting(available).count
+        }
+    }
+
+    func canReadProjectChat(_ chat: AIProjectChat) -> Bool {
+        projectChatSelection(for: chat) != nil
+    }
+
+    func projectChatDates(_ chat: AIProjectChat) -> AIImportDates? {
+        guard let selection = projectChatSelection(for: chat) else { return nil }
+        return AIImportDates(since: selection.since, until: selection.until)
+    }
+
+    private func projectChatSelection(for chat: AIProjectChat) -> ProjectSelection? {
+        guard chat.source == "Codex", let config = connection, config.usesHistory, folderURL != nil else { return nil }
+        return projectChatSelections(config).first {
+            $0.workspace == chat.workspace && $0.destination == chat.destination
+                && $0.threadIDs?.contains(chat.threadID) != false
+        }
+    }
+
+    /// Uses recorded workspace/thread identity, never text or a path embedded in
+    /// a prompt. Revoking or changing the connection cancels the result after IO.
+    func readProjectChat(_ chat: AIProjectChat) async throws -> [CodexVisibleMessage] {
+        if let config = connection, config.usesHistory, let folder = folderURL {
+            _ = recoverChangedHistory(folder, config: config)
+        }
+        guard let selection = projectChatSelection(for: chat), let folder = folderURL else {
+            throw CaptureStoreError.invalidOriginal("This chat is no longer connected to this DaBin project. Choose its chat again in AI imports.")
+        }
+        let token = generation
+        let granted = folder.startAccessingSecurityScopedResource()
+        defer { if granted { folder.stopAccessingSecurityScopedResource() } }
+        let messages = try await Self.inBackground {
+            try await CodexSessionFolder.visibleMessages(in: folder, workspace: chat.workspace,
+                threadID: chat.threadID, since: selection.since, until: selection.until)
+        }
+        try checkCurrent(token)
+        guard canReadProjectChat(chat) else { throw CaptureStoreError.captureCancelled }
+        return messages
+    }
+
     func readOriginalChat(_ work: AIWorkMetadata) async throws -> [CodexVisibleMessage] {
         if let active = connection, active.usesHistory, let folder = folderURL {
             _ = recoverChangedHistory(folder, config: active)
@@ -417,7 +511,10 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
 
     /// Project management can change filing destinations while a source scan is in flight.
     func remapDestination(from source: String, to destination: String?) {
+        if let destination { exportWatch.projectRenamed(from: source, to: destination) }
+        else { exportWatch.projectRemoved(source) }
         if selectedProject == source { selectedProject = destination }
+        if manualImportProject == source { manualImportProject = destination }
         guard var config = connection, var projects = config.projects,
               projects.contains(where: { $0.destination == source }) else { return }
         for index in projects.indices where projects[index].destination == source { projects[index].destination = destination }
@@ -429,6 +526,15 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
         cancelWork()
         scannedSessions.removeAll()
         if !config.paused { beginWatching(folder) }
+    }
+
+    /// Only explicitly recorded provider provenance can influence a project's
+    /// setup suggestions. Ordinary imported filenames do not identify an AI tool.
+    func providersPreviouslyUsed(in project: String?) -> Set<AIToolProvider> {
+        guard let project else { return [] }
+        let names = Set(store.captures.lazy.filter { $0.projectName == project && $0.deletedAt == nil }
+            .compactMap { $0.aiWork?.source })
+        return Set(AIToolProvider.allCases.filter { names.contains($0.title) })
     }
 
     private func establish(folder: URL, workspace: String, since: Date?, paused: Bool, source: Connection.Source?,
@@ -666,10 +772,51 @@ typealias AIWorkManualImportRunner = @MainActor (@escaping AIWorkManualImportOpe
             guard receipt.source == "Claude" || receipt.source == "Figma Make" else {
                 throw CaptureStoreError.invalidOriginal("Choose a Claude chat or Figma Make export.")
             }
-            _ = try await store.importAIWork(receipt, projectName: project,
+            let added = try await store.importAIWork(receipt, projectName: project,
                 didImport: { [weak self] capture in self?.onImport?([capture]) },
                 commitGuard: { !Task.isCancelled && commitGuard() })
+            if let first = added.first { onSelectedImport?(first) }
         }
+    }
+
+    /// Import only files the user picked from this tool's linked export folder.
+    func importExportFiles(_ urls: [URL], from provider: AIToolProvider, project: String?) async throws -> AIToolExportImportResult {
+        var result = AIToolExportImportResult()
+        let link = exportFolders.id(for: provider)
+        try await withSelectedWorkImport {
+            try await exportFolders.withFolder(for: provider) { folder in
+                let current = { self.exportFolders.id(for: provider) == link && !Task.isCancelled }
+                for url in urls {
+                    guard current() else {
+                        result.interruption = "Import stopped before all selected files were saved."
+                        break
+                    }
+                    do {
+                        guard AIToolExportFolders.contains(url, in: folder) else {
+                            throw CaptureStoreError.invalidOriginal("Choose a file inside the linked export folder.")
+                        }
+                        if let saved = try await exportWatch.importPicked(url, folder: folder,
+                            from: provider, project: project, isCurrent: current) {
+                            if saved { result.saved += 1 } else { result.alreadySaved += 1 }
+                            continue
+                        }
+                        let capture = try await store.importFile(url, projectName: project) {
+                            current() && AIToolExportFolders.contains(url, in: folder)
+                        }
+                        result.saved += 1
+                        onImport?([capture])
+                        onSelectedImport?(capture)
+                    } catch {
+                        guard current() else {
+                            result.interruption = "Import stopped before all selected files were saved."
+                            break
+                        }
+                        result.failures.append(url.lastPathComponent + " — " + error.localizedDescription)
+                    }
+                }
+            }
+        }
+        return result
     }
 
     private func readFolder(_ folder: URL, config: Connection, token: UInt) async {

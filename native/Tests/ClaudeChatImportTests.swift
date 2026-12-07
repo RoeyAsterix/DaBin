@@ -59,6 +59,29 @@ struct ClaudeChatImportTests {
         try require(chat.exchanges.first(where: { $0.turnID == "branch" })?.prompt == a.prompt, "regenerated answers map to the same actual parent")
         try require(chat.exchanges.first(where: { $0.turnID == "answerC" })?.prompt == "Legacy prompt.", "linear older export")
         let another = try unwrap(parsed.conversations.first(where: { $0.id == "other" })?.exchanges.first)
+        let duplicateTitle = ClaudeChatImport.Conversation(id: "same-title-other", title: chat.title, exchanges: [another])
+        let conversations = parsed.conversations + [duplicateTitle]
+        let visibleScope = ClaudeImportChatSelection(conversations: conversations, query: " COVER ", selected: ["other"])
+        try require(Set(visibleScope.visible.map(\.id)) == ["thread", "same-title-other"],
+                    "chat title search ignores case and padding while preserving separate conversation identities")
+        try require(visibleScope.hiddenSelectionCount == 1,
+                    "selected chats hidden by a title search remain explicitly countable")
+        let selectingShown = visibleScope.selectingVisible(true)
+        try require(selectingShown == ["thread", "same-title-other", "other"],
+                    "Select shown adds only matching IDs and preserves the previous selection")
+        let clearingShown = ClaudeImportChatSelection(conversations: conversations, query: "cover", selected: selectingShown)
+        try require(clearingShown.selectingVisible(false) == ["other"],
+                    "Clear shown never clears a different hidden chat")
+        let emptySearch = ClaudeImportChatSelection(conversations: conversations, query: "does not match", selected: selectingShown)
+        try require(emptySearch.visible.isEmpty && emptySearch.selectingVisible(true) == selectingShown
+                    && emptySearch.selectingVisible(false) == selectingShown && emptySearch.hiddenSelectionCount == 3,
+                    "empty results do not silently select or clear anything")
+        let allChats = ClaudeImportChatSelection(conversations: conversations, query: " \n ", selected: ["other", "old-export-id"])
+        try require(allChats.visible.count == 3 && allChats.selectedIDs == ["other"],
+                    "blank search shows all chats and stale IDs from another export are excluded")
+        try require(allChats.selectingVisible(false).isEmpty,
+                    "clearing all shown chats empties the current export selection")
+        try await testDateScopedSelection(in: folder)
         try require(a.provenance(for: nil).captureID != another.provenance(for: nil).captureID, "same message IDs in distinct chats have separate capture identities")
         try require(a.workspace == "/Claude" && a.source == "Claude", "Claude source identity")
         let zip = folder.appendingPathComponent("export.zip")
@@ -115,7 +138,82 @@ struct ClaudeChatImportTests {
         ]]]
         let invalid = try ClaudeChatImport.parse(JSONSerialization.data(withJSONObject: badDate))
         try require(invalid.conversations.isEmpty && invalid.skippedReplies == 1, "never mint a date for a malformed reply")
-        print("PASS: Claude chat ZIP and JSON parsing, source scoping, reply attribution, version attachment, persistence and replay")
+        print("PASS: Claude chat ZIP and JSON parsing, date-scoped chat/exchange selection and persistence, explicit filtered chat selection, source scoping, reply attribution, version attachment and replay")
+    }
+
+    /// Exercise real parsed replies and a retained attachment through the same
+    /// selectedChats snapshot used by the import action, including both day edges.
+    @MainActor private static func testDateScopedSelection(in folder: URL) async throws {
+        let calendar = Calendar.current
+        func day(_ value: Int, hour: Int = 0, minute: Int = 0, second: Int = 0) throws -> Date {
+            try unwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: value,
+                                                          hour: hour, minute: minute, second: second)))
+        }
+        let formatter = ISO8601DateFormatter()
+        func exchange(_ id: String, replyAt: Date, promptAt: Date? = nil) -> [[String: Any]] {
+            [message(id + "-ask", "human", "Prompt for " + id,
+                     at: formatter.string(from: promptAt ?? replyAt)),
+             message(id + "-reply", "assistant", "Reply for " + id,
+                     at: formatter.string(from: replyAt), parent: id + "-ask")]
+        }
+        let start = try day(2)
+        let end = try day(4)
+        let fixture: [[String: Any]] = [
+            ["uuid": "mixed", "name": "Mixed dates", "chat_messages":
+                exchange("before", replyAt: start.addingTimeInterval(-1))
+                + exchange("first", replyAt: start, promptAt: start.addingTimeInterval(-3600))
+                + exchange("last", replyAt: end.addingTimeInterval(-1))
+                + exchange("after", replyAt: end)],
+            ["uuid": "hidden-title", "name": "Different title", "chat_messages":
+                exchange("hidden", replyAt: try day(3, hour: 12))],
+            ["uuid": "outside-dates", "name": "Mixed old conversation", "chat_messages":
+                exchange("old", replyAt: try day(1, hour: 12))]
+        ]
+        let preview = try ClaudeChatImport.parse(JSONSerialization.data(withJSONObject: fixture))
+        let dates = AIImportDates(since: start, until: end)
+        let scope = ClaudeImportChatSelection(conversations: preview.conversations, query: "Mixed",
+            selected: ["mixed", "hidden-title", "outside-dates", "stale-id"], dates: dates)
+        try require(scope.visible.map(\.id) == ["mixed"],
+                    "date scope excludes a title-matching chat with no eligible replies")
+        try require(scope.visible.first?.exchanges.map(\.turnID) == ["first-reply", "last-reply"],
+                    "date scope includes both local calendar days but excludes replies before and after the range")
+        try require(scope.selectedIDs == ["mixed", "hidden-title"] && scope.selectedExchangeCount == 3,
+                    "import counts include only selected in-range chats and exchanges")
+        try require(scope.hiddenSelectionCount == 1 && scope.dateExcludedSelectionCount == 1,
+                    "text-hidden importable selection and date-excluded selection are separate signals")
+        try require(scope.selectingVisible(false) == ["hidden-title", "outside-dates"],
+                    "Clear shown preserves distinct date-excluded and title-hidden choices without importing them together")
+        let selected = scope.selectedChats
+        try require(Set(selected.flatMap { $0.exchanges.map(\.turnID) }) == ["first-reply", "last-reply", "hidden-reply"],
+                    "the import snapshot never includes hidden exchanges outside the chosen dates")
+        let none = ClaudeImportChatSelection(conversations: preview.conversations, query: "", selected: ["outside-dates"], dates: dates)
+        try require(none.selectedChats.isEmpty && none.selectedExchangeCount == 0 && none.hiddenSelectionCount == 0,
+                    "a wholly date-excluded selection cannot enable an import or masquerade as a hidden search selection")
+        let narrowed = ClaudeImportChatSelection(conversations: preview.conversations, query: "", selected: scope.selected,
+                                                dates: AIImportDates(since: end, until: try day(5)))
+        try require(narrowed.selectedChats.flatMap { $0.exchanges }.map(\.turnID) == ["after-reply"],
+                    "changing the range recomputes the eligible reply subset of an already-selected chat")
+        try require(Set(selected.flatMap { $0.exchanges.map(\.turnID) }) == ["first-reply", "last-reply", "hidden-reply"],
+                    "the confirmed import snapshot remains fixed if a later date selection is created")
+
+        let archive = try CaptureStore(root: folder.appendingPathComponent("date-scope-archive"))
+        for chat in selected {
+            for receipt in chat.exchanges { _ = try await archive.importAIWork(receipt, projectName: "Date range") }
+        }
+        let retainedReceipt = try unwrap(selected.first(where: { $0.id == "mixed" })?.exchanges.last)
+        let file = folder.appendingPathComponent("Date-scoped.txt")
+        let bytes = Data("File from the final included reply.".utf8)
+        try bytes.write(to: file)
+        let attachment = try await ClaudeChatImport.attachmentReceipt(for: retainedReceipt.provenance(for: nil), file: file)
+        _ = try await archive.importAIWork(attachment, projectName: "Date range")
+        let reloaded = try CaptureStore(root: archive.root)
+        try require(reloaded.captures.count == 4
+                    && Set(reloaded.captures.compactMap { $0.aiWork?.turnID }) == ["first-reply", "last-reply", "hidden-reply"],
+                    "only the filtered replies and their explicitly attached file persist after reload")
+        let savedFile = try unwrap(reloaded.captures.first { $0.aiWork?.turnID == "last-reply" && AIWorkFileTransfer.representsFile($0) })
+        let savedURL = try unwrap(reloaded.managedURL(for: savedFile))
+        try require(try Data(contentsOf: savedURL) == bytes,
+                    "a date-filtered attachment keeps its exact retained bytes and producing reply")
     }
 
     static func unwrap<T>(_ value: T?) throws -> T {

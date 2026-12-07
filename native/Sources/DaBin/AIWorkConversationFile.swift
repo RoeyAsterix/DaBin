@@ -35,6 +35,25 @@ struct AIWorkConversationFile: Equatable, Sendable {
         kind = item.kind
         self.name = name
     }
+
+    /// Native readers need a URL, but must not keep reading a mutable archive
+    /// path after its checksum was checked. Give them an isolated, verified copy.
+    func prepareSnapshot() async throws -> OutgoingFileSnapshot {
+        try Task.checkCancellation()
+        guard let source = await CapturePreviewImageCache.shared.resolvedURL(for: reference) else {
+            throw CaptureStoreError.importVerificationFailed
+        }
+        let filename = name
+        let expected = verification
+        let copy = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return try OutgoingFileSnapshot.prepare(source: source, filename: filename, expected: expected)
+        }
+        let snapshot = try await withTaskCancellationHandler(operation: { try await copy.value },
+                                                             onCancel: { copy.cancel() })
+        try Task.checkCancellation()
+        return snapshot
+    }
 }
 
 enum AIWorkRenderedFile: Sendable {
@@ -211,6 +230,14 @@ actor AIWorkConversationRenderer {
 
     private var frames = CapturePreviewFrameCache<Frame>(byteLimit: 32 * 1024 * 1024, countLimit: 32)
 
+    /// Integrity-only callers still hash every byte, without retaining a second
+    /// file-sized payload. Use the same safe resolver and descriptor checks as
+    /// readers that actually need the verified bytes.
+    func hasVerifiedContents(for file: AIWorkConversationFile) async -> Bool {
+        guard let url = await CapturePreviewImageCache.shared.resolvedURL(for: file.reference) else { return false }
+        return verifiedContents(at: url, expected: file.verification, retaining: 0) != nil
+    }
+
     func verifiedBytes(for file: AIWorkConversationFile) async -> Data? {
         guard let url = await CapturePreviewImageCache.shared.resolvedURL(for: file.reference) else { return nil }
         return verifiedContents(at: url, expected: file.verification)
@@ -237,6 +264,13 @@ actor AIWorkConversationRenderer {
                                 page: Int, pixels: Int, textLimit: Int,
                                 thumbnail: CapturePreviewImageRequest?) async -> AIWorkRenderedFile {
         let ext = (name as NSString).pathExtension.lowercased()
+        if SavedFilePreviewPolicy.isHTML(filename: name) {
+            // A retained webpage remains a verified, exportable file. A cached
+            // system thumbnail may be a blank page, and imported HTML must not
+            // execute or fetch dependencies just because its card is visible.
+            guard verifiedContents(at: url, expected: verification, retaining: 0) != nil else { return .unavailable }
+            return .file
+        }
         let members = SavedDocumentCover.members(forExtension: ext)
         let canLoadCover = !members.isEmpty && verification.byteCount <= Int64(LocalDOCXTextExtractor.maximumBytes)
         let nativeVisual = kind == .image || kind == .pdf || kind == .video || kind == .ai || canLoadCover
@@ -486,7 +520,7 @@ actor AIWorkConversationRenderer {
         }
         if result?.available == true {
             BuddyActionFlow(spacing: 8) {
-                Button("Open saved copy") { state.openOriginal(item) }
+                Button(SavedFilePreviewPolicy.isHTML(filename: item.originalFilename ?? item.aiWork?.path) ? "Show saved file" : "Open saved copy") { state.openOriginal(item) }
                     .accessibilityIdentifier("ai-open-saved-copy-" + item.id.uuidString)
                 if TaskMediaFullScreenPresenter.supports(item) {
                     Button {
@@ -530,7 +564,18 @@ actor AIWorkConversationRenderer {
                 .frame(maxWidth: .infinity, minHeight: inCodexConversation ? 72 : 24)
                 .accessibilityLabel("Loading file preview")
         case .file where expanded:
-            Label("Open the saved file in a compatible app.", systemImage: "doc")
+            if SavedFilePreviewPolicy.isHTML(filename: item.originalFilename ?? item.aiWork?.path) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(item.originalFilename ?? "HTML webpage", systemImage: "globe")
+                        .daBinFont(14, weight: .semibold)
+                    Text(SavedFilePreviewPolicy.htmlPreviewExplanation + " Choose Show saved file to locate this copy.")
+                        .foregroundStyle(Palette.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("ai-html-file-details-" + item.id.uuidString)
+            } else {
+                Label("Open the saved file in a compatible app.", systemImage: "doc")
+            }
         default:
             if !expanded, let prompt = fallbackPrompt {
                 Text(verbatim: prompt)

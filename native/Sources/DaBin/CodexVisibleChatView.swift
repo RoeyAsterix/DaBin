@@ -5,6 +5,8 @@ import SwiftUI
 struct CodexVisibleChatView: View {
     let load: () async throws -> [CodexVisibleMessage]
     let close: () -> Void
+    var title: String? = nil
+    var scopeDescription: String? = nil
 
     @FocusState private var findFocused: Bool
     @State private var messages: [CodexVisibleMessage]?
@@ -29,12 +31,24 @@ struct CodexVisibleChatView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Button(action: close) { Label("Back", systemImage: "chevron.backward") }
-                        .buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+                        .buttonStyle(DaBinActionButtonStyle(compact: true)).keyboardShortcut(.cancelAction)
                         .accessibilityLabel("Back from full Codex chat")
                         .accessibilityIdentifier("codex-original-close")
                     Spacer(minLength: 3)
                     AIWorkSourceIcon(source: "Codex", size: 19).accessibilityHidden(true)
-                    Text("Full Codex chat").daBinFont(17, weight: .semibold).accessibilityAddTraits(.isHeader)
+                    Text(scopeDescription == nil ? "Full Codex chat" : "Codex chat").daBinFont(17, weight: .semibold).accessibilityAddTraits(.isHeader)
+                    Button { reload += 1 } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(DaBinActionButtonStyle(iconOnly: true, compact: true))
+                        .accessibilityLabel("Refresh chat").accessibilityIdentifier("codex-original-refresh")
+                }
+                if let title {
+                    Text(verbatim: title).daBinFont(13, weight: .medium).lineLimit(2)
+                        .accessibilityIdentifier("codex-original-title")
+                }
+                if let scopeDescription {
+                    Text(scopeDescription).daBinFont(11).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("codex-original-date-scope")
                 }
                 if let messages, !messages.isEmpty {
                     HStack(spacing: 6) {
@@ -61,7 +75,7 @@ struct CodexVisibleChatView: View {
                 Spacer()
             } else if let messages {
                 if messages.isEmpty {
-                    Text("No visible messages are available in this chat.")
+                    Text(scopeDescription == nil ? "No visible messages are available in this chat." : "No visible exchanges fall within these import dates. Change the date range in Connect or import to include more history.")
                         .foregroundStyle(.secondary).padding(14)
                     Spacer()
                 } else if search.phrase.isEmpty {
@@ -80,6 +94,7 @@ struct CodexVisibleChatView: View {
                 Spacer()
             }
         }
+        .buttonStyle(DaBinActionButtonStyle(compact: true))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("codex-original-chat")
         .task(id: reload) {

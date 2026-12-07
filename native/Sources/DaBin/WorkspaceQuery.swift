@@ -39,7 +39,7 @@ enum WorkspaceQuery {
         return candidates.filter { capture in
             guard filter.includes(capture), !pinnedOnly || capture.isPinned,
                   workspace.sourceApplication == nil || sourceName(capture) == workspace.sourceApplication,
-                  workspace.dateFilter.includes(capture.captureDay, now: now),
+                  workspace.includesDate(capture.captureDay, now: now),
                   workspace.originFilter.includes(capture.captureOrigin) else { return false }
             switch workspace.mode {
             case .clipboard:

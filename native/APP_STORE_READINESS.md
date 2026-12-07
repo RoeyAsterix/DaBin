@@ -1,5 +1,9 @@
 # DaBin — Mac App Store readiness
 
+## Current preparation — 6 December 2026
+
+Build 249 is the normal App Store Connect candidate under qualification. No final build 249 distribution or approval is established by this documentation update. The signed-in public draft remains 0.4.108 (203), Prepare for Submission with manual release; build 243 is Internal / Testing. Current public Markdown matches the bundled policy byte for byte, while privacy certification, legal/declaration decisions, final-version media and physical qualification remain separate. [Current materials and scoped evidence](../docs/qa/app-store-249/MATERIALS.md). Earlier dated sections below retain their original scope.
+
 ## Task calendar candidate on 16 November 2026
 
 The local 0.4.108 (193) release removes the duplicate system date input. Apple introduced two age-rating questions for app updates on 16 November. DaBin supports answering No to both Shared Location and Dating and Relationships. The public submission still needs the owner’s privacy decision and a processed, public-eligible build attached to the matching version. [Current release evidence](../docs/qa/task-calendar-193/REPORT.md) · [Apple’s age-rating update](https://developer.apple.com/news/?id=yxkh08us)

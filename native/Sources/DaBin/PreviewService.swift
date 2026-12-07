@@ -60,6 +60,11 @@ final class PreviewService {
         // Voice cards render their saved duration and transcript directly.
         // Quick Look cannot improve this preview and would retry every launch.
         if capture.voiceMetadata != nil { return false }
+        if SavedFilePreviewPolicy.isHTML(filename: capture.originalFilename ?? capture.aiWork?.path) {
+            // Retire an old blank system thumbnail once. Unsupported webpages
+            // are terminal, so opening the archive does not keep retrying them.
+            return capture.thumbnailRelativePath != nil || capture.previewState != "unavailable"
+        }
         // A missing original cannot produce a thumbnail. Keep its saved failure
         // stable until the original becomes available, instead of requeueing and
         // rewriting the same reference on every launch.
@@ -86,9 +91,17 @@ final class PreviewService {
             // Text already is its preview. This common startup case needs no
             // membership scan or filesystem check when its metadata is ready.
             if (capture.kind == .text || capture.kind == .task),
-               capture.previewState == "ready", capture.previewError == nil { continue }
+               capture.previewState == "ready", capture.previewError == nil,
+               !SavedFilePreviewPolicy.isHTML(filename: capture.originalFilename ?? capture.aiWork?.path) { continue }
             guard !cancelling.contains(capture.id), tokens[capture.id] == nil,
                   store.containsCurrentCapture(capture), needsPreview(for: capture) else { continue }
+            if SavedFilePreviewPolicy.isHTML(filename: capture.originalFilename ?? capture.aiWork?.path) {
+                changes.append(PreviewMetadataBeforeSave(capture))
+                capture.thumbnailRelativePath = nil
+                capture.previewState = "unavailable"
+                capture.previewError = SavedFilePreviewPolicy.htmlPreviewExplanation
+                continue
+            }
             if capture.kind == .text || capture.kind == .task {
                 if capture.previewState != "ready" || capture.previewError != nil {
                     changes.append(PreviewMetadataBeforeSave(capture))
@@ -385,6 +398,9 @@ private enum PreviewRenderer {
         }
         guard let url = job.managedURL, FileManager.default.isReadableFile(atPath: url.path) else {
             return .unavailable("The managed original could not be read.")
+        }
+        guard !SavedFilePreviewPolicy.isHTML(filename: job.filename ?? url.lastPathComponent) else {
+            return .unavailable(SavedFilePreviewPolicy.htmlPreviewExplanation, description: "HTML webpage")
         }
         switch job.kind {
         case "image":

@@ -50,7 +50,7 @@ struct DaBinBubbleSurface: View {
                               menuFace: menuFace, highlighted: highlighted, highContrast: contrast == .increased,
                               pressure: pressure, travel: reduceMotion ? 0 : pressed ? 1 : highlighted ? 0.65 : 0)
         ZStack {
-            if style == .orbit {
+            if style.usesOrbitBehavior {
                 orbitSurface
             } else if zooming, let image = BubbleZoomFilm.image(for: film, scale: displayScale) {
                 image
@@ -68,19 +68,19 @@ struct DaBinBubbleSurface: View {
     }
     private var orbitSurface: some View {
         let dark = scheme == .dark
-        let paper = dark ? Color(red: 0.188, green: 0.157, blue: 0.239)
+        let paper = style == .devin ? (role.isCompact ? Palette.soft : Palette.surface) : dark ? Color(red: 0.188, green: 0.157, blue: 0.239)
                          : Color(red: 1.0, green: 0.992, blue: 0.992)
-        let rim = contrast == .increased ? Color.primary : tint
+        let rim = contrast == .increased ? Color.primary : (style == .devin && !highlighted ? Palette.line : tint)
         let radius: CGFloat
         switch role {
         case .orb: radius = 100
-        case .card, .task: radius = 16
-        case .control, .command: radius = 10
+        case .card, .task: radius = style == .devin ? 8 : 16
+        case .control, .command: radius = style == .devin ? 6 : 10
         }
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return shape.fill(paper)
-            .overlay { shape.fill(tint.opacity(pressed ? 0.25 : highlighted ? 0.17 : 0.025)) }
-            .overlay { shape.strokeBorder(rim.opacity(contrast == .increased ? 0.7 : highlighted ? 0.52 : 0.22),
+            .overlay { shape.fill(tint.opacity(pressed ? 0.25 : highlighted ? 0.17 : (style == .devin ? 0 : 0.025))) }
+            .overlay { shape.strokeBorder(rim.opacity(contrast == .increased ? 0.7 : highlighted ? 0.52 : (style == .devin ? 1 : 0.22)),
                                            lineWidth: highlighted ? 1.25 : 0.75) }
     }
 

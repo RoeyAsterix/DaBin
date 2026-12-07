@@ -51,15 +51,18 @@ struct DailyScreen: View {
                         .font(.system(size: 14, weight: .medium))
                     if state.timelineAIWorkFilter.isActive {
                         Button("Clear AI filters") { state.timelineAIWorkFilter = AIWorkFilter() }
-                            .buttonStyle(.link).font(.caption)
+                            .buttonStyle(DaBinActionButtonStyle(compact: true))
+                            .accessibilityIdentifier("daily-clear-ai-filters")
                     } else if receipts.isEmpty {
                         Text("Drop a file here, paste from the clipboard, or write a note.")
                             .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                         Button("New note") { state.openNewNote() }
-                            .font(.system(size: 12)).padding(.top, 10)
+                            .buttonStyle(DaBinActionButtonStyle(emphasis: .primary, compact: true))
+                            .accessibilityIdentifier("daily-new-note").padding(.top, 8)
                     } else {
                         Button("Show all captures") { state.filter = .all }
-                            .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(accent)
+                            .buttonStyle(DaBinActionButtonStyle(compact: true))
+                            .accessibilityIdentifier("daily-show-all-captures")
                     }
                     Spacer(minLength: 0)
                 }.padding(.horizontal, 16).padding(.vertical, 4)

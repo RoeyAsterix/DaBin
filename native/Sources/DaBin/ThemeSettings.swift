@@ -5,15 +5,16 @@ private struct DaBinAccentKey: EnvironmentKey {
     static let defaultValue = ThemeSettings.accentColor(for: ThemeSettings.defaultHex)
 }
 
-enum WorkspaceStyle: String, CaseIterable, Identifiable {
-    case orbit, classic, bubble
+enum WorkspaceStyle: String, Codable, CaseIterable, Identifiable {
+    case orbit, classic, bubble, devin
     var id: Self { self }
-    var title: String { rawValue.capitalized }
+    var title: String { self == .devin ? "DevIn" : rawValue.capitalized }
     var usesRoundedSurfaces: Bool { self != .classic }
+    var usesOrbitBehavior: Bool { self == .orbit || self == .devin }
 }
 
 /// The percentage applies to text only. Workspace magnification owns card and window geometry.
-enum DaBinTextSize: Int, CaseIterable, Identifiable {
+enum DaBinTextSize: Int, Codable, CaseIterable, Identifiable {
     case small = 90, standard = 100, large = 120, extraLarge = 140
     var id: Self { self }
 
@@ -101,6 +102,8 @@ enum ThemePreset: String, CaseIterable, Identifiable {
 @MainActor
 final class ThemeSettings: ObservableObject {
     nonisolated static let defaultHex = "6D5387"
+    nonisolated static let devInDefaultHex = "3FB950"
+    nonisolated static let devInLightHex = "1A7F37"
     nonisolated static let defaultsKey = "DaBin.themeColor.v1"
     nonisolated static let defaultBoardOpacity = 1.0
     nonisolated static let minimumBoardOpacity = 0.35
@@ -112,10 +115,13 @@ final class ThemeSettings: ObservableObject {
     nonisolated static let textSizeKey = "DaBin.textSize.v1"
     nonisolated static let workspaceStyleKey = "DaBin.workspaceStyle.v2"
     nonisolated static let legacyWorkspaceStyleKey = "DaBin.workspaceStyle.v1"
+    nonisolated static let appearanceProfilesKey = "DaBin.workspaceAppearances.v1"
+    nonisolated static let savedThemesKey = "DaBin.savedThemes.v1"
+    nonisolated static let activeSavedThemeKey = "DaBin.activeSavedTheme.v1"
     nonisolated static let localBubbleThemeEnabled =
         Bundle.main.object(forInfoDictionaryKey: "DaBinLocalBubbleTheme") as? Bool == true
 
-    var availableWorkspaceStyles: [WorkspaceStyle] { offersBubbleStyle ? [.orbit, .classic, .bubble] : [.orbit, .classic] }
+    var availableWorkspaceStyles: [WorkspaceStyle] { [.orbit, .devin, .classic] + (offersBubbleStyle ? [.bubble] : []) }
     let offersBubbleStyle: Bool
     @Published private(set) var textSize: DaBinTextSize
     @Published private(set) var workspaceStyle: WorkspaceStyle
@@ -123,7 +129,10 @@ final class ThemeSettings: ObservableObject {
     @Published private(set) var boardOpacity: Double
     @Published private(set) var darkModeEnabled: Bool
     @Published private(set) var showTooltips: Bool
+    @Published private(set) var savedThemes: [SavedThemeSnapshot]
+    @Published private(set) var activeSavedThemeID: UUID?
     private let defaults: UserDefaults
+    private let legacyAppearance: ThemeAppearanceValues
 
     convenience init(defaults: UserDefaults = .standard, systemDarkMode: Bool? = nil) {
         #if DABIN_BUBBLE_QA
@@ -140,29 +149,41 @@ final class ThemeSettings: ObservableObject {
          offersBubbleStyle: Bool) {
         self.defaults = defaults
         self.offersBubbleStyle = offersBubbleStyle
-        textSize = (defaults.object(forKey: Self.textSizeKey) as? Int).flatMap(DaBinTextSize.init(rawValue:)) ?? .standard
+        let base = Self.readLegacyAppearance(defaults, systemDarkMode: systemDarkMode ?? Self.currentSystemDarkMode)
+        let profiles = Self.readProfiles(defaults)
+        legacyAppearance = profiles["_legacy"] ?? base
+        let initialStyle: WorkspaceStyle
         if let stored = defaults.string(forKey: Self.workspaceStyleKey),
            let choice = WorkspaceStyle(rawValue: stored), choice != .bubble || offersBubbleStyle {
-            workspaceStyle = choice
+            initialStyle = choice
         } else if defaults.object(forKey: Self.workspaceStyleKey) == nil,
                   defaults.string(forKey: Self.legacyWorkspaceStyleKey) == WorkspaceStyle.classic.rawValue {
-            workspaceStyle = .classic
+            initialStyle = .classic
         } else {
-            workspaceStyle = .orbit
+            initialStyle = .orbit
         }
+        workspaceStyle = initialStyle
         showTooltips = defaults.object(forKey: Self.showTooltipsKey) as? Bool ?? true
-        selectedHex = Self.normalizedHex(defaults.string(forKey: Self.defaultsKey) ?? "") ?? Self.defaultHex
-        if let saved = defaults.object(forKey: Self.boardOpacityKey) as? NSNumber,
-           saved.doubleValue.isFinite,
-           (Self.minimumBoardOpacity...Self.maximumBoardOpacity).contains(saved.doubleValue) {
-            boardOpacity = saved.doubleValue
+        let values: ThemeAppearanceValues
+        let requestedStyle = defaults.string(forKey: Self.workspaceStyleKey).flatMap(WorkspaceStyle.init(rawValue:))
+        if initialStyle == .devin && profiles[WorkspaceStyle.devin.rawValue] == nil {
+            values = Self.devInAppearance
+        } else if let requestedStyle, requestedStyle != initialStyle {
+            values = profiles[initialStyle.rawValue] ?? legacyAppearance
+        } else if initialStyle == .devin {
+            values = Self.readLegacyAppearance(defaults, systemDarkMode: true, fallbackHex: Self.devInDefaultHex)
         } else {
-            boardOpacity = Self.defaultBoardOpacity
+            values = base
         }
-        if let saved = defaults.object(forKey: Self.darkModeKey) as? Bool {
-            darkModeEnabled = saved
-        } else {
-            darkModeEnabled = systemDarkMode ?? Self.currentSystemDarkMode
+        textSize = values.textSize
+        selectedHex = values.hex
+        boardOpacity = values.boardOpacity
+        darkModeEnabled = values.darkModeEnabled
+        let loadedThemes = Self.readSavedThemes(defaults) ?? []
+        savedThemes = loadedThemes
+        let current = values.snapshot(for: initialStyle)
+        activeSavedThemeID = defaults.string(forKey: Self.activeSavedThemeKey).flatMap(UUID.init(uuidString:)).flatMap { id in
+            loadedThemes.first(where: { $0.id == id && $0.appearance == current })?.id
         }
     }
 
@@ -175,19 +196,28 @@ final class ThemeSettings: ObservableObject {
         guard size != textSize else { return }
         textSize = size
         defaults.set(size.rawValue, forKey: Self.textSizeKey)
+        clearSavedSelection()
+        persistAppearance()
     }
 
     func setWorkspaceStyle(_ style: WorkspaceStyle) {
-        guard availableWorkspaceStyles.contains(style), workspaceStyle != style else { return }
+        guard availableWorkspaceStyles.contains(style) else { return }
+        guard workspaceStyle != style else { clearSavedSelection(); return }
+        persistAppearance()
+        let next = appearanceSnapshot(for: style)
         workspaceStyle = style
         defaults.set(style.rawValue, forKey: Self.workspaceStyleKey)
+        apply(next)
+        clearSavedSelection()
+        persistAppearance()
     }
 
     func setBoardOpacity(_ value: Double) {
         guard value.isFinite else { return }
         let clamped = min(Self.maximumBoardOpacity, max(Self.minimumBoardOpacity, value))
-        if boardOpacity != clamped { boardOpacity = clamped }
+        if boardOpacity != clamped { boardOpacity = clamped; clearSavedSelection() }
         defaults.set(clamped, forKey: Self.boardOpacityKey)
+        persistAppearance()
     }
 
     /// The user's preference remains stored while macOS temporarily requests
@@ -199,8 +229,9 @@ final class ThemeSettings: ObservableObject {
     }
 
     func setDarkMode(_ enabled: Bool) {
-        if darkModeEnabled != enabled { darkModeEnabled = enabled }
+        if darkModeEnabled != enabled { darkModeEnabled = enabled; clearSavedSelection() }
         defaults.set(enabled, forKey: Self.darkModeKey)
+        persistAppearance()
     }
 
     func setShowTooltips(_ enabled: Bool) {
@@ -219,9 +250,156 @@ final class ThemeSettings: ObservableObject {
     @discardableResult
     func setHex(_ value: String) -> Bool {
         guard let normalized = Self.normalizedHex(value) else { return false }
-        if selectedHex != normalized { selectedHex = normalized }
+        if selectedHex != normalized { selectedHex = normalized; clearSavedSelection() }
         defaults.set(normalized, forKey: Self.defaultsKey)
+        persistAppearance()
         return true
+    }
+
+    /// Reading a tile does not apply it or create preferences.
+    func appearanceSnapshot(for style: WorkspaceStyle) -> ThemeAppearanceSnapshot {
+        if style == workspaceStyle {
+            return ThemeAppearanceSnapshot(style: style, hex: selectedHex, darkModeEnabled: darkModeEnabled,
+                                           boardOpacity: boardOpacity, textSize: textSize)
+        }
+        let values = Self.readProfiles(defaults)[style.rawValue]
+            ?? (style == .devin ? Self.devInAppearance : legacyAppearance)
+        return values.snapshot(for: style)
+    }
+
+    @discardableResult
+    func saveCurrentTheme(named name: String) throws -> SavedThemeSnapshot {
+        let normalized = try Self.normalizedThemeName(name)
+        guard var themes = Self.readSavedThemes(defaults) else { throw ThemeSnapshotError.unavailableStorage }
+        guard !themes.contains(where: { Self.themeNameKey($0.name) == Self.themeNameKey(normalized) }) else {
+            throw ThemeSnapshotError.duplicateName
+        }
+        var id = UUID()
+        while themes.contains(where: { $0.id == id }) { id = UUID() }
+        let saved = SavedThemeSnapshot(id: id, name: normalized, appearance: appearanceSnapshot(for: workspaceStyle))
+        themes.append(saved)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        defaults.set(try encoder.encode(themes), forKey: Self.savedThemesKey)
+        // Saving also makes an inherited system appearance explicit, so the
+        // active named theme restores exactly after the system mode changes.
+        defaults.set(workspaceStyle.rawValue, forKey: Self.workspaceStyleKey)
+        apply(saved.appearance)
+        persistAppearance()
+        savedThemes = themes
+        activeSavedThemeID = saved.id
+        defaults.set(saved.id.uuidString, forKey: Self.activeSavedThemeKey)
+        return saved
+    }
+
+    func selectSavedTheme(id: UUID) throws {
+        guard let themes = Self.readSavedThemes(defaults) else { throw ThemeSnapshotError.unavailableStorage }
+        guard let saved = themes.first(where: { $0.id == id }) else { throw ThemeSnapshotError.missingTheme }
+        guard availableWorkspaceStyles.contains(saved.style) else { throw ThemeSnapshotError.unsupportedStyle }
+        persistAppearance()
+        workspaceStyle = saved.style
+        defaults.set(saved.style.rawValue, forKey: Self.workspaceStyleKey)
+        apply(saved.appearance)
+        persistAppearance()
+        savedThemes = themes
+        activeSavedThemeID = saved.id
+        defaults.set(saved.id.uuidString, forKey: Self.activeSavedThemeKey)
+    }
+
+    /// Removing a saved copy never changes the appearance currently on screen.
+    func removeSavedTheme(id: UUID) throws {
+        guard var themes = Self.readSavedThemes(defaults) else { throw ThemeSnapshotError.unavailableStorage }
+        guard let index = themes.firstIndex(where: { $0.id == id }) else { throw ThemeSnapshotError.missingTheme }
+        themes.remove(at: index)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        defaults.set(try encoder.encode(themes), forKey: Self.savedThemesKey)
+        savedThemes = themes
+        if activeSavedThemeID == id { clearSavedSelection() }
+    }
+
+    nonisolated static func normalizedThemeName(_ value: String) throws -> String {
+        let name = value.trimmingCharacters(in: .whitespaces).precomposedStringWithCanonicalMapping
+        let forbidden: Set<UInt32> = [0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
+                                      0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF]
+        guard !name.isEmpty, name.count <= 60, name.utf8.count <= 240,
+              !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || forbidden.contains($0.value) }),
+              name.unicodeScalars.contains(where: { !CharacterSet.whitespacesAndNewlines.contains($0) && $0.properties.generalCategory != .format }) else {
+            throw ThemeSnapshotError.invalidName
+        }
+        return name
+    }
+
+    private func apply(_ appearance: ThemeAppearanceSnapshot) {
+        selectedHex = appearance.hex
+        darkModeEnabled = appearance.darkModeEnabled
+        boardOpacity = appearance.boardOpacity
+        textSize = appearance.textSize
+        defaults.set(selectedHex, forKey: Self.defaultsKey)
+        defaults.set(darkModeEnabled, forKey: Self.darkModeKey)
+        defaults.set(boardOpacity, forKey: Self.boardOpacityKey)
+        defaults.set(textSize.rawValue, forKey: Self.textSizeKey)
+    }
+
+    private func clearSavedSelection() {
+        if activeSavedThemeID != nil { activeSavedThemeID = nil }
+        defaults.removeObject(forKey: Self.activeSavedThemeKey)
+    }
+
+    private func persistAppearance() {
+        var profiles = Self.readProfiles(defaults)
+        profiles[workspaceStyle.rawValue] = ThemeAppearanceValues(appearanceSnapshot(for: workspaceStyle))
+        if profiles["_legacy"] == nil { profiles["_legacy"] = legacyAppearance }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        if let data = try? encoder.encode(profiles) { defaults.set(data, forKey: Self.appearanceProfilesKey) }
+    }
+
+    private static var devInAppearance: ThemeAppearanceValues {
+        ThemeAppearanceValues(hex: devInDefaultHex, darkModeEnabled: true,
+                              boardOpacity: defaultBoardOpacity, textSize: .standard)
+    }
+
+    private static func readLegacyAppearance(_ defaults: UserDefaults, systemDarkMode: Bool,
+                                             fallbackHex: String = defaultHex) -> ThemeAppearanceValues {
+        let hex = normalizedHex(defaults.string(forKey: defaultsKey) ?? "") ?? fallbackHex
+        let saved = defaults.object(forKey: boardOpacityKey) as? NSNumber
+        let opacity = saved.flatMap { value -> Double? in
+            value.doubleValue.isFinite && (minimumBoardOpacity...maximumBoardOpacity).contains(value.doubleValue)
+                ? value.doubleValue : nil
+        } ?? defaultBoardOpacity
+        return ThemeAppearanceValues(hex: hex,
+            darkModeEnabled: defaults.object(forKey: darkModeKey) as? Bool ?? systemDarkMode,
+            boardOpacity: opacity,
+            textSize: (defaults.object(forKey: textSizeKey) as? Int).flatMap(DaBinTextSize.init(rawValue:)) ?? .standard)
+    }
+
+    private static func readProfiles(_ defaults: UserDefaults) -> [String: ThemeAppearanceValues] {
+        guard let data = defaults.data(forKey: appearanceProfilesKey),
+              let values = try? JSONDecoder().decode([String: ThemeAppearanceValues].self, from: data) else { return [:] }
+        return values.filter { _, value in
+            normalizedHex(value.hex) == value.hex && value.boardOpacity.isFinite
+                && (minimumBoardOpacity...maximumBoardOpacity).contains(value.boardOpacity)
+        }
+    }
+
+    private static func themeNameKey(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    /// Refuse to replace an unreadable/future collection with an empty list.
+    private static func readSavedThemes(_ defaults: UserDefaults) -> [SavedThemeSnapshot]? {
+        guard defaults.object(forKey: savedThemesKey) != nil else { return [] }
+        guard let data = defaults.data(forKey: savedThemesKey),
+              let themes = try? JSONDecoder().decode([SavedThemeSnapshot].self, from: data) else { return nil }
+        var ids = Set<UUID>(), names = Set<String>()
+        for theme in themes {
+            guard (try? normalizedThemeName(theme.name)) == theme.name,
+                  ids.insert(theme.id).inserted, names.insert(themeNameKey(theme.name)).inserted,
+                  normalizedHex(theme.hex) == theme.hex, theme.boardOpacity.isFinite,
+                  (minimumBoardOpacity...maximumBoardOpacity).contains(theme.boardOpacity) else { return nil }
+        }
+        return themes
     }
 
     nonisolated static func normalizedHex(_ value: String) -> String? {
@@ -237,7 +415,7 @@ final class ThemeSettings: ObservableObject {
     }
 
     private static var currentSystemDarkMode: Bool {
-        NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     }
 
     nonisolated static func accentColor(for hex: String) -> Color {
@@ -271,7 +449,9 @@ final class ThemeSettings: ObservableObject {
     /// color that barely passes on an unselected card can disappear on focus.
     nonisolated static func resolvedAccentColor(for hex: String, dark: Bool) -> NSColor {
         let normalized = normalizedHex(hex) ?? defaultHex
-        let source = RGB(hex: normalized == defaultHex && dark ? "AB92C6" : normalized)
+        let mapped = normalized == devInDefaultHex ? (dark ? devInDefaultHex : devInLightHex)
+            : normalized == defaultHex && dark ? "AB92C6" : normalized
+        let source = RGB(hex: mapped)
         let background = RGB(hex: dark ? "2D2A30" : "F3F1F5")
         func readable(_ candidate: RGB) -> Bool {
             let selectedBackground = background.mixed(with: candidate, amount: 0.16)
